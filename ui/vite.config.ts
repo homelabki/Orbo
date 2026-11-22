@@ -2,7 +2,13 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
 
 // Two targets:
 //   router (default): served by uhttpd at / on ports 8888/8889, talks to /ubus.
@@ -12,7 +18,7 @@ export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
     base: demo ? '/demo/' : '/',
-    plugins: [tailwindcss(), svelte()],
+    plugins: [tailwindcss(), svelte(), ...(mode === 'test' ? [svelteTesting()] : [])],
     resolve: {
       alias: {
         $lib: fileURLToPath(new URL('./src/lib', import.meta.url)),
@@ -28,6 +34,8 @@ export default defineConfig(({ mode }) => {
     },
     define: {
       __ORBO_DEMO__: JSON.stringify(demo),
+      // Shown on the login screen. The package build can pass ORBO_VERSION=$(PKG_VERSION).
+      __ORBO_VERSION__: JSON.stringify(process.env.ORBO_VERSION ?? pkg.version),
     },
     build: {
       target: 'es2022',
