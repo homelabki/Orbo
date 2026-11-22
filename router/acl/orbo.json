@@ -1,0 +1,28 @@
+{
+  "orbo": {
+    "description": "Orbo web UI: exactly the ubus calls and UCI configs listed in docs/api.md",
+    "read": {
+      "ubus": {
+        "session": ["access", "destroy", "login"],
+        "system": ["board", "info"],
+        "uci": ["get"],
+        "network.interface": ["dump"],
+        "network.device": ["status"],
+        "network.wireless": ["status"],
+        "iwinfo": ["assoclist", "info", "scan"],
+        "luci-rpc": ["getDHCPLeases", "getHostHints"],
+        "orbo.apply": ["diff", "status"],
+        "orbo.packages": ["features", "job"]
+      },
+      "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
+    },
+    "write": {
+      "ubus": {
+        "system": ["reboot"],
+        "orbo.apply": ["apply", "discard", "keep", "revert", "stage"],
+        "orbo.packages": ["install"]
+      },
+      "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
+    }
+  }
+}
