@@ -4,11 +4,11 @@
 #
 # Builds a plain host ucode interpreter (no OpenWrt modules) for router/tests/unit:
 #   scripts/ucode-host.sh <prefix>      → <prefix>/bin/ucode
-# Pinned to the ucode commit of OpenWrt 25.12 (package/utils/ucode). json-c is built from
+# Pinned to the ucode commit of the OpenWrt 25.12.6 release (tag v25.12.6, package/utils/ucode). json-c is built from
 # source when the host has no json-c development package. Needs cc, cmake, pkg-config, curl.
 set -eu
 
-UCODE_COMMIT=b885dd0fe1e974551fb1233ca5f3aa74d80b74d9
+UCODE_COMMIT=85922056ef7abeace3cca3ab28bc1ac2d88e31b1
 JSONC_TAG=json-c-0.18-20240915
 
 prefix=$(mkdir -p "$1" && cd "$1" && pwd)

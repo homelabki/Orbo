@@ -8,26 +8,29 @@
 
 'use strict';
 
+// Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 (85922056) fails to
+// parse `export function` declarations in modules.
+
 /** UCI configs the engine may stage. Keep equal to the `uci` write scope of router/acl/orbo.json. */
-export const CONFIGS = ['dhcp', 'firewall', 'network', 'orbo', 'system', 'wireless'];
+const CONFIGS = ['dhcp', 'firewall', 'network', 'orbo', 'system', 'wireless'];
 
-export const CHECKS = ['wan', 'lan', 'ui', 'dns'];
+const CHECKS = ['wan', 'lan', 'ui', 'dns'];
 
-export const TIMEOUT_DEFAULT = 60;
-export const TIMEOUT_MIN = 30;
-export const TIMEOUT_MAX = 300;
+const TIMEOUT_DEFAULT = 60;
+const TIMEOUT_MIN = 30;
+const TIMEOUT_MAX = 300;
 
-export const MAX_OPS = 200;
-export const MAX_LABEL = 120;
+const MAX_OPS = 200;
+const MAX_LABEL = 120;
 
 /** Seconds after apply during which a failing check is reported `pending`, not `fail`. */
-export const GRACE = { wan: 30, lan: 20, ui: 15, dns: 20 };
+const GRACE = { wan: 30, lan: 20, ui: 15, dns: 20 };
 
 /** Seconds after apply before any check may report `ok` (services are still reloading). */
-export const SETTLE = 5;
+const SETTLE = 5;
 
 /** Label sets kept in the state file (one per session that staged something). */
-export const MAX_LABEL_SESSIONS = 8;
+const MAX_LABEL_SESSIONS = 8;
 
 const NAME = /^[A-Za-z0-9_]+$/;
 const TYPE = /^[A-Za-z0-9_-]+$/;
@@ -98,7 +101,7 @@ function check_names(f, key, list) {
  * Shape validation of a `stage` call. Returns null when valid, else
  * `{ "ops.<i>.<field>": "<reason>" }` (reasons are i18n key suffixes).
  */
-export function validate_ops(ops, label) {
+function validate_ops(ops, label) {
 	const f = {};
 
 	if (label != null && (type(label) != 'string' || length(label) > MAX_LABEL))
@@ -158,7 +161,7 @@ export function validate_ops(ops, label) {
 }
 
 /** Distinct configs touched by a list of (valid) ops, in first-use order. */
-export function configs_of(ops) {
+function configs_of(ops) {
 	const out = [];
 
 	for (let op in ops)
@@ -169,7 +172,7 @@ export function configs_of(ops) {
 }
 
 /** Index of the first op that touches `config`. */
-export function first_op_with(ops, config) {
+function first_op_with(ops, config) {
 	for (let i = 0; i < length(ops); i++)
 		if (ops[i].config == config)
 			return i;
@@ -182,7 +185,7 @@ export function first_op_with(ops, config) {
  * `existing` maps config -> array of section names. Ops are replayed in order, so a named `add`
  * can be targeted by a later op of the same change set. Returns null or fields like validate_ops.
  */
-export function validate_against(ops, existing) {
+function validate_against(ops, existing) {
 	const f = {}, have = {};
 
 	for (let c, names in existing) {
@@ -233,7 +236,7 @@ export function validate_against(ops, existing) {
 }
 
 /** rpcd `uci` call for one op: [method, args]. */
-export function op_call(op, sid) {
+function op_call(op, sid) {
 	const a = { config: op.config, ubus_rpc_session: sid };
 
 	switch (op.op) {
@@ -270,7 +273,7 @@ export function op_call(op, sid) {
 }
 
 /** Key under which an op's label is stored: "config.section" (or "config" for order). */
-export function label_key(op, added_section) {
+function label_key(op, added_section) {
 	switch (op.op) {
 	case 'add':
 		return added_section ? `${op.config}.${added_section}` : null;
@@ -288,7 +291,7 @@ export function label_key(op, added_section) {
  * into PendingChange objects. A 3-element entry carries an option for `remove`, and a
  * value for section-level `add`/`set`/`rename`/`order`.
  */
-export function parse_changes(changes, labels) {
+function parse_changes(changes, labels) {
 	const out = [];
 
 	labels ??= {};
@@ -323,7 +326,7 @@ export function parse_changes(changes, labels) {
 	return out;
 }
 
-export function count_changes(changes) {
+function count_changes(changes) {
 	let n = 0;
 
 	for (let config, list in changes ?? {})
@@ -333,7 +336,7 @@ export function count_changes(changes) {
 }
 
 /** Validated rollback timeout in seconds, or null when out of range. */
-export function normalize_timeout(t) {
+function normalize_timeout(t) {
 	if (t == null)
 		return TIMEOUT_DEFAULT;
 
@@ -354,7 +357,7 @@ function has_default_route(iface) {
 }
 
 /** `wan`: an up interface carries a default route. `dump` is `network.interface dump`. */
-export function check_wan(dump) {
+function check_wan(dump) {
 	if (type(dump?.interface) != 'array')
 		return { status: 'fail', detail: 'unavailable' };
 
@@ -375,7 +378,7 @@ export function check_wan(dump) {
 }
 
 /** `lan`: interface `lan` is up with an address. */
-export function check_lan(dump) {
+function check_lan(dump) {
 	if (type(dump?.interface) != 'array')
 		return { status: 'fail', detail: 'unavailable' };
 
@@ -396,7 +399,7 @@ export function check_lan(dump) {
 }
 
 /** Port numbers from uhttpd `listen_http`/`listen_https` values ("0.0.0.0:8888", "[::]:8889", "8888"). */
-export function listen_ports(values) {
+function listen_ports(values) {
 	const out = [];
 
 	for (let v in (type(values) == 'array' ? values : [values])) {
@@ -410,7 +413,7 @@ export function listen_ports(values) {
 }
 
 /** Local ports from /proc/net/{tcp,tcp6,udp,udp6}; `state` "0A" = LISTEN (tcp), null = any (udp). */
-export function proc_net_ports(text, state) {
+function proc_net_ports(text, state) {
 	const out = [];
 
 	for (let line in split(text ?? '', '\n')) {
@@ -449,7 +452,7 @@ function instance_ports(inst) {
  * `instances`: `service list {name:"uhttpd"}` → uhttpd.instances (procd names them instance1, …).
  * `ports`: Orbo's ports from uci uhttpd.orbo (null when the section does not exist).
  */
-export function check_ui(instances, ports, listening) {
+function check_ui(instances, ports, listening) {
 	if (!length(ports ?? []))
 		return { status: 'skipped', detail: 'not-configured' };
 
@@ -472,7 +475,7 @@ export function check_ui(instances, ports, listening) {
 }
 
 /** `dns`: a dnsmasq instance is running and UDP port 53 is bound. Never blocks on a lookup. */
-export function check_dns(instances, udp) {
+function check_dns(instances, udp) {
 	if (!length(instances ?? {}))
 		return { status: 'skipped', detail: 'not-configured' };
 
@@ -497,7 +500,7 @@ export function check_dns(instances, udp) {
  * is not ok is `pending` during its grace period and `fail` after it; the first failing id is
  * returned as `failed` and the plugin rolls back.
  */
-export function evaluate(baseline, observed, elapsed, timeout) {
+function evaluate(baseline, observed, elapsed, timeout) {
 	const checks = [];
 	let failed = null;
 
@@ -530,18 +533,18 @@ export function evaluate(baseline, observed, elapsed, timeout) {
 }
 
 /** Checks to show right after apply. */
-export function initial_checks(baseline) {
+function initial_checks(baseline) {
 	return evaluate(baseline, baseline, 0, TIMEOUT_MAX).checks;
 }
 
 /* ── state ───────────────────────────────────────────────────────────── */
 
-export function empty_state() {
+function empty_state() {
 	return { state: 'idle', labels: {} };
 }
 
 /** State after a successful `uci apply` with rollback. Times are monotonic seconds. */
-export function start(s, owner, timeout, changes, baseline, now) {
+function start(s, owner, timeout, changes, baseline, now) {
 	return {
 		state: 'confirming',
 		owner,
@@ -557,7 +560,7 @@ export function start(s, owner, timeout, changes, baseline, now) {
 }
 
 /** State after the change set ended (kept, reverted, rolled back or failed). `at` is wall time. */
-export function finish(s, outcome, reason, at) {
+function finish(s, outcome, reason, at) {
 	const last = { outcome, at, changes: s?.changes ?? 0 };
 
 	if (reason != null)
@@ -574,14 +577,14 @@ export function finish(s, outcome, reason, at) {
 }
 
 /** Outcome when rpcd no longer has a pending apply although we were confirming. */
-export function vanished(s, now) {
+function vanished(s, now) {
 	return now >= (s?.deadline ?? 0) - 2
 		? ['rolled-back', 'timeout']
 		: ['failed', 'lost'];
 }
 
 /** Remembers `label` for the keys of one stage call. */
-export function remember_labels(s, sid, keys_, label) {
+function remember_labels(s, sid, keys_, label) {
 	s.labels ??= {};
 
 	if (label == null || !length(keys_))
@@ -604,7 +607,7 @@ export function remember_labels(s, sid, keys_, label) {
 	return s;
 }
 
-export function forget_labels(s, sid) {
+function forget_labels(s, sid) {
 	if (s?.labels)
 		delete s.labels[sid];
 
@@ -615,7 +618,7 @@ export function forget_labels(s, sid) {
  * ApplyStatus for the UI. `busy` is the in-flight operation ('applying', 'rolling-back')
  * or null; `staged` is the caller's number of staged changes; `now` is monotonic seconds.
  */
-export function view(s, busy, staged, now) {
+function view(s, busy, staged, now) {
 	let v;
 
 	if (s?.state == 'confirming')
@@ -637,3 +640,40 @@ export function view(s, busy, staged, now) {
 
 	return v;
 }
+
+export {
+	CONFIGS,
+	CHECKS,
+	TIMEOUT_DEFAULT,
+	TIMEOUT_MIN,
+	TIMEOUT_MAX,
+	MAX_OPS,
+	MAX_LABEL,
+	GRACE,
+	SETTLE,
+	MAX_LABEL_SESSIONS,
+	validate_ops,
+	configs_of,
+	first_op_with,
+	validate_against,
+	op_call,
+	label_key,
+	parse_changes,
+	count_changes,
+	normalize_timeout,
+	check_wan,
+	check_lan,
+	listen_ports,
+	proc_net_ports,
+	check_ui,
+	check_dns,
+	evaluate,
+	initial_checks,
+	empty_state,
+	start,
+	finish,
+	vanished,
+	remember_labels,
+	forget_labels,
+	view
+};

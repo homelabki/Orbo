@@ -1,0 +1,254 @@
+#!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Boot the official OpenWrt armsr/armv8 image in QEMU, install the built
+# orbo .apk the way a user would, and check it from the outside.
+#   tests/integration/run.sh <openwrt-version> <apk-dir>
+#
+# - image cached in .cache/images, sha256-verified
+# - TCG on x86_64 (no KVM), HVF on Apple Silicon
+# - LAN (eth0) forwarded to random 127.0.0.1 ports; WAN (eth1) has internet
+#   through QEMU's user network, so `apk add` resolves dependencies from the
+#   official feeds
+# - logs in build/integration-logs/
+# - every router/tests/*.sh runs inside the VM as root (ORBO_SRC=/tmp/orbo-src)
+set -eu
+
+[ $# -eq 2 ] || { echo "usage: $0 <openwrt-version> <apk-dir>" >&2; exit 2; }
+version=$1
+apkdir=$(cd "$2" && pwd)
+. "$(dirname "$0")/lib.sh"
+
+need_tools qemu-system-aarch64 curl gzip sha256sum e2fsck resize2fs debugfs truncate ssh ssh-keygen python3
+ls "$apkdir"/orbo-*.apk >/dev/null 2>&1 || die "no orbo-*.apk in $apkdir"
+
+logs="$root/build/integration-logs"
+work="$root/build/integration-work"
+if [ -z "${ORBO_RUN_LOGGED:-}" ]; then
+  # Re-run under tee so everything also lands in run.log (POSIX sh has no pipefail).
+  rm -rf "$logs" "$work"
+  mkdir -p "$logs" "$work"
+  { ORBO_RUN_LOGGED=1 "$0" "$@"; echo $? > "$work/status"; } 2>&1 | tee "$logs/run.log"
+  exit "$(cat "$work/status" 2>/dev/null || echo 1)"
+fi
+
+started=$(date +%s)
+failures=0
+pass() { log "PASS $*"; }
+fail() { log "FAIL $*"; failures=$((failures + 1)); }
+
+# --- image, credentials, ports ------------------------------------------------
+
+fetch_image "$version"
+ssh-keygen -q -t ed25519 -N '' -C orbo-ci -f "$work/id_ed25519"
+password="orbo-ci-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+
+# First-boot script: SSH key and root password for the test (VM only, never shipped).
+cat > "$work/99-orbo-ci" <<EOF
+mkdir -p /etc/dropbear
+chmod 0700 /etc/dropbear
+echo '$(cat "$work/id_ed25519.pub")' > /etc/dropbear/authorized_keys
+chmod 0600 /etc/dropbear/authorized_keys
+printf '%s\n%s\n' '$password' '$password' | passwd root >/dev/null 2>&1
+exit 0
+EOF
+prepare_rootfs "$work/rootfs.img" 512 "$work/99-orbo-ci" /etc/uci-defaults/99-orbo-ci
+
+p_ssh=$(free_port); p_http=$(free_port); p_https=$(free_port); p_luci=$(free_port)
+log "ports: ssh $p_ssh, 8888 -> $p_http, 8889 -> $p_https, 80 -> $p_luci"
+
+# --- boot -----------------------------------------------------------------------
+
+args=$(qemu_args "$work/rootfs.img" "$p_ssh-192.168.1.1:22" "$p_http-192.168.1.1:8888" \
+  "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80")
+log "qemu-system-aarch64 $args"
+eval "set -- $args"
+qemu-system-aarch64 "$@" -serial "file:$logs/console.log" -monitor none -display none \
+  -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
+qemu_pid=$!
+cleanup() {
+  kill "$qemu_pid" 2>/dev/null || true
+  wait "$qemu_pid" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+ssh_opts="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+  -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=10 -i $work/id_ed25519 -p $p_ssh"
+# shellcheck disable=SC2086
+vm() { ssh $ssh_opts root@127.0.0.1 "$@"; }
+
+# CI artifacts are best-effort, so put the evidence in the job log too.
+show_logs() {
+  echo "--- qemu.log"; cat "$logs/qemu.log" 2>/dev/null || true
+  echo "--- console.log (last 80 lines)"; tail -n 80 "$logs/console.log" 2>/dev/null || true
+}
+
+log "waiting for SSH"
+deadline=$(( $(date +%s) + 300 ))
+until vm true 2>/dev/null; do
+  kill -0 "$qemu_pid" 2>/dev/null || { show_logs; die "QEMU exited"; }
+  [ "$(date +%s)" -lt "$deadline" ] || { show_logs; die "no SSH after 300 s"; }
+  sleep 5
+done
+log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
+
+log "waiting for WAN and the package feeds"
+deadline=$(( $(date +%s) + 180 ))
+until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
+  [ "$(date +%s)" -lt "$deadline" ] || die "apk update keeps failing, see $logs/apk-update.log"
+  sleep 10
+done
+
+# --- install, the way a user with a Wi-Fi image does ----------------------------
+# Stock Wi-Fi images ship wpad-basic-mbedtls, which conflicts with orbo's
+# wpad-mesh-mbedtls. armsr has no Wi-Fi, so put it there first.
+
+vm 'apk add wpad-basic-mbedtls' >"$logs/apk-wpad-basic.log" 2>&1 || die "cannot install wpad-basic-mbedtls"
+
+vm 'rm -rf /tmp/orbo-apk && mkdir -p /tmp/orbo-apk'
+for f in "$apkdir"/*.apk; do
+  vm "cat > /tmp/orbo-apk/$(basename "$f")" < "$f"
+done
+apk_file=$(cd "$apkdir" && ls orbo-*.apk | head -n1)
+
+# Plain `apk add` is expected to refuse (file conflict between the two wpad variants).
+if vm "apk add --simulate --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add-plain.log" 2>&1; then
+  log "note: plain 'apk add orbo' would succeed on a wpad-basic image"
+else
+  log "note: plain 'apk add orbo' refuses on a wpad-basic image:"
+  tail -n 6 "$logs/apk-add-plain.log" | sed 's/^/    /'
+fi
+
+# The documented install command (README): one transaction swaps wpad.
+# --allow-untrusted only because CI builds are unsigned.
+if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file '!wpad-basic-mbedtls'" >"$logs/apk-add.log" 2>&1; then
+  pass "apk add orbo '!wpad-basic-mbedtls'"
+else
+  fail "apk add orbo '!wpad-basic-mbedtls' (see apk-add.log)"
+  cat "$logs/apk-add.log"
+  exit 1
+fi
+installed() { vm "apk list --installed $1 2>/dev/null | grep -q '^$1-[0-9]'"; }
+installed wpad-mesh-mbedtls && pass "wpad-mesh-mbedtls installed" || fail "wpad-mesh-mbedtls installed"
+installed wpad-basic-mbedtls && fail "wpad-basic-mbedtls removed" || pass "wpad-basic-mbedtls removed"
+for p in mwan3 usteer sqm-scripts wireguard-tools; do
+  installed "$p" && pass "$p installed" || fail "$p installed"
+done
+log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
+if ! vm "ubus list 'orbo.*'" >/dev/null 2>&1; then
+  # rpcd does not log plugin load errors; load each plugin by hand to show them.
+  vm 'ls -l /usr/share/rpcd/ucode/ /usr/share/ucode/orbo/ 2>&1; for f in /usr/share/rpcd/ucode/*.uc; do echo "== ucode $f"; ucode "$f" 2>&1 | head -n 20; done' 2>&1 | sed 's/^/    /'
+fi
+
+# --- HTTP checks from the host -----------------------------------------------------
+
+# http_code <url>: status code, retried while uhttpd (re)starts.
+http_code() {
+  i=0
+  while :; do
+    code=$(curl -ks -o /dev/null -w '%{http_code}' --max-time 10 "$1" || true)
+    case "$code" in 000|"") ;; *) echo "$code"; return ;; esac
+    i=$((i + 1)); [ $i -lt 12 ] || { echo 000; return; }
+    sleep 5
+  done
+}
+
+expect_code() {
+  desc=$1; want=$2; url=$3
+  got=$(http_code "$url")
+  case " $want " in *" $got "*) pass "$desc ($got)" ;; *) fail "$desc: got $got, want $want" ;; esac
+}
+
+expect_code "8888 serves /" 200 "http://127.0.0.1:$p_http/"
+expect_code "8889 serves / over HTTPS" 200 "https://127.0.0.1:$p_https/"
+expect_code "8888 serves /index.html" 200 "http://127.0.0.1:$p_http/index.html"
+expect_code "LuCI still answers on 80" 200 "http://127.0.0.1:$p_luci/"
+expect_code "LuCI still answers on /cgi-bin/luci/" "200 403" "http://127.0.0.1:$p_luci/cgi-bin/luci/"
+
+curl -fs --max-time 10 "http://127.0.0.1:$p_http/index.html" > "$work/index.html" || true
+if [ -f "$root/ui/dist/index.html" ] && cmp -s "$work/index.html" "$root/ui/dist/index.html"; then
+  pass "index.html is the built UI"
+elif grep -qi '<html' "$work/index.html"; then
+  pass "index.html is HTML"
+else
+  fail "index.html content"
+fi
+
+# Certificate CN/SAN, for the log.
+echo | openssl s_client -connect "127.0.0.1:$p_https" 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName -enddate >"$logs/certificate.txt" 2>&1 || true
+
+# ubus <port-scheme-url> <json>: JSON-RPC call through Orbo's /ubus.
+ubus_call() {
+  curl -ks --max-time 20 -H 'Content-Type: application/json' -d "$2" "$1/ubus"
+}
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {'d': d}))" "$1"; }
+
+login=$(ubus_call "http://127.0.0.1:$p_http" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"call\",\"params\":[\"00000000000000000000000000000000\",\"session\",\"login\",{\"username\":\"root\",\"password\":\"$password\"}]}")
+sid=$(printf '%s' "$login" | json "d['result'][1]['ubus_rpc_session'] if d.get('result',[1])[0]==0 else ''" 2>/dev/null || true)
+if [ -n "$sid" ]; then
+  pass "session.login as root over /ubus on 8888"
+  board=$(ubus_call "http://127.0.0.1:$p_http" "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"call\",\"params\":[\"$sid\",\"system\",\"board\",{}]}")
+  printf '%s' "$board" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && pass "system.board with the session" || fail "system.board with the session: $board"
+else
+  fail "session.login as root over /ubus on 8888: $login"
+fi
+bad=$(ubus_call "https://127.0.0.1:$p_https" '{"jsonrpc":"2.0","id":3,"method":"call","params":["00000000000000000000000000000000","session","login",{"username":"root","password":"wrong"}]}')
+printf '%s' "$bad" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && fail "wrong password must be refused" || pass "wrong password refused over HTTPS"
+
+# --- router tests inside the VM -------------------------------------------------
+
+tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
+# router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
+for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
+  [ -f "$t" ] || continue
+  name=$(basename "$t")
+  case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
+  tlog="$logs/router-test-${name%.*}.log"
+  t0=$(date +%s)
+  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
+    pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
+  else
+    fail "router/tests/$name"
+    sed 's/^/    /' "$tlog"
+    echo "    --- logread without dropbear (last 25 lines)"
+    vm "logread | grep -v dropbear | tail -n 25" 2>&1 | sed "s/^/    /"
+  fi
+done
+
+# --- remove and reinstall -------------------------------------------------------
+
+cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
+luci_before=$(vm 'uci show uhttpd.main')
+vm 'apk del orbo' >"$logs/apk-del.log" 2>&1 && pass "apk del orbo" || fail "apk del orbo (see apk-del.log)"
+[ -z "$(vm 'uci -q get uhttpd.orbo' || true)" ] && pass "uhttpd.orbo removed" || fail "uhttpd.orbo removed"
+[ "$(vm 'uci show uhttpd.main')" = "$luci_before" ] && pass "uhttpd.main unchanged" || fail "uhttpd.main unchanged"
+sleep 3
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$p_http/" || true)
+[ "$code" = 000 ] && pass "8888 closed after removal" || fail "8888 closed after removal (got $code)"
+expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_luci/"
+
+vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
+expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
+expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
+[ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
+
+# The documented uninstall: back to stock wpad in one transaction.
+if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
+  pass "apk add wpad-basic-mbedtls '!orbo'"
+else
+  fail "apk add wpad-basic-mbedtls '!orbo' (see apk-uninstall.log)"
+fi
+installed orbo && fail "orbo removed by the uninstall command" || pass "orbo removed by the uninstall command"
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls back" || fail "wpad-basic-mbedtls back"
+installed wpad-mesh-mbedtls && fail "wpad-mesh-mbedtls removed" || pass "wpad-mesh-mbedtls removed"
+expect_code "LuCI still answers on 80 after uninstall" 200 "http://127.0.0.1:$p_luci/"
+
+# --- wrap up ------------------------------------------------------------------------
+
+vm 'logread' >"$logs/logread.txt" 2>&1 || true
+vm 'cat /etc/apk/world; echo; uci show uhttpd' >"$logs/state.txt" 2>&1 || true
+vm 'poweroff' >/dev/null 2>&1 || true
+
+log "done in $(( $(date +%s) - started )) s, $failures failure(s); logs in build/integration-logs/"
+[ "$failures" -eq 0 ]

@@ -201,7 +201,11 @@ jobs:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v2
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
-        name: QEMU — boot image, apk add, ports 8888/8889, login, wizard, apply and rollback
+        name: Runner prerequisites (QEMU)
+        run: scripts/runner-prereqs.sh install qemu
+      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
+        name: QEMU — boot image, apk add, ports 8888/8889, login, LuCI, router tests, remove and reinstall
+        timeout-minutes: 20
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk
       - if: always() && steps.detect.outputs.ready == 'true'
         uses: actions/upload-artifact@v4

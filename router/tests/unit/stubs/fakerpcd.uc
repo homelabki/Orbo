@@ -14,7 +14,7 @@ function clone(v) {
 	return json(sprintf('%J', v));
 }
 
-export function make() {
+function make() {
 	const F = {
 		now: 1000,
 		wall: 1795350000,
@@ -245,3 +245,5 @@ export function make() {
 
 	return F;
 }
+
+export { make };

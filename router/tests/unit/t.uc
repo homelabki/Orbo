@@ -7,7 +7,7 @@
 
 let failures = 0, passed = 0, current = '';
 
-export function test(name, fn) {
+function test(name, fn) {
 	current = name;
 
 	try {
@@ -19,7 +19,7 @@ export function test(name, fn) {
 	}
 }
 
-export function eq(actual, expected, what) {
+function eq(actual, expected, what) {
 	const a = sprintf('%J', actual), b = sprintf('%J', expected);
 
 	if (a == b) {
@@ -32,11 +32,13 @@ export function eq(actual, expected, what) {
 	return false;
 }
 
-export function ok(cond, what) {
+function ok(cond, what) {
 	return eq(!!cond, true, what);
 }
 
-export function done() {
+function done() {
 	printf('%d passed, %d failed\n', passed, failures);
 	exit(failures ? 1 : 0);
 }
+
+export { test, eq, ok, done };
