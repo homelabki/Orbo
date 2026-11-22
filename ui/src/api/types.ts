@@ -101,7 +101,7 @@ export interface ApplyStatus {
   /** Seconds before the router reverts by itself. Router clock, so the countdown matches it. */
   seconds_left?: number;
   checks: HealthCheck[];
-  /** Outcome of the last change set, kept until the next stage. */
+  /** Outcome of the last change set, kept until the next one ends (the router does not clear it on stage). */
   last?: {
     outcome: 'kept' | 'reverted' | 'rolled-back' | 'failed';
     /** Unix time on the router. */
