@@ -152,6 +152,9 @@ jobs:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v2
       - if: steps.detect.outputs.ready == 'true'
+        name: Runner prerequisites (SDK)
+        run: scripts/runner-prereqs.sh install sdk
+      - if: steps.detect.outputs.ready == 'true'
         name: Build orbo
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
       - if: steps.detect.outputs.ready == 'true'
