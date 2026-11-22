@@ -22,11 +22,12 @@ cache="$root/.cache/sdk"
 sdk="$cache/sdk"
 out="$root/build/apk"
 
-# Packages orbo depends on, by feed. The SDK only needs their metadata
-# (orbo is PKGARCH:=all and builds nothing), so they are installed into the
-# SDK tree but never compiled.
-feeds="base packages luci"
-deps="uhttpd rpcd px5g-mbedtls ucode hostapd usteer wireguard-tools mwan3 sqm-scripts rpcd-mod-luci"
+# No feeds are installed into the SDK on purpose: OpenWrt turns every runtime
+# dependency it knows about into a build dependency, so with the feeds in
+# place `make package/orbo/compile` cross-compiles uhttpd, rpcd, hostapd,
+# mbedtls and friends (~20 min) for a package that only copies files. Without
+# them the SDK warns that the dependencies "do not exist" and still writes
+# them into the .apk's depends field, which is checked below.
 
 [ -f "$root/ui/dist/index.html" ] || { echo "ui/dist is missing: run 'npm run build' in ui/ first" >&2; exit 1; }
 
@@ -54,13 +55,6 @@ if [ ! -f "$stamp" ]; then
   tar -xf "$cache/$file" -C "$cache/sdk" --strip-components=1
   # Keep only the extracted tree in the cache.
   rm -f "$cache/$file"
-  (
-    cd "$sdk"
-    # shellcheck disable=SC2086
-    ./scripts/feeds update $feeds
-    # shellcheck disable=SC2086
-    ./scripts/feeds install $deps
-  )
   touch "$stamp"
 fi
 
@@ -81,6 +75,21 @@ make package/orbo/compile ORBO_ROOT="$root" V=s -j"$(nproc)"
 
 find bin/packages -name 'orbo-*.apk' -exec cp {} "$out/" \;
 ls "$out"/orbo-*.apk >/dev/null 2>&1 || { echo "no orbo-*.apk produced" >&2; exit 1; }
+
+# Every DEPENDS entry of the Makefile must be in the package metadata.
+apk_tool="$sdk/staging_dir/host/bin/apk"
+want=$(sed -n '/^define Package\/orbo$/,/^endef/p' "$root/package/orbo/Makefile" |
+  sed -n '/DEPENDS:=/,/[^\\]$/p' | tr -s ' \t\\' '\n' | sed -n 's/^.*+//p')
+[ -n "$want" ] || { echo "could not read DEPENDS from package/orbo/Makefile" >&2; exit 1; }
+for f in "$out"/orbo-*.apk; do
+  meta=$("$apk_tool" adbdump --allow-untrusted "$f")
+  printf '%s\n' "$meta" | sed -n '/^info:/,/^[a-z]/p'
+  for d in $want; do
+    printf '%s\n' "$meta" | grep -Eq "^ +- $d([<>=~].*)?\$" ||
+      { echo "$(basename "$f"): dependency $d missing from the package metadata" >&2; exit 1; }
+  done
+  echo "$(basename "$f"): all $(echo "$want" | wc -l | tr -d ' ') dependencies present"
+done
 
 if [ "$sign" = "--sign" ]; then
   [ -n "${APK_SIGNING_KEY:-}" ] || { echo "APK_SIGNING_KEY is not set" >&2; exit 1; }
