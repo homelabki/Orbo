@@ -27,6 +27,8 @@ const STATE_VERSION = 1;
 interface MockSession {
   id: string;
   username: string;
+  /** Idle timeout, seconds (absent in state saved before it existed). */
+  timeout?: number;
   /** ms */
   expiresAt: number;
 }
@@ -198,7 +200,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         expire();
         return err('session-expired', 'Session expired', { call: name, code: -32002 });
       }
-      s.expiresAt = t + SESSION_TIMEOUT * 1000;
+      s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
     }
     const r = fn(t);
     save();
@@ -268,17 +270,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     demo,
 
     session: {
-      login: (username, password) =>
+      login: (username, password, opts) =>
         call<Session>(
           'session.login',
           (t) => {
             if (username !== 'root' || !password || password === WRONG_PASSWORD)
               return err('permission-denied', 'Access denied', { call: 'session.login', code: -32002 });
-            state.session = { id: sessionId(), username, expiresAt: t + SESSION_TIMEOUT * 1000 };
+            const timeout = opts?.timeout ?? SESSION_TIMEOUT;
+            state.session = { id: sessionId(), username, timeout, expiresAt: t + timeout * 1000 };
             return ok({
               ubus_rpc_session: state.session.id,
-              timeout: SESSION_TIMEOUT,
-              expires: SESSION_TIMEOUT,
+              timeout,
+              expires: timeout,
               data: { username },
             });
           },

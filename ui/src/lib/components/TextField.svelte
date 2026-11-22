@@ -5,6 +5,7 @@
   Every field has a visible label; placeholders show an example, never the label.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { HTMLInputAttributes } from 'svelte/elements';
   import { t } from '$i18n';
   import type { IconName } from '$lib/icons';
@@ -19,6 +20,8 @@
     suffix?: string;
     mono?: boolean;
     strength?: 0 | 1 | 2 | 3 | 4;
+    /** A control at the end of the field, e.g. a show/hide password button. */
+    end?: Snippet;
     class?: string;
   }
 
@@ -31,6 +34,7 @@
     suffix,
     mono = false,
     strength,
+    end,
     id,
     type = 'text',
     class: cls,
@@ -66,6 +70,7 @@
       {...rest}
     />
     {#if suffix}<span class="suffix">{suffix}</span>{/if}
+    {@render end?.()}
   </div>
   {#if strength !== undefined}
     <div class="strength">
