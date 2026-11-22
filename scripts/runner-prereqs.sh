@@ -12,7 +12,7 @@ set -eu
 # command:package pairs
 sdk_tools="make:build-essential gcc:build-essential g++:build-essential gawk:gawk file:file
 perl:perl python3:python3 git:git rsync:rsync unzip:unzip zstd:zstd wget:wget curl:curl
-patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext"
+patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext openssl:openssl"
 # headers the SDK's prerequisite check compiles against
 sdk_headers="ncurses.h:libncurses-dev"
 qemu_tools="qemu-system-aarch64:qemu-system-arm e2fsck:e2fsprogs resize2fs:e2fsprogs

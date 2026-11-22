@@ -175,6 +175,24 @@ jobs:
       - if: steps.detect.outputs.ready == 'true'
         name: Package size budget
         run: scripts/check-size.sh apk "build/apk" "$PACKAGE_BUDGET_KB"
+      # Same scripts as release.yml, on a copy of the package and with a throwaway key, so the
+      # release path is exercised on every PR without the real secret.
+      - if: steps.detect.outputs.ready == 'true'
+        name: Release pipeline smoke test (throwaway key, sign, feed, notes)
+        env:
+          ORBO_KEY_PIN: ""
+        run: |
+          if git grep -lE -e '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' -- . ':!.github/workflows/ci.yml'; then
+            echo "::error::a private key is committed"; exit 1
+          fi
+          rm -rf build/release-smoke && mkdir -p build/release-smoke
+          cp build/apk/orbo*.apk build/release-smoke/
+          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
+          export APK_SIGNING_KEY
+          scripts/sign-apk.sh build/release-smoke
+          scripts/build-feed.sh build/release-smoke build/release-smoke/feed
+          scripts/check-feed.sh build/release-smoke/feed
+          scripts/release-notes.sh build/release-smoke build/release-smoke/feed | tee -a "$GITHUB_STEP_SUMMARY"
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'false'
         run: echo "::notice::Integration suite not implemented yet; skipping."
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
