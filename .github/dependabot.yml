@@ -10,6 +10,12 @@ updates:
     commit-message:
       prefix: "chore(ui)"
     labels: ["type:chore", "area:ui"]
+    ignore:
+      # svelte-check does not support TypeScript 7 yet; @types/node follows the Node LTS used in CI.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
