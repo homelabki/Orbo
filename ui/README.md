@@ -45,6 +45,7 @@ To add a screen, add one file; nothing else needs registering:
 
 Both are lazy-loaded (one chunk per screen) and receive `{ params: string[]; query: URLSearchParams }` (`PageProps` from `src/routes`). Other components in the folder are private to that screen.
 
+- **Setup wizard:** `#/setup` (`src/routes/setup/`). Step registry, step API, first-access redirect and "Re-run setup" (`rerunSetup()` from `src/routes/setup/status.ts`): `src/routes/setup/README.md`.
 - **Navigation:** the sidebar is `src/routes/nav.ts`, the six design-system groups in a fixed order (Overview, Clients, Network, Security, Insights, System; never a seventh). Every nav item already exists: its `id` is its route and its folder. Until `src/routes/<id>/Page.svelte` exists, it shows a "coming soon" placeholder with a link to LuCI. A route that is neither a page nor a nav item is a 404.
 - **Title:** nav items use their label as the top-bar and document title. A screen that is not in the nav (or wants a more specific title) sets `shell.title` from `$lib/shell/state.svelte`; it resets on every navigation.
 - **Shell slots:** `AppShell` (`src/lib/shell/`) takes a `banner` snippet (under the top bar: pending changes, lost connection) and a `status` snippet (top bar: apply status). The top-bar search field and the phone search button call `openSearch()`, which sets `search.open` for the search palette.
