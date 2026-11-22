@@ -116,6 +116,22 @@ jobs:
           path: ui/playwright-report
           retention-days: 3
 
+  router-unit:
+    name: Router plugin unit tests (host ucode)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .cache/ucode-host
+          key: ucode-host-${{ hashFiles('scripts/ucode-host.sh') }}
+      - name: Build host ucode (cached)
+        run: scripts/ucode-host.sh .cache/ucode-host
+      - name: Compile router scripts and run unit tests
+        run: router/tests/unit/run.sh .cache/ucode-host/bin/ucode
+
   # Package build and QEMU integration share one job so nothing depends on artifact storage
   # (the account's artifact quota is small while the repo is private).
   apk:

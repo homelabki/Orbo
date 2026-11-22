@@ -29,6 +29,45 @@ describe('Rpc', () => {
     if (!r.ok) expect(r.error).toMatchObject({ kind: 'permission-denied', call: 'uci.get', code: 6 });
   });
 
+  it('uses the structured error body of Orbo plugins', async () => {
+    const { f } = fakeFetch([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: [
+          2,
+          {
+            error: {
+              kind: 'invalid',
+              message: 'invalid change set',
+              fields: { 'ops.0.section': 'not-found' },
+            },
+          },
+        ],
+      },
+      { jsonrpc: '2.0', id: 2, result: [9, { error: { kind: 'conflict', message: 'busy' } }] },
+      { jsonrpc: '2.0', id: 3, result: [9, { error: { kind: 'session-expired', message: 'nope' } }] },
+    ]);
+    const rpc = new Rpc({ fetch: f });
+    const r1 = await rpc.call('orbo.apply', 'stage');
+    expect(!r1.ok && r1.error).toEqual({
+      kind: 'invalid',
+      message: 'invalid change set',
+      call: 'orbo.apply.stage',
+      code: 2,
+      fields: { 'ops.0.section': 'not-found' },
+    });
+    const r2 = await rpc.call('orbo.apply', 'apply');
+    expect(!r2.ok && r2.error).toEqual({
+      kind: 'conflict',
+      message: 'busy',
+      call: 'orbo.apply.apply',
+      code: 9,
+    });
+    const r3 = await rpc.call('orbo.apply', 'keep');
+    expect(!r3.ok && r3.error.kind).toBe('unknown');
+  });
+
   it('treats Access denied with a session as expiry and notifies once', async () => {
     const { f } = fakeFetch([{ jsonrpc: '2.0', id: 1, error: { code: -32002, message: 'Access denied' } }]);
     const rpc = new Rpc({ fetch: f });

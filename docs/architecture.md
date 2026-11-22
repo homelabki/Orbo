@@ -26,7 +26,7 @@ LuCI keeps its own uhttpd instance on 80/443, untouched.
 
 ## Key mechanisms
 
-- **Safe apply.** Changes are staged in UCI. Apply calls `uci apply` with rollback enabled (60 s). A ucode plugin runs health checks: WAN up, LAN reachable, UI reachable. The UI shows the countdown with "Keep changes" / "Revert now" and calls `uci confirm` only on Keep. Closing the tab or losing contact means the router rolls back by itself. The pending state is read back from the router after a reload.
+- **Safe apply.** Changes are staged in UCI. Apply calls `uci apply` with rollback enabled (60 s). The `orbo.apply` plugin evaluates health checks (WAN up, LAN up, UI served, DNS listening) on each status poll and rolls back early if one that passed before the change fails. The UI shows the countdown with "Keep changes" / "Revert now" and calls `uci confirm` only on Keep. Closing the tab or losing contact means the router rolls back by itself. The pending state is read back from the router after a reload.
 - **API.** Every call the UI makes is listed in [api.md](api.md).
 - **ucode plugins** (rpcd, no shell CGI): wizard orchestration, port-role to DSA/bridge-VLAN mapping, traffic counters sampled into `/tmp` with optional hourly persistence (`nlbwmon` used when installed, never required), speed test, health checks.
 - **One package, every feature.** `orbo` depends on mwan3, wpad-mesh-mbedtls, usteer, sqm-scripts and wireguard-tools, so dual WAN, mesh, SQM and WireGuard are always there. The UI still checks at runtime and shows an Install button if one of them was removed by hand; `nlbwmon` stays optional.
