@@ -2,6 +2,7 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 // Two targets:
@@ -12,7 +13,7 @@ export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
     base: demo ? '/demo/' : '/',
-    plugins: [tailwindcss(), svelte()],
+    plugins: [tailwindcss(), svelte(), ...(mode === 'test' ? [svelteTesting()] : [])],
     resolve: {
       alias: {
         $lib: fileURLToPath(new URL('./src/lib', import.meta.url)),

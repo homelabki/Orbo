@@ -1,0 +1,285 @@
+/* Orbo design tokens. GENERATED from tokens.json by scripts/gen-tokens.js: do not edit, run `npm run tokens`. */
+
+/* Light is the default; [data-theme] forces a theme, otherwise the OS preference applies. */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #F6F8FB;
+  --surface: #FFFFFF;
+  --surface-sunken: #EDF1F6;
+  --surface-raised: #FFFFFF;
+  --border: #DDE3EB;
+  --border-strong: #8994A4;
+  --ink: #1B2330;
+  --ink-muted: #5A6575;
+  --accent: #2B55E8;
+  --accent-hover: #2143C0;
+  --on-accent: #FFFFFF;
+  --accent-tint: #EEF3FF;
+  --accent-ink: #2143C0;
+  --focus-ring: #2B55E8;
+  --success: #16794A;
+  --success-tint: #E7F6EC;
+  --warning: #9A4A00;
+  --warning-tint: #FEF3E2;
+  --danger: #B42318;
+  --danger-tint: #FDE8E8;
+  --on-danger: #FFFFFF;
+  --role-wan: #2B55E8;
+  --role-wan2: #6D4AE0;
+  --role-lan: #16794A;
+  --role-guest: #B45309;
+  --role-iot: #0E7C70;
+  --role-off: #5A6575;
+  --on-role: #FFFFFF;
+  --chart-1: #2B55E8;
+  --chart-2: #0E9384;
+  --chart-3: #B45309;
+  --chart-grid: #EDF1F6;
+  --chassis: #1E2633;
+  --chassis-ink: #C5CEDA;
+  --socket: #0E131B;
+  --led-up: #22C55E;
+  --led-off: #3C4757;
+  --scrim: rgba(14, 19, 27, 0.45);
+  --shadow-1: 0 1px 2px rgba(20, 42, 115, 0.06);
+  --shadow-overlay: 0 16px 40px rgba(14, 19, 27, 0.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0E131B;
+    --surface: #161D28;
+    --surface-sunken: #111821;
+    --surface-raised: #1C2533;
+    --border: #273142;
+    --border-strong: #66748A;
+    --ink: #E7ECF3;
+    --ink-muted: #9AA5B4;
+    --accent: #6E92FF;
+    --accent-hover: #93AEFF;
+    --on-accent: #0E131B;
+    --accent-tint: #1B2A4A;
+    --accent-ink: #B9CBFF;
+    --focus-ring: #93AEFF;
+    --success: #5BD88A;
+    --success-tint: #12321F;
+    --warning: #F5B54A;
+    --warning-tint: #3A2A0E;
+    --danger: #FF8A80;
+    --danger-tint: #3B1616;
+    --on-danger: #0E131B;
+    --role-wan: #6E92FF;
+    --role-wan2: #A78BFA;
+    --role-lan: #4CC98A;
+    --role-guest: #F5B54A;
+    --role-iot: #2CC5B0;
+    --role-off: #8D9AAB;
+    --on-role: #0E131B;
+    --chart-1: #6E92FF;
+    --chart-2: #2CC5B0;
+    --chart-3: #F5B54A;
+    --chart-grid: #222B39;
+    --chassis: #0A0E13;
+    --chassis-ink: #C5CEDA;
+    --socket: #05080B;
+    --led-up: #22C55E;
+    --led-off: #3C4757;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0E131B;
+  --surface: #161D28;
+  --surface-sunken: #111821;
+  --surface-raised: #1C2533;
+  --border: #273142;
+  --border-strong: #66748A;
+  --ink: #E7ECF3;
+  --ink-muted: #9AA5B4;
+  --accent: #6E92FF;
+  --accent-hover: #93AEFF;
+  --on-accent: #0E131B;
+  --accent-tint: #1B2A4A;
+  --accent-ink: #B9CBFF;
+  --focus-ring: #93AEFF;
+  --success: #5BD88A;
+  --success-tint: #12321F;
+  --warning: #F5B54A;
+  --warning-tint: #3A2A0E;
+  --danger: #FF8A80;
+  --danger-tint: #3B1616;
+  --on-danger: #0E131B;
+  --role-wan: #6E92FF;
+  --role-wan2: #A78BFA;
+  --role-lan: #4CC98A;
+  --role-guest: #F5B54A;
+  --role-iot: #2CC5B0;
+  --role-off: #8D9AAB;
+  --on-role: #0E131B;
+  --chart-1: #6E92FF;
+  --chart-2: #2CC5B0;
+  --chart-3: #F5B54A;
+  --chart-grid: #222B39;
+  --chassis: #0A0E13;
+  --chassis-ink: #C5CEDA;
+  --socket: #05080B;
+  --led-up: #22C55E;
+  --led-off: #3C4757;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 48px;
+  --touch-target: 44px;
+  --sidebar-width: 232px;
+  --topbar-height: 56px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* Tailwind utilities: bg-surface, text-ink, border-border, rounded-md, shadow-1, font-mono, h-control-md...
+   Spacing keeps Tailwind's 4 px scale, which equals the space-N tokens (p-4 = space-4 = 16px). */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-raised: var(--surface-raised);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-tint: var(--accent-tint);
+  --color-accent-ink: var(--accent-ink);
+  --color-focus-ring: var(--focus-ring);
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-on-danger: var(--on-danger);
+  --color-role-wan: var(--role-wan);
+  --color-role-wan2: var(--role-wan2);
+  --color-role-lan: var(--role-lan);
+  --color-role-guest: var(--role-guest);
+  --color-role-iot: var(--role-iot);
+  --color-role-off: var(--role-off);
+  --color-on-role: var(--on-role);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-grid: var(--chart-grid);
+  --color-chassis: var(--chassis);
+  --color-chassis-ink: var(--chassis-ink);
+  --color-socket: var(--socket);
+  --color-led-up: var(--led-up);
+  --color-led-off: var(--led-off);
+  --color-scrim: var(--scrim);
+  --shadow-*: initial;
+  --shadow-1: var(--shadow-1);
+  --shadow-overlay: var(--shadow-overlay);
+  --radius-*: initial;
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-pill: var(--radius-pill);
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control-md: var(--control-md);
+  --spacing-control-lg: var(--control-lg);
+  --spacing-touch-target: var(--touch-target);
+  --spacing-sidebar-width: var(--sidebar-width);
+  --spacing-topbar-height: var(--topbar-height);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Type styles, named as in the design system. */
+@utility text-display {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility text-title {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+@utility text-heading {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+@utility text-body-lg {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+@utility text-body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+@utility text-label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+@utility text-caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+@utility text-overline {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+@utility text-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}
+@utility text-figure {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

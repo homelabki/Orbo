@@ -3,3 +3,5 @@ dist-demo
 playwright-report
 test-results
 package-lock.json
+src/lib/tokens/tokens.json
+src/lib/tokens/tokens.css
