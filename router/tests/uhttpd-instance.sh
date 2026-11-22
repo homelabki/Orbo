@@ -11,7 +11,7 @@ fail=0
 ok() { echo "ok - $*"; }
 no() { echo "not ok - $*"; fail=1; }
 check() { desc=$1; shift; if "$@"; then ok "$desc"; else no "$desc"; fi; }
-has() { echo " $1 " | grep -q " $2 "; }
+has() { echo " $1 " | grep -qF " $2 "; }
 
 src=${ORBO_SRC:-/tmp/orbo-src}
 
