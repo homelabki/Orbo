@@ -136,6 +136,7 @@ for p in mwan3 usteer sqm-scripts wireguard-tools; do
   installed "$p" && pass "$p installed" || fail "$p installed"
 done
 log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
+vm 'logread -e rpcd | tail -n 15' 2>&1 | sed 's/^/    /'
 
 # --- HTTP checks from the host -----------------------------------------------------
 
@@ -207,8 +208,8 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   else
     fail "router/tests/$name"
     sed 's/^/    /' "$tlog"
-    echo "    --- logread (last 25 lines)"
-    vm 'logread | tail -n 25' 2>&1 | sed 's/^/    /'
+    echo "    --- logread without dropbear (last 25 lines)"
+    vm "logread | grep -v dropbear | tail -n 25" 2>&1 | sed "s/^/    /"
   fi
 done
 
