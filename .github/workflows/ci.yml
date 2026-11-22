@@ -123,7 +123,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .cache/ucode-host
           key: ucode-host-${{ hashFiles('scripts/ucode-host.sh') }}
@@ -162,7 +162,7 @@ jobs:
         working-directory: ui
         run: npm ci && npm run build
       - if: steps.detect.outputs.ready == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
@@ -196,7 +196,7 @@ jobs:
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'false'
         run: echo "::notice::Integration suite not implemented yet; skipping."
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v2
