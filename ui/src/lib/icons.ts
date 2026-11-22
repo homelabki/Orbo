@@ -1,4 +1,4 @@
-// The Orbo stroke icon set: 40 icons on a 24 px grid, drawn with a 1.8 px round stroke in currentColor.
+// The Orbo stroke icon set: 40 icons on a 24 px grid (plus a few app-only ones at the end), drawn with a 1.8 px round stroke in currentColor.
 // Copied from the design system (components/bundle.js ICONS, assets/Icons/*.svg). Render with <Icon name="..." />.
 // The whole set is one small module (about 1 KB gzipped): names come from data (navigation, search), so a
 // per-icon split would not shrink real bundles.
@@ -45,6 +45,14 @@ export const ICONS = {
   'arrow-down': 'M12 5v14M6 13l6 6 6-6',
   'arrow-up': 'M12 19V5M6 11l6-6 6 6',
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z',
+  // Added for the app shell and login (#10, #11), drawn on the same grid and stroke.
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-1a7 7 0 0 1 14 0v1',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  'eye-off':
+    'M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2',
 } as const;
 
 export type IconName = keyof typeof ICONS;

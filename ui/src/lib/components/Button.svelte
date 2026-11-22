@@ -17,6 +17,9 @@
     iconEnd?: IconName;
     iconOnly?: boolean;
     href?: string;
+    /** With `href`: open in a new tab (`_blank`, with `rel="noopener noreferrer"`). */
+    target?: HTMLAnchorAttributes['target'];
+    rel?: string;
     class?: string;
     children?: Snippet;
   }
