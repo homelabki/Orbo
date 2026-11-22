@@ -9,10 +9,11 @@
         "network.interface": ["dump"],
         "network.device": ["status"],
         "network.wireless": ["status"],
-        "iwinfo": ["assoclist", "info", "scan"],
+        "iwinfo": ["assoclist", "info"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
-        "orbo.packages": ["features", "job"]
+        "orbo.packages": ["features", "job"],
+        "orbo.wifi": ["advise", "scan"]
       },
       "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
     },

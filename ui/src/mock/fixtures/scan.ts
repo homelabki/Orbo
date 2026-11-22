@@ -44,7 +44,8 @@ export function scanFixture(band: '2g' | '5g' | '6g'): ScanResult[] {
   for (const [channel, count] of CHANNELS[band]) {
     for (let i = 0; i < count; i++, n++) {
       const h = hash(`${band}:${channel}:${i}`);
-      const signal = -48 - (h % 42);
+      // 5 GHz neighbours are heard weaker (walls), the one on channel 44 weakest (far away).
+      const signal = band === '5g' ? (channel === 44 ? -86 : -64 - (h % 20)) : -48 - (h % 42);
       const open = h % 17 === 0;
       const wpa3 = band === '6g' || h % 3 === 0;
       out.push({

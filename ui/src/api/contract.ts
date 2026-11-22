@@ -19,12 +19,14 @@ import type {
   NetworkInterface,
   PackageJob,
   PendingChange,
-  ScanResult,
   Session,
   SystemInfo,
   UciConfig,
   UciSection,
   WirelessStatus,
+  // wifi scan (#45)
+  WifiAdvice,
+  WifiRadioScan,
 } from './types';
 
 export type R<T> = Promise<Result<T>>;
@@ -91,8 +93,18 @@ export interface Backend {
     info(device: string): R<IwinfoInfo>;
     /** `iwinfo assoclist`. */
     stations(device: string): R<AssocStation[]>;
-    /** `iwinfo scan` (takes a few seconds). */
-    scan(device: string): R<ScanResult[]>;
+  };
+
+  /**
+   * wifi scan (#45): neighbouring networks and the channel advisor (`orbo.wifi`). Replaces the raw
+   * `iwinfo scan`, which could drop clients on a DFS channel; results are cached 5 minutes per radio.
+   * `radio` limits the call to one radio (UCI section name); `force` rescans once the cache is 30 s old.
+   */
+  wifi: {
+    /** Scans every radio (or `radio`) that can be scanned safely. Takes a few seconds per radio. */
+    scan(radio?: string, opts?: { force?: boolean }): R<WifiRadioScan[]>;
+    /** Scores each allowed channel and recommends one per radio (scans first when the cache is old). */
+    advise(radio?: string, opts?: { force?: boolean }): R<WifiAdvice[]>;
   };
 
   hosts: {

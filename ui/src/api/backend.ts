@@ -8,15 +8,19 @@ import type {
   Feature,
   NetworkInterface,
   PendingChange,
-  ScanResult,
   Session,
   UciConfig,
   UciSection,
+  // wifi scan (#45)
+  WifiAdvice,
+  WifiRadioScan,
 } from './types';
 
 const STORE_KEY = 'orbo.session';
 /** Idle timeout requested at login (seconds). Any call refreshes it. */
 const SESSION_TIMEOUT = 1800;
+/** wifi scan (#45): a scan takes a few seconds per radio, run one after the other. */
+const WIFI_SCAN_TIMEOUT_MS = 45_000;
 
 function stored(): string | null {
   try {
@@ -32,6 +36,11 @@ function store(sid: string | null) {
   } catch {
     /* private mode: the session lives in memory only */
   }
+}
+
+/** wifi scan (#45): only the arguments that are set. */
+function wifiArgs(radio?: string, opts?: { force?: boolean }): Record<string, unknown> {
+  return { ...(radio ? { radio } : {}), ...(opts?.force ? { force: true } : {}) };
 }
 
 export function createRouterBackend(rpc = new Rpc()): Backend {
@@ -114,10 +123,23 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       info: (device) => call('iwinfo', 'info', { device }),
       stations: async (device) =>
         map(await call<{ results: AssocStation[] }>('iwinfo', 'assoclist', { device }), (d) => d.results),
-      scan: async (device) =>
+    },
+
+    // wifi scan (#45)
+    wifi: {
+      scan: async (radio, opts) =>
         map(
-          await call<{ results: ScanResult[] }>('iwinfo', 'scan', { device }, { timeoutMs: 30_000 }),
-          (d) => d.results,
+          await call<{ radios: WifiRadioScan[] }>('orbo.wifi', 'scan', wifiArgs(radio, opts), {
+            timeoutMs: WIFI_SCAN_TIMEOUT_MS,
+          }),
+          (d) => d.radios,
+        ),
+      advise: async (radio, opts) =>
+        map(
+          await call<{ radios: WifiAdvice[] }>('orbo.wifi', 'advise', wifiArgs(radio, opts), {
+            timeoutMs: WIFI_SCAN_TIMEOUT_MS,
+          }),
+          (d) => d.radios,
         ),
     },
 

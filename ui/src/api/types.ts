@@ -216,6 +216,10 @@ export interface AssocStation {
   tx: { rate: number; packets: number; bytes?: number };
 }
 
+/**
+ * One neighbouring network. The shape of rpcd's `iwinfo scan` results, also used (normalized) by
+ * `orbo.wifi scan`: the plugin adds `mhz`, `width` and `sec` and drops the raw ht/vht operation blocks.
+ */
 export interface ScanResult {
   ssid?: string;
   bssid: string;
@@ -226,6 +230,76 @@ export interface ScanResult {
   quality_max?: number;
   band?: number;
   encryption?: { enabled: boolean; wpa?: number[]; authentication?: string[]; ciphers?: string[] };
+  /** wifi scan (#45): frequency of the primary channel, MHz. */
+  mhz?: number;
+  /** wifi scan (#45): channel width the network announces, MHz (20, 40, 80, 160). */
+  width?: number;
+  /** wifi scan (#45): 40 MHz secondary channel above (1) or below (-1) the primary. */
+  sec?: 1 | -1;
+}
+
+/* ── wifi scan (#45): scan and channel advisor (orbo.wifi) ───────────── */
+
+/**
+ * Why a radio was not scanned: `dfs` (a 5 GHz radio on a radar channel: scanning could drop every
+ * client), `down` (radio off or not up), `no-interface` (no Wi-Fi network on it), `no-info`
+ * (iwinfo could not tell its channel), `scan-failed` (the driver refused or timed out).
+ */
+export type WifiScanSkip = 'dfs' | 'down' | 'no-interface' | 'no-info' | 'scan-failed';
+
+/** One radio in `orbo.wifi scan`. `results` come from the cache when `cached` is true. */
+export interface WifiRadioScan {
+  /** UCI section of the radio, e.g. "radio1". */
+  radio: string;
+  band?: '2g' | '5g' | '6g' | '60g';
+  /** Operating channel and width (MHz) right now. Absent when the radio is down. */
+  channel?: number;
+  width?: number;
+  country?: string;
+  cached: boolean;
+  skipped?: WifiScanSkip;
+  /** Unix time of the scan the results come from. Absent when there has never been one. */
+  scanned_at?: number;
+  /** Seconds since that scan. */
+  age?: number;
+  /** Older than the 5-minute cache (only possible with `skipped`). */
+  stale?: boolean;
+  results: ScanResult[];
+}
+
+/** One channel in the advisor. Lower `load` is better; `score` is 100 for an empty channel. */
+export interface WifiChannelScore {
+  channel: number;
+  /** Networks whose primary channel is this one (the bar chart). */
+  networks: number;
+  /** Networks overlapping this channel at the radio's width. */
+  overlapping: number;
+  load: number;
+  score: number;
+  dfs: boolean;
+  /** May be recommended (2.4 GHz: 1, 6, 11; 6 GHz: preferred scanning channels; block allowed at this width). */
+  candidate: boolean;
+  current?: true;
+  recommended?: true;
+}
+
+export type WifiAdviceReason =
+  | 'least-crowded' // keep: the current channel is the best
+  | 'within-margin' // keep: another is slightly better, not worth a reconnect
+  | 'less-crowded' // switch: `recommended` is clearly better
+  | 'not-recommended' // switch: the current channel overlaps others (e.g. 2.4 GHz channel 3)
+  | 'no-candidate'; // keep: nothing allowed at this width
+
+/** One radio in `orbo.wifi advise`: the scan view without `results`, plus the scores. */
+export interface WifiAdvice extends Omit<WifiRadioScan, 'results'> {
+  /** Neighbours the advice is based on. */
+  networks: number;
+  /** Absent when there are no results to score (skipped and never scanned). */
+  action?: 'keep' | 'switch';
+  reason?: WifiAdviceReason;
+  recommended?: number;
+  /** Every allowed channel of the band, in order. Empty without results. */
+  channels: WifiChannelScore[];
 }
 
 /* ── hosts (luci-rpc) ────────────────────────────────────────────────── */

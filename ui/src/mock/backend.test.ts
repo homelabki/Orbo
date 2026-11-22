@@ -219,8 +219,8 @@ describe('fixtures', () => {
       channel: 44,
       frequency: 5220,
     });
-    const scan = unwrap(await b.wireless.scan('radio1'));
-    expect(scan.filter((s) => s.channel === 44)).toHaveLength(1);
+    const [scan] = unwrap(await b.wifi.scan('radio1'));
+    expect(scan!.results.filter((s) => s.channel === 44)).toHaveLength(1);
     expect((await b.wireless.info('phy9-ap0')).ok).toBe(false);
   });
 
