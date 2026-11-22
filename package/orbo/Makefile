@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=orbo
 # x-release-please-start-version
-PKG_VERSION:=0.0.0
+PKG_VERSION:=1.0.0
 # x-release-please-end
 PKG_RELEASE:=1
 
