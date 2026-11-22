@@ -12,6 +12,7 @@
   import AppShell from '$lib/shell/AppShell.svelte';
   import DemoBanner from '$lib/shell/DemoBanner.svelte';
   import Placeholder from '$lib/shell/Placeholder.svelte';
+  import LostConnection from '$lib/states/LostConnection.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Logo from '$lib/components/Logo.svelte';
@@ -94,6 +95,9 @@
     onLogout={() => void logout()}
     bind:heading
   >
+    {#snippet banner()}
+      <LostConnection applyNote />
+    {/snippet}
     {#if resolved.kind === 'page'}
       {#key resolved.load}
         {#await load(resolved.load)}
