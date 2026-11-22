@@ -19,13 +19,22 @@
 
 ## Install (once v1.0 ships)
 
+Connect over Ethernet first: Orbo needs `wpad-mesh-mbedtls` (mesh Wi-Fi), which replaces the `wpad-basic-mbedtls` that stock images ship, so Wi-Fi restarts during the install. The two conflict, so a plain `apk add orbo` refuses; this swaps them in the same transaction:
+
 ```sh
-apk add orbo
+apk update
+apk add orbo '!wpad-basic-mbedtls'
 # open http://<router-ip>:8888 (or https://<router-ip>:8889)
 # follow the setup wizard
 ```
 
-Install over Ethernet: Orbo needs `wpad-mesh-mbedtls`, which replaces the default `wpad-basic-mbedtls`, so Wi-Fi restarts during the install. The exact one-line command is verified in [#16](https://github.com/homelabki/Orbo/issues/16).
+`'!wpad-basic-mbedtls'` (keep the quotes) tells apk the basic variant must not be installed, so it is removed while `wpad-mesh-mbedtls` comes in. On an image without `wpad-basic-mbedtls` it does nothing. To uninstall and get the stock Wi-Fi daemon back, again in one transaction:
+
+```sh
+apk add wpad-basic-mbedtls '!orbo'
+```
+
+Both commands are checked on every change by the QEMU suite ([docs/testing.md](docs/testing.md)). Ports 8888/8889 answer on LAN only: no firewall rule is added, and the default WAN zone rejects them.
 
 ## Features
 

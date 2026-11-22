@@ -30,6 +30,13 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 
 QEMU arm64 runs without KVM on the x86_64 runners, so the integration suite stays short (boot, install, a handful of flows). For fast local work, maintainers on Apple Silicon run the same image under QEMU with HVF (see `docs/testing.md`).
 
+Host packages (Debian/Ubuntu names) are listed in `scripts/runner-prereqs.sh`. The `apk` job runs `scripts/runner-prereqs.sh install sdk` (and `qemu` for the integration suite), which installs whatever is missing when the runner user is root or has passwordless sudo, and otherwise fails with the `apt-get install` line to run once by hand:
+
+- SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils`
+- QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
+
+The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`. Building `orbo` takes about 20 s once the SDK is cached.
+
 ## Artifacts
 
 The account's Actions artifact storage is small while the repo is private, so no job depends on another job's artifact: the `apk` job builds the UI itself and runs the QEMU suite in the same job. Uploads (Playwright report on failure, built `.apk` and integration logs) are best-effort (`continue-on-error`) with 3-day retention.
