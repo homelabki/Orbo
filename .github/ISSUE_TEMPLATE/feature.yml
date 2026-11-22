@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an improvement or a new feature
+title: "feat: "
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How should Orbo solve it? Screens, settings or behaviour you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds or other approaches you considered (for example, doing it in LuCI).
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Checks
+      options:
+        - label: This works without adding a long-running daemon or a runtime network call.
+        - label: I searched existing issues.

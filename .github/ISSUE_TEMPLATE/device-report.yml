@@ -1,0 +1,59 @@
+name: Device report
+description: Tell us how Orbo runs on your router (works, partly works, or fails)
+title: "device: <vendor> <model>"
+labels: ["device-report"]
+body:
+  - type: markdown
+    attributes:
+      value: Device reports help us support more boards. Please remove serial numbers, MAC addresses and public IPs.
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      placeholder: "Netgear RBS350"
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: OpenWrt version, target and architecture
+      placeholder: "25.12.0 · qualcommax/ipq60xx · aarch64_cortex-a53"
+    validations:
+      required: true
+  - type: input
+    id: orbo
+    attributes:
+      label: Orbo version and package
+      placeholder: "1.0.0, orbo-full"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall result
+      options: [Everything works, Works with issues, Does not work]
+    validations:
+      required: true
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: What did you test?
+      options:
+        - label: Install with apk and open port 8888 / 8889
+        - label: Setup wizard to the end, including apply and keep
+        - label: Port roles match the physical ports
+        - label: Rollback after 60 s without confirming
+        - label: Dual WAN
+        - label: Mesh Wi-Fi with a second node
+        - label: Wi-Fi, firewall, VPN, DNS filtering screens
+  - type: textarea
+    id: ports
+    attributes:
+      label: Ports
+      description: Output of `ls /sys/class/net` and `cat /etc/board.json | jsonfilter -e '@.network'`.
+      render: shell
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything odd, slow or confusing.

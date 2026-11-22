@@ -1,0 +1,42 @@
+name: Demo site
+
+# Builds the landing page and the real UI on the mock backend, and publishes them to the
+# gh-pages branch: / (landing), /demo/ (UI), /feed/ is left to the release workflow.
+# GitHub Pages needs a public repository on the free plan, so this is skipped while private.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    runs-on: [self-hosted, Linux, X64]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: echo "ui=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ui == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: steps.detect.outputs.ui == 'true'
+        name: Build demo and landing page
+        run: |
+          (cd ui && npm ci && npm run build:demo -- --base=/Orbo/demo/)
+          scripts/build-site.sh ui/dist-demo demo build/site
+      - if: steps.detect.outputs.ui == 'true'
+        name: Publish to gh-pages (keeps /feed)
+        run: scripts/publish-pages.sh build/site

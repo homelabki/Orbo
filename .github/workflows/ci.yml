@@ -1,0 +1,176 @@
+name: CI
+
+# Security model (see docs/ci.md):
+# - Only `pull_request` and `push` triggers. Never `pull_request_target`.
+# - PRs from forks run ONLY the `fork-checks` job, on GitHub-hosted runners, after a maintainer approves the run.
+# - Every other job runs on our self-hosted x86_64 runners and is skipped for forks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENWRT_VERSION: "25.12.0"
+  UI_BUDGET_GZIP_KB: "300"
+  PACKAGE_BUDGET_KB: "1024"
+
+jobs:
+  pr-title:
+    name: Conventional PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-24.04' }}
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          scopes: |
+            ui
+            router
+            packaging
+            ci
+            demo
+            docs
+            design
+          requireScope: false
+
+  fork-checks:
+    name: Lint and unit tests (fork, GitHub-hosted)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: detect
+        run: echo "ui=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ui == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: steps.detect.outputs.ui == 'true'
+        working-directory: ui
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm run test -- --run
+
+  ui:
+    name: UI lint, types, tests, budget
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: echo "ui=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ui == 'false'
+        run: echo "::notice::ui/ has no package.json yet; skipping UI checks."
+      - if: steps.detect.outputs.ui == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: steps.detect.outputs.ui == 'true'
+        name: Install, lint, typecheck, unit and component tests
+        working-directory: ui
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm run test -- --run
+      - if: steps.detect.outputs.ui == 'true'
+        name: Build (router and demo targets)
+        working-directory: ui
+        run: |
+          npm run build
+          npm run build:demo
+      - if: steps.detect.outputs.ui == 'true'
+        name: UI size budget
+        run: scripts/check-size.sh ui "ui/dist" "$UI_BUDGET_GZIP_KB"
+      - if: steps.detect.outputs.ui == 'true'
+        name: Playwright against the mock backend
+        working-directory: ui
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - if: steps.detect.outputs.ui == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+          retention-days: 7
+
+  apk:
+    name: Build .apk (OpenWrt 25.12 SDK, aarch64)
+    needs: ui
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: echo "ready=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Package must be architecture-independent
+        run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
+      - if: steps.detect.outputs.ready == 'true'
+        name: Build orbo and orbo-full
+        run: scripts/build-apk.sh "$OPENWRT_VERSION"
+      - if: steps.detect.outputs.ready == 'true'
+        name: Package size budget
+        run: scripts/check-size.sh apk "build/apk" "$PACKAGE_BUDGET_KB"
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: build/apk/*.apk
+          retention-days: 14
+
+  integration:
+    name: QEMU OpenWrt 25.12 arm64 integration
+    needs: apk
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: echo "ready=$([ -x tests/integration/run.sh ] && [ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ready == 'false'
+        run: echo "::notice::Integration suite not implemented yet; skipping."
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: build/apk
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .cache/images
+          key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
+      - if: steps.detect.outputs.ready == 'true'
+        name: Boot image, apk add, ports 8888/8889, login, wizard, apply and rollback
+        run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk

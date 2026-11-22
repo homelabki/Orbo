@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/homelabki/Orbo/security/advisories/new
+    about: Report security issues privately, never in a public issue.
+  - name: OpenWrt itself
+    url: https://forum.openwrt.org/
+    about: Problems with OpenWrt, LuCI or a package that is not Orbo.

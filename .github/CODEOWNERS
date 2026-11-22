@@ -1,0 +1,8 @@
+# Default owners for everything in the repository.
+*                       @ikkinico
+
+# Areas (add maintainers per area as the team grows).
+/ui/                    @ikkinico
+/router/                @ikkinico
+/package/               @ikkinico
+/.github/               @ikkinico

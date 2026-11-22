@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+.vite/
+*.log
+.DS_Store
+.env
+.env.*
+# OpenWrt SDK and images are downloaded by CI and scripts, never committed
+.cache/
+sdk/
+*.apk
+*.img
+*.qcow2
+# signing keys must never be committed
+*.rsa
+*.pem
+private-key*

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in Orbo does not work as expected
+title: "fix: "
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please do not paste passwords, keys or public IP addresses.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Network › Wi-Fi
+        2. Change the channel to 44
+        3. Press Apply
+    validations:
+      required: true
+  - type: input
+    id: orbo
+    attributes:
+      label: Orbo version
+      placeholder: "1.0.0 (Settings › About)"
+    validations:
+      required: true
+  - type: input
+    id: openwrt
+    attributes:
+      label: OpenWrt version and target
+      placeholder: "25.12.0, qualcommax/ipq60xx"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      placeholder: "Netgear RBS350"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [UI, Setup wizard, Safe apply / rollback, Packaging / install, Router plugins, Demo site, Other]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `logread | grep -E "orbo|rpcd|uhttpd"` and the browser console, if relevant.
+      render: shell
