@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OPENWRT_VERSION: "25.12.0"
+  OPENWRT_VERSION: "25.12.6"
   UI_BUDGET_GZIP_KB: "300"
   PACKAGE_BUDGET_KB: "1024"
 
@@ -145,7 +145,7 @@ jobs:
       - name: Package must be architecture-independent
         run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
       - id: detect
-        # The package needs the UI and the router files the Makefile installs (#14, #15).
+        # The package needs the UI and the router files the Makefile installs (#12, #14, #15).
         run: |
           echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "integration=$([ -x tests/integration/run.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -165,7 +165,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/sdk
-          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
+      - if: steps.detect.outputs.ready == 'true'
+        name: Runner prerequisites (SDK)
+        run: scripts/runner-prereqs.sh install sdk
       - if: steps.detect.outputs.ready == 'true'
         name: Build orbo
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
@@ -178,7 +181,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/images
-          key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
+          key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v2
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
         name: QEMU — boot image, apk add, ports 8888/8889, login, wizard, apply and rollback
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk

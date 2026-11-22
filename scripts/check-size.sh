@@ -13,12 +13,20 @@ gzip_total_kb() {
     awk '{s+=$1} END {printf "%d", (s+1023)/1024}'
 }
 
+# apk host tool: on PATH, or the one the SDK builds (scripts/build-apk.sh).
+apk_tool() {
+  sdk_apk="$(cd "$(dirname "$0")/.." && pwd)/.cache/sdk/sdk/staging_dir/host/bin/apk"
+  if [ -x "$sdk_apk" ]; then echo "$sdk_apk"; elif command -v apk >/dev/null 2>&1; then command -v apk; fi
+}
+
 apk_installed_kb() {
   # .apk v3 packages carry the installed size in their metadata; fall back to file size.
-  if command -v apk >/dev/null 2>&1; then
-    size=$(apk adbdump "$1" 2>/dev/null | awk '/installed-size:/ {print $2; exit}')
+  tool=$(apk_tool)
+  if [ -n "$tool" ]; then
+    size=$("$tool" adbdump --allow-untrusted "$1" 2>/dev/null | awk '/installed-size:/ {print $2; exit}')
     [ -n "${size:-}" ] && { echo $(( (size + 1023) / 1024 )); return; }
   fi
+  echo "::warning::installed size unknown for $(basename "$1"), using the file size" >&2
   echo $(( ($(wc -c < "$1") + 1023) / 1024 ))
 }
 
@@ -29,6 +37,7 @@ case "$mode" in
     [ "$kb" -le "$limit" ] || { echo "::error::UI bundle is ${kb} KB gzipped, over the ${limit} KB budget"; exit 1; }
     ;;
   apk)
+    ls "$dir"/orbo*.apk >/dev/null 2>&1 || { echo "::error::no orbo*.apk in $dir"; exit 1; }
     for f in "$dir"/orbo*.apk; do
       kb=$(apk_installed_kb "$f")
       echo "$(basename "$f"): ${kb} KB installed (budget ${limit} KB)"
