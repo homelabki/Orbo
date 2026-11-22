@@ -4,7 +4,7 @@
 
 | File | Purpose |
 | --- | --- |
-| `run.sh` | CI suite: boot, `apk add`, ports 8888/8889, LuCI on 80, `session.login`, `router/tests/*.sh` in the VM, remove and reinstall |
+| `run.sh` | CI suite: boot, `apk add`, ports 8888/8889, LuCI on 80, `session.login`, `router/tests/*.sh` and `*.uc` in the VM, remove and reinstall |
 | `vm.sh` | Interactive VM for local work (serial console on the terminal) |
 | `lib.sh` | Shared: image download and sha256 check, root filesystem preparation, QEMU command line |
 
