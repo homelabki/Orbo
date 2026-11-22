@@ -70,6 +70,9 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo $(1)/etc/config/orbo
+	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
 endef
 
 # apk runs these through its own hooks (include/package-pack.mk):
@@ -105,6 +108,15 @@ define Package/orbo/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/rpcd reload
+# traffic (#41): the sampler's cron line, its nftables table and its RAM data go.
+# /etc/orbo/traffic.json (only there if persistence was turned on) stays, like the certificate.
+if grep -qs '/usr/libexec/orbo-traffic' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-traffic/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+nft delete table inet orbo 2>/dev/null
+rm -f /tmp/orbo/traffic/*
+rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
 exit 0
 endef
 

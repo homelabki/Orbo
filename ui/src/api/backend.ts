@@ -132,6 +132,15 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       install: (id) => call('orbo.packages', 'install', { feature: id }),
       job: (id) => call('orbo.packages', 'job', { id }),
     },
+
+    /* traffic (#41) */
+    traffic: {
+      summary: (opts) =>
+        call('orbo.traffic', 'summary', opts?.limit === undefined ? {} : { limit: opts.limit }),
+      series: (q = {}) => call('orbo.traffic', 'series', { ...q }),
+      settings: () => call('orbo.traffic', 'settings'),
+      configure: (s) => call('orbo.traffic', 'configure', { persist: s.persist }),
+    },
   };
 }
 

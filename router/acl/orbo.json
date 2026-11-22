@@ -12,7 +12,8 @@
         "iwinfo": ["assoclist", "info", "scan"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
-        "orbo.packages": ["features", "job"]
+        "orbo.packages": ["features", "job"],
+        "orbo.traffic": ["series", "settings", "summary"]
       },
       "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
     },
@@ -20,7 +21,8 @@
       "ubus": {
         "system": ["reboot"],
         "orbo.apply": ["apply", "discard", "keep", "revert", "stage"],
-        "orbo.packages": ["install"]
+        "orbo.packages": ["install"],
+        "orbo.traffic": ["configure"]
       },
       "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
     }

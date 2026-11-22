@@ -11,10 +11,12 @@
 import type { Backend, R } from '../api/contract';
 import { err, ok, type ApiError, type Result } from '../api/errors';
 import type { ApplyStatus, FeatureId, HealthCheckId, PackageJob, Session } from '../api/types';
+import type { TrafficSettings } from '../api/types'; // traffic (#41)
 import * as machine from './apply';
 import { hash, systemClock, type Clock } from './clock';
 import { BOOT_UPTIME, FEATURES, REBOOT_SECONDS, initialConfigs, scanFixture } from './fixtures';
 import * as rt from './runtime';
+import * as traffic from './traffic-history';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -60,6 +62,8 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
+  trafficPersist?: boolean;
 }
 
 export interface MockOptions {
@@ -251,6 +255,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     };
   }
 
+  /* traffic (#41) */
+  const trafficSource = () => (state.installed.nlbwmon ? 'nlbwmon' : 'nft');
+  function trafficSettings(t: number): TrafficSettings {
+    const now = Math.floor(t / 1000);
+    const persist = state.trafficPersist ?? true;
+    return {
+      persist,
+      save_interval: 3600,
+      db: '/etc/orbo/traffic.json',
+      // Saved at the top of every hour while on.
+      ...(persist ? { saved_at: now - (now % 3600) } : {}),
+      source: trafficSource(),
+      nlbwmon: !!state.installed.nlbwmon,
+      cron: true,
+      last_sample: now - (now % 60),
+    };
+  }
+
   const demo: DemoControls = {
     reset() {
       state = freshState(clock.now(), seed);
@@ -439,6 +461,38 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         }),
       job: (id) =>
         call('orbo.packages.job', (t) => found('orbo.packages.job', jobView(id, t), `Job "${id}"`)),
+    },
+
+    /* traffic (#41) */
+    traffic: {
+      summary: (o) =>
+        call('orbo.traffic.summary', (t) => {
+          const limit = o?.limit ?? 10;
+          if (!Number.isInteger(limit) || limit < 0 || limit > 256)
+            return err('invalid', 'limit must be 0..256', {
+              call: 'orbo.traffic.summary',
+              fields: { limit: 'out-of-range' },
+            });
+          return ok(traffic.summary(ctx(), Math.floor(t / 1000), limit, trafficSource()));
+        }),
+      series: (q) =>
+        call('orbo.traffic.series', (t) => {
+          const c = traffic.checkQuery(q);
+          if (!c.ok)
+            return err('invalid', 'invalid series query', { call: 'orbo.traffic.series', fields: c.fields });
+          return ok(traffic.series(ctx(), c.q, Math.floor(t / 1000)));
+        }),
+      settings: () => call('orbo.traffic.settings', (t) => ok(trafficSettings(t))),
+      configure: (s) =>
+        call('orbo.traffic.configure', (t) => {
+          if (typeof s?.persist !== 'boolean')
+            return err('invalid', 'persist must be true or false', {
+              call: 'orbo.traffic.configure',
+              fields: { persist: 'required' },
+            });
+          state.trafficPersist = s.persist;
+          return ok(trafficSettings(t));
+        }),
     },
   };
 }

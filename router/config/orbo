@@ -3,3 +3,12 @@ config orbo 'main'
 	# 1: Orbo's HTTP port (8888) redirects to HTTPS (8889).
 	# Mirrored into uhttpd.orbo.redirect_https by /etc/uci-defaults/90-orbo.
 	option force_https '0'
+
+# traffic (#41): counters are sampled into RAM (/tmp/orbo/traffic) once a minute.
+config traffic 'traffic'
+	# 1: also save the hourly history (30 days) to flash so it survives a reboot.
+	# Written at most once per save_interval seconds (3600 or more). Off by default.
+	option persist '0'
+	option save_interval '3600'
+	# A file name under /etc/orbo/ (kept across sysupgrade); other paths are ignored.
+	option db '/etc/orbo/traffic.json'
