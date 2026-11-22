@@ -92,6 +92,72 @@ File `router/ucode/orbo-packages.uc`.
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
+<!-- clients (#40) -->
+## `orbo.clients` (client inventory, #40)
+
+File `router/ucode/orbo-clients.uc`, pure logic in `router/lib/orbo/clients.uc`, vendor table `router/lib/orbo/oui.uc` (generated, see below). Backend namespace `clients`. The older `hosts` namespace stays as the raw `luci-rpc` passthrough; screens that show devices use `clients`, which merges it with everything else.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | | `{ clients: Client[] }`, online first, then by name. |
+| `get` | `mac` | `Client` plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
+| `rename` | `mac`, `name` (at most 64 characters, no control characters; empty clears it) | `Client`. Stored in `/etc/orbo/clients.json` and effective at once: a name changes nothing on the network, so it does not go through safe apply. A named device stays in the list while offline. |
+| `setFixedIp` | `mac`, `ip` (empty removes it), `label?` | `ApplyStatus`. Stages a dhcp `host` (named `orbo_<mac>`, with `mac`, `ip` and a DNS-safe `name`) or sets `ip` on the host section that already has this MAC; removal deletes Orbo's own section and only the `ip` option of anyone else's. Fields: `ip` = `bad-value`, `out-of-range` (not in a LAN-side subnet, or not the device's current one), `not-allowed` (network, broadcast or router address), `exists` (another host has it), `in-use` (another device holds a lease on it), `none` (nothing to remove). |
+| `block` | `mac`, `label?` | `ApplyStatus`. Stages firewall rule `orbo_block_<mac>`: `src '*'`, `dest` the zone holding `wan` (or `*`), `src_mac`, `proto all`, `target REJECT`. New connections to the internet are refused; flows already open end when they close (fw4 accepts established flows first). `mac: exists` when already blocked. |
+| `unblock` | `mac`, `label?` | `ApplyStatus`. Removes every unconditional block of this MAC: rules that only name this device are deleted, shared rules lose this MAC from `src_mac`. Scheduled rules (parental controls) are left alone. `mac: none` when nothing blocks it. |
+| `setLimits` | `mac`, `down`, `up` (kbit/s, integers, 0 = no limit, at most 10,000,000), `label?` | `ApplyStatus`. Writes `/etc/orbo/limits/<mac>-<ip hex>-<down>-<up>.nft` and stages fw4 include `orbo_limit_<mac>` (`type nftables`, `position chain-prepend`, `chain forward`, `path`). The download limit matches the device's IPv4 address (its fixed IP, else its current one: `mac: no-address` without one), the upload limit its MAC; both are nftables policers (`limit rate over … drop`) ahead of the established-flows rule, so they apply at once. Each file is named after its values, so a rollback to the previous `path` always finds its file. Both 0 removes the include (`mac: none` if there is none). IPv4 only; flows that hardware or software flow offloading takes over are not limited. |
+| `wake` | `mac` | `{ sent: true, mac, network, address, port: 9 }`. Sends a Wake-on-LAN magic packet (UDP, `SO_BROADCAST`) to the broadcast address of the device's network (the LAN for an unknown device). Needs `ucode-mod-socket` (a package dependency). Mostly useful for wired devices. |
+
+Every argument is strictly typed (rpcd checks the blobmsg type): `mac`, `ip`, `name`, `label` are strings, `down` and `up` integers. `mac` accepts any common spelling (`aa-bb-…`, `aabb.ccdd.eeff`, lower case) and is returned as `AA:BB:CC:DD:EE:FF`. Mutating methods need the caller's `ubus_rpc_session`; `setFixedIp`, `block`, `unblock` and `setLimits` stage through `orbo.apply stage` with that session, so the change shows in the pending banner with its label (the router writes an English label unless the call passes `label`) and goes live only after `apply` and `keep`. Until then `list` shows the committed state. Errors from `orbo.apply` (for example `conflict` while a change set is waiting for confirmation) come back unchanged.
+
+Sources, all read on each call (no daemon, no cache besides the decoded vendor table):
+
+| What | From |
+| --- | --- |
+| DHCPv4/v6 leases, host hints (names, IPv6 addresses) | `luci-rpc getDHCPLeases`, `getHostHints` (falls back to `/tmp/dhcp.leases`) |
+| IPv4 neighbours | `/proc/net/arp` (complete entries on LAN-side static interfaces) |
+| Presence and port | `/sys/class/net/<bridge>/brforward` (bridge forwarding database, kept about 5 minutes) and `brif/*/port_no` |
+| Wi-Fi on this router | `iwinfo assoclist` on every AP interface of `network.wireless status` |
+| Wi-Fi on other mesh nodes | `usteer get_clients` and `remote_info` (node named by its DHCP host name) |
+| Fixed IPs, blocks, limits | UCI `dhcp` (`host`), `firewall` (`rule`, `include`) |
+| Names, first seen | `/etc/orbo/clients.json` (0600, at most 1,000 devices; first seen is recorded the first time a device is online) |
+| Vendor | `router/lib/orbo/oui.uc` |
+
+A device is **online** when it is associated (here or on a mesh node), or in a bridge's forwarding database, or has a complete ARP entry on an interface that is not a bridge. On a bridge an ARP entry alone is not enough: Linux keeps stale entries for a long time. Devices listed while offline: unexpired leases, static leases, blocked or limited devices, named devices. The router's own MACs and the other mesh nodes (the hosts in usteer `remote_info`) are left out. Traffic counters are not part of this plugin (`orbo.traffic`, #41); nlbwmon is not needed.
+
+`Client`:
+
+```json
+{
+  "mac": "3C:22:FB:90:11:AE",
+  "name": "Kids iPad",
+  "custom_name": "Kids iPad",
+  "hostname": "Kids-iPad",
+  "vendor": "Apple",
+  "random_mac": false,
+  "ipv4": "192.168.1.57",
+  "ipv6": ["fd00::57"],
+  "network": "lan",
+  "online": true,
+  "connection": { "type": "wifi", "node": "192.168.1.2", "node_name": "Upstairs", "band": "5g", "ssid": "Home", "signal": -63 },
+  "lease_expires": 40000,
+  "fixed_ip": "192.168.1.57",
+  "blocked": false,
+  "limits": { "down": 20000, "up": 5000 },
+  "first_seen": 1786694400,
+  "sources": ["dhcp", "neigh", "wifi", "static"]
+}
+```
+
+`name` is the first of: the Orbo name, the static lease name, the DHCP host name, the host hint, the vendor, the MAC. `connection` is `{ type: "wifi", node: null | "<node IP>", node_name?, band?, ifname?, ssid?, signal?, rx_rate?, tx_rate? (kbit/s), rx_bytes?, tx_bytes?, connected_time? }` (`node: null` = this router; rates and counters only for this router's own stations), `{ type: "wired", device }` (the bridge port, e.g. `lan2`) or `{ type: "unknown" }`. `lease_expires` is seconds left, `-1` for an infinite lease. `random_mac` marks locally administered ("private") addresses, which never have a vendor.
+
+### OUI vendor table
+
+`scripts/gen-oui.py <oui.csv>` writes `router/lib/orbo/oui.uc` from the IEEE MA-L registry (`https://standards-oui.ieee.org/oui/oui.csv`; Debian's `ieee-data` package ships the same file). It keeps the makers seen on home networks (about 13,000 prefixes of 115 vendors, listed in the script) under short names, delta-encoded per vendor in a base-32 varint alphabet: 41 KB, under the 60 KB budget that CI checks (`scripts/check-size.sh oui`). Run it by hand to refresh and commit the result; nothing is downloaded at build time or on the router. MA-M and MA-S blocks are not included.
+
+The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices and the running config: 25 devices, 24 online (19 on Wi-Fi, 6 of them on the Upstairs node, 5 wired), Old tablet offline and blocked. Its fixed IP, block, unblock and limit calls stage the same ops and labels through the simulated safe apply; names persist with the rest of the demo state.
+<!-- /clients (#40) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts: `orbo.wizard` (#35), `orbo.ports` (#25), `orbo.clients` (#40), `orbo.traffic` (#41), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).

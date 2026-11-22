@@ -131,6 +131,8 @@ jobs:
         run: scripts/ucode-host.sh .cache/ucode-host
       - name: Compile router scripts and run unit tests
         run: router/tests/unit/run.sh .cache/ucode-host/bin/ucode
+      - name: OUI vendor table size budget
+        run: scripts/check-size.sh oui router/lib/orbo/oui.uc 60
 
   # Package build and QEMU integration share one job so nothing depends on artifact storage
   # (the account's artifact quota is small while the repo is private).

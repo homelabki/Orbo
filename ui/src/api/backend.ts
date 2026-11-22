@@ -5,6 +5,7 @@ import { NULL_SESSION, Rpc } from './rpc';
 import type {
   ApplyStatus,
   AssocStation,
+  Client,
   Feature,
   NetworkInterface,
   PendingChange,
@@ -132,6 +133,26 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       install: (id) => call('orbo.packages', 'install', { feature: id }),
       job: (id) => call('orbo.packages', 'job', { id }),
     },
+
+    // clients (#40)
+    clients: {
+      list: async () => map(await call<{ clients: Client[] }>('orbo.clients', 'list'), (d) => d.clients),
+      get: (mac) => call('orbo.clients', 'get', { mac }),
+      rename: (mac, name) => call('orbo.clients', 'rename', { mac, name }),
+      setFixedIp: (mac, ip, label) =>
+        call('orbo.clients', 'setFixedIp', { mac, ip: ip ?? '', ...(label ? { label } : {}) }),
+      block: (mac, label) => call('orbo.clients', 'block', { mac, ...(label ? { label } : {}) }),
+      unblock: (mac, label) => call('orbo.clients', 'unblock', { mac, ...(label ? { label } : {}) }),
+      setLimits: (mac, { down = 0, up = 0 }, label) =>
+        call('orbo.clients', 'setLimits', {
+          mac,
+          down: Math.round(down),
+          up: Math.round(up),
+          ...(label ? { label } : {}),
+        }),
+      wake: (mac) => call('orbo.clients', 'wake', { mac }),
+    },
+    // /clients (#40)
   };
 }
 

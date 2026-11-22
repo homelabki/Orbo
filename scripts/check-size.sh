@@ -3,6 +3,7 @@
 #   check-size.sh ui  <dist-dir> <max-gzip-kb>   total gzipped size of the UI bundle
 #   check-size.sh apk <apk-dir>  <max-kb>        installed size of orbo*.apk (from its metadata)
 #   check-size.sh report <apk-dir>               Markdown table for release notes
+#   check-size.sh oui <file> <max-kb>            generated OUI vendor table (scripts/gen-oui.py)
 set -eu
 
 mode=$1; dir=$2; limit=${3:-0}
@@ -54,5 +55,10 @@ case "$mode" in
       echo "| $(basename "$f") | $(apk_installed_kb "$f") KB |"
     done
     ;;
-  *) echo "usage: $0 ui|apk|report <dir> [limit]" >&2; exit 2 ;;
+  oui)
+    kb=$(( ($(wc -c < "$dir") + 1023) / 1024 ))
+    echo "OUI table: ${kb} KB, $(gzip -9 -c "$dir" | wc -c | awk '{printf "%d", ($1+1023)/1024}') KB gzipped (budget ${limit} KB)"
+    [ "$kb" -le "$limit" ] || { echo "::error::$(basename "$dir") is ${kb} KB, over the ${limit} KB budget"; exit 1; }
+    ;;
+  *) echo "usage: $0 ui|apk|report|oui <dir|file> [limit]" >&2; exit 2 ;;
 esac

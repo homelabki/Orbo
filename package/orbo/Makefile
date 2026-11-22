@@ -34,7 +34,7 @@ define Package/orbo
   PKGARCH:=all
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
-	+ucode-mod-uci +ucode-mod-ubus \
+	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket \
 	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools
 endef
 

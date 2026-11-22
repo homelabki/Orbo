@@ -265,3 +265,73 @@ export interface PackageJob {
   log: string[];
   error?: string;
 }
+
+/* ── clients (#40): client inventory (orbo.clients) ──────────────────── */
+
+export type WifiBand = '2g' | '5g' | '6g';
+
+export type ClientConnection =
+  | {
+      type: 'wifi';
+      /** Mesh node the device is on: null for this router, else the node's IP. */
+      node: string | null;
+      /** DHCP host name of the mesh node. */
+      node_name?: string;
+      band?: WifiBand;
+      ifname?: string;
+      ssid?: string;
+      /** dBm */
+      signal?: number;
+      /** Link rates, kbit/s (this router's own stations only). */
+      rx_rate?: number;
+      tx_rate?: number;
+      rx_bytes?: number;
+      tx_bytes?: number;
+      /** Seconds. */
+      connected_time?: number;
+    }
+  | { type: 'wired'; /** Bridge port, e.g. "lan2". */ device: string }
+  | { type: 'unknown' };
+
+export type ClientSource = 'dhcp' | 'neigh' | 'hints' | 'wifi' | 'static';
+
+export interface Client {
+  /** "AA:BB:CC:DD:EE:FF" */
+  mac: string;
+  /** Orbo name, else static lease name, DHCP host name, host hint, vendor, MAC. */
+  name: string;
+  custom_name?: string;
+  hostname?: string;
+  vendor?: string;
+  /** Locally administered ("private") address: never has a vendor. */
+  random_mac: boolean;
+  ipv4?: string;
+  ipv6: string[];
+  /** netifd interface, e.g. "lan", "guest", "iot". */
+  network?: string;
+  online: boolean;
+  connection: ClientConnection;
+  /** DHCP lease, seconds left; -1 = infinite. */
+  lease_expires?: number;
+  fixed_ip?: string;
+  blocked: boolean;
+  /** Speed limits, kbit/s. */
+  limits?: { down?: number; up?: number };
+  /** Unix time. */
+  first_seen?: number;
+  sources: ClientSource[];
+}
+
+/** `orbo.clients get`: the client and the UCI sections behind it. */
+export interface ClientDetail extends Client {
+  sections: { host?: string; block?: string[]; limit?: string };
+}
+
+export interface WakeResult {
+  sent: true;
+  mac: string;
+  network: string;
+  /** Broadcast address the magic packet went to. */
+  address: string;
+  port: number;
+}

@@ -10,6 +10,8 @@ import type {
   AssocStation,
   BoardInfo,
   ChangeOp,
+  Client,
+  ClientDetail,
   DeviceStatus,
   DhcpLease,
   Feature,
@@ -24,6 +26,7 @@ import type {
   SystemInfo,
   UciConfig,
   UciSection,
+  WakeResult,
   WirelessStatus,
 } from './types';
 
@@ -109,4 +112,27 @@ export interface Backend {
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
   };
+
+  // clients (#40)
+  /**
+   * Client inventory (`orbo.clients`): leases, neighbours, Wi-Fi (all mesh nodes), static leases and
+   * vendors merged into one list. `hosts` above stays the raw luci-rpc view.
+   * Fixed IP, block and limits stage through safe apply and resolve to its status.
+   */
+  clients: {
+    list(): R<Client[]>;
+    /** `not-found` for an unknown MAC. */
+    get(mac: string): R<ClientDetail>;
+    /** Takes effect at once (no safe apply). Empty name clears it. */
+    rename(mac: string, name: string): R<Client>;
+    /** `null` or '' removes the fixed address. */
+    setFixedIp(mac: string, ip: string | null, label?: string): R<ApplyStatus>;
+    block(mac: string, label?: string): R<ApplyStatus>;
+    unblock(mac: string, label?: string): R<ApplyStatus>;
+    /** kbit/s, 0 = no limit. */
+    setLimits(mac: string, limits: { down?: number; up?: number }, label?: string): R<ApplyStatus>;
+    /** Wake-on-LAN magic packet to the device's network. */
+    wake(mac: string): R<WakeResult>;
+  };
+  // /clients (#40)
 }
