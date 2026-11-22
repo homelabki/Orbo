@@ -116,7 +116,8 @@ apk_file=$(cd "$apkdir" && ls orbo-*.apk | head -n1)
 if vm "apk add --simulate --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add-plain.log" 2>&1; then
   log "note: plain 'apk add orbo' would succeed on a wpad-basic image"
 else
-  log "note: plain 'apk add orbo' refuses on a wpad-basic image (see apk-add-plain.log)"
+  log "note: plain 'apk add orbo' refuses on a wpad-basic image:"
+  tail -n 6 "$logs/apk-add-plain.log" | sed 's/^/    /'
 fi
 
 # The documented install command (README): one transaction swaps wpad.
