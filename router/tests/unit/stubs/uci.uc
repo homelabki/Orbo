@@ -1,7 +1,7 @@
 // Fake 'uci' module for unit tests: reads global.FAKE.uciconf ({ config: { section: { '.type', options } } }).
 'use strict';
 
-export function cursor() {
+function cursor() {
 	return {
 		get: (config, section, option) => {
 			const s = global.FAKE.uciconf[config]?.[section];
@@ -13,3 +13,5 @@ export function cursor() {
 		},
 	};
 }
+
+export { cursor };

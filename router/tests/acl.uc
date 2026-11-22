@@ -14,7 +14,8 @@ import { readfile, popen } from 'fs';
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
 
-const USER = 'orbo-acl-test', PASS = 'orbo-acl-test';
+// The UCI section name must be a valid uci name (no '-'); the username may differ.
+const SECTION = 'orbo_acl_test', USER = 'orbo-acl-test', PASS = 'orbo-acl-test';
 const ACL = json(readfile('/usr/share/rpcd/acl.d/orbo.json')).orbo;
 
 let failures = 0;
@@ -30,20 +31,17 @@ function sh(cmd) {
 	return trim(out);
 }
 
-function reload_rpcd() {
-	system('/etc/init.d/rpcd reload');
-	sleep(1500);
-}
-
 const uci = cursor();
 const hash = sh(`uhttpd -m '${PASS}'`);
-uci.set('rpcd', USER, 'login');
-uci.set('rpcd', USER, 'username', USER);
-uci.set('rpcd', USER, 'password', hash);
-uci.set('rpcd', USER, 'read', ['orbo', 'unauthenticated']);
-uci.set('rpcd', USER, 'write', ['orbo']);
-uci.commit('rpcd');
-reload_rpcd();
+check('uhttpd -m hashes the test password', match(hash, /^\$[0-9a-z]+\$/) != null);
+check('test login written to /etc/config/rpcd',
+	uci.set('rpcd', SECTION, 'login') &&
+	uci.set('rpcd', SECTION, 'username', USER) &&
+	uci.set('rpcd', SECTION, 'password', hash) &&
+	uci.set('rpcd', SECTION, 'read', ['orbo', 'unauthenticated']) &&
+	uci.set('rpcd', SECTION, 'write', ['orbo']) &&
+	uci.commit('rpcd'));
+// rpcd reads the login sections on every login attempt: no reload needed.
 
 const conn = ubus.connect();
 const login = conn.call('session', 'login', { username: USER, password: PASS, timeout: 60 });
@@ -85,9 +83,8 @@ if (sid) {
 	conn.call('session', 'destroy', { ubus_rpc_session: sid });
 }
 
-uci.delete('rpcd', USER);
+uci.delete('rpcd', SECTION);
 uci.commit('rpcd');
-reload_rpcd();
 
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
 exit(failures ? 1 : 0);
