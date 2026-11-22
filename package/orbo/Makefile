@@ -47,8 +47,11 @@ define Package/orbo/description
   installed.
 endef
 
+# /etc/orbo/ (the generated certificate) is not a package file; listing it
+# here adds it to /lib/upgrade/keep.d so sysupgrade keeps it.
 define Package/orbo/conffiles
 /etc/config/orbo
+/etc/orbo/
 endef
 
 define Build/Compile
@@ -67,6 +70,15 @@ define Package/orbo/install
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo $(1)/etc/config/orbo
 endef
 
+# apk runs these through its own hooks (include/package-pack.mk):
+#   postinst -> post-install and post-upgrade, appended after default_postinst,
+#               which has already sourced /etc/uci-defaults/90-orbo and
+#               deleted it (the line below is only a fallback)
+#   prerm    -> pre-deinstall: removal only, never on upgrade
+#   postrm   -> post-deinstall: removal only, after the files are gone
+# IPKG_INSTROOT is set when Orbo is built into an image; uci-defaults then
+# runs at first boot.
+
 define Package/orbo/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
@@ -81,6 +93,16 @@ define Package/orbo/prerm
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/uhttpd reload
+exit 0
+endef
+
+# The certificate in /etc/orbo is kept on removal, like /etc/config/orbo, so
+# a reinstall does not bring a new browser warning. Delete /etc/orbo by hand
+# to drop it.
+define Package/orbo/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/rpcd reload
 exit 0
 endef
 

@@ -1,0 +1,100 @@
+#!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Creates Orbo's own uhttpd instance "orbo": HTTP on 8888, HTTPS on 8889,
+# static files from /www/orbo, JSON-RPC on /ubus, a self-signed certificate
+# in /etc/orbo. LuCI's instance (uhttpd.main) is never read or written.
+#
+# Runs after every install and upgrade (default_postinst sources it, then
+# deletes it) and at first boot when Orbo is built into an image, so it must
+# be idempotent:
+# - the certificate is generated once and kept;
+# - listen addresses are set only when the instance is created, so a user's
+#   own choice survives upgrades;
+# - everything Orbo needs to work (home, ubus, certificate, no CGI) is
+#   enforced every time;
+# - redirect_https is synced from orbo.main.force_https.
+#
+# No firewall rule is added: the LAN zone accepts input by default, and
+# 8888/8889 must never be opened on WAN.
+
+ORBO_DIR=/etc/orbo
+ORBO_CRT=$ORBO_DIR/orbo.crt
+ORBO_KEY=$ORBO_DIR/orbo.key
+
+orbo_cert() {
+	[ -s "$ORBO_CRT" ] && [ -s "$ORBO_KEY" ] && return 0
+	mkdir -p "$ORBO_DIR"
+	chmod 0700 "$ORBO_DIR"
+	# Without px5g, uhttpd's init script generates a default certificate
+	# into the same paths on start.
+	[ -x /usr/sbin/px5g ] || return 0
+
+	local host lanip
+	host=$(uci -q get system.@system[0].hostname)
+	case "$host" in
+		''|*[!A-Za-z0-9.-]*) host=OpenWrt ;;
+	esac
+	lanip=$(uci -q get network.lan.ipaddr)
+	lanip=${lanip%% *}
+	lanip=${lanip%%/*}
+
+	set -- -addext subjectAltName=DNS:"$host" -addext subjectAltName=DNS:"$host.lan"
+	[ -n "$lanip" ] && set -- "$@" -addext subjectAltName=IP:"$lanip"
+
+	# EC P-256 is fast to generate on small CPUs; 825 days is the longest
+	# validity Apple platforms accept for a TLS server certificate.
+	(umask 077 && /usr/sbin/px5g selfsigned -der -days 825 \
+		-newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+		-keyout "$ORBO_KEY.new" -out "$ORBO_CRT.new" \
+		-subj "/O=Orbo/CN=$host" \
+		-addext extendedKeyUsage=serverAuth "$@") || {
+		rm -f "$ORBO_KEY.new" "$ORBO_CRT.new"
+		return 0
+	}
+	sync
+	mv "$ORBO_KEY.new" "$ORBO_KEY"
+	mv "$ORBO_CRT.new" "$ORBO_CRT"
+}
+
+orbo_uhttpd() {
+	local force
+	force=$(uci -q get orbo.main.force_https)
+	[ "$force" = 1 ] || force=0
+
+	if [ "$(uci -q get uhttpd.orbo)" != uhttpd ]; then
+		uci -q delete uhttpd.orbo
+		uci set uhttpd.orbo=uhttpd
+		uci add_list uhttpd.orbo.listen_http='0.0.0.0:8888'
+		uci add_list uhttpd.orbo.listen_http='[::]:8888'
+		uci add_list uhttpd.orbo.listen_https='0.0.0.0:8889'
+		uci add_list uhttpd.orbo.listen_https='[::]:8889'
+		uci set uhttpd.orbo.rfc1918_filter='1'
+		uci set uhttpd.orbo.max_requests='3'
+		uci set uhttpd.orbo.max_connections='100'
+		uci set uhttpd.orbo.script_timeout='60'
+		uci set uhttpd.orbo.network_timeout='30'
+		uci set uhttpd.orbo.http_keepalive='20'
+		uci set uhttpd.orbo.tcp_keepalive='1'
+	fi
+
+	uci set uhttpd.orbo.home='/www/orbo'
+	uci set uhttpd.orbo.index_page='index.html'
+	uci set uhttpd.orbo.ubus_prefix='/ubus'
+	uci set uhttpd.orbo.cert="$ORBO_CRT"
+	uci set uhttpd.orbo.key="$ORBO_KEY"
+	uci set uhttpd.orbo.no_dirlists='1'
+	uci set uhttpd.orbo.redirect_https="$force"
+	# Static files and ubus only: no CGI, no Lua, no ucode handlers.
+	uci -q delete uhttpd.orbo.cgi_prefix
+	uci -q delete uhttpd.orbo.lua_prefix
+	uci -q delete uhttpd.orbo.ucode_prefix
+	uci -q delete uhttpd.orbo.interpreter
+	uci commit uhttpd
+}
+
+orbo_cert
+orbo_uhttpd
+
+exit 0
