@@ -51,7 +51,7 @@ jobs:
       # GitHub Release, so an unsigned release can never exist. Once the secret is added,
       # re-running this workflow (or the next push to main) creates the pending release.
       - id: rp
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         continue-on-error: true
         with:
           config-file: release-please-config.json
