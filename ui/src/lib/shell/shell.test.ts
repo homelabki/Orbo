@@ -70,11 +70,18 @@ describe('AppShell', () => {
     expect(onLogout).toHaveBeenCalledOnce();
   });
 
-  it('the search field opens the search palette', async () => {
+  it('the search field opens the search palette on click or typing, not on focus', async () => {
     render(AppShell, { title: 'x', onLogout: () => {}, children: content });
+    const field = screen.getByRole('searchbox', { name: 'Search Orbo' });
     search.open = false;
-    await fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Orbo' }));
+    await fireEvent.focus(field);
+    expect(search.open).toBe(false);
+    await fireEvent.click(field);
     expect(search.open).toBe(true);
+    search.open = false;
+    await fireEvent.keyDown(field, { key: 'g' });
+    expect(search).toEqual({ open: true, query: 'g' });
+    search.open = false;
   });
 });
 
