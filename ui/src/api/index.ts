@@ -4,3 +4,4 @@ export { backend } from '$backend';
 export type { Backend, R } from './contract';
 export * from './errors';
 export type * from './types';
+export { isDemo, resetDemo } from './demo';

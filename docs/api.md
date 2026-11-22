@@ -47,6 +47,8 @@ File `router/ucode/orbo-apply.uc`. All methods return `ApplyStatus` unless noted
 | `keep` | | `uci confirm`. `last.outcome = "kept"`. |
 | `revert` | | `uci rollback`. `last.outcome = "reverted"`. |
 
+Validation errors from `stage` put one entry per bad option in `fields`, keyed `config.section.option` (or `config.section` / `config` for a missing section or config), with i18n key suffixes as values: `{ "wireless.home_5g.key": "too-short" }`.
+
 The state lives in `/var/run/orbo/apply.json` so a page reload (same session) or a second tab reads it back. If nobody calls `keep`, rpcd's own rollback timer reverts the change (`last.outcome = "rolled-back"`, `reason: "timeout"`).
 
 `ApplyStatus`:
@@ -80,3 +82,7 @@ File `router/ucode/orbo-packages.uc`.
 ## Later plugins
 
 Each issue adds its methods here and in the contracts: `orbo.wizard` (#35), `orbo.ports` (#25), `orbo.clients` (#40), `orbo.traffic` (#41), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+
+## Mock backend (demo build, e2e)
+
+`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above: checks turn `ok` over about 3 s, the countdown rolls back at 0 (`reason: "timeout"`), and a failed check shows `rolling-back` for 3 s before `reason: "check:<id>"`. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `fastForward(seconds)`) for e2e tests.

@@ -1,0 +1,402 @@
+// /etc/config of the demo router, as `uci get` returns it. Matches the "Advanced details" blocks on
+// the Internet, LAN, Wi-Fi, Mesh, Firewall, Settings and Client boards.
+import type { UciConfig, UciSection, UciValue } from '../../api/types';
+import { hash } from '../clock';
+import { CLIENTS } from './clients';
+
+type Values = Record<string, UciValue>;
+type Def = [type: string, name: string | null, values: Values];
+
+/** Name rpcd gives anonymous sections: "cfg" + index + a hash of the type, 6 hex digits. */
+export function anonName(type: string, index: number): string {
+  return (
+    'cfg' + (index & 0xff).toString(16).padStart(2, '0') + (hash(type) & 0xffff).toString(16).padStart(4, '0')
+  );
+}
+
+function config(defs: Def[]): UciConfig {
+  const out: UciConfig = {};
+  defs.forEach(([type, name, values], i) => {
+    const n = name ?? anonName(type, i);
+    const s: UciSection = { '.anonymous': name === null, '.type': type, '.name': n, '.index': i };
+    out[n] = Object.assign(s, values);
+  });
+  return out;
+}
+
+export const WIFI_PASSWORD = 'maple-harbor-7319';
+export const GUEST_PASSWORD = 'sunny-guest-2026';
+export const IOT_PASSWORD = 'quiet-otter-5582';
+
+const network: Def[] = [
+  ['interface', 'loopback', { device: 'lo', proto: 'static', ipaddr: '127.0.0.1', netmask: '255.0.0.0' }],
+  ['globals', 'globals', { ula_prefix: 'fd3c:8a21:6b0e::/48', packet_steering: '1' }],
+  ['device', null, { name: 'br-lan', type: 'bridge', ports: ['lan2', 'lan3', 'lan4', 'lan5'] }],
+  ['bridge-vlan', null, { device: 'br-lan', vlan: '1', ports: ['lan2:u*', 'lan3:u*'] }],
+  ['bridge-vlan', null, { device: 'br-lan', vlan: '30', ports: ['lan4:u*'] }],
+  ['bridge-vlan', null, { device: 'br-lan', vlan: '40', ports: ['lan5:u*'] }],
+  ['interface', 'lan', { device: 'br-lan.1', proto: 'static', ipaddr: '192.168.1.1/24', ip6assign: '64' }],
+  ['interface', 'iot', { device: 'br-lan.30', proto: 'static', ipaddr: '192.168.30.1/24' }],
+  ['interface', 'guest', { device: 'br-lan.40', proto: 'static', ipaddr: '192.168.40.1/24' }],
+  ['interface', 'wan', { device: 'wan', proto: 'dhcp', metric: '10' }],
+  ['interface', 'wan2', { device: 'lan1', proto: 'dhcp', metric: '20' }],
+  ['interface', 'wan6', { device: '@wan', proto: 'dhcpv6', reqaddress: 'try', reqprefix: 'auto' }],
+];
+
+const roaming = { ieee80211k: '1', bss_transition: '1', ieee80211r: '1', mobility_domain: 'a3f0' };
+const wireless: Def[] = [
+  [
+    'wifi-device',
+    'radio0',
+    {
+      type: 'mac80211',
+      path: 'platform/soc/18000000.wifi',
+      band: '2g',
+      channel: '6',
+      htmode: 'HE20',
+      txpower: '22',
+      country: 'FR',
+      cell_density: '0',
+    },
+  ],
+  [
+    'wifi-device',
+    'radio1',
+    {
+      type: 'mac80211',
+      path: 'platform/soc/18000000.wifi+1',
+      band: '5g',
+      channel: '44',
+      htmode: 'HE80',
+      country: 'FR',
+      cell_density: '0',
+    },
+  ],
+  [
+    'wifi-device',
+    'radio2',
+    {
+      type: 'mac80211',
+      path: 'platform/soc/18000000.wifi+2',
+      band: '6g',
+      channel: '37',
+      htmode: 'HE160',
+      country: 'FR',
+      cell_density: '0',
+    },
+  ],
+  [
+    'wifi-iface',
+    'home_2g',
+    {
+      device: 'radio0',
+      mode: 'ap',
+      ssid: 'Orbo-Home',
+      network: 'lan',
+      encryption: 'sae-mixed',
+      key: WIFI_PASSWORD,
+      ...roaming,
+    },
+  ],
+  [
+    'wifi-iface',
+    'home_5g',
+    {
+      device: 'radio1',
+      mode: 'ap',
+      ssid: 'Orbo-Home',
+      network: 'lan',
+      encryption: 'sae-mixed',
+      key: WIFI_PASSWORD,
+      ...roaming,
+    },
+  ],
+  [
+    'wifi-iface',
+    'home_6g',
+    {
+      device: 'radio2',
+      mode: 'ap',
+      ssid: 'Orbo-Home',
+      network: 'lan',
+      encryption: 'sae',
+      key: WIFI_PASSWORD,
+      ...roaming,
+    },
+  ],
+  [
+    'wifi-iface',
+    'guest_2g',
+    {
+      device: 'radio0',
+      mode: 'ap',
+      ssid: 'Orbo-Guest',
+      network: 'guest',
+      encryption: 'sae-mixed',
+      key: GUEST_PASSWORD,
+      isolate: '1',
+    },
+  ],
+  [
+    'wifi-iface',
+    'guest_5g',
+    {
+      device: 'radio1',
+      mode: 'ap',
+      ssid: 'Orbo-Guest',
+      network: 'guest',
+      encryption: 'sae-mixed',
+      key: GUEST_PASSWORD,
+      isolate: '1',
+    },
+  ],
+  [
+    'wifi-iface',
+    'iot_2g',
+    {
+      device: 'radio0',
+      mode: 'ap',
+      ssid: 'Orbo-IoT',
+      network: 'iot',
+      encryption: 'psk2',
+      key: IOT_PASSWORD,
+      isolate: '1',
+    },
+  ],
+  [
+    'wifi-iface',
+    'mesh0',
+    {
+      device: 'radio1',
+      mode: 'mesh',
+      mesh_id: 'orbo-mesh',
+      encryption: 'sae',
+      key: WIFI_PASSWORD,
+      network: 'lan',
+    },
+  ],
+];
+
+/** Fixed addresses (LAN board "Static leases"; Kids iPad is `kids_ipad` on the Client board). */
+const HOSTS: [section: string | null, name: string, mac: string, ip: string][] = [
+  [null, 'nas', '00:11:32:8E:4F:02', '192.168.1.10'],
+  [null, 'desk-pc', 'A4:BB:6D:21:9C:03', '192.168.1.15'],
+  ['kids_ipad', 'Kids-iPad', '3C:22:FB:90:11:AE', '192.168.1.57'],
+  [null, 'hue-hub', 'EC:B5:FA:0C:44:91', '192.168.30.5'],
+];
+
+const dhcp: Def[] = [
+  [
+    'dnsmasq',
+    null,
+    {
+      domainneeded: '1',
+      localise_queries: '1',
+      rebind_protection: '1',
+      rebind_localhost: '1',
+      local: '/home.lan/',
+      domain: 'home.lan',
+      expandhosts: '1',
+      cachesize: '1000',
+      authoritative: '1',
+      readethers: '1',
+      leasefile: '/tmp/dhcp.leases',
+      localservice: '1',
+      noresolv: '1',
+      server: ['127.0.0.1#5053', '127.0.0.1#5054'],
+    },
+  ],
+  [
+    'dhcp',
+    'lan',
+    { interface: 'lan', start: '100', limit: '151', leasetime: '12h', dhcpv4: 'server', ra: 'server' },
+  ],
+  ['dhcp', 'iot', { interface: 'iot', start: '10', limit: '90', leasetime: '12h', dhcpv4: 'server' }],
+  ['dhcp', 'guest', { interface: 'guest', start: '100', limit: '50', leasetime: '2h', dhcpv4: 'server' }],
+  ['dhcp', 'wan', { interface: 'wan', ignore: '1' }],
+  [
+    'odhcpd',
+    'odhcpd',
+    { maindhcp: '0', leasefile: '/tmp/hosts/odhcpd', leasetrigger: '/usr/sbin/odhcpd-update' },
+  ],
+  ...HOSTS.map(([section, name, mac, ip]): Def => ['host', section, { name, mac, ip }]),
+];
+
+const kids = CLIENTS.filter((c) => c.name === 'Kids iPad' || c.name === 'Kids laptop').map((c) => c.mac);
+const zone = (name: string, networks: string[], extra: Values = {}): Def => [
+  'zone',
+  null,
+  { name, network: networks, input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', ...extra },
+];
+const fwd = (src: string, dest: string): Def => ['forwarding', null, { src, dest }];
+const rule = (values: Values): Def => ['rule', null, values];
+
+const firewall: Def[] = [
+  [
+    'defaults',
+    null,
+    { syn_flood: '1', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', flow_offloading: '1' },
+  ],
+  zone('lan', ['lan'], { input: 'ACCEPT', forward: 'ACCEPT' }),
+  zone('guest', ['guest']),
+  zone('iot', ['iot']),
+  zone('wan', ['wan', 'wan2', 'wan6'], { masq: '1', mtu_fix: '1' }),
+  fwd('lan', 'wan'),
+  fwd('lan', 'iot'),
+  fwd('guest', 'wan'),
+  fwd('iot', 'wan'),
+  rule({
+    name: 'Allow-DHCP-Renew',
+    src: 'wan',
+    proto: 'udp',
+    dest_port: '68',
+    target: 'ACCEPT',
+    family: 'ipv4',
+  }),
+  rule({
+    name: 'Allow-Ping',
+    src: 'wan',
+    proto: 'icmp',
+    icmp_type: 'echo-request',
+    family: 'ipv4',
+    target: 'ACCEPT',
+  }),
+  rule({ name: 'Allow-IGMP', src: 'wan', proto: 'igmp', family: 'ipv4', target: 'ACCEPT' }),
+  rule({
+    name: 'Allow-DHCPv6',
+    src: 'wan',
+    proto: 'udp',
+    dest_port: '546',
+    family: 'ipv6',
+    target: 'ACCEPT',
+  }),
+  rule({ name: 'Allow-ICMPv6-Input', src: 'wan', proto: 'icmp', family: 'ipv6', target: 'ACCEPT' }),
+  rule({ name: 'Guest-DNS-DHCP', src: 'guest', proto: ['tcp', 'udp'], dest_port: '53 67', target: 'ACCEPT' }),
+  rule({ name: 'IoT-DNS-DHCP', src: 'iot', proto: ['tcp', 'udp'], dest_port: '53 67', target: 'ACCEPT' }),
+  rule({
+    name: 'Kids school nights',
+    src: 'lan',
+    dest: 'wan',
+    src_mac: kids,
+    weekdays: 'Sun Mon Tue Wed Thu',
+    start_time: '21:00:00',
+    stop_time: '07:00:00',
+    target: 'REJECT',
+  }),
+  rule({
+    name: 'Kids weekend nights',
+    src: 'lan',
+    dest: 'wan',
+    src_mac: kids,
+    weekdays: 'Fri Sat',
+    start_time: '23:00:00',
+    stop_time: '08:00:00',
+    target: 'REJECT',
+  }),
+  rule({ name: 'Block Old tablet', src: 'lan', dest: 'wan', src_mac: '60:D2:62:7A:13:C4', target: 'REJECT' }),
+  [
+    'redirect',
+    null,
+    {
+      name: 'Minecraft server',
+      src: 'wan',
+      proto: 'tcp',
+      src_dport: '25565',
+      dest: 'lan',
+      dest_ip: '192.168.1.15',
+      dest_port: '25565',
+      target: 'DNAT',
+    },
+  ],
+  [
+    'redirect',
+    null,
+    {
+      name: 'NAS photos',
+      src: 'wan',
+      proto: 'tcp',
+      src_dport: '443',
+      dest: 'lan',
+      dest_ip: '192.168.1.10',
+      dest_port: '5001',
+      target: 'DNAT',
+    },
+  ],
+  [
+    'redirect',
+    null,
+    {
+      name: 'Old camera',
+      src: 'wan',
+      proto: 'tcp',
+      src_dport: '8080',
+      dest: 'lan',
+      dest_ip: '192.168.1.90',
+      dest_port: '80',
+      target: 'DNAT',
+      enabled: '0',
+    },
+  ],
+];
+
+const system: Def[] = [
+  [
+    'system',
+    null,
+    {
+      hostname: 'orbo-home',
+      zonename: 'Europe/Paris',
+      timezone: 'CET-1CEST,M3.5.0,M10.5.0/3',
+      log_size: '128',
+      ttylogin: '0',
+      urandom_seed: '0',
+    },
+  ],
+  [
+    'timeserver',
+    'ntp',
+    {
+      enabled: '1',
+      enable_server: '0',
+      server: [
+        '0.openwrt.pool.ntp.org',
+        '1.openwrt.pool.ntp.org',
+        '2.openwrt.pool.ntp.org',
+        '3.openwrt.pool.ntp.org',
+      ],
+    },
+  ],
+];
+
+const track = {
+  track_ip: ['1.1.1.1', '9.9.9.9'],
+  family: 'ipv4',
+  reliability: '1',
+  interval: '5',
+  down: '3',
+  up: '3',
+};
+const mwan3: Def[] = [
+  ['globals', 'globals', { mmx_mask: '0x3F00' }],
+  ['interface', 'wan', { enabled: '1', ...track }],
+  ['interface', 'wan2', { enabled: '1', ...track }],
+  ['member', 'wan_m1_w3', { interface: 'wan', metric: '1', weight: '3' }],
+  ['member', 'wan2_m2_w3', { interface: 'wan2', metric: '2', weight: '3' }],
+  ['member', 'wan_m1_w1', { interface: 'wan', metric: '1', weight: '1' }],
+  ['member', 'wan2_m1_w1', { interface: 'wan2', metric: '1', weight: '1' }],
+  ['policy', 'failover', { use_member: ['wan_m1_w3', 'wan2_m2_w3'], last_resort: 'unreachable' }],
+  ['policy', 'balanced', { use_member: ['wan_m1_w1', 'wan2_m1_w1'], last_resort: 'unreachable' }],
+  ['rule', 'default_rule_v4', { dest_ip: '0.0.0.0/0', use_policy: 'failover', family: 'ipv4' }],
+];
+
+/** Every config the demo knows. `uci get` on anything else is `not-found`. */
+export function initialConfigs(): Record<string, UciConfig> {
+  return {
+    network: config(network),
+    wireless: config(wireless),
+    dhcp: config(dhcp),
+    firewall: config(firewall),
+    system: config(system),
+    mwan3: config(mwan3),
+  };
+}
