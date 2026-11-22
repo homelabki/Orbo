@@ -19,3 +19,5 @@ sdk/
 *.rsa
 *.pem
 private-key*
+# ...except the public apk signing key (docs/ci.md#signing-key)
+!keys/orbo.pem

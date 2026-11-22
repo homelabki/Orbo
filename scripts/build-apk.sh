@@ -9,8 +9,8 @@
 # prerequisites (see docs/ci.md). The SDK and its feeds are cached in
 # .cache/sdk. Output: build/apk/orbo-<version>-r<release>.apk
 #
-# --sign signs the package with the PEM private key in $APK_SIGNING_KEY. The
-# key only ever lives in a mktemp file that is deleted on exit.
+# --sign signs the package with the PEM private key in $APK_SIGNING_KEY
+# (scripts/sign-apk.sh; the key only lives in a temp file deleted on exit).
 set -eu
 umask 022
 
@@ -92,12 +92,7 @@ for f in "$out"/orbo-*.apk; do
 done
 
 if [ "$sign" = "--sign" ]; then
-  [ -n "${APK_SIGNING_KEY:-}" ] || { echo "APK_SIGNING_KEY is not set" >&2; exit 1; }
-  key=$(mktemp); trap 'rm -f "$key"' EXIT INT TERM
-  printf '%s\n' "$APK_SIGNING_KEY" > "$key"
-  for f in "$out"/orbo-*.apk; do
-    "$sdk/staging_dir/host/bin/apk" adbsign --allow-untrusted --sign-key "$key" "$f"
-  done
+  "$root/scripts/sign-apk.sh" "$out"
 fi
 
 ls -l "$out"

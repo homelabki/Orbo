@@ -22,6 +22,9 @@
 Connect over Ethernet first: Orbo needs `wpad-mesh-mbedtls` (mesh Wi-Fi), which replaces the `wpad-basic-mbedtls` that stock images ship, so Wi-Fi restarts during the install. The two conflict, so a plain `apk add orbo` refuses; this swaps them in the same transaction:
 
 ```sh
+# once: trust Orbo's signing key and add its feed (see docs/install.md to check the key)
+wget -O /etc/apk/keys/orbo.pem https://homelabki.github.io/Orbo/feed/orbo.pem
+echo "https://homelabki.github.io/Orbo/feed/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
 apk update
 apk add orbo '!wpad-basic-mbedtls'
 # open http://<router-ip>:8888 (or https://<router-ip>:8889)

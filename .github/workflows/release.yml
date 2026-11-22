@@ -1,44 +1,104 @@
 name: Release
 
-# release-please opens and updates a release PR from Conventional Commits on main.
-# Merging it tags vX.Y.Z and creates the GitHub Release; this workflow then attaches
-# the signed .apk files, SHA256 checksums and the real installed size, and publishes
-# a signed apk repository index to GitHub Pages (public repositories only).
+# push to main:
+#   release-please opens/updates the release PR from Conventional Commits. Merging that PR
+#   tags vX.Y.Z and creates the GitHub Release, then the `build` job builds the .apk the same
+#   way CI does (same scripts, same size budgets), signs it, attaches the .apk, SHA256SUMS and
+#   the installed size to the release, and publishes the signed apk index to gh-pages/feed
+#   (public repositories only: Pages needs a public repo on the free plan).
+#   Without the APK_SIGNING_KEY secret no release is created at all (see docs/ci.md).
+# workflow_dispatch: dry run. Builds, checks budgets, signs and indexes if the key is set,
+#   and writes the release notes to the job summary. Creates no release, publishes nothing.
+#
+# Everything happens in one job: no job depends on another job's artifact (the account's
+# artifact storage quota is exhausted while the repo is private).
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  OPENWRT_VERSION: "25.12.6"
+  UI_BUDGET_GZIP_KB: "300"
+  PACKAGE_BUDGET_KB: "1024"
+
 jobs:
   release-please:
+    if: github.event_name == 'push'
     runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     outputs:
       created: ${{ steps.rp.outputs.release_created }}
       tag: ${{ steps.rp.outputs.tag_name }}
+      sha: ${{ steps.rp.outputs.sha }}
     steps:
+      - id: key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: echo "present=$([ -n "$APK_SIGNING_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # Without the signing key, release-please still maintains the release PR but creates no
+      # GitHub Release, so an unsigned release can never exist. Once the secret is added,
+      # re-running this workflow (or the next push to main) creates the pending release.
       - id: rp
         uses: googleapis/release-please-action@v4
+        continue-on-error: true
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-release: ${{ steps.key.outputs.present != 'true' }}
+      - name: Explain a release-please failure
+        if: steps.rp.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          allowed=$(gh api "repos/$GITHUB_REPOSITORY/actions/permissions/workflow" --jq .can_approve_pull_request_reviews 2>/dev/null || echo unknown)
+          echo "::error title=release-please failed::release-please could not update the release PR or release. If its log says 'GitHub Actions is not permitted to create or approve pull requests', a maintainer must enable Settings > Actions > General > Workflow permissions > 'Allow GitHub Actions to create and approve pull requests' (current value: $allowed), then re-run this workflow. See docs/ci.md#release-please."
+          exit 1
+      - name: No release without the signing key
+        if: steps.key.outputs.present != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pending=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --label "autorelease: pending" --json number --jq 'map("#\(.number)") | join(", ")')
+          if [ -n "$pending" ]; then
+            echo "::error title=APK_SIGNING_KEY missing::Release PR $pending is merged, but no release was created because the APK_SIGNING_KEY secret is not set (Orbo never publishes unsigned packages). Add the secret (docs/ci.md#signing-key), then re-run this workflow."
+            exit 1
+          fi
+          echo "::notice::APK_SIGNING_KEY is not set. The release PR is kept up to date, but merging it will not create a release until the secret exists (docs/ci.md#signing-key)."
 
-  assets:
+  build:
+    name: ${{ github.event_name == 'push' && 'Build, sign and publish' || 'Dry run (build and sign, no release)' }}
     needs: release-please
-    if: needs.release-please.outputs.created == 'true'
+    # On workflow_dispatch release-please is skipped; !cancelled() lets this job run anyway.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.created == 'true') }}
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
-      OPENWRT_VERSION: "25.12.6"
+      DRY_RUN: ${{ github.event_name != 'push' }}
       TAG: ${{ needs.release-please.outputs.tag }}
     steps:
+      - name: Signing key is required for a release
+        if: env.DRY_RUN == 'false'
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          [ -n "$APK_SIGNING_KEY" ] || { echo "::error::APK_SIGNING_KEY is not set: refusing to build release $TAG unsigned. See docs/ci.md#signing-key."; exit 1; }
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,54 +107,60 @@ jobs:
       - name: Build UI
         working-directory: ui
         run: npm ci && npm run build
+      - name: UI size budget
+        run: scripts/check-size.sh ui ui/dist "$UI_BUDGET_GZIP_KB"
       - uses: actions/cache@v4
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
-      - name: Build and sign .apk files
+      - name: Runner prerequisites (SDK)
+        run: scripts/runner-prereqs.sh install sdk
+      - name: Build orbo
+        run: scripts/build-apk.sh "$OPENWRT_VERSION"
+      - name: Package size budget
+        run: scripts/check-size.sh apk build/apk "$PACKAGE_BUDGET_KB"
+      - id: sign
+        name: Sign .apk and build the feed index
         env:
           APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
-        run: scripts/build-apk.sh "$OPENWRT_VERSION" --sign
-      - name: Checksums and size report
         run: |
-          cd build/apk
-          sha256sum -- *.apk > SHA256SUMS
-          ../../scripts/check-size.sh report . > ../size-report.md
+          if [ -z "$APK_SIGNING_KEY" ]; then
+            # Only reachable in a dry run: a release stops at the first step.
+            echo "::notice::APK_SIGNING_KEY is not set: dry run continues unsigned, without a feed."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          scripts/sign-apk.sh build/apk
+          scripts/build-feed.sh build/apk build/feed
+          scripts/check-feed.sh build/feed
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Release notes (sizes, checksums, key)
+        env:
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: |
+          feed=; [ "$SIGNED" = true ] && feed=build/feed
+          scripts/release-notes.sh build/apk $feed > build/release-assets.md
+          cat build/release-assets.md >> "$GITHUB_STEP_SUMMARY"
       - name: Attach to the release
+        if: env.DRY_RUN == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
-          gh release upload "$TAG" build/apk/*.apk build/apk/SHA256SUMS --clobber
-          gh release view "$TAG" --json body --jq .body > build/notes.md
-          cat build/size-report.md >> build/notes.md
+          [ "$SIGNED" = true ] || { echo "::error::packages are not signed; nothing uploaded"; exit 1; }
+          gh release upload "$TAG" build/apk/orbo*.apk build/apk/SHA256SUMS --clobber
+          # Keep release-please's notes, replace a previous run's section (re-runs are safe).
+          gh release view "$TAG" --json body --jq .body |
+            awk '/^<!-- orbo-release-assets -->$/ {exit} {print}' > build/notes.md
+          cat build/release-assets.md >> build/notes.md
           gh release edit "$TAG" --notes-file build/notes.md
-      - name: Build signed apk repository index
+      - name: Publish the feed to gh-pages/feed
+        if: env.DRY_RUN == 'false' && !github.event.repository.private
         env:
-          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
-        run: scripts/build-feed.sh build/apk build/feed
-      - uses: actions/upload-artifact@v4
-        with:
-          name: feed
-          path: build/feed
-
-  feed:
-    needs: [release-please, assets]
-    if: needs.release-please.outputs.created == 'true' && !github.event.repository.private
-    runs-on: [self-hosted, Linux, X64]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-      - uses: actions/download-artifact@v4
-        with:
-          name: feed
-          path: feed
-      - name: Publish feed under /feed on the gh-pages branch
+          PAGES_COMMIT_MESSAGE: "chore(release): apk feed for ${{ needs.release-please.outputs.tag }}"
+        run: scripts/publish-pages.sh --feed build/feed
+      - name: Feed not published
+        if: env.DRY_RUN == 'true' || github.event.repository.private
         run: |
-          git config user.name "orbo-release-bot"
-          git config user.email "orbo-release-bot@users.noreply.github.com"
-          git add feed
-          git commit -m "chore(release): update apk feed for ${{ needs.release-please.outputs.tag }}" || exit 0
-          git push
+          if [ "$DRY_RUN" = true ]; then why="dry run"; else why="private repository, GitHub Pages is unavailable"; fi
+          echo "::notice::Feed not published ($why)."
