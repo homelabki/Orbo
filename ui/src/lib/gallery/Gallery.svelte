@@ -16,7 +16,10 @@
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/Select.svelte';
   import ToastRegion from '$lib/components/ToastRegion.svelte';
+  import LostConnection from '$lib/states/LostConnection.svelte';
   import Showcase from './Showcase.svelte';
+  import StatesShowcase from './StatesShowcase.svelte';
+  import { galleryConnection } from './states-demo.svelte';
 
   let pref: ThemePreference = $state(getThemePreference());
   let modal: false | 'confirm' | 'danger' = $state(false);
@@ -50,11 +53,13 @@
       onchange={() => setThemePreference(pref)}
     />
   </header>
+  <LostConnection class="lost" connection={galleryConnection} applyNote />
 
   <div class="panes">
     {#each ['light', 'dark'] as theme (theme)}
       <section class="pane" data-theme={theme} aria-label="{theme} theme">
         <Showcase {theme} />
+        <StatesShowcase {theme} />
       </section>
     {/each}
   </div>
@@ -135,6 +140,11 @@
   .top :global(.theme) {
     margin-left: auto;
     min-width: 160px;
+  }
+  .page :global(.lost) {
+    position: sticky;
+    top: 0;
+    z-index: 10;
   }
   .panes {
     display: grid;
