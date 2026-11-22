@@ -194,14 +194,18 @@ printf '%s' "$bad" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && fail "wro
 # --- router tests inside the VM -------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
-for t in "$root"/router/tests/*.sh; do
+# router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
+for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
   name=$(basename "$t")
-  if vm "ORBO_SRC=/tmp/orbo-src sh /tmp/orbo-src/tests/$name" >"$logs/router-test-${name%.sh}.log" 2>&1; then
-    pass "router/tests/$name"
+  case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
+  tlog="$logs/router-test-${name%.*}.log"
+  t0=$(date +%s)
+  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
+    pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
   else
     fail "router/tests/$name"
-    sed 's/^/    /' "$logs/router-test-${name%.sh}.log"
+    sed 's/^/    /' "$tlog"
   fi
 done
 
