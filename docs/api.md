@@ -16,7 +16,7 @@ Rules:
 
 | Backend method | ubus call | Arguments | Result |
 | --- | --- | --- | --- |
-| `session.login` | `session login` | `username`, `password`, `timeout: 1800` | `Session` |
+| `session.login` | `session login` | `username`, `password`, `timeout` (1800, or 43200 with "Keep me signed in") | `Session` |
 | `session.logout` | `session destroy` | | |
 | `session.resume` | `session access` | `scope: "ubus"`, `object: "orbo.apply"`, `function: "status"` | `{ access }` |
 | `system.board` | `system board` | | `BoardInfo` |

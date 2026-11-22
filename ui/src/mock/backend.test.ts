@@ -62,6 +62,18 @@ describe('session', () => {
     expect(!again.ok && again.error.kind).toBe('permission-denied');
   });
 
+  it('honours a longer idle timeout ("Keep me signed in")', async () => {
+    const s = unwrap(await b.session.login('root', 'anything', { timeout: 43200 }));
+    expect(s.timeout).toBe(43200);
+    clock.advance(11 * 3600_000);
+    unwrap(await b.system.info());
+    clock.advance(11 * 3600_000);
+    unwrap(await b.system.info());
+    clock.advance(13 * 3600_000);
+    const r = await b.system.info();
+    expect(!r.ok && r.error.kind).toBe('session-expired');
+  });
+
   it('expireSession simulates expiry', async () => {
     const onExpired = vi.fn();
     b.session.onExpired(onExpired);

@@ -88,5 +88,19 @@
   "login.unreachable": "Orbo cannot reach the router.",
   "login.expired.title": "Your session expired.",
   "login.expired.body": "Sign in again to continue where you left off.",
-  "login.signedOut": "You are signed out."
+  "login.signedOut": "You are signed out.",
+  "login.titleHost": "Sign in to {host}",
+  "login.form": "Sign in",
+  "login.user": "User",
+  "login.userHint": "Same password as SSH and LuCI",
+  "login.showPassword": "Show password",
+  "login.keep": "Keep me signed in for 12 hours",
+  "login.submitWait": "Sign in ({seconds})",
+  "login.wait": "Wait {seconds} seconds before trying again.",
+  "login.wrongBody": "Check the password and try again.",
+  "login.unreachableBody": "Check that this device is connected to the router's network, then try again.",
+  "login.luci": "Open LuCI instead",
+  "login.https": "HTTPS on port 8889",
+  "login.version": "Orbo {version}",
+  "login.versionOn": "Orbo {version} on OpenWrt {release}"
 }

@@ -99,4 +99,13 @@ describe('router backend', () => {
     expect(cfg).toEqual({ ok: true, data: { lan: { '.type': 'interface' } } });
     expect((calls[1] as { params: unknown[] }).params[0]).toBe('sid1');
   });
+
+  it('asks rpcd for the requested idle timeout at login', async () => {
+    const { f, calls } = fakeFetch([
+      { jsonrpc: '2.0', id: 1, result: [0, { ubus_rpc_session: 'sid1', timeout: 43200, expires: 43200 }] },
+    ]);
+    const b = createRouterBackend(new Rpc({ fetch: f }));
+    await b.session.login('root', 'pw', { timeout: 43200 });
+    expect((calls[0] as { params: unknown[] }).params[3]).toMatchObject({ username: 'root', timeout: 43200 });
+  });
 });
