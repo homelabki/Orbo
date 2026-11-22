@@ -145,10 +145,9 @@ jobs:
       - name: Package must be architecture-independent
         run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
       - id: detect
-        # The package needs the UI and the uhttpd instance (#15). The ACL (#14) and ucode
-        # plugins are installed when present.
+        # The package needs the UI and the router files the Makefile installs (#12, #14, #15).
         run: |
-          echo "ready=$([ -f ui/package.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "integration=$([ -x tests/integration/run.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - if: steps.detect.outputs.ready == 'false'
         run: echo "::notice::Router files not in place yet; skipping the SDK build."
