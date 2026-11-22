@@ -78,11 +78,17 @@ ssh_opts="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLeve
 # shellcheck disable=SC2086
 vm() { ssh $ssh_opts root@127.0.0.1 "$@"; }
 
+# CI artifacts are best-effort, so put the evidence in the job log too.
+show_logs() {
+  echo "--- qemu.log"; cat "$logs/qemu.log" 2>/dev/null || true
+  echo "--- console.log (last 80 lines)"; tail -n 80 "$logs/console.log" 2>/dev/null || true
+}
+
 log "waiting for SSH"
 deadline=$(( $(date +%s) + 300 ))
 until vm true 2>/dev/null; do
-  kill -0 "$qemu_pid" 2>/dev/null || die "QEMU exited, see $logs/console.log and $logs/qemu.log"
-  [ "$(date +%s)" -lt "$deadline" ] || die "no SSH after 300 s, see $logs/console.log"
+  kill -0 "$qemu_pid" 2>/dev/null || { show_logs; die "QEMU exited"; }
+  [ "$(date +%s)" -lt "$deadline" ] || { show_logs; die "no SSH after 300 s"; }
   sleep 5
 done
 log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
