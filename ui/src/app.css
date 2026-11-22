@@ -1,14 +1,30 @@
 @import 'tailwindcss';
+/* Design tokens (light + dark) and their Tailwind mapping, generated from tokens.json (#9). */
+@import './lib/tokens/tokens.css';
 
-/* Design tokens and component styles arrive with #9. System font stack only: no web fonts. */
-:root {
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
-  color-scheme: light dark;
+/* System font stack only: no web fonts. Components carry their own scoped styles. */
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }

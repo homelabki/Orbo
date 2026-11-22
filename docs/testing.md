@@ -6,6 +6,7 @@
 | End to end, mock backend | Playwright | `ui/e2e/` |
 | End to end, emulated router | Playwright + QEMU | `tests/integration/` |
 | Router plugins | ucode test harness in the QEMU image | `router/tests/` |
+| Router plugin logic | host ucode (`scripts/ucode-host.sh`), fake fs/ubus/uci and fake rpcd | `router/tests/unit/` |
 
 ## OpenWrt 25.12 arm64 in QEMU
 

@@ -33,8 +33,11 @@ export interface Backend {
   readonly kind: 'router' | 'mock';
 
   session: {
-    /** `session.login`. Only `root` is supported in v1. */
-    login(username: string, password: string): R<Session>;
+    /**
+     * `session.login`. Only `root` is supported in v1. `timeout` is the idle timeout in seconds
+     * (default 1800; "Keep me signed in" asks for 12 hours).
+     */
+    login(username: string, password: string, opts?: { timeout?: number }): R<Session>;
     /** `session.destroy`. */
     logout(): R<void>;
     /** True if a stored session is still valid (`session.access`). */

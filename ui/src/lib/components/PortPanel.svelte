@@ -1,0 +1,259 @@
+<!--
+  @component
+  The router's ports drawn as its rear panel (always dark, it depicts the device): socket outlined in the role
+  color, link LEDs, role tag, speed and "You are here" on the port the browser uses. Ports are listed in
+  physical order. With `onSelect` each port is a button whose name reads its whole state; Left/Right/Home/End
+  move between ports.
+-->
+<script lang="ts" module>
+  import type { Role } from './RoleTag.svelte';
+
+  export interface Port {
+    label: string;
+    role?: Role;
+    /** Overrides the role tag text, for example "VLAN 30". */
+    roleLabel?: string;
+    link?: 'up' | 'down';
+    speed?: string;
+    here?: boolean;
+    selected?: boolean;
+    /** false dims the activity LED on a port that has link. */
+    activity?: boolean;
+  }
+</script>
+
+<script lang="ts">
+  import { t } from '$i18n';
+  import RoleTag from './RoleTag.svelte';
+
+  interface Props {
+    ports: Port[];
+    onSelect?: (port: Port) => void;
+    /** Model and "rear panel", shown above the ports with the LED legend. */
+    caption?: string;
+    size?: 'md' | 'sm';
+    label?: string;
+    class?: string;
+  }
+
+  let { ports, onSelect, caption, size = 'md', label, class: cls }: Props = $props();
+
+  function describe(p: Port): string {
+    const up = p.link !== 'down';
+    const params = {
+      label: p.label,
+      role: p.roleLabel ?? t(`role.${p.role ?? 'off'}`),
+      state: up ? (p.speed ?? t('ports.linkUp')) : t('ports.noLink'),
+    };
+    return t(p.here ? 'ports.a11yHere' : 'ports.a11y', params);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const buttons = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
+  }
+</script>
+
+<div class={['ports', size, cls]}>
+  {#if caption}
+    <div class="caption">
+      <span>{caption}</span>
+      <span class="legend"><span class="led on"></span>{t('ports.linkUp')}</span>
+      <span class="legend"><span class="led"></span>{t('ports.noLink')}</span>
+    </div>
+  {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <ul class="row" aria-label={label ?? t('ports.label')} {onkeydown}>
+    {#each ports as p (p.label)}
+      {@const up = p.link !== 'down'}
+      {@const role = p.role ?? 'off'}
+      <li>
+        {#snippet body()}
+          <span class="sr-only">{describe(p)}</span>
+          <span class="num" aria-hidden="true">
+            {size === 'sm' ? p.label : t('ports.port', { label: p.label })}
+          </span>
+          <span class={['socket', role]} aria-hidden="true">
+            <span class="led"></span>
+            <span class={['led', up && p.activity === false && 'idle']}></span>
+          </span>
+          <span aria-hidden="true"><RoleTag {role}>{p.roleLabel}</RoleTag></span>
+          {#if size !== 'sm'}
+            <span class="speed" aria-hidden="true">{up ? (p.speed ?? '') : t('ports.noLink')}</span>
+          {/if}
+          {#if p.here}<span class="here" aria-hidden="true">{t('ports.here')}</span>{/if}
+        {/snippet}
+        {#if onSelect}
+          <button
+            type="button"
+            class={['port', up && 'up', p.selected && 'selected']}
+            aria-pressed={!!p.selected}
+            onclick={() => onSelect(p)}
+          >
+            {@render body()}
+          </button>
+        {:else}
+          <div class={['port', up && 'up', p.selected && 'selected']}>{@render body()}</div>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</div>
+
+<style>
+  .ports {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    background: var(--chassis);
+    border-radius: var(--radius-lg);
+    color: var(--chassis-ink);
+  }
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .caption > span:first-child {
+    margin-right: auto;
+  }
+  .legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .row {
+    display: flex;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-x: auto;
+  }
+  li {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+  .port {
+    flex: 1;
+    min-width: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 4px;
+    border-radius: 12px;
+    border: 2px solid transparent;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+  }
+  button.port {
+    cursor: pointer;
+  }
+  button.port:hover {
+    background: rgb(255 255 255 / 0.05);
+  }
+  /* The chassis is dark in both themes, so selection and focus use chassis-ink (3:1 or better on chassis). */
+  .port:focus-visible {
+    outline-color: var(--chassis-ink);
+  }
+  .selected,
+  button.selected:hover {
+    border-color: var(--chassis-ink);
+    background: rgb(255 255 255 / 0.08);
+  }
+  .num {
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .socket {
+    width: 52px;
+    height: 40px;
+    border-radius: 6px;
+    background: var(--socket);
+    border: 3px solid var(--role-off);
+    display: flex;
+    justify-content: space-between;
+    padding: 4px;
+  }
+  .led {
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: var(--led-off);
+  }
+  .led.on,
+  .up .led {
+    background: var(--led-up);
+  }
+  .up .led.idle {
+    background: var(--led-off);
+  }
+  .speed {
+    font-size: 11px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .here {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--on-accent);
+    background: var(--accent-hover);
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
+  }
+  .wan {
+    border-color: var(--role-wan);
+  }
+  .wan2 {
+    border-color: var(--role-wan2);
+  }
+  .lan {
+    border-color: var(--role-lan);
+  }
+  .guest {
+    border-color: var(--role-guest);
+  }
+  .iot {
+    border-color: var(--role-iot);
+  }
+  .off {
+    border-color: var(--role-off);
+  }
+  .sm .socket {
+    width: 34px;
+    height: 26px;
+    border-width: 2px;
+    padding: 3px;
+  }
+  .sm .led {
+    width: 5px;
+    height: 5px;
+  }
+  .sm .port {
+    min-width: 44px;
+    padding: 4px 2px;
+    gap: 4px;
+  }
+  .sm .row {
+    gap: 4px;
+  }
+  @media (pointer: coarse) {
+    .port {
+      min-height: var(--touch-target);
+    }
+  }
+</style>

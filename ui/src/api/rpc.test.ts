@@ -29,6 +29,45 @@ describe('Rpc', () => {
     if (!r.ok) expect(r.error).toMatchObject({ kind: 'permission-denied', call: 'uci.get', code: 6 });
   });
 
+  it('uses the structured error body of Orbo plugins', async () => {
+    const { f } = fakeFetch([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: [
+          2,
+          {
+            error: {
+              kind: 'invalid',
+              message: 'invalid change set',
+              fields: { 'ops.0.section': 'not-found' },
+            },
+          },
+        ],
+      },
+      { jsonrpc: '2.0', id: 2, result: [9, { error: { kind: 'conflict', message: 'busy' } }] },
+      { jsonrpc: '2.0', id: 3, result: [9, { error: { kind: 'session-expired', message: 'nope' } }] },
+    ]);
+    const rpc = new Rpc({ fetch: f });
+    const r1 = await rpc.call('orbo.apply', 'stage');
+    expect(!r1.ok && r1.error).toEqual({
+      kind: 'invalid',
+      message: 'invalid change set',
+      call: 'orbo.apply.stage',
+      code: 2,
+      fields: { 'ops.0.section': 'not-found' },
+    });
+    const r2 = await rpc.call('orbo.apply', 'apply');
+    expect(!r2.ok && r2.error).toEqual({
+      kind: 'conflict',
+      message: 'busy',
+      call: 'orbo.apply.apply',
+      code: 9,
+    });
+    const r3 = await rpc.call('orbo.apply', 'keep');
+    expect(!r3.ok && r3.error.kind).toBe('unknown');
+  });
+
   it('treats Access denied with a session as expiry and notifies once', async () => {
     const { f } = fakeFetch([{ jsonrpc: '2.0', id: 1, error: { code: -32002, message: 'Access denied' } }]);
     const rpc = new Rpc({ fetch: f });
@@ -59,5 +98,14 @@ describe('router backend', () => {
     const cfg = await b.uci.get('network');
     expect(cfg).toEqual({ ok: true, data: { lan: { '.type': 'interface' } } });
     expect((calls[1] as { params: unknown[] }).params[0]).toBe('sid1');
+  });
+
+  it('asks rpcd for the requested idle timeout at login', async () => {
+    const { f, calls } = fakeFetch([
+      { jsonrpc: '2.0', id: 1, result: [0, { ubus_rpc_session: 'sid1', timeout: 43200, expires: 43200 }] },
+    ]);
+    const b = createRouterBackend(new Rpc({ fetch: f }));
+    await b.session.login('root', 'pw', { timeout: 43200 });
+    expect((calls[0] as { params: unknown[] }).params[3]).toMatchObject({ username: 'root', timeout: 43200 });
   });
 });

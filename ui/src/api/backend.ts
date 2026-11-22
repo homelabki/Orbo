@@ -49,9 +49,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     kind: 'router',
 
     session: {
-      async login(username, password) {
+      async login(username, password, opts) {
         rpc.session = NULL_SESSION;
-        const r = await call<Session>('session', 'login', { username, password, timeout: SESSION_TIMEOUT });
+        const timeout = opts?.timeout ?? SESSION_TIMEOUT;
+        const r = await call<Session>('session', 'login', { username, password, timeout });
         if (r.ok) {
           rpc.session = r.data.ubus_rpc_session;
           store(rpc.session);
