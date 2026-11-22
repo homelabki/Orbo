@@ -109,7 +109,7 @@ jobs:
           npx playwright install --with-deps chromium
           npm run e2e
       - if: failure() && steps.detect.outputs.ui == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
           name: playwright-report
@@ -208,7 +208,7 @@ jobs:
         timeout-minutes: 20
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk
       - if: always() && steps.detect.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
           name: apk
