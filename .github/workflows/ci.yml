@@ -108,32 +108,43 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run e2e
-      - if: steps.detect.outputs.ui == 'true'
+      - if: failure() && steps.detect.outputs.ui == 'true'
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
-          name: ui-dist
-          path: ui/dist
-          retention-days: 7
+          name: playwright-report
+          path: ui/playwright-report
+          retention-days: 3
 
+  # Package build and QEMU integration share one job so nothing depends on artifact storage
+  # (the account's artifact quota is small while the repo is private).
   apk:
-    name: Build .apk (OpenWrt 25.12 SDK, aarch64)
+    name: Build .apk (OpenWrt 25.12 SDK, aarch64) and QEMU integration
     needs: ui
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - id: detect
-        # The package needs the UI and the router files the Makefile installs (#14, #15).
-        run: echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.ready == 'false'
-        run: echo "::notice::Router files not in place yet; skipping the SDK build."
       - name: Package must be architecture-independent
         run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
+      - id: detect
+        # The package needs the UI and the router files the Makefile installs (#14, #15).
+        run: |
+          echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "integration=$([ -x tests/integration/run.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ready == 'false'
+        run: echo "::notice::Router files not in place yet; skipping the SDK build."
       - if: steps.detect.outputs.ready == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/setup-node@v4
         with:
-          name: ui-dist
-          path: ui/dist
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: steps.detect.outputs.ready == 'true'
+        name: Build UI
+        working-directory: ui
+        run: npm ci && npm run build
       - if: steps.detect.outputs.ready == 'true'
         uses: actions/cache@v4
         with:
@@ -145,35 +156,22 @@ jobs:
       - if: steps.detect.outputs.ready == 'true'
         name: Package size budget
         run: scripts/check-size.sh apk "build/apk" "$PACKAGE_BUDGET_KB"
-      - if: steps.detect.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: build/apk/*.apk
-          retention-days: 14
-
-  integration:
-    name: QEMU OpenWrt 25.12 arm64 integration
-    needs: apk
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - id: detect
-        run: echo "ready=$([ -x tests/integration/run.sh ] && [ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.ready == 'false'
+      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'false'
         run: echo "::notice::Integration suite not implemented yet; skipping."
-      - if: steps.detect.outputs.ready == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: apk
-          path: build/apk
-      - if: steps.detect.outputs.ready == 'true'
+      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
         uses: actions/cache@v4
         with:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
-      - if: steps.detect.outputs.ready == 'true'
-        name: Boot image, apk add, ports 8888/8889, login, wizard, apply and rollback
+      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
+        name: QEMU — boot image, apk add, ports 8888/8889, login, wizard, apply and rollback
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk
+      - if: always() && steps.detect.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: apk
+          path: |
+            build/apk/*.apk
+            build/integration-logs/
+          retention-days: 3
