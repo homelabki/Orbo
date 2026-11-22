@@ -207,6 +207,8 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   else
     fail "router/tests/$name"
     sed 's/^/    /' "$tlog"
+    echo "    --- logread (last 25 lines)"
+    vm 'logread | tail -n 25' 2>&1 | sed 's/^/    /'
   fi
 done
 
