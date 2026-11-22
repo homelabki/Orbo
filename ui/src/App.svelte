@@ -1,7 +1,128 @@
+<!--
+  Root: the demo banner, then the login screen or the signed-in app (shell + current route).
+  Routing, nav and screen registration: src/routes/index.ts and ui/README.md › Screens and routes.
+-->
 <script lang="ts">
+  import { onMount, tick, untrack } from 'svelte';
+  import { isDemo, resetDemo } from '$api';
   import { t } from '$i18n';
+  import { navigate, route, startRouter } from '$lib/router.svelte';
+  import { boot, checkSession, logout, session, shortModel, toLogin } from '$lib/session.svelte';
+  import { shell } from '$lib/shell/state.svelte';
+  import AppShell from '$lib/shell/AppShell.svelte';
+  import DemoBanner from '$lib/shell/DemoBanner.svelte';
+  import Placeholder from '$lib/shell/Placeholder.svelte';
+  import Banner from '$lib/components/Banner.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import Logo from '$lib/components/Logo.svelte';
+  import Skeleton from '$lib/components/Skeleton.svelte';
+  import ToastRegion from '$lib/components/ToastRegion.svelte';
+  import { load, resolve } from './routes';
+
+  const loginScreen = () => import('./routes/login/Login.svelte');
+
+  onMount(() => {
+    const stop = startRouter();
+    void boot();
+    const onVisible = () => document.visibilityState === 'visible' && void checkSession();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
+
+  const resolved = $derived(resolve(route));
+  const nav = $derived(resolved.kind === 'page' || resolved.kind === 'soon' ? resolved.nav : undefined);
+  const title = $derived(
+    resolved.kind === 'not-found'
+      ? t('route.notFound.title')
+      : (shell.title ?? (nav ? t(nav.label) : t('app.name'))),
+  );
+
+  let heading: HTMLElement | undefined = $state();
+  let first = true;
+
+  // A new route: clear the previous screen's title, check the session (expired → login, same URL), scroll to
+  // the top and move focus to the page heading so screen readers announce the new screen.
+  $effect.pre(() => {
+    void route.path;
+    untrack(() => {
+      shell.title = null;
+      if (first) {
+        first = false;
+        return;
+      }
+      void checkSession();
+      void tick().then(() => {
+        window.scrollTo(0, 0);
+        heading?.focus();
+      });
+    });
+  });
+
+  $effect(() => {
+    document.title = session.phase === 'app' ? `${title} · ${t('app.name')}` : t('app.name');
+  });
+
+  function restartDemo() {
+    resetDemo();
+    toLogin();
+    navigate('/', { replace: true });
+  }
 </script>
 
-<main class="grid min-h-dvh place-items-center p-4">
-  <h1 class="text-2xl font-semibold">{t('app.name')}</h1>
-</main>
+{#if isDemo}<DemoBanner onRestart={restartDemo} />{/if}
+
+{#if session.phase === 'boot'}
+  <div class="boot" aria-busy="true">
+    <Logo size={40} /><span class="sr-only">{t('common.loading')}</span>
+  </div>
+{:else if session.phase === 'login'}
+  {#await loginScreen() then { default: Login }}
+    <Login reason={session.reason} error={session.error} />
+  {/await}
+{:else if resolved.kind === 'screen'}
+  {#await load(resolved.load) then { default: Screen }}
+    <Screen params={resolved.params} query={route.query} />
+  {/await}
+{:else}
+  <AppShell
+    current={nav?.id}
+    {title}
+    device={shortModel(session.board?.model)}
+    onLogout={() => void logout()}
+    bind:heading
+  >
+    {#if resolved.kind === 'page'}
+      {#key resolved.load}
+        {#await load(resolved.load)}
+          <Skeleton lines={4} announce />
+        {:then { default: Page }}
+          <Page params={resolved.params} query={route.query} />
+        {:catch}
+          <Banner tone="danger" title={t('route.loadFailed.title')}>
+            {t('route.loadFailed.body')}
+            {#snippet actions()}
+              <Button onclick={() => location.reload()} icon="refresh">{t('route.loadFailed.reload')}</Button>
+            {/snippet}
+          </Banner>
+        {/await}
+      {/key}
+    {:else if resolved.kind === 'soon'}
+      <Placeholder kind="soon" name={t(resolved.nav.label)} icon={resolved.nav.icon} />
+    {:else}
+      <Placeholder kind="not-found" />
+    {/if}
+  </AppShell>
+{/if}
+
+<ToastRegion />
+
+<style>
+  .boot {
+    display: grid;
+    place-items: center;
+    min-height: 60dvh;
+  }
+</style>

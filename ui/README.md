@@ -32,6 +32,24 @@ ui/
 
 Tokens live in `src/lib/tokens/` (`tokens.json` is the design system export; `tokens.css` is generated, light + dark, mapped to Tailwind utilities such as `bg-surface text-ink rounded-lg shadow-1`). Components are in `src/lib/components/`; import them by path (no barrel, so unused component CSS never ships). The component gallery runs at `?gallery` in `npm run dev` and the demo build; the router build drops it.
 
+## Screens and routes
+
+Orbo uses hash routing (`#/clients`, `#/clients/aa:bb:cc:dd:ee:ff?tab=usage`): Orbo's uhttpd instance serves `index.html` only at `/` and GitHub Pages has no SPA fallback, so path URLs would 404 on reload. The router is `src/lib/router.svelte.ts` (no library): read `route`, link with `href('/wifi')`, move with `navigate('/wifi')`.
+
+To add a screen, add one file; nothing else needs registering:
+
+| File                            | Becomes                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/routes/<id>/Page.svelte`   | A screen inside the app shell at `#/<id>`; `#/<id>/a/b` passes `params: ['a', 'b']`. |
+| `src/routes/<id>/Screen.svelte` | A full-screen view without the shell (setup wizard) at `#/<id>`.                     |
+
+Both are lazy-loaded (one chunk per screen) and receive `{ params: string[]; query: URLSearchParams }` (`PageProps` from `src/routes`). Other components in the folder are private to that screen.
+
+- **Navigation:** the sidebar is `src/routes/nav.ts`, the six design-system groups in a fixed order (Overview, Clients, Network, Security, Insights, System; never a seventh). Every nav item already exists: its `id` is its route and its folder. Until `src/routes/<id>/Page.svelte` exists, it shows a "coming soon" placeholder with a link to LuCI. A route that is neither a page nor a nav item is a 404.
+- **Title:** nav items use their label as the top-bar and document title. A screen that is not in the nav (or wants a more specific title) sets `shell.title` from `$lib/shell/state.svelte`; it resets on every navigation.
+- **Shell slots:** `AppShell` (`src/lib/shell/`) takes a `banner` snippet (under the top bar: pending changes, lost connection) and a `status` snippet (top bar: apply status). The top-bar search field and the phone search button call `openSearch()`, which sets `search.open` for the search palette.
+- **Session:** `src/lib/session.svelte.ts`. On boot `session.resume()` decides between the login screen and the app. When any call finds the session expired, the app shows the login screen with a message and leaves the URL alone, so the user comes back to the same screen. Session liveness is checked on navigation and when the tab becomes visible, never on a timer (every call refreshes rpcd's idle timeout).
+
 ## Budgets and rules
 
 - Whole UI under 300 KB gzipped (CI: `scripts/check-size.sh ui`). The empty app is about 16 KB.
