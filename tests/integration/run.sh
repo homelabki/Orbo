@@ -135,6 +135,7 @@ installed wpad-basic-mbedtls && fail "wpad-basic-mbedtls removed" || pass "wpad-
 for p in mwan3 usteer sqm-scripts wireguard-tools; do
   installed "$p" && pass "$p installed" || fail "$p installed"
 done
+log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
 
 # --- HTTP checks from the host -----------------------------------------------------
 
