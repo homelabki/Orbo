@@ -3,8 +3,9 @@
 //
 // Demo rules worth knowing:
 // - Sign in as `root` with any non-empty password except `wrong` (WRONG_PASSWORD), which fails.
-// - Safe apply runs for real: stage → apply (60 s countdown, checks turn ok over ~3 s) → keep,
-//   revert, or automatic rollback at 0.
+// - Safe apply runs for real, like router/ucode/orbo-apply.uc: stage → apply (60 s countdown, checks
+//   turn ok after 5 s) → keep, revert, or automatic rollback at 0. After a revert or rollback the
+//   changes are staged again (labels kept).
 // - Everything is a pure function of the clock and the seed; tests pass a manual clock.
 // - In the demo build, `window.__orboDemo` exposes the `demo` controls for e2e and curious people.
 import type { Backend, R } from '../api/contract';
@@ -81,8 +82,15 @@ export interface DemoControls {
   reset(): void;
   /** Make the current session expire, as after 30 idle minutes. */
   expireSession(): void;
-  /** The next `apply` fails this health check, then rolls back with `reason: "check:<id>"`. */
+  /** The next `apply` fails this health check after its grace period, then rolls back with `reason: "check:<id>"`. */
   failNextApply(check: HealthCheckId): void;
+  /** These checks are already down at the next `apply`: shown `skipped` (`down-before`), never fail. */
+  downBeforeApply(...checks: HealthCheckId[]): void;
+  /**
+   * Another session (a second browser or LuCI) applies `changes` changes with rollback now: ours then
+   * conflicts until it is kept or rolled back (`timeout` seconds). False if an apply is already pending.
+   */
+  applyFromOtherSession(changes?: number, timeout?: number): boolean;
   /** Move the mock's clock forward (e.g. through the 60 s countdown). */
   fastForward(seconds: number): void;
   /** The mock's current time, ms. */
@@ -151,7 +159,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const current = () => replay(state.committed, state.apply.sets);
   /** Config the router is running: staged-only changes are not in it yet. */
   const running = () =>
-    state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back' ? current() : state.committed;
+    (state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back') && !state.apply.foreign
+      ? current()
+      : state.committed;
   const ctx = (): rt.RuntimeCtx => ({
     cfg: running(),
     now: now(),
@@ -254,6 +264,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       state.apply.failNext = check;
       save();
     },
+    downBeforeApply(...checks) {
+      state.apply.downNext = checks;
+      save();
+    },
+    applyFromOtherSession(changes = 1, timeout) {
+      const t = now();
+      machine.tick(state.apply, t);
+      const done = machine.foreignApply(state.apply, t, changes, timeout);
+      save();
+      return done;
+    },
     fastForward(seconds) {
       state.skew += seconds * 1000;
       save();
@@ -334,7 +355,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       stage: (ops, label) =>
         call<ApplyStatus>('orbo.apply.stage', (t) => {
           if (state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back')
-            return err('conflict', 'A change set is being applied; keep or revert it first', {
+            return err('conflict', 'a change set is waiting for confirmation', {
               call: 'orbo.apply.stage',
             });
           const cur = current();

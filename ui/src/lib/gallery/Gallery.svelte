@@ -19,6 +19,7 @@
   import LostConnection from '$lib/states/LostConnection.svelte';
   import Showcase from './Showcase.svelte';
   import StatesShowcase from './StatesShowcase.svelte';
+  import ApplyShowcase from './ApplyShowcase.svelte';
   import { galleryConnection } from './states-demo.svelte';
 
   let pref: ThemePreference = $state(getThemePreference());
@@ -60,6 +61,7 @@
       <section class="pane" data-theme={theme} aria-label="{theme} theme">
         <Showcase {theme} />
         <StatesShowcase {theme} />
+        <ApplyShowcase {theme} />
       </section>
     {/each}
   </div>

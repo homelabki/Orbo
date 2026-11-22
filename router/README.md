@@ -36,4 +36,4 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 - Whatever changes `orbo.main.force_https` at runtime must also set `uhttpd.orbo.redirect_https`; uhttpd's reload trigger then applies it.
 - Firewall: no rule is added. The LAN zone accepts input by default, so 8888/8889 answer on LAN. They must never be opened on WAN.
 - `apk del orbo` removes the instance (`prerm` maps to apk's pre-deinstall, which runs on removal only, never on upgrade) and reloads uhttpd. LuCI's `uhttpd.main` is never touched.
-- `tests/*.sh` (sh) and `tests/*.uc` (ucode) run as root inside the QEMU image after `apk add orbo`, from a copy of this directory (`ORBO_SRC`); exit 0 = pass. `tests/integration/run.sh` finds them automatically.
+- `tests/*.sh` (sh) and `tests/*.uc` (ucode) run as root inside the QEMU image after `apk add orbo`, from a copy of this directory (`ORBO_SRC`). They print `ok -` / `not ok -` lines and exit non-zero on failure. `tests/integration/run.sh` finds them automatically.

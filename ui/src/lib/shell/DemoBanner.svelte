@@ -1,7 +1,8 @@
 <!--
   @component
   Demo build only: a strip above everything saying no real router is behind this page, with "Restart demo"
-  (restores the fixtures and signs out).
+  (restores the fixtures and signs out). Signed in, it also offers "Try safe apply", which stages a harmless
+  labelled Wi-Fi change so the apply flow can be tried.
 -->
 <script lang="ts">
   import { t } from '$i18n';
@@ -10,14 +11,19 @@
 
   interface Props {
     onRestart: () => void;
+    /** Shown while signed in. */
+    onTryApply?: () => void;
   }
 
-  let { onRestart }: Props = $props();
+  let { onRestart, onTryApply }: Props = $props();
 </script>
 
 <div class="demo" role="region" aria-label={t('demo.label')}>
   <Icon name="info" />
   <p><strong>{t('demo.title')}</strong> <span class="body">{t('demo.body')}</span></p>
+  {#if onTryApply}
+    <Button size="sm" variant="ghost" icon="check" onclick={onTryApply}>{t('demo.tryApply')}</Button>
+  {/if}
   <Button size="sm" variant="ghost" icon="refresh" onclick={onRestart}>{t('demo.restart')}</Button>
 </div>
 

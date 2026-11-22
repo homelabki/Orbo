@@ -1,20 +1,33 @@
-// Safe apply state machine, simulated per docs/api.md `orbo.apply`. Time-driven and lazy: nothing
-// runs in the background, every call first `tick`s the machine to `now`, so a manual clock can
-// fast-forward through a countdown and land on exactly the same result each time.
+// Safe apply state machine, simulated per docs/api.md `orbo.apply` and router/ucode/orbo-apply.uc (the
+// source of truth). Time-driven and lazy: nothing runs in the background, every call first `tick`s the
+// machine to `now`, so a manual clock can fast-forward through a countdown and land on exactly the same
+// result each time.
+//
+// Router behaviour mirrored here:
+// - Every required check is `pending` for the first SETTLE_MS, then `ok`. A check that fails stays
+//   `pending` for its grace period (wan 30 s, lan 20 s, ui 15 s, dns 20 s, capped at timeout − 5 s),
+//   then turns `fail` and the router rolls back with `reason: "check:<id>"`.
+// - A check that was already failing before apply is `skipped` with `detail: "down-before"`.
+// - After `revert` or any rollback the changes go back to the session delta: `state` is `staged` again,
+//   labels kept, so the UI can offer "Try again". After `keep` they are committed: `idle`.
+// - `last` stays until the next change set ends (stage does not clear it).
+// - Another session (a second browser, LuCI) can hold the pending apply: ours then conflicts.
 import type { ApiError } from '../api/errors';
 import type { ApplyStatus, HealthCheck, HealthCheckId } from '../api/types';
 import { changesOf, type ChangeSet } from './uci';
 
-/** When each health check turns from pending to ok, ms after apply. All done in ~3 s. */
-export const CHECK_AT: Record<HealthCheckId, number> = { wan: 1000, lan: 1500, ui: 2200, dns: 3000 };
-const CHECK_ORDER: HealthCheckId[] = ['wan', 'lan', 'ui', 'dns'];
+export const CHECK_ORDER: HealthCheckId[] = ['wan', 'lan', 'ui', 'dns'];
+/** Services reload: every required check is `pending` this long after apply (router SETTLE). */
+export const SETTLE_MS = 5000;
+/** Seconds a required check may stay not-ok before it fails (router GRACE). */
+export const GRACE: Record<HealthCheckId, number> = { wan: 30, lan: 20, ui: 15, dns: 20 };
 const FAIL_DETAIL: Record<HealthCheckId, string> = {
   wan: 'no-default-route',
-  lan: 'no-carrier',
-  ui: 'no-response',
-  dns: 'no-answer',
+  lan: 'no-address',
+  ui: 'not-listening',
+  dns: 'not-running',
 };
-/** How long `rolling-back` lasts after a failed check before the router is back to idle. */
+/** How long `rolling-back` lasts after a failed check before the router is back to `staged`. */
 export const ROLLBACK_MS = 3000;
 export const DEFAULT_TIMEOUT = 60;
 export const MIN_TIMEOUT = 30;
@@ -22,6 +35,7 @@ export const MAX_TIMEOUT = 300;
 
 export interface ApplyMachine {
   phase: 'idle' | 'staged' | 'confirming' | 'rolling-back';
+  /** This session's change sets: staged, or being confirmed (unless `foreign`). */
   sets: ChangeSet[];
   /** ms, clock time of `apply`. */
   appliedAt?: number;
@@ -31,8 +45,14 @@ export interface ApplyMachine {
   failing?: HealthCheckId;
   /** Check that fails on the next apply (armed by tests and the demo hooks). */
   failNext?: HealthCheckId;
+  /** Checks that were already down before this apply: shown `skipped`, never fail. */
+  downBefore?: HealthCheckId[];
+  /** Checks that are down before the next apply (demo hook). */
+  downNext?: HealthCheckId[];
   /** ms, when `rolling-back` ends. */
   rollbackUntil?: number;
+  /** The change set being confirmed belongs to another session (second browser, LuCI). */
+  foreign?: { changes: number };
   last?: ApplyStatus['last'];
 }
 
@@ -45,7 +65,8 @@ const invalid = (message: string, fields?: Record<string, string>): ApiError => 
   ...(fields ? { fields } : {}),
 });
 
-const count = (m: ApplyMachine) => changesOf(m.sets).length;
+const ownCount = (m: ApplyMachine) => changesOf(m.sets).length;
+const appliedCount = (m: ApplyMachine) => m.foreign?.changes ?? ownCount(m);
 
 function finish(
   m: ApplyMachine,
@@ -53,20 +74,32 @@ function finish(
   atMs: number,
   reason?: string,
 ) {
-  m.last = { outcome, at: Math.floor(atMs / 1000), changes: count(m), ...(reason ? { reason } : {}) };
-  m.phase = 'idle';
-  m.sets = [];
+  m.last = { outcome, at: Math.floor(atMs / 1000), changes: appliedCount(m), ...(reason ? { reason } : {}) };
+  // Kept changes are committed; anything else goes back into the owner's session delta.
+  if (outcome === 'kept' && !m.foreign) m.sets = [];
+  m.phase = m.sets.length ? 'staged' : 'idle';
   delete m.appliedAt;
   delete m.timeout;
   delete m.failing;
+  delete m.downBefore;
   delete m.rollbackUntil;
+  delete m.foreign;
+}
+
+const deadlineOf = (m: ApplyMachine) => (m.appliedAt ?? 0) + (m.timeout ?? DEFAULT_TIMEOUT) * 1000;
+
+/** ms after apply at which the failing check turns `fail` (its grace period). */
+function failDelay(m: ApplyMachine): number {
+  if (!m.failing) return Infinity;
+  const timeout = m.timeout ?? DEFAULT_TIMEOUT;
+  return Math.min(GRACE[m.failing], Math.max(SETTLE_MS / 1000, timeout - 5)) * 1000;
 }
 
 /** Advance the machine to `now`: health-check failure, auto rollback at 0, end of rolling-back. */
 export function tick(m: ApplyMachine, now: number): void {
   if (m.phase === 'confirming' && m.appliedAt !== undefined) {
-    const deadline = m.appliedAt + (m.timeout ?? DEFAULT_TIMEOUT) * 1000;
-    const failAt = m.failing ? m.appliedAt + CHECK_AT[m.failing] : Infinity;
+    const deadline = deadlineOf(m);
+    const failAt = m.appliedAt + failDelay(m);
     if (failAt <= now && failAt < deadline) {
       m.phase = 'rolling-back';
       m.rollbackUntil = failAt + ROLLBACK_MS;
@@ -83,25 +116,26 @@ export function tick(m: ApplyMachine, now: number): void {
 function checks(m: ApplyMachine, now: number): HealthCheck[] {
   if (m.appliedAt === undefined) return [];
   const t = now - m.appliedAt;
-  const failAt = m.failing ? CHECK_AT[m.failing] : Infinity;
   return CHECK_ORDER.map((id): HealthCheck => {
-    if (id === m.failing && t >= failAt) return { id, status: 'fail', detail: FAIL_DETAIL[id] };
-    // Once a check failed, the ones still pending are not run.
-    if (t >= failAt && t < CHECK_AT[id]) return { id, status: 'skipped' };
-    return { id, status: t >= CHECK_AT[id] ? 'ok' : 'pending' };
+    if (m.downBefore?.includes(id)) return { id, status: 'skipped', detail: 'down-before' };
+    if (id === m.failing) {
+      if (t >= failDelay(m)) return { id, status: 'fail', detail: FAIL_DETAIL[id] };
+      return t >= SETTLE_MS ? { id, status: 'pending', detail: FAIL_DETAIL[id] } : { id, status: 'pending' };
+    }
+    return { id, status: t >= SETTLE_MS ? 'ok' : 'pending' };
   });
 }
 
 export function status(m: ApplyMachine, now: number): ApplyStatus {
+  const active = m.phase === 'confirming' || m.phase === 'rolling-back';
   const out: ApplyStatus = {
     state: m.phase,
-    changes: m.phase === 'idle' ? 0 : count(m),
-    checks: m.phase === 'confirming' || m.phase === 'rolling-back' ? checks(m, now) : [],
+    changes: active ? appliedCount(m) : m.phase === 'idle' ? 0 : ownCount(m),
+    checks: active ? checks(m, now) : [],
   };
-  if (m.phase === 'confirming' || m.phase === 'rolling-back') {
+  if (active) {
     out.timeout = m.timeout ?? DEFAULT_TIMEOUT;
-    const deadline = m.phase === 'rolling-back' ? now : (m.appliedAt ?? now) + out.timeout * 1000;
-    out.seconds_left = Math.max(0, Math.ceil((deadline - now) / 1000));
+    out.seconds_left = Math.max(0, Math.ceil((deadlineOf(m) - now) / 1000));
   }
   if (m.last) out.last = m.last;
   return out;
@@ -111,55 +145,74 @@ const busy = (m: ApplyMachine) => m.phase === 'confirming' || m.phase === 'rolli
 
 /** Add a validated change set. */
 export function stage(m: ApplyMachine, set: ChangeSet): ApiError | null {
-  if (busy(m)) return conflict('A change set is being applied; keep or revert it first');
+  if (busy(m)) return conflict('a change set is waiting for confirmation');
   m.sets.push(set);
   m.phase = 'staged';
-  delete m.last;
   return null;
 }
 
 export function discard(m: ApplyMachine): ApiError | null {
-  if (busy(m)) return conflict('Changes are being applied; keep or revert them instead');
+  if (busy(m)) return conflict('a change set is waiting for confirmation');
   m.sets = [];
   m.phase = 'idle';
   return null;
 }
 
 export function apply(m: ApplyMachine, now: number, timeout = DEFAULT_TIMEOUT): ApiError | null {
-  if (busy(m)) return conflict('A change set is already being applied');
-  if (m.phase !== 'staged' || m.sets.length === 0) return invalid('Nothing staged');
+  if (m.phase === 'rolling-back') return conflict('busy: rolling-back');
+  if (m.phase === 'confirming') return conflict('a change set is waiting for confirmation');
   if (!Number.isInteger(timeout) || timeout < MIN_TIMEOUT || timeout > MAX_TIMEOUT)
     return invalid(`timeout must be ${MIN_TIMEOUT}–${MAX_TIMEOUT} s`, { timeout: 'out-of-range' });
+  if (m.sets.length === 0) return invalid('nothing staged', { changes: 'none' });
   m.phase = 'confirming';
   m.appliedAt = now;
   m.timeout = timeout;
   if (m.failNext) m.failing = m.failNext;
+  if (m.downNext?.length) m.downBefore = m.downNext;
+  // A check that was already down is not required, so it cannot fail.
+  if (m.failing && m.downBefore?.includes(m.failing)) delete m.failing;
   delete m.failNext;
+  delete m.downNext;
   return null;
 }
 
 /** Confirm. `commit` receives the change sets to write into the committed configs. */
 export function keep(m: ApplyMachine, now: number, commit: (sets: ChangeSet[]) => void): ApiError | null {
-  if (m.phase === 'rolling-back') return conflict('A health check failed; the router is rolling back');
-  if (m.phase !== 'confirming') return invalid('Nothing to keep');
+  if (m.phase === 'rolling-back') return conflict('busy: rolling-back');
+  if (m.phase !== 'confirming') return conflict('nothing is waiting for confirmation');
+  if (m.foreign) return conflict('the change set belongs to another session');
   commit(m.sets);
   finish(m, 'kept', now);
   return null;
 }
 
 export function revert(m: ApplyMachine, now: number): ApiError | null {
-  if (m.phase === 'rolling-back') return null;
-  if (m.phase !== 'confirming') return invalid('Nothing to revert');
+  if (m.phase === 'rolling-back') return conflict('busy: rolling-back');
+  if (m.phase !== 'confirming') return conflict('nothing is waiting for confirmation');
+  if (m.foreign) return conflict('the change set belongs to another session');
   finish(m, 'reverted', now);
   return null;
+}
+
+/**
+ * Another session (a second browser, LuCI) applies `changes` changes with rollback. Our own staged
+ * changes stay staged; while it waits, our stage, discard and apply conflict, and so do keep and revert.
+ */
+export function foreignApply(m: ApplyMachine, now: number, changes = 1, timeout = DEFAULT_TIMEOUT): boolean {
+  if (busy(m)) return false;
+  m.phase = 'confirming';
+  m.appliedAt = now;
+  m.timeout = timeout;
+  m.foreign = { changes };
+  delete m.failing;
+  delete m.downBefore;
+  return true;
 }
 
 /** The router went away mid-confirm (reboot): rpcd's rollback restores the old config. */
 export function interrupt(m: ApplyMachine, now: number): void {
   if (busy(m)) finish(m, 'rolled-back', now, 'reboot');
-  else if (m.phase === 'staged') {
-    // Staged deltas live in /tmp and are lost on reboot.
-    m.sets = [];
-    m.phase = 'idle';
-  }
+  // Staged deltas live in /tmp and are lost on reboot.
+  m.sets = [];
+  m.phase = 'idle';
 }
