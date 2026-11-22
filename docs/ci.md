@@ -29,3 +29,7 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 ## Runners
 
 QEMU arm64 runs without KVM on the x86_64 runners, so the integration suite stays short (boot, install, a handful of flows). For fast local work, maintainers on Apple Silicon run the same image under QEMU with HVF (see `docs/testing.md`).
+
+## Artifacts
+
+The account's Actions artifact storage is small while the repo is private, so no job depends on another job's artifact: the `apk` job builds the UI itself and runs the QEMU suite in the same job. Uploads (Playwright report on failure, built `.apk` and integration logs) are best-effort (`continue-on-error`) with 3-day retention.
