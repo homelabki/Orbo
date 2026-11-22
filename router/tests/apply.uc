@@ -14,6 +14,7 @@
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
+import { popen, writefile, unlink } from 'fs';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -33,6 +34,7 @@ function session() {
 		push(objects, [c, 'read'], [c, 'write']);
 
 	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
+	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'ubus', objects: [['orbo.apply', '*']] });
 	return sid;
 }
 
@@ -74,6 +76,24 @@ let A = session();
 
 check('idle', api(A, 'status')?.state == 'idle');
 check('invalid change set is refused', api(A, 'stage', { ops: [{ op: 'set', config: 'rpcd', section: 'x', values: { a: '1' } }] }) == null);
+
+// Through uhttpd's /ubus on 8888, as the browser sees it: the plugin's error body must arrive
+// next to the non-zero status ([2, { error: { kind, message, fields } }]).
+function http_call(sid, object, method, args) {
+	const body = sprintf('%J', { jsonrpc: '2.0', id: 1, method: 'call', params: [sid, object, method, args] });
+	writefile('/tmp/orbo-test-req.json', body);
+	const p = popen("uclient-fetch -q -O - --header 'Content-Type: application/json' --post-file /tmp/orbo-test-req.json http://127.0.0.1:8888/ubus 2>/dev/null", 'r');
+	const out = p.read('all');
+	p.close();
+	unlink('/tmp/orbo-test-req.json');
+	try { return json(out); } catch (e) { return out; }
+}
+
+let h = http_call(A, 'orbo.apply', 'stage', { ops: [{ op: 'set', config: 'rpcd', section: 'x', values: { a: '1' } }] });
+check('over /ubus: invalid → [2, error body]',
+	h?.result?.[0] == 2 && h?.result?.[1]?.error?.kind == 'invalid' && h?.result?.[1]?.error?.fields?.['ops.0.config'] == 'not-allowed', h);
+h = http_call(A, 'orbo.apply', 'status', {});
+check('over /ubus: status answers through a deferred reply', h?.result?.[0] == 0 && h?.result?.[1]?.state == 'idle', h);
 check('nothing staged after a refusal', api(A, 'status')?.changes == 0);
 
 let s = api(A, 'stage', { ops: set_desc('orbo-test'), label: 'Router description' });
@@ -91,6 +111,8 @@ s = wait_until('checks ok', () => {
 	return length(filter(st?.checks ?? [], (c) => c.status == 'pending')) == 0 ? st : null;
 }, 25);
 check('no required check failed', s && !length(filter(s.checks, (c) => c.status == 'fail')), s);
+for (let id in ['wan', 'lan', 'ui', 'dns'])
+	check(`check ${id} is ok in the VM`, length(filter(s?.checks ?? [], (c) => c.id == id && c.status == 'ok')) == 1, s?.checks);
 
 s = api(A, 'revert');
 check('revert: staged again', s?.state == 'staged' && s?.last?.outcome == 'reverted', s);
