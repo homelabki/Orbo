@@ -12,13 +12,16 @@
   import AppShell from '$lib/shell/AppShell.svelte';
   import DemoBanner from '$lib/shell/DemoBanner.svelte';
   import Placeholder from '$lib/shell/Placeholder.svelte';
-  import LostConnection from '$lib/states/LostConnection.svelte';
   import SearchHost from '$lib/search/SearchHost.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Logo from '$lib/components/Logo.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import ToastRegion from '$lib/components/ToastRegion.svelte';
+  import { apply } from '$lib/apply/apply.svelte';
+  import ApplyLayer from '$lib/apply/ApplyLayer.svelte';
+  import ApplyPill from '$lib/apply/ApplyPill.svelte';
+  import { tryDemoApply } from '$lib/apply/demo';
   import { load, resolve } from './routes';
 
   const loginScreen = () => import('./routes/login/Login.svelte');
@@ -63,6 +66,11 @@
     });
   });
 
+  // Safe apply: read the router's state on boot and after each login, poll only while it is applying.
+  $effect(() => {
+    if (session.phase === 'app') return untrack(() => apply.start());
+  });
+
   $effect(() => {
     document.title = session.phase === 'app' ? `${title} · ${t('app.name')}` : t('app.name');
   });
@@ -74,7 +82,12 @@
   }
 </script>
 
-{#if isDemo}<DemoBanner onRestart={restartDemo} />{/if}
+{#if isDemo}
+  <DemoBanner
+    onRestart={restartDemo}
+    onTryApply={session.phase === 'app' ? () => void tryDemoApply() : undefined}
+  />
+{/if}
 
 {#if session.phase === 'boot'}
   <div class="boot" aria-busy="true">
@@ -97,7 +110,10 @@
     bind:heading
   >
     {#snippet banner()}
-      <LostConnection applyNote />
+      <ApplyLayer />
+    {/snippet}
+    {#snippet status()}
+      <ApplyPill />
     {/snippet}
     {#if resolved.kind === 'page'}
       {#key resolved.load}
