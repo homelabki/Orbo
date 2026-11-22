@@ -23,6 +23,7 @@
   import ApplyPill from '$lib/apply/ApplyPill.svelte';
   import { tryDemoApply } from '$lib/apply/demo';
   import { load, resolve } from './routes';
+  import { redirectIfUnconfigured } from './routes/setup/status';
 
   const loginScreen = () => import('./routes/login/Login.svelte');
 
@@ -69,6 +70,11 @@
   // Safe apply: read the router's state on boot and after each login, poll only while it is applying.
   $effect(() => {
     if (session.phase === 'app') return untrack(() => apply.start());
+  });
+
+  // First access: an unconfigured router goes to the setup wizard after sign-in (#21).
+  $effect(() => {
+    if (session.phase === 'app') untrack(() => void redirectIfUnconfigured());
   });
 
   $effect(() => {
