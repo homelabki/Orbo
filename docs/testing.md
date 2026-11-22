@@ -10,14 +10,39 @@
 
 ## OpenWrt 25.12 arm64 in QEMU
 
-CI (x86_64, no KVM) and maintainers' Apple Silicon Macs (HVF acceleration) use the same `armsr/armv8` image:
+CI (x86_64, TCG, no KVM) and maintainers' Apple Silicon Macs (HVF) boot the same official `armsr/armv8` image:
 
 ```sh
-tests/integration/run.sh 25.12.0 build/apk      # boot, apk add, ports 8888/8889, login, wizard, apply, rollback
-tests/integration/vm.sh 25.12.0                 # interactive VM; LuCI on :8080, Orbo on :8888/:8889 via port forwarding
+scripts/build-apk.sh 25.12.6                    # build/apk/orbo-*.apk (needs ui/dist)
+tests/integration/run.sh 25.12.6 build/apk      # the CI suite
+tests/integration/vm.sh 25.12.6                 # interactive VM; ssh :2222, LuCI :8080, Orbo :8888/:8889
 ```
 
-The scripts download the image and its `sha256sums` from downloads.openwrt.org into `.cache/images` and verify them.
+The scripts download the kernel, the ext4 root filesystem and `sha256sums` from downloads.openwrt.org into `.cache/images/<version>/` and verify them. Each run boots a fresh, disposable copy of the root filesystem (grown to 512 MB) with QEMU's `-kernel`, so no UEFI firmware is needed.
+
+### What `run.sh` checks
+
+1. Boot, SSH (a throwaway key and a random root password are written into the image's `uci-defaults` before boot), `apk update` over the VM's WAN.
+2. `apk add wpad-basic-mbedtls` to look like a stock Wi-Fi image, then the documented install command `apk add orbo '!wpad-basic-mbedtls'` (local file, `--allow-untrusted` because CI builds are unsigned). wpad is swapped in one transaction; mwan3, usteer, sqm-scripts and wireguard-tools are installed.
+3. From the host: 8888 and 8889 (HTTPS) serve the UI's `index.html`, LuCI still answers on 80, `session.login` as root over Orbo's `/ubus` works and the session can call `system board`, a wrong password is refused.
+4. Every `router/tests/*.sh` (run with `sh`) and `router/tests/*.uc` (run with `ucode`) runs inside the VM as root from `/tmp/orbo-src`, a copy of `router/` (also in `ORBO_SRC`). Exit 0 = pass; the output goes to `router-test-<name>.log` and, on failure, into the job log.
+5. `apk del orbo`: the `orbo` instance is gone, 8888 is closed, `uhttpd.main` is unchanged and LuCI answers. Reinstall: ports answer again and the certificate is the same.
+6. The documented uninstall `apk add wpad-basic-mbedtls '!orbo'` restores stock wpad.
+
+Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds. Nothing is opened on WAN.
+
+Logs go to `build/integration-logs/` (`run.log`, serial `console.log`, every `apk` transaction, `router-test-*.log`, the served certificate, `logread`, final `/etc/apk/world` and `uhttpd` config). CI uploads them with the `.apk`.
+
+### Prerequisites
+
+Linux x86_64 (CI runners, Debian/Ubuntu package names): `scripts/runner-prereqs.sh check` lists what is missing and `install` installs it (CI runs `install`, which needs root or passwordless sudo; otherwise install once by hand):
+
+| For | Packages |
+| --- | --- |
+| SDK build | `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils` |
+| QEMU suite | `qemu-system-arm e2fsprogs openssh-client openssl python3 curl` |
+
+macOS (Apple Silicon): `brew install qemu e2fsprogs coreutils`, with `$(brew --prefix e2fsprogs)/sbin` on `PATH` (for `e2fsck`, `resize2fs`, `debugfs`).
 
 ## Real devices
 

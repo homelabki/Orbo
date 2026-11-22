@@ -24,7 +24,6 @@ compile() {
 	fi
 }
 for f in "$router"/ucode/*.uc "$router"/tests/*.uc; do compile -cdynlink=fs,dynlink=ubus,dynlink=uci "$f"; done
-for f in "$router"/lib/orbo/*.uc; do compile -cmodule "$f"; done
 
 for t in "$here"/*.test.uc; do
 	echo "== ${t#"$router"/}"
