@@ -34,35 +34,21 @@ define Package/orbo
   PKGARCH:=all
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
-	+ucode-mod-uci +ucode-mod-ubus
+	+ucode-mod-uci +ucode-mod-ubus \
+	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools
 endef
 
 define Package/orbo/description
   Orbo is a static web UI served by its own uhttpd instance on port 8888
   (HTTP) and 8889 (HTTPS). It talks to OpenWrt through ubus and a few rpcd
   ucode plugins, applies every change with automatic rollback, and leaves
-  LuCI untouched.
+  LuCI untouched. Dual WAN (mwan3), mesh Wi-Fi with roaming (wpad-mesh,
+  usteer), smart queue management (sqm-scripts) and WireGuard are always
+  installed.
 endef
 
 define Package/orbo/conffiles
 /etc/config/orbo
-endef
-
-define Package/orbo-full
-  SECTION:=net
-  CATEGORY:=Network
-  SUBMENU:=Web Servers/Proxies
-  TITLE:=Orbo with dual WAN, mesh Wi-Fi, SQM and WireGuard
-  URL:=https://github.com/homelabki/Orbo
-  PKGARCH:=all
-  DEPENDS:=+orbo +mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools
-endef
-
-define Package/orbo-full/description
-  Meta package that installs Orbo with the optional dependencies for dual
-  WAN (mwan3), mesh Wi-Fi with roaming (wpad-mesh, usteer), smart queue
-  management (sqm-scripts) and WireGuard. Features whose dependency is
-  missing show an Install button in Orbo instead.
 endef
 
 define Build/Compile
@@ -98,9 +84,4 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 exit 0
 endef
 
-define Package/orbo-full/install
-	:
-endef
-
 $(eval $(call BuildPackage,orbo))
-$(eval $(call BuildPackage,orbo-full))

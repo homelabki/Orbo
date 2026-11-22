@@ -151,7 +151,7 @@ jobs:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v1
       - if: steps.detect.outputs.ready == 'true'
-        name: Build orbo and orbo-full
+        name: Build orbo
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
       - if: steps.detect.outputs.ready == 'true'
         name: Package size budget

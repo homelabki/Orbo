@@ -20,10 +20,12 @@
 ## Install (once v1.0 ships)
 
 ```sh
-apk add orbo                     # or orbo-full for dual WAN, mesh, SQM and WireGuard
+apk add orbo
 # open http://<router-ip>:8888 (or https://<router-ip>:8889)
 # follow the setup wizard
 ```
+
+Install over Ethernet: Orbo needs `wpad-mesh-mbedtls`, which replaces the default `wpad-basic-mbedtls`, so Wi-Fi restarts during the install. The exact one-line command is verified in [#16](https://github.com/homelabki/Orbo/issues/16).
 
 ## Features
 
@@ -41,7 +43,7 @@ apk add orbo                     # or orbo-full for dual WAN, mesh, SQM and Wire
 
 - OpenWrt 25.12 or later (`apk` package manager)
 - arm64 (`aarch64_*`); the package itself is architecture-independent
-- About 1 MB of free flash (`orbo`), more for `orbo-full` dependencies
+- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, wpad-mesh, usteer, sqm-scripts, wireguard-tools)
 - LuCI keeps working on ports 80/443
 
 ## Learn more

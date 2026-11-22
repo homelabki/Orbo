@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build orbo and orbo-full with the OpenWrt SDK for aarch64 (armsr/armv8).
+# Build orbo with the OpenWrt SDK for aarch64 (armsr/armv8).
 #   build-apk.sh <openwrt-version> [--sign]
 # The SDK is cached in .cache/sdk. Output: build/apk/*.apk
 set -eu
