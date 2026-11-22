@@ -54,6 +54,8 @@ test('unknown addresses show a 404 with a way home', async ({ page }) => {
 test('an expired session returns to login, then to the same screen', async ({ page, isMobile }) => {
   await page.goto('./#/clients');
   await signIn(page);
+  // The shell reads the apply status on entry; expire only after that call answered.
+  await expect(page.locator('[data-apply-state]')).toHaveAttribute('data-apply-state', 'idle');
   await page.evaluate(() =>
     (window as unknown as { __orboDemo: { expireSession(): void } }).__orboDemo.expireSession(),
   );
