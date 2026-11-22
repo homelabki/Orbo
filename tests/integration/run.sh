@@ -136,7 +136,10 @@ for p in mwan3 usteer sqm-scripts wireguard-tools; do
   installed "$p" && pass "$p installed" || fail "$p installed"
 done
 log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
-vm 'logread -e rpcd | tail -n 15' 2>&1 | sed 's/^/    /'
+if ! vm "ubus list 'orbo.*'" >/dev/null 2>&1; then
+  # rpcd does not log plugin load errors; load each plugin by hand to show them.
+  vm 'ls -l /usr/share/rpcd/ucode/ /usr/share/ucode/orbo/ 2>&1; for f in /usr/share/rpcd/ucode/*.uc; do echo "== ucode $f"; ucode "$f" 2>&1 | head -n 20; done' 2>&1 | sed 's/^/    /'
+fi
 
 # --- HTTP checks from the host -----------------------------------------------------
 
