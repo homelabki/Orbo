@@ -24,8 +24,13 @@ ui/
 | `npm run typecheck`       | `svelte-check`, warnings fail.                                                                                  |
 | `npm run test`            | Vitest (unit and component).                                                                                    |
 | `npm run e2e`             | Playwright against the demo build.                                                                              |
+| `npm run tokens`          | Regenerates `src/lib/tokens/tokens.css` from the design system's `tokens.json`.                                 |
 
 `$backend` is a build-time alias: the router build bundles only `src/api/backend.ts`, the demo and test builds only `src/mock/backend.ts`.
+
+## Design system
+
+Tokens live in `src/lib/tokens/` (`tokens.json` is the design system export; `tokens.css` is generated, light + dark, mapped to Tailwind utilities such as `bg-surface text-ink rounded-lg shadow-1`). Components are in `src/lib/components/`; import them by path (no barrel, so unused component CSS never ships). The component gallery runs at `?gallery` in `npm run dev` and the demo build; the router build drops it.
 
 ## Budgets and rules
 
