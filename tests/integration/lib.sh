@@ -82,6 +82,6 @@ qemu_args() {
     "-kernel $KERNEL -append 'root=/dev/vda rootfstype=ext4 rootwait console=ttyAMA0 noinitrd'" \
     "-drive file=$img,if=none,format=raw,id=hd0 -device virtio-blk-pci,drive=hd0" \
     "-netdev user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100$fwd" \
-    "-device virtio-net-pci,netdev=lan,mac=52:54:00:12:34:56" \
-    "-netdev user,id=wan -device virtio-net-pci,netdev=wan,mac=52:54:00:12:34:57"
+    "-device virtio-net-pci,netdev=lan,mac=52:54:00:12:34:56,romfile=" \
+    "-netdev user,id=wan -device virtio-net-pci,netdev=wan,mac=52:54:00:12:34:57,romfile="
 }
