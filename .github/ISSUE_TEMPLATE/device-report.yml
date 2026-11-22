@@ -24,7 +24,7 @@ body:
     id: orbo
     attributes:
       label: Orbo version and package
-      placeholder: "1.0.0, orbo-full"
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: dropdown
