@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+
+/* Design tokens and component styles arrive with #9. System font stack only: no web fonts. */
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  color-scheme: light dark;
+}

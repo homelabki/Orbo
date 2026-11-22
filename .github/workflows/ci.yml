@@ -123,7 +123,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: detect
-        run: echo "ready=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        # The package needs the UI and the router files the Makefile installs (#14, #15).
+        run: echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.ready == 'false'
+        run: echo "::notice::Router files not in place yet; skipping the SDK build."
       - name: Package must be architecture-independent
         run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
       - if: steps.detect.outputs.ready == 'true'
