@@ -16,7 +16,7 @@
   import AccountMenu from './AccountMenu.svelte';
   import AccountPanel from './AccountPanel.svelte';
   import SideNav from './SideNav.svelte';
-  import { openSearch } from './state.svelte';
+  import { openSearch, searchFieldKey } from './state.svelte';
 
   interface Props {
     /** Id of the current nav item (highlighted in the sidebar). */
@@ -106,13 +106,19 @@
       {/if}
       <h1 class="title" tabindex="-1" bind:this={heading}>{title}</h1>
       {#if !phone.current}
-        <!-- Search slot: the palette itself is #19. -->
-        <SearchBar class="search" readonly onfocus={openSearch} onclick={openSearch} />
+        <!-- Opens the search palette (src/lib/search/SearchHost.svelte). -->
+        <SearchBar
+          class="search"
+          readonly
+          aria-haspopup="dialog"
+          onclick={() => openSearch()}
+          onkeydown={searchFieldKey}
+        />
       {/if}
       <div class="end">
         <div class="status" data-slot="apply-status">{@render status?.()}</div>
         {#if phone.current}
-          <button type="button" class="icon-btn" onclick={openSearch}>
+          <button type="button" class="icon-btn" aria-haspopup="dialog" onclick={() => openSearch()}>
             <Icon name="search" size={22} /><span class="sr-only">{t('search.label')}</span>
           </button>
         {:else}

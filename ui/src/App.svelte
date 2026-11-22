@@ -13,6 +13,7 @@
   import DemoBanner from '$lib/shell/DemoBanner.svelte';
   import Placeholder from '$lib/shell/Placeholder.svelte';
   import LostConnection from '$lib/states/LostConnection.svelte';
+  import SearchHost from '$lib/search/SearchHost.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Logo from '$lib/components/Logo.svelte';
@@ -119,6 +120,7 @@
       <Placeholder kind="not-found" />
     {/if}
   </AppShell>
+  <SearchHost />
 {/if}
 
 <ToastRegion />
