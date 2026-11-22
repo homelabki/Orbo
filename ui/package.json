@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "tokens": "node scripts/gen-tokens.js"
   },
   "engines": {
     "node": ">=22"
