@@ -1,5 +1,13 @@
 // JSON-RPC 2.0 transport to uhttpd-mod-ubus (`/ubus`, ubus_prefix of the "orbo" uhttpd instance).
-import { err, kindFromJsonRpc, kindFromUbusStatus, ok, type Result } from './errors';
+import {
+  err,
+  kindFromJsonRpc,
+  kindFromUbusStatus,
+  ok,
+  type ApiError,
+  type ApiErrorKind,
+  type Result,
+} from './errors';
 
 export const NULL_SESSION = '00000000000000000000000000000000';
 
@@ -14,6 +22,32 @@ export interface RpcOptions {
 type JsonRpcResponse =
   | { jsonrpc: '2.0'; id: number; result: [number, unknown?] }
   | { jsonrpc: '2.0'; id: number; error: { code: number; message: string } };
+
+const KINDS: readonly ApiErrorKind[] = [
+  'session-expired',
+  'permission-denied',
+  'not-found',
+  'invalid',
+  'conflict',
+  'timeout',
+  'network',
+  'unknown',
+];
+
+function pluginError(data: unknown): (Pick<ApiError, 'message' | 'fields'> & { kind?: ApiErrorKind }) | null {
+  const e = (data as { error?: unknown } | undefined)?.error as Partial<ApiError> | undefined;
+  if (!e || typeof e !== 'object' || typeof e.message !== 'string') return null;
+  const fields =
+    e.fields && typeof e.fields === 'object' && !Array.isArray(e.fields)
+      ? (e.fields as Record<string, string>)
+      : undefined;
+  // session-expired and network are decided by the transport, never by a plugin body.
+  const kind =
+    KINDS.includes(e.kind as ApiErrorKind) && e.kind !== 'session-expired' && e.kind !== 'network'
+      ? e.kind
+      : undefined;
+  return { kind, message: e.message, fields };
+}
 
 export class Rpc {
   session = NULL_SESSION;
@@ -77,7 +111,17 @@ export class Rpc {
     }
 
     const [status, data] = json.result;
-    if (status !== 0) return err(kindFromUbusStatus(status), `ubus status ${status}`, { call, code: status });
+    if (status !== 0) {
+      // Orbo plugins answer errors with a body: { error: { kind, message, fields? } } (docs/api.md).
+      const body = pluginError(data);
+      if (body)
+        return err(body.kind ?? kindFromUbusStatus(status), body.message, {
+          call,
+          code: status,
+          ...(body.fields ? { fields: body.fields } : {}),
+        });
+      return err(kindFromUbusStatus(status), `ubus status ${status}`, { call, code: status });
+    }
     return ok((data ?? {}) as T);
   }
 

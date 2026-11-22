@@ -96,6 +96,12 @@ describe('rpcd ACL router/acl/orbo.json', () => {
       expect(write, c).toContain(c);
   });
 
+  it('lets the safe-apply engine stage exactly the writable UCI configs', () => {
+    const m = /export const CONFIGS = \[([^\]]*)\]/.exec(repo('router/lib/orbo/safeapply.uc'));
+    const configs = [...(m?.[1] ?? '').matchAll(/'([\w-]+)'/g)].map((x) => x[1]);
+    expect(configs.sort()).toEqual([...(group.write?.uci ?? [])].sort());
+  });
+
   it('can read every UCI config it can write, and nothing outside the core configs', () => {
     const read = group.read?.uci ?? [];
     const write = group.write?.uci ?? [];

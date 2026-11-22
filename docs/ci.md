@@ -2,7 +2,7 @@
 
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | PR, push to `main` | self-hosted `[self-hosted, Linux, X64]`; forks: `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 300 KB gzipped**, Playwright on the mock backend, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB**, QEMU arm64 integration |
+| `ci.yml` | PR, push to `main` | self-hosted `[self-hosted, Linux, X64]`; forks: `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 300 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB**, QEMU arm64 integration |
 | `release.yml` | push to `main` | self-hosted | release-please PR and tag; on release: signed `.apk` files, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed` |
 | `pages.yml` | push to `main` | self-hosted | landing page at `/`, demo UI at `/demo/` |
 | `codeql.yml` | PR, `main`, weekly | self-hosted | JavaScript/TypeScript and Actions code scanning |
