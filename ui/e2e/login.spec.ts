@@ -60,6 +60,7 @@ test('an expired session comes back to the same screen', async ({ page }) => {
   await password(page).fill('demo');
   await signInButton(page).click();
   await expect(title(page)).toHaveText('Mesh');
+  await expect(page.locator('[data-apply-state]')).toHaveAttribute('data-apply-state', 'idle');
   await page.evaluate(() =>
     (window as unknown as { __orboDemo: { expireSession(): void } }).__orboDemo.expireSession(),
   );

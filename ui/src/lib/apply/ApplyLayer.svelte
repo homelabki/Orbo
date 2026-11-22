@@ -55,6 +55,8 @@
   });
 </script>
 
+<!-- The router state once read (e2e waits for it before touching the session). -->
+<span hidden data-apply-state={store.status?.state}></span>
 <LostConnection {connection} applyNote={store.active} />
 
 {#if store.active}
