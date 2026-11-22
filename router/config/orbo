@@ -1,0 +1,5 @@
+
+config orbo 'main'
+	# 1: Orbo's HTTP port (8888) redirects to HTTPS (8889).
+	# Mirrored into uhttpd.orbo.redirect_https by /etc/uci-defaults/90-orbo.
+	option force_https '0'
