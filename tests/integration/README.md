@@ -1,5 +1,11 @@
 # Integration tests
 
-`run.sh <openwrt-version> <apk-dir>` will boot the OpenWrt `armsr/armv8` image in QEMU, `apk add` the built packages, check that ports 8888 and 8889 answer, log in through `session.login`, run the setup wizard, and test apply, keep and rollback.
+`run.sh <openwrt-version> <apk-dir>` boots the official OpenWrt `armsr/armv8` image in QEMU and installs the built `orbo` package the way a user would. See [docs/testing.md](../../docs/testing.md) for what it checks, prerequisites and logs.
 
-CI skips this job until `run.sh` exists and is executable (milestone v0.1).
+| File | Purpose |
+| --- | --- |
+| `run.sh` | CI suite: boot, `apk add`, ports 8888/8889, LuCI on 80, `session.login`, `router/tests/*.sh` in the VM, remove and reinstall |
+| `vm.sh` | Interactive VM for local work (serial console on the terminal) |
+| `lib.sh` | Shared: image download and sha256 check, root filesystem preparation, QEMU command line |
+
+Later suites (setup wizard, apply, keep and rollback through the UI) add their checks to `router/tests/` (in-VM, shell) or here.
