@@ -1,0 +1,14 @@
+// Search entries for the Settings screen (see src/lib/search/registry.ts).
+import { setting } from '$lib/search/content';
+import type { SearchModule } from '$lib/search/registry';
+
+export const entries: SearchModule['entries'] = () => [
+  setting('settings', 'hostname', { title: 'search.setting.hostname', keywords: 'search.kw.hostname' }),
+  setting('settings', 'admin-password', {
+    title: 'search.setting.adminPassword',
+    keywords: 'search.kw.adminPassword',
+    icon: 'user',
+  }),
+  setting('settings', 'timezone', { title: 'search.setting.timezone', keywords: 'search.kw.timezone' }),
+  setting('settings', 'theme', { title: 'search.setting.theme', keywords: 'search.kw.theme', icon: 'moon' }),
+];
