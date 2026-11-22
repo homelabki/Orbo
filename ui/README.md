@@ -14,16 +14,16 @@ ui/
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Dev server with the real client. `ORBO_ROUTER=http://192.168.1.1:8888 npm run dev` proxies `/ubus` to a router. |
-| `npm run dev:demo` | Dev server with the mock backend. |
-| `npm run build` | Router build into `dist/` (installed to `/www/orbo`). |
-| `npm run build:demo` | Demo build into `dist-demo/`, base `/demo/`. |
-| `npm run lint` / `format` | ESLint and Prettier. |
-| `npm run typecheck` | `svelte-check`, warnings fail. |
-| `npm run test` | Vitest (unit and component). |
-| `npm run e2e` | Playwright against the demo build. |
+| Command                   | What it does                                                                                                    |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`             | Dev server with the real client. `ORBO_ROUTER=http://192.168.1.1:8888 npm run dev` proxies `/ubus` to a router. |
+| `npm run dev:demo`        | Dev server with the mock backend.                                                                               |
+| `npm run build`           | Router build into `dist/` (installed to `/www/orbo`).                                                           |
+| `npm run build:demo`      | Demo build into `dist-demo/`, base `/demo/`.                                                                    |
+| `npm run lint` / `format` | ESLint and Prettier.                                                                                            |
+| `npm run typecheck`       | `svelte-check`, warnings fail.                                                                                  |
+| `npm run test`            | Vitest (unit and component).                                                                                    |
+| `npm run e2e`             | Playwright against the demo build.                                                                              |
 
 `$backend` is a build-time alias: the router build bundles only `src/api/backend.ts`, the demo and test builds only `src/mock/backend.ts`.
 
