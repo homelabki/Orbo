@@ -20,12 +20,19 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
+# An empty aarch64 root, like a router with no extra feeds.
+newroot() { # <root>
+  mkdir -p "$1/etc/apk"
+  "$apk" --root "$1" --arch aarch64 --no-interactive add --initdb ||
+    { echo "::error::could not create an apk root in $1" >&2; exit 1; }
+}
 fetch() { # <root> <out>
-  mkdir -p "$1/etc/apk" "$2"
-  "$apk" --root "$1" --initdb --arch aarch64 --no-cache --no-interactive \
+  mkdir -p "$2"
+  "$apk" --root "$1" --arch aarch64 --no-interactive --no-cache \
     --repository "$feed/packages.adb" fetch --output "$2" orbo
 }
 
+newroot "$tmp/trusted"
 mkdir -p "$tmp/trusted/etc/apk/keys"
 cp "$feed/orbo.pem" "$tmp/trusted/etc/apk/keys/orbo.pem"
 fetch "$tmp/trusted" "$tmp/out" || { echo "::error::apk could not fetch orbo from the signed feed" >&2; exit 1; }
@@ -34,7 +41,9 @@ for f in "$tmp/out"/orbo-*.apk; do
   cmp -s "$f" "$feed/$(basename "$f")" || { echo "::error::fetched $(basename "$f") differs from the feed" >&2; exit 1; }
 done
 
-if fetch "$tmp/untrusted" "$tmp/out2" >/dev/null 2>&1 && ls "$tmp/out2"/orbo-*.apk >/dev/null 2>&1; then
+newroot "$tmp/untrusted"
+echo "without the key (an error is expected):"
+if fetch "$tmp/untrusted" "$tmp/out2" && ls "$tmp/out2"/orbo-*.apk >/dev/null 2>&1; then
   echo "::error::apk accepted the feed without its key: the index is not signed" >&2
   exit 1
 fi
