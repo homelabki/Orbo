@@ -12,9 +12,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=orbo
-# x-release-please-start-version
 PKG_VERSION:=0.0.0
-# x-release-please-end
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=The Orbo authors <https://github.com/homelabki/Orbo>
