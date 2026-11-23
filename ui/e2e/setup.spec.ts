@@ -17,7 +17,7 @@ test('walk the steps from the keyboard and keep the place on reload', async ({ p
   await expect(heading(page)).toHaveText('Welcome to Orbo');
   await expect(page).toHaveTitle('Setup: Welcome · Orbo');
   await expect(page.getByText('Step 1 of 8')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeDisabled();
 
   await next(page).focus();
   await page.keyboard.press('Enter');
