@@ -68,6 +68,12 @@ function conf_value(text, k) {
 }
 
 const A = session();
+
+// dnsmasq restarts (procd stops respawning an instance after 5 quick exits): keep a trace of them, so
+// a DNS outage in the tests after this one can be traced back.
+const DNSMASQ_LOG = "logread | grep -E 'dnsmasq\\[[0-9]+\\]: (started|exiting)|crash loop|jail' | tail -n 30";
+printf('note dnsmasq before: %s\n', trim(sh('pidof dnsmasq')) || 'NOT running');
+printf('%s\n', sh(DNSMASQ_LOG));
 const has = (v, s) => s != null && index(sprintf('%J', v), s) >= 0;
 const sections_before = sort(keys(conn.call('uci', 'get', { config: 'network' })?.values ?? {}));
 const fw_before = sort(keys(conn.call('uci', 'get', { config: 'firewall' })?.values ?? {}));
@@ -169,7 +175,12 @@ wait_until('fw4: kill switch rejects the device to wan', () => {
 
 	return match(nft, regexp(`ether saddr ${MAC}[^\n]*(reject|jump handle_reject)`)) != null;
 }, 20) || printf('%s\n', sh('nft list ruleset | grep -n -i -B2 -A2 52:54:00:12:34:99'));
-check('fw4: wg0 in its zone, UDP 51820 open on wan', index(sh('nft list ruleset'), '"wg0"') >= 0 && index(sh('nft list ruleset'), 'udp dport 51820') >= 0);
+// fw4 adds wg0 to the vpn zone when netifd reports the device (iface hotplug → fw4 reload), which can
+// land a few seconds after the interface is up: wait for it, and show what fw4 rendered if it never does.
+if (!wait_until('fw4: wg0 in its zone', () => index(sh('nft list ruleset'), '"wg0"') >= 0, 30))
+	printf('%s\n', sh("nft list ruleset | grep -n -i -E 'wg0|vpn' ; uci -q show firewall | grep -i vpn ; ubus call network.interface.wg0 status | grep -E 'up|device'"));
+if (!wait_until('fw4: UDP 51820 open on wan', () => index(sh('nft list ruleset'), 'udp dport 51820') >= 0, 10))
+	printf('%s\n', sh("nft list ruleset | grep -n -E '51820|Orbo'"));
 
 // Loopback handshake: informational only (it needs the keepalive to fire in time).
 let hs = 0;
@@ -207,6 +218,9 @@ check('cleanup kept', apply(A, 'keep')?.last?.outcome == 'kept');
 check('network sections back to stock', sprintf('%J', sort(keys(conn.call('uci', 'get', { config: 'network' })?.values ?? {}))) == sprintf('%J', sections_before));
 check('firewall sections back to stock', sprintf('%J', sort(keys(conn.call('uci', 'get', { config: 'firewall' })?.values ?? {}))) == sprintf('%J', fw_before));
 wait_until('ip rules gone', () => index(sh('ip -4 rule show'), IP) < 0, 20);
+
+printf('%s\n', sh(DNSMASQ_LOG));
+wait_until('dnsmasq still running', () => trim(sh('pidof dnsmasq')) != '', 15);
 
 conn.call('session', 'destroy', { ubus_rpc_session: A });
 
