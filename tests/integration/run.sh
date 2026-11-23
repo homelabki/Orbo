@@ -111,6 +111,12 @@ until vm true 2>/dev/null; do
 done
 log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
 
+# QEMU's user network on the LAN side runs its own DHCP server; dnsmasq probes for one when it
+# (re)starts and refuses to run, which takes the VM's DNS down for every later apk download.
+# A real LAN has no second DHCP server, so force it in the test VM only.
+vm 'uci set dhcp.lan.force=1 && uci commit dhcp && /etc/init.d/dnsmasq restart' >/dev/null 2>&1 ||
+  log "note: could not set dhcp.lan.force"
+
 log "waiting for WAN and the package feeds"
 deadline=$(( $(date +%s) + 180 ))
 until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
@@ -286,9 +292,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
 
-# The documented uninstall: download stock wpad first (removing orbo also removes mwan3, which
-# can drop the WAN route mid-transaction), then swap back to it in one transaction.
-if vm "rm -rf /tmp/orbo-uninstall && mkdir /tmp/orbo-uninstall && apk fetch -o /tmp/orbo-uninstall wpad-basic-mbedtls && apk add /tmp/orbo-uninstall/wpad-basic-mbedtls-*.apk '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
+# The documented uninstall: back to stock wpad in one transaction.
+if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
   pass "apk add wpad-basic-mbedtls '!orbo'"
 else
   fail "apk add wpad-basic-mbedtls '!orbo' (see apk-uninstall.log)"

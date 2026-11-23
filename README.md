@@ -31,11 +31,10 @@ apk add orbo '!wpad-basic-mbedtls'
 # follow the setup wizard
 ```
 
-`'!wpad-basic-mbedtls'` (keep the quotes) tells apk the basic variant must not be installed, so it is removed while `wpad-mesh-mbedtls` comes in. On an image without `wpad-basic-mbedtls` it does nothing. To uninstall and get the stock Wi-Fi daemon back, download it first (removing Orbo also removes mwan3, which can briefly drop the internet route), then swap in one transaction:
+`'!wpad-basic-mbedtls'` (keep the quotes) tells apk the basic variant must not be installed, so it is removed while `wpad-mesh-mbedtls` comes in. On an image without `wpad-basic-mbedtls` it does nothing. To uninstall and get the stock Wi-Fi daemon back, again in one transaction:
 
 ```sh
-mkdir -p /tmp/wpad && apk fetch -o /tmp/wpad wpad-basic-mbedtls
-apk add /tmp/wpad/wpad-basic-mbedtls-*.apk '!orbo'
+apk add wpad-basic-mbedtls '!orbo'
 ```
 
 Both commands are checked on every change by the QEMU suite ([docs/testing.md](docs/testing.md)). Ports 8888/8889 answer on LAN only: no firewall rule is added, and the default WAN zone rejects them.
