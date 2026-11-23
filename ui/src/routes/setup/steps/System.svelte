@@ -4,7 +4,7 @@
   previews while this step is open; it is saved on the router (orbo.main.theme) when the setup is applied.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { backend, type TimeZone, type WizardPlan, type WizardSystem } from '$api';
   import { t } from '$i18n';
   import Card from '$lib/components/Card.svelte';
@@ -63,10 +63,15 @@
     };
   });
 
+  // untrack: saving the draft reads all of it (JSON), which must not make these effects depend on it.
   $effect(() => {
-    if (value) onChange($state.snapshot(value));
+    const v = value && $state.snapshot(value);
+    if (v) untrack(() => onChange(v));
   });
-  $effect(() => onValid(!!value && known && HOSTNAME.test(value.hostname)));
+  $effect(() => {
+    const ok = !!value && known && HOSTNAME.test(value.hostname);
+    untrack(() => onValid(ok));
+  });
   $effect(() => {
     if (value) applyTheme(value.theme);
   });
