@@ -470,6 +470,9 @@ export function validatePlan(
         else if (!int(sub.mask, 16, 30)) e(`lan.${id}.mask`, 'out-of-range');
         else if (overlaps(sub, lan)) e(`lan.${id}.address`, 'overlap');
       }
+      const { guest: g, iot: io } = lan;
+      if (g && io && isIpv4(g.address) && isIpv4(io.address) && int(g.mask, 16, 30) && int(io.mask, 16, 30))
+        if (overlaps(g, io)) e('lan.iot.address', 'overlap');
       const was = parseCidr(opt(cfg.network?.lan, 'ipaddr'));
       if (was && was.address !== lan.address) w('lan.address', 'reconnect', { url: uiUrl(lan.address) });
     }
