@@ -207,6 +207,18 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       resume: (t) => call('orbo.parental', 'resume', { ...t }),
     },
 
+    /* vpn (#54) */
+    vpn: {
+      status: () => call('orbo.vpn', 'status'),
+      setServer: (s) => call('orbo.vpn', 'setServer', { ...s }),
+      addPeer: (p) => call('orbo.vpn', 'addPeer', { ...p }),
+      updatePeer: (p) => call('orbo.vpn', 'updatePeer', { ...p }),
+      removePeer: (id) => call('orbo.vpn', 'removePeer', { id }),
+      importClient: (c) => call('orbo.vpn', 'importClient', { ...c }),
+      updateClient: (c) => call('orbo.vpn', 'updateClient', { ...c }),
+      removeClient: (id) => call('orbo.vpn', 'removeClient', { id }),
+    },
+
     /* speedtest (#61) */
     speedtest: {
       status: () => call('orbo.speedtest', 'status'),

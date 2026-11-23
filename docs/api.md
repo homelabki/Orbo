@@ -233,13 +233,33 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 
 ## `orbo.wan` (#28)
 
-File `router/ucode/orbo-wan.uc`. Read-only: uplinks are configured through `orbo.wizard stage` (and later screens).
+File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Read-only: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
+
+`status`:
+
+- An uplink is listed when `network.<id>` exists and is not `disabled 1`. `name` from `orbo.<id>.name`, `port` from `orbo.port_<device>.label` (else the device), `ipv6_prefix` from the DHCPv6 sibling (`wan6` or netifd's `wan_6`).
+- `mwan3` comes from mwan3track's `/var/run/mwan3track/<id>/STATUS` (`online`/`disconnecting` → `online`, `offline`/`connecting` → `offline`, `disabled`), only for uplinks with an mwan3 `interface`; netifd down always wins. An online member whose metric in the default rule's policy is higher than another online member's is `standby`.
+- `policy`: `default_rule_v4`'s `use_policy` — `failover` or `balanced` (`balance`), another policy by its member metrics, absent for `single` (one uplink).
+- `modems`: `mmcli -L -J` and `mmcli -m <path> -J` when ModemManager is installed (it has no ubus object), else `[]`.
+
+`detect` runs udhcpc in the foreground with a print-only script (`/usr/libexec/orbo-dhcp-probe`), so the lease is reported and never applied, and without releasing: a port that already is a DHCP WAN keeps its lease (the server answers the second request from the same MAC with the same address). `pppoe-discovery -t 3 -a 1` (package dependency) only sends PADI and waits for PADO; it never opens a session. Both run at once, about 7 s at most (this blocks rpcd meanwhile; only the wizard's Internet step calls it). A port that is administratively down (unconfigured) is brought up for the probe and down again. A port that is a bridge member (still a LAN port) cannot be probed without cutting what is plugged in there: the bridge takes every frame before the probes' packet sockets see it, so only `carrier` is reported. `invalid` with `fields: { device: "required" | "bad-value" }` for a missing or malformed name.
+
+`wwanScan` calls rpcd's `iwinfo scan` deferred, one radio after the other (rpcd serves `iwinfo` itself). One row per SSID (hidden networks: one per BSSID) with the bands it was heard on and the strongest BSSID's channel, signal, quality and radio. `not-found` with `fields: { radio: "not-found" }` for an unknown radio.
+
+Generators (`router/lib/orbo/wan.uc`, for `orbo.wizard stage`): `internet_ops(b, internet, ports)` adds the ops of a valid `WizardInternet` to an op builder `b` (`orbo.uciops` `builder(cfg)`, shared with the wizard, which calls this for its Internet step), with `ports` = the device of each uplink's port (`{ wan: "wan", wan2: "lan1" }`). `internet_plan_ops(cfg, internet, ports)` returns the ops directly. Values already set are left out, so building on the result gives no ops. Beyond the UCI mapping above:
+
+- `wan2` joins the stock `wan` firewall zone (masquerade, input REJECT).
+- mwan3 interfaces get `family ipv4`, `track_ip`, `interval`, `down`, `up` = `down` and `reliability 1` (one answering target is enough; the stock `wan` has 2, which never comes online with a single target).
+- Policies `failover` / `balanced` and `single` use `last_resort default`: with every member offline, traffic follows the main routing table (metrics 10/20/30) instead of being dropped. The stock rules `default_rule_v4`, `default_rule_v6` and `https` (sticky, normally on `balanced`) all point at Orbo's policy, so no rule still uses stock members of a removed uplink; IPv6 has no Orbo members and falls through to the main table.
+- One uplink: mwan3 is left alone when the default rule's policy already uses it (the stock config, or an earlier dual setup); otherwise (WWAN only: the stock policies only know `wan`) policy `single` holds that uplink. mwan3 interfaces of uplinks the plan no longer has get `enabled 0`; `network.wan2` / `network.wwan` get `disabled 1`, `wireless.wwan` is deleted.
+
+WWAN recovery (travelmate-like, without a daemon): the `sta` interface is a normal netifd/wpa_supplicant client, so when the upstream disappears wpa_supplicant keeps scanning and reassociates when it comes back, netifd re-runs DHCP, and mwan3 (when `wwan` is a member: the "third backup") moves traffic away from it and back. The access points on the same radio stay up meanwhile (hostapd follows the station's channel). What travelmate adds on top, rotating through several saved upstream networks and captive-portal checks, is not part of v0.2.
 
 ## `orbo.traffic` (traffic counters, #41)
 
@@ -315,6 +335,35 @@ A MAC has no internet when an enabled group it is in is paused or inside one of 
 
 Per-group DNS filtering is configured here (`group.filter`) and enforced by the DNS plugin (#56), which owns dnsmasq. `status.dns` (and `dns_hook()` in `parental.uc`, for the #56 plugin to import) lists every enabled group with filtering on: `{ group, tag, filter, macs }`. `tag` is `orbo_parental_<group>`: #56 gives those MACs that dnsmasq tag (`dhcp` `host`/`tag` sections) and maps the tag to its filtering upstream or blocklist for `filter` (`adult`: adult content blocked, safe search forced). This plugin writes nothing to dnsmasq.
 
+## `orbo.vpn` (vpn (#54): WireGuard server, peers and VPN clients)
+
+File `router/ucode/orbo-vpn.uc`, pure logic in `router/lib/orbo/vpn.uc` (imported as `orbo.vpn`). Types `VpnStatus`, `VpnServer`, `VpnPeer`, `VpnPeerCreated`, `VpnClient`, `VpnClientDevice`, `VpnClientImport`. Every write is staged through `orbo.apply stage` (label `VPN server` or `VPN client`) and needs the caller's session; nothing changes before apply → keep. Writes answer `conflict` while another `orbo.vpn` write is being staged, and pass on `orbo.apply` errors (`conflict` while confirming) unchanged.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `VpnStatus`: `server` (null until set up; `public_key`, `subnet`, `address`, `port`, `enabled`, `up`, `endpoint?`, `wan_address?`), `peers` and `clients` with live data from `wg show all dump` (`connected` = handshake in the last 180 s, `last_handshake`, `rx_bytes`, `tx_bytes`, `remote` address while connected). Reflects the caller's staged changes. Never contains a private key. |
+| `setServer` | `enabled: boolean`, `port?: number` (1–65535, default 51820), `subnet?: string` (router address in CIDR form, `/16`–`/29`, default `10.8.0.1/24`; a network address means its first host), `endpoint?: string` (host name or address the peer configs dial; `""` clears it) | `ApplyStatus`. Creates `wg0` the first time with a key from `wg genkey`; an existing key is never replaced. `invalid` with `fields`: `enabled` `required`, `port` `out-of-range`, `subnet` `bad-value` / `not-allowed` (overlaps another interface, or peers exist and the subnet would change), `endpoint` `bad-value`, `interface` `exists` (a `wg0` that is not WireGuard). |
+| `addPeer` | `name: string` (1–64 characters), `access?: "full" \| "lan"` (default `full`) | `VpnPeerCreated`: `{ peer, config, status }`. Makes the device's key pair on the router, takes the lowest free address of the subnet, stages the peer (public key only) and returns the device's wg-quick `config` **once** (the UI renders the QR code and the download from it; Orbo keeps no copy of the device's private key). `full`: `AllowedIPs = 0.0.0.0/0, ::/0`; `lan` ("Home network only"): the VPN subnet and the `lan` subnet, and a firewall rule stops the peer's address from reaching `wan`. `Endpoint` is `endpoint`, else the WAN address. `invalid`: `server` `not-found` / `too-many` (subnet full), `name` `required` / `bad-value`, `access` `bad-value`, `endpoint` `required` (no endpoint set and no WAN address). |
+| `updatePeer` | `id`, `name?`, `access?`, `enabled?` | `ApplyStatus`. Rename (`description`), switch access (adds or removes the home-only rule), turn the peer off (`disabled 1`). The device's config is not re-issued. `id` `not-found`. |
+| `removePeer` | `id` | `ApplyStatus`. Removes the peer and its home-only rule. `not-found` for an unknown id. |
+| `importClient` | `name: string`, `config: string` (a wg-quick file, ≤ 16 KiB), `enabled?: boolean` (default true) | `VpnClientImport`: `{ client, ignored, status }`. Stages interface `orbo_vpnc<n>` (n = 1…8) from `[Interface]` (`PrivateKey`, `Address`, `MTU`, `ListenPort`) and one peer section per `[Peer]` (`PublicKey`, `PresharedKey`, `Endpoint`, `AllowedIPs`, `PersistentKeepalive`, default 25). `DNS` is read but not applied (devices keep the router's DNS). wg-quick-only keys (`PostUp`, `Table`, `SaveConfig`, …) are listed in `ignored`. `invalid` with `fields`: `name`, `config` (`required`, `bad-value`, `too-long`, `too-many` with 8 clients), `config.interface[.private_key \| .address \| .mtu \| .listen_port]`, `config.peer[.public_key \| .preshared_key \| .endpoint \| .allowed_ips \| .persistent_keepalive]` (`required` / `bad-value`). The private key is never echoed. |
+| `updateClient` | `id`, `name?`, `enabled?`, `devices?: { mac, ip?, kill_switch? }[]` (the whole list, at most 64) | `ApplyStatus`. Turning the client off (`enabled: false`) also removes its routing and kill-switch rules, so a device is never blocked by a VPN the user switched off. A device's address is `ip`, else its static lease, else its current DHCP lease; it is pinned with a static lease (`dhcp.orbo_pin_<mac>`) when it has none. `kill_switch` defaults to true. `invalid`: `id` `not-found`, `devices.<i>.mac` `bad-value` / `exists` (listed twice, or used by another client), `devices.<i>.ip` `required` / `bad-value`. |
+| `removeClient` | `id` | `ApplyStatus`. Removes the interface, its peers, route, rules, pins and, with the last client, the `vpnc` zone. |
+
+UCI written (sections Orbo creates are `orbo_`-prefixed, except the server interface `wg0`, which LuCI users know by that name and which Orbo adopts when it already is a WireGuard interface):
+
+| What | Sections |
+| --- | --- |
+| Server | `network.wg0` (`proto wireguard`, `private_key`, `listen_port`, `addresses`, `disabled`), peers `network.orbo_peer_<n>` (type `wireguard_wg0`: `description`, `public_key`, `allowed_ips <ip>/32`; peers made elsewhere are listed by their section name), `firewall.orbo_vpn` (zone `vpn` with `wg0`, input ACCEPT so peers reach DNS and the UI), forwardings `orbo_vpn_lan`, `orbo_vpn_wan`, rule `orbo_vpn_in` (UDP port from `wan`; `enabled 0` while the server is off), rule `orbo_lanonly_<peer>` (home only), `orbo.vpn_server.endpoint`. |
+| Client | `network.orbo_vpnc<n>` (`proto wireguard`, `nohostroute 1`), peers `network.orbo_vpnc<n>_peer<i>` (`route_allowed_ips 0`), `network.orbo_vpnc<n>_route` (`0.0.0.0/0` on the tunnel in table `1000 + n`), `firewall.orbo_vpnc` (zone `vpnc`, masq) and `orbo_vpnc_lan` (lan → vpnc), `orbo.orbo_vpnc<n>` (type `vpn_client`: `name`, list `device '<MAC>,<ip>,<kill 0\|1>'`). |
+| Per device, while the client is on | `network.orbo_vpnc<n>_s<mac>`: `rule` `src <ip>/32 lookup main suppress_prefixlength 0` priority 900 (local and LAN routes still win); `network.orbo_vpnc<n>_t<mac>`: `rule` `src <ip>/32 lookup 1000+n` priority 901; `firewall.orbo_vpnc<n>_k<mac>`: `src * src_mac <MAC> dest wan REJECT`, any family with the kill switch, IPv6 only without it (the tunnel carries the device's IPv4; its IPv6 may not go around it). |
+
+Keys and secrets: `wg genkey` / `wg pubkey` run as short processes from the plugin; a private key goes to `wg pubkey` on stdin, never on a command line or into a file. `orbo.apply diff` shows `network` options `private_key` and `preshared_key` as `(hidden)`. The server key lives in `/etc/config/network` like any OpenWrt WireGuard interface, so a root session can still read it with `uci get network` (the ACL cannot hide one option); no `orbo.vpn` reply contains it.
+
+netifd loads protocol handlers only when it starts, so the package's post-install restarts the network once when wireguard-tools arrived in the same transaction and netifd does not list `wireguard` in `network get_proto_handlers` yet.
+
+Policy routing, reboot and WAN failover: everything is UCI, so netifd (rules, the route in table `1000 + n`, the tunnel) and fw4 (zone, kill switch) rebuild it at boot with no Orbo code running. Only the selected devices' source addresses look up the VPN table; the router's own traffic, including the tunnel's encrypted UDP, uses the normal routing (`nohostroute 1`: no host route pins the endpoint to one uplink). With mwan3, its rules sit at priority 1001 and above, after Orbo's 900/901, so a VPN device's packets take the tunnel whatever mwan3 marks them with, while the tunnel itself follows mwan3's policy for router traffic: when the primary uplink fails, the next handshake leaves through the backup and WireGuard follows it (the provider sees a new source address and carries on). When the tunnel is down its route disappears from table `1000 + n`, the lookup falls through to the main table and the kill-switch rule rejects the device's packets towards `wan` (`wan2` is in the same zone), so nothing leaks while the tunnel reconnects. Orbo's mark-free rules leave mwan3's mark bits (`0x3F00`) alone.
+
 ## `orbo.speedtest` (speed test, #61)
 
 <!-- speedtest (#61) -->
@@ -379,7 +428,7 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.dns` (#56), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 
