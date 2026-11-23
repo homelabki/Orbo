@@ -18,7 +18,8 @@
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
-        "orbo.parental": ["status"]
+        "orbo.parental": ["status"],
+        "orbo.speedtest": ["history", "settings", "status"]
       },
       "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
     },
@@ -30,7 +31,8 @@
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
         "orbo.traffic": ["configure"],
-        "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"]
+        "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"],
+        "orbo.speedtest": ["cancel", "configure", "start"]
       },
       "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
     }

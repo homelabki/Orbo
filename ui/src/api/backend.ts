@@ -13,6 +13,7 @@ import type {
   PortRoles,
   ScanResult,
   Session,
+  SpeedtestResult, // speedtest (#61)
   TimeZone,
   UciConfig,
   UciSection,
@@ -204,6 +205,24 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       deleteSchedule: (id) => call('orbo.parental', 'deleteSchedule', { id }),
       pause: (t) => call('orbo.parental', 'pause', { ...t }),
       resume: (t) => call('orbo.parental', 'resume', { ...t }),
+    },
+
+    /* speedtest (#61) */
+    speedtest: {
+      status: () => call('orbo.speedtest', 'status'),
+      start: (opts) => call('orbo.speedtest', 'start', opts?.iface ? { iface: opts.iface } : {}),
+      cancel: () => call('orbo.speedtest', 'cancel'),
+      history: async (opts) =>
+        map(
+          await call<{ results: SpeedtestResult[] }>(
+            'orbo.speedtest',
+            'history',
+            opts?.limit === undefined ? {} : { limit: opts.limit },
+          ),
+          (d) => d.results,
+        ),
+      settings: () => call('orbo.speedtest', 'settings'),
+      configure: (s) => call('orbo.speedtest', 'configure', { persist: s.persist }),
     },
   };
 }

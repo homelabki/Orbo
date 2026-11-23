@@ -88,6 +88,8 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/nftables.d/ruleset-post/90-orbo-parental.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_parental $(1)/etc/config/orbo_parental
+	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 endef
 
 # apk runs these through its own hooks (include/package-pack.mk):
@@ -153,6 +155,8 @@ fi
 nft delete table inet orbo_parental 2>/dev/null
 rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
+# speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
+rm -rf /tmp/orbo/speedtest
 exit 0
 endef
 
