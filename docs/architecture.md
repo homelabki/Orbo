@@ -39,6 +39,8 @@ LuCI keeps its own uhttpd instance on 80/443, untouched.
 
 How a user gets the group: rpcd maps logins to ACL groups with the `login` sections of `/etc/config/rpcd`. OpenWrt ships one for `root` with `list read '*'` and `list write '*'`, which matches every group, `orbo` included, so **`uci-defaults` adds nothing**: root can use Orbo as soon as rpcd has reloaded the ACL files (the package's `postinst` runs `/etc/init.d/rpcd reload`; sessions opened before the install need a new login). An account limited to Orbo is an rpcd login with `list read 'orbo'`, `list read 'unauthenticated'` and `list write 'orbo'`; `router/tests/acl.uc` creates such an account to prove that calls outside the group are denied.
 
+mesh (#30): `router/acl/orbo-mesh-pair.json` is installed next to it and adds one grant to rpcd's `unauthenticated` group: `orbo.mesh pair`, the call a mesh node makes on the main router before it has any login. The pairing code is its only secret (single use, 10 minutes, cancelled after 5 wrong codes); see api.md › `orbo.mesh`.
+
 Adding a call: list it in api.md and add the narrowest entry to the ACL. `ui/src/api/acl.test.ts` fails if the ACL and api.md disagree, if the router backend makes a call the ACL does not grant, or if a wildcard appears.
 
 ## Decisions and deviations

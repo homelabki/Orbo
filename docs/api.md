@@ -246,15 +246,22 @@ File `router/ucode/orbo-wan.uc`. Read-only: uplinks are configured through `orbo
 
 ## `orbo.mesh` (#30)
 
-File `router/ucode/orbo-mesh.uc`. A pairing code is 6 random digits, valid 600 s, single use, kept in `/var/run/orbo/pairing.json` (0600). After 5 wrong codes the pairing is cancelled.
+File `router/ucode/orbo-mesh.uc`, pure logic in `router/lib/orbo/mesh.uc`. A pairing code is 6 random digits (from `/dev/urandom`, without modulo bias), valid 600 s on the monotonic clock, single use, kept in `/var/run/orbo/pairing.json` (0600). After 5 wrong codes the pairing is cancelled.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `createPairing` | | `MeshPairing` (`state: "waiting"`), replacing any earlier code. `not-found` with `fields: { feature: "mesh" }` when wpad-mesh is missing. |
+| `createPairing` | | `MeshPairing` (`state: "waiting"`), replacing any earlier code. When the caller's `wireless` (committed + staged) has no 802.11s interface yet, it first stages one through `orbo.apply stage`, label `Mesh backhaul` (see below); errors of that call are passed on. `not-found` with `fields: { feature: "mesh" }` when wpad-mesh is missing (no wpad/wpa_supplicant build with mesh support in the apk database). |
 | `pairing` | | `MeshPairing` of the current code (`waiting`, `paired` with `node`, or `expired`); `not-found` when none was created. |
 | `cancelPairing` | | Drops the current code. |
-| `scan` | | `{ results: MeshNetwork[] }`: Orbo meshes in range (mesh beacons with the Orbo vendor element), strongest first. |
-| `join` | `mesh_id`, `code`, `backhaul: "wireless" \| "wired"` | `MeshJoin`. Pairs with the main router of `mesh_id` and fetches its Wi-Fi networks and roaming settings into the ticket (valid 10 min). Stages nothing. `invalid` with `fields: { code: "rejected" }` (wrong code), `{ code: "expired" }`, `{ mesh_id: "not-found" }`; `timeout` when the main router does not answer. |
+| `scan` | | `{ results: MeshNetwork[] }`: Orbo meshes in range, strongest first: `iwinfo scan` on every radio, mesh points (`mode` "Mesh Point") whose mesh id starts with `orbo-`, merged by mesh id. `main.hostname` comes from the mesh id, `main.address` is not known from a beacon. |
+| `join` | `mesh_id`, `code`, `backhaul: "wireless" \| "wired"`, `address?` (IPv4 of the main router) | `MeshJoin`. Pairs with the main router of `mesh_id` and fetches its Wi-Fi networks and roaming settings into the ticket (valid 10 min). Stages nothing. `invalid` with `fields: { code: "rejected" }` (wrong code), `{ code: "expired" }`, `{ mesh_id: "not-found" }`, `{ code \| backhaul \| mesh_id \| address: "required" \| "bad-value" }`; `timeout` when the main router does not answer. |
+
+### mesh (#30): backhaul, pairing call and ticket
+
+- **Backhaul (main router).** `wireless.mesh0`: `wifi-iface`, `mode mesh`, `device` = the 5 GHz radio (else the first radio with a band; the radio gets `disabled 0`), `mesh_id` = `orbo-<hostname>-<4 hex>` (at most 32 bytes, fixed once created), `encryption sae`, `key` = 32 random characters, `network lan`, `mesh_fwding 1`. An existing 802.11s interface is reused as it is. Without a radio nothing is staged and the mesh id/key live in the pairing only (wired nodes).
+- **Pairing call.** The node calls `orbo.mesh pair` with `{ mesh_id, code, node: { hostname, model?, mac } }` on the main router's `https://<address>:8889/ubus` as rpcd's unauthenticated session (`00000000000000000000000000000000`). `router/acl/orbo-mesh-pair.json` grants that session exactly this one method; it is not in the `orbo` group and the UI never calls it. The code is the only secret: a wrong mesh id answers `{ mesh_id: "not-found" }` and is not counted; once expired every code answers `{ code: "expired" }`; a spent code, no pairing, a wrong code, or a try less than 2 s after a wrong code answer `{ code: "rejected" }`; the 5th wrong code cancels the pairing. Codes are compared in constant time and never logged. On success the pairing becomes `paired` with the sanitised `node`, and the answer is `{ mesh_id, mesh_key, main: { hostname }, wifi }`, where `wifi` is a `WizardWifi` of the main router's committed access points plus `roaming` (`usteer`: the usteer section's options; `ap`: 802.11r/k/v options of the home network's access point, e.g. `ieee80211r`, `mobility_domain`) and `mesh` (`band`, `channel`, `htmode?` of the backhaul radio).
+- **Finding the main router (node).** `address` when given, then the IPv4 default gateways of the node's up interfaces (netifd), skipping the node's own addresses, at most 4. Each is tried with `uclient-fetch` (8 s timeout, the request in a 0600 file, never on the command line; TLS without certificate check: protects against passive sniffing, not an active man-in-the-middle on the LAN during the 10 minutes). rpcd is blocked during the call. The first exchange needs an IP path to the main router (a cable to its LAN, or the node's WAN port on the home LAN); with `backhaul: "wireless"` the node then switches to the 802.11s backhaul with the key it received.
+- **Ticket (node).** `/var/run/orbo/mesh-join.json` (0600) = `{ mesh_id, ticket, expires, main: { hostname, address }, mesh_key, wifi }`, read by `orbo.wizard stage` for `WizardMesh.ticket`. `ticket` is 16 random bytes in hex, `expires` = now + 600.
 
 ## `orbo.traffic` (traffic counters, #41)
 
