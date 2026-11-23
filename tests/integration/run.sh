@@ -85,9 +85,11 @@ eval "set -- $args"
 qemu-system-aarch64 "$@" -serial "file:$logs/console.log" -monitor none -display none \
   -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
+st_pid=
 cleanup() {
   kill "$qemu_pid" 2>/dev/null || true
   wait "$qemu_pid" 2>/dev/null || true
+  [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
 }
 trap cleanup EXIT INT TERM
 
@@ -228,6 +230,12 @@ fi
 # --- router tests inside the VM -------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
+# speedtest (#61): a local stand-in for the speed test server on the host side of QEMU's user
+# network (10.0.2.2 in the VM), so no test depends on the internet. Passed as ORBO_TEST_HTTP.
+p_st=$(free_port)
+python3 "$root/tests/integration/speedtest-server.py" "$p_st" 2>"$logs/speedtest-server.log" &
+st_pid=$!
+log "speed test server on 127.0.0.1:$p_st (10.0.2.2:$p_st in the VM)"
 # router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
@@ -235,7 +243,7 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
   tlog="$logs/router-test-${name%.*}.log"
   t0=$(date +%s)
-  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
+  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
   else
     fail "router/tests/$name"
@@ -279,6 +287,8 @@ vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traf
 vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
 vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"
 vm "uci show dhcp | grep -q 'orbo-blocklist\\|orbo-dns-query'" && fail "dnsmasq options of Orbo removed" || pass "dnsmasq options of Orbo removed"
+# speedtest (#61): the runner and its RAM results go with the package.
+vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
 
 feed_check "after removal"
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"

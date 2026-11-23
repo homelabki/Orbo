@@ -18,3 +18,20 @@ config traffic 'traffic'
 # blocklists `config dns_list 'dnsl_<id>'` (name, url, enabled) and groups for parental controls
 # `config dns_group 'dnsg_<tag>'` (tag, list). Nothing is downloaded until a list is added and
 # filtering is on, or a group uses it. See docs/api.md › orbo.dns.
+
+# speed test (#61): runs only when you start it in Orbo; nothing schedules it.
+# The server below is the ONE exception to "no runtime external requests": Orbo contacts it
+# only during a test you started. Any server with the same two endpoints works: a GET that
+# returns {bytes} bytes and a POST that accepts any body. Latency is measured with ping.
+config speedtest 'speedtest'
+	option download_url 'https://speed.cloudflare.com/__down?bytes={bytes}'
+	option upload_url 'https://speed.cloudflare.com/__up'
+	option ping_host '1.1.1.1'
+	# Seconds per direction (3-30), parallel requests (1-8), at most this many MB per direction.
+	option duration '10'
+	option streams '4'
+	option limit_mb '1000'
+	# 1: also keep the results (last 30) on flash so they survive a reboot. Off by default.
+	option persist '0'
+	# A file name under /etc/orbo/ (kept across sysupgrade); other paths are ignored.
+	option db '/etc/orbo/speedtest.json'
