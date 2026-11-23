@@ -16,15 +16,28 @@ import type {
   FeatureId,
   HostHints,
   IwinfoInfo,
+  MeshJoin,
+  MeshNetwork,
+  MeshPairing,
   NetworkInterface,
   PackageJob,
   PendingChange,
+  PortInfo,
+  PortRoles,
   ScanResult,
   Session,
   SystemInfo,
+  TimeZone,
   UciConfig,
   UciSection,
+  WanDetect,
+  WanOverview,
   WirelessStatus,
+  WizardPlan,
+  WizardRestore,
+  WizardStatus,
+  WizardValidation,
+  WwanScanResult,
 } from './types';
 // traffic (#41)
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
@@ -110,6 +123,88 @@ export interface Backend {
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  // v0.2 First run ───────────────────────────────────────────────────────
+
+  /**
+   * Setup wizard (`orbo.wizard`, #35). The wizard keeps its `WizardPlan` in the browser and sends it
+   * once: `validate` on every step, `stage` on "Apply" at the review, then the usual safe apply
+   * (`apply.apply` → `apply.keep`), then `finish`.
+   */
+  wizard: {
+    /** Whether the router is set up, has a root password, and which steps and radios it has. */
+    status(): R<WizardStatus>;
+    /** A plan filled from the current config and board defaults (no password), to start the wizard from. */
+    defaults(): R<WizardPlan>;
+    /** Time zones for the System step, from the zoneinfo data on the router. */
+    timezones(): R<TimeZone[]>;
+    /**
+     * Check a whole or partial plan (sections not yet visited may be left at their defaults) and
+     * preview its UCI changes. Never stages; errors come back in the result, not as `invalid`.
+     */
+    validate(plan: WizardPlan): R<WizardValidation>;
+    /**
+     * Validate and stage the plan as ONE change set (label "Setup wizard") into safe apply, across
+     * network, wireless, dhcp, firewall, mwan3, system and orbo. All or nothing: `invalid` with
+     * `fields` keyed by plan path (e.g. "lan.dhcp.end") when the plan has errors, `conflict` while an
+     * apply is waiting for confirmation. Replaces this session's earlier staged changes (the review
+     * warns when `apply.diff` is not empty). The root password and SSH keys are not UCI: they are held
+     * (in RAM, never logged) and written by `finish` after Keep. Returns the apply status (`staged`).
+     */
+    stage(plan: WizardPlan): R<ApplyStatus>;
+    /**
+     * After Keep: write the held password and SSH settings, mark the router configured, and return
+     * the new status. `conflict` when the wizard change set was not kept (still staged, confirming,
+     * reverted or rolled back); `not-found` when nothing was staged by `stage`.
+     */
+    finish(): R<WizardStatus>;
+    /**
+     * Restore an Orbo or LuCI backup (`sysupgrade -b` .tar.gz, base64, ≤ 512 KiB decoded): its UCI
+     * configs are staged as one change set ("Restore from backup"), then applied with safe apply.
+     */
+    restore(archive: string): R<WizardRestore>;
+  };
+
+  /** Ethernet ports and their roles (`orbo.ports`, #25). */
+  ports: {
+    /** Every port with link state, speed, what is behind it and whether this browser uses it. Poll every few seconds. */
+    list(): R<PortInfo[]>;
+    /** Current role of every port, and the board's suggested layout. */
+    getRoles(): R<{ roles: PortRoles; suggested: PortRoles }>;
+    /**
+     * Stage new roles (bridge VLANs, wan/wan2 devices, guest and iot networks and zones) into safe
+     * apply, outside the wizard (LAN screen). `invalid` with `fields: { "roles.<device>": code }`.
+     */
+    setRoles(roles: PortRoles): R<ApplyStatus>;
+  };
+
+  /** Uplinks (`orbo.wan`, #28). Read-only: the wizard and screens configure them through `wizard.stage`. */
+  wan: {
+    /** Configured uplinks with addresses and mwan3 state, and detected 4G modems. */
+    status(): R<WanOverview>;
+    /** Probe a port for a DHCP server and a PPPoE concentrator (takes up to 10 s). Changes nothing. */
+    detect(device: string): R<WanDetect>;
+    /** Scan for upstream Wi-Fi networks to join as an uplink (takes a few seconds). `radio` defaults to all. */
+    wwanScan(radio?: string): R<WwanScanResult[]>;
+  };
+
+  /** Mesh pairing (`orbo.mesh`, #30). */
+  mesh: {
+    /** Main router, "Add a node": a new 6-digit code valid for 10 minutes (replaces any earlier one). */
+    createPairing(): R<MeshPairing>;
+    /** Main router: the current pairing, or `not-found` when none was created. Poll while it is shown. */
+    pairing(): R<MeshPairing>;
+    /** Main router: drop the current code. */
+    cancelPairing(): R<void>;
+    /** Node: Orbo meshes in range (takes a few seconds). */
+    scan(): R<MeshNetwork[]>;
+    /**
+     * Node: pair with the main router of `mesh_id` using its code, and fetch its Wi-Fi and roaming
+     * settings. Stages nothing: put the ticket in `WizardMesh` and stage the plan. `invalid` with
+     * `fields: { code: "rejected" | "expired" }` for a wrong or old code.
+     */
+    join(mesh_id: string, code: string, backhaul: 'wireless' | 'wired'): R<MeshJoin>;
   };
 
   /* traffic (#41) */
