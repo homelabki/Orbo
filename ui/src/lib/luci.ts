@@ -10,3 +10,15 @@ export function luciUrl(
     loc.hostname.includes(':') && !loc.hostname.startsWith('[') ? `[${loc.hostname}]` : loc.hostname;
   return `${loc.protocol}//${host}/cgi-bin/luci/`;
 }
+
+// firewall (#49)
+/** A LuCI page, e.g. `admin/network/firewall/rules`; in the demo, the matching OpenWrt guide. */
+export function luciPage(
+  path: string,
+  demoDoc: string,
+  loc: Pick<Location, 'protocol' | 'hostname'> = location,
+  demo = __ORBO_DEMO__,
+): string {
+  return demo ? demoDoc : luciUrl(loc, false) + path;
+}
+// /firewall (#49)

@@ -78,10 +78,8 @@ describe('Port roles step', () => {
     draft = start;
     render(Ports, {
       draft: start,
-      mode: 'router',
       onChange: (v: { roles: PortRoles }) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });

@@ -17,7 +17,7 @@
 // `export function` declarations.
 
 const TYPES = [
-	'dhcp', 'roam', 'wan-failover', 'firewall-block', 'apply', 'update', 'interface', 'device', 'system',
+	'dhcp', 'wan-failover', 'firewall-block', 'apply', 'update', 'interface', 'device', 'system',
 ];
 
 const SEVERITIES = ['info', 'success', 'warning', 'error'];
@@ -309,15 +309,15 @@ function log_ts(t) {
 
 /**
  * One logd message → event or null. Recognised: firewall drops and rejects (fw4 zone logging,
- * `drop wan in: … SRC=… PROTO=… DPT=…`), roaming (usteer, hostapd BSS transition responses) and
- * WAN failover (mwan3track `Interface wan (eth1) is offline|online`).
+ * `drop wan in: … SRC=… PROTO=… DPT=…`) and WAN failover (mwan3track
+ * `Interface wan (eth1) is offline|online`).
  */
 function parse_line(msg, ts) {
 	if (type(msg) != 'string' || ts == null)
 		return null;
 
 	// Cheap prefilter: most of the log is none of these.
-	if (index(msg, 'SRC=') < 0 && index(msg, 'mwan3track') < 0 && index(msg, 'usteer') < 0 && index(msg, 'BSS-TM-RESP') < 0)
+	if (index(msg, 'SRC=') < 0 && index(msg, 'mwan3track') < 0)
 		return null;
 
 	let m = match(msg, /(drop|reject|DROP|REJECT)[ _]([A-Za-z0-9_-]+)[ _](in|out|forward|input|output)[^:]*: .*SRC=([0-9A-Fa-f.:]+) .*PROTO=([A-Za-z0-9]+)/);
@@ -346,27 +346,6 @@ function parse_line(msg, ts) {
 		return m[3] == 'offline'
 			? ev(ts, 'wan-failover', 'warning', 'events.wan.offline', p, { iface: m[1] })
 			: ev(ts, 'wan-failover', 'success', 'events.wan.online', p, { iface: m[1] });
-	}
-
-	m = index(msg, 'usteer') >= 0 && match(msg, /(roam|steer|kick|transition)/i)
-		? match(msg, /usteer[^:]*: .*([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5})/) : null;
-
-	if (m) {
-		const mac = lc(m[1]), p = { mac };
-		const node = match(msg, / to (node )?([A-Za-z0-9_.-]+)/);
-
-		if (node)
-			p.node = node[2];
-
-		return ev(ts, 'roam', 'info', node ? 'events.roam.moved' : 'events.roam.steered', p, { mac });
-	}
-
-	m = match(msg, /hostapd[^:]*: ([A-Za-z0-9_.-]+): BSS-TM-RESP ([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}) .*status_code=0 .*target_bssid=([0-9A-Fa-f:]{17})/);
-
-	if (m) {
-		const mac = lc(m[2]);
-
-		return ev(ts, 'roam', 'info', 'events.roam.transition', { mac, bssid: lc(m[4]), ap: m[1] }, { mac });
 	}
 
 	return null;

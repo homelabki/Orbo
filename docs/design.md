@@ -13,8 +13,8 @@ Link a board directly with `#artboard-<Name>`, for example `…/F3xYHS4LEcNFomci
 | Page | Boards |
 | --- | --- |
 | Overview & Clients | `Main` (Dashboard), `Topology`, `Clients`, `ClientDetail` |
-| Setup wizard & login | `W1-Welcome`, `W2-Password`, `W3-PortRoles`, `W4-Internet`, `W4b-DualWan`, `W4c-MeshNode`, `W5-LAN`, `W6-WiFi`, `W7-System`, `W8-Review`, `W8b-Reconnect`, `Login` |
-| Network | `Internet`, `LAN`, `WiFi`, `Mesh` |
+| Setup wizard & login | `W1-Welcome`, `W2-Password`, `W3-PortRoles`, `W4-Internet`, `W4b-DualWan`, `W5-LAN`, `W6-WiFi`, `W7-System`, `W8-Review`, `W8b-Reconnect`, `Login` |
+| Network | `Internet`, `LAN`, `WiFi` |
 | Security | `Firewall`, `VPN`, `DNS`, `Parental` |
 | Insights & System | `Traffic`, `QoS`, `Logs`, `Settings`, `Maintenance`, `Packages` |
 | Search, apply & states | `Search`, `ApplyFlow`, `States`, `DashboardDark` |
