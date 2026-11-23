@@ -212,6 +212,10 @@ function make() {
 		if (object == 'network.interface' && method == 'dump')
 			return F.dump;
 
+		// wizard (#35): netifd's wireless status.
+		if (object == 'network.wireless' && method == 'status')
+			return F.wireless;
+
 		if (object == 'service' && method == 'list') {
 			const r = {};
 
@@ -227,6 +231,12 @@ function make() {
 	F.defer = (object, method, args, cb) => {
 		push(F.log, `${object}.${method}`);
 
+		// wizard (#35): other rpcd objects served by a loaded plugin (`orbo.apply`), see F.serve.
+		if (F.objects?.[object]) {
+			push(F.queue, () => F.objects[object](method, clone(args), cb));
+			return 'deferred';
+		}
+
 		if (object != 'uci')
 			die(`fake ubus: unexpected defer ${object}.${method}`);
 
@@ -236,6 +246,29 @@ function make() {
 		});
 
 		return 'deferred';
+	};
+
+	/** wizard (#35): serve `object` from a plugin table ({ method: { call } }), replies through cb(rc, data). */
+	F.serve = (object, methods) => {
+		F.objects ??= {};
+		F.objects[object] = (method, args, cb) => {
+			let replied = false;
+			const req = {
+				args,
+				reply: (data, code) => {
+					if (replied)
+						die('Reply has already been sent');
+
+					replied = true;
+					cb(code ?? OK, data);
+				},
+				defer: () => 'deferred',
+			};
+			const ret = methods[method].call(req);
+
+			if (type(ret) == 'object' && !replied)
+				req.reply(ret, OK);
+		};
 	};
 
 	F.flush = () => {

@@ -24,4 +24,36 @@ function mkdir(path, mode) {
 	return true;
 }
 
-export { readfile, open, rename, mkdir };
+// wizard (#35): more of 'fs'. popen goes to global.FAKE.popen(cmd, input) → { out, rc }.
+function writefile(path, data) {
+	global.FAKE.files[path] = `${data}`;
+	return length(`${data}`);
+}
+
+function unlink(path) {
+	const had = path in global.FAKE.files;
+
+	delete global.FAKE.files[path];
+	return had;
+}
+
+function access(path) {
+	return path in global.FAKE.files;
+}
+
+function popen(cmd, mode) {
+	let input = '', res = null;
+
+	push(global.FAKE.commands ??= [], cmd);
+
+	// Runs once: on read (mode 'r') or on close (after the input was written).
+	const run = () => res ??= (global.FAKE.popen ? global.FAKE.popen(cmd, input) : null) ?? { out: '', rc: 0 };
+
+	return {
+		write: (s) => { input += s; return length(s); },
+		read: () => run().out ?? '',
+		close: () => run().rc ?? 0,
+	};
+}
+
+export { readfile, open, rename, mkdir, writefile, unlink, access, popen };
