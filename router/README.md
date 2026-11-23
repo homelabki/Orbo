@@ -7,6 +7,7 @@ router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
   ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
+  libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (installed to /usr/libexec/)
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)

@@ -384,8 +384,8 @@ const mwan3: Def[] = [
   ['member', 'wan2_m2_w3', { interface: 'wan2', metric: '2', weight: '3' }],
   ['member', 'wan_m1_w1', { interface: 'wan', metric: '1', weight: '1' }],
   ['member', 'wan2_m1_w1', { interface: 'wan2', metric: '1', weight: '1' }],
-  ['policy', 'failover', { use_member: ['wan_m1_w3', 'wan2_m2_w3'], last_resort: 'unreachable' }],
-  ['policy', 'balanced', { use_member: ['wan_m1_w1', 'wan2_m1_w1'], last_resort: 'unreachable' }],
+  ['policy', 'failover', { use_member: ['wan_m1_w3', 'wan2_m2_w3'], last_resort: 'default' }],
+  ['policy', 'balanced', { use_member: ['wan_m1_w1', 'wan2_m1_w1'], last_resort: 'default' }],
   ['rule', 'default_rule_v4', { dest_ip: '0.0.0.0/0', use_policy: 'failover', family: 'ipv4' }],
 ];
 

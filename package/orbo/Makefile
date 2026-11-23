@@ -33,7 +33,8 @@ define Package/orbo
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus \
-	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools
+	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools \
+	+pppoe-discovery
 endef
 
 define Package/orbo/description
@@ -64,6 +65,8 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/ucode/*.uc $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/orbo
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/lib/orbo/*.uc $(1)/usr/share/ucode/orbo/
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config

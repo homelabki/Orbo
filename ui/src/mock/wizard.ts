@@ -679,7 +679,7 @@ function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
       return name;
     });
     const policy = d.policy === 'failover' ? 'failover' : 'balanced';
-    o.ensure('mwan3', 'policy', policy, { use_member: names, last_resort: 'unreachable' });
+    o.ensure('mwan3', 'policy', policy, { use_member: names, last_resort: 'default' });
     if (o.section('mwan3', 'default_rule_v4')) o.set('mwan3', 'default_rule_v4', { use_policy: policy });
   }
 }
