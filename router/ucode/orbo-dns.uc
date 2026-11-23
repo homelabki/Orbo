@@ -309,7 +309,20 @@ function m_set_filtering(ctx, args) {
 		if (k in args)
 			req[k] = args[k];
 
-	stage(ctx, (cfg) => D.filtering_ops(cfg, req));
+	stage(ctx, (cfg) => {
+		const r = D.filtering_ops(cfg, req);
+		const sec = D.main_dnsmasq(cfg.dhcp);
+
+		// The servers-file exists before dnsmasq restarts with it (empty until the cron job compiles).
+		if (!r[1] && req.enabled === true && sec) {
+			const path = D.servers_path(sec);
+
+			if (access(D.confdir_of(sec)) && !access(path))
+				writefile(path, '');
+		}
+
+		return r;
+	});
 }
 
 function m_set_lists(ctx, args) {
