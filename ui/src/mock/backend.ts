@@ -26,6 +26,7 @@ import type {
   WizardValidation,
 } from '../api/types';
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
+import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import * as machine from './apply';
 import { hash, systemClock, type Clock } from './clock';
 import {
@@ -45,6 +46,8 @@ import * as traffic from './traffic-history';
 import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 import * as wz from './wizard';
+import * as vpn from './vpn'; // vpn (#54)
+import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -98,6 +101,9 @@ export interface MockState {
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
   eventSeq?: number;
+  // vpn (#54)
+  /** Seeds the fake keys of servers and peers created in this demo. */
+  vpnSeq?: number;
   // v0.2 First run
   wizard: MockWizard;
 }
@@ -391,6 +397,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   /* ── v0.2 First run ─────────────────────────────────────────────────── */
 
   const busyApply = () => state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back';
+
+  /* vpn (#54): stage a VPN change set (nothing to do → the current status), as orbo-vpn.uc does. */
+  function vpnStage(name: string, label: string, ops: ChangeOp[], t: number): Result<ApplyStatus> {
+    if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+    if (ops.length) {
+      const e = stageSet(name, ops, label);
+      if (e) return e;
+    }
+    return status(t);
+  }
   const planCtx = (): wz.PlanContext => ({
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
@@ -537,7 +553,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const e = machine.stage(state.apply, set);
           return e ? toError(e, 'orbo.apply.stage') : status(t);
         }),
-      diff: () => call('orbo.apply.diff', () => ok(changesOf(state.apply.sets))),
+      diff: () =>
+        call('orbo.apply.diff', () =>
+          ok(
+            // vpn (#54): like router/lib/orbo/safeapply.uc, diff never shows WireGuard keys.
+            changesOf(state.apply.sets).map((c) =>
+              c.config === 'network' &&
+              (c.option === 'private_key' || c.option === 'preshared_key') &&
+              c.value !== undefined
+                ? { ...c, value: '(hidden)' }
+                : c,
+            ),
+          ),
+        ),
       discard: () => step('orbo.apply.discard', () => machine.discard(state.apply)),
       apply: (timeout) => step('orbo.apply.apply', (t) => machine.apply(state.apply, t, timeout)),
       status: () => call<ApplyStatus>('orbo.apply.status', status),
@@ -824,6 +852,108 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           state.trafficPersist = s.persist;
           return ok(trafficSettings(t));
+        }),
+    },
+
+    /* vpn (#54): mirrors router/ucode/orbo-vpn.uc on the demo config (src/mock/vpn.ts). */
+    vpn: {
+      status: () =>
+        call('orbo.vpn.status', (t) => ok(vpn.status(current(), running(), t, state.start, UPLINKS.wan.ip))),
+      setServer: (a) =>
+        call<ApplyStatus>('orbo.vpn.setServer', (t) => {
+          const name = 'orbo.vpn.setServer';
+          const bad = vpn.validateServer(current(), a);
+          if (bad)
+            return err('invalid', 'invalid VPN server settings, nothing was staged', {
+              call: name,
+              fields: bad,
+            });
+          return vpnStage(
+            name,
+            vpn.SERVER_LABEL,
+            vpn.serverOps(current(), a, (state.vpnSeq = (state.vpnSeq ?? 0) + 1)),
+            t,
+          );
+        }),
+      addPeer: (a) =>
+        call<VpnPeerCreated>('orbo.vpn.addPeer', (t) => {
+          const name = 'orbo.vpn.addPeer';
+          const bad = vpn.validatePeer(current(), a, true);
+          if (bad) return err('invalid', 'invalid VPN peer, nothing was staged', { call: name, fields: bad });
+          const r = vpn.addPeer(
+            current(),
+            a.name,
+            a.access ?? 'full',
+            UPLINKS.wan.ip,
+            (state.vpnSeq = (state.vpnSeq ?? 0) + 1),
+          );
+          const st = vpnStage(name, vpn.SERVER_LABEL, r.ops, t);
+          return st.ok ? ok({ peer: r.peer, config: r.config, status: st.data }) : st;
+        }),
+      updatePeer: (a) =>
+        call<ApplyStatus>('orbo.vpn.updatePeer', (t) => {
+          const name = 'orbo.vpn.updatePeer';
+          const bad = vpn.validatePeer(current(), a, false);
+          if (bad)
+            return err('invalid', 'invalid VPN peer change, nothing was staged', { call: name, fields: bad });
+          return vpnStage(name, vpn.SERVER_LABEL, vpn.updatePeerOps(current(), a), t);
+        }),
+      removePeer: (id) =>
+        call<ApplyStatus>('orbo.vpn.removePeer', (t) => {
+          const name = 'orbo.vpn.removePeer';
+          if (vpn.validatePeer(current(), { id }, false))
+            return err('not-found', 'no such VPN peer', { call: name, code: 4, fields: { id: 'not-found' } });
+          return vpnStage(name, vpn.SERVER_LABEL, vpn.removePeerOps(current(), id), t);
+        }),
+      importClient: (a) =>
+        call<VpnClientImport>('orbo.vpn.importClient', (t) => {
+          const name = 'orbo.vpn.importClient';
+          const fields: Record<string, string> = {};
+          const cur = current();
+          if (typeof a?.name !== 'string' || !a.name.trim() || a.name.length > 64)
+            fields.name = a?.name === undefined ? 'required' : 'bad-value';
+          const parsed = vpn.parseWgQuick(a?.config);
+          if ('fields' in parsed) Object.assign(fields, parsed.fields);
+          if (!Object.keys(fields).length && !vpn.freeClientId(cur)) fields.config = 'too-many';
+          if (Object.keys(fields).length || 'fields' in parsed)
+            return err('invalid', 'invalid VPN client, nothing was staged', { call: name, fields });
+          const r = vpn.importClientOps(cur, a.name, parsed.conf, a.enabled ?? true);
+          const st = vpnStage(name, vpn.CLIENT_LABEL, r.ops, t);
+          return st.ok ? ok({ client: r.client, ignored: parsed.conf.ignored, status: st.data }) : st;
+        }),
+      updateClient: (a) =>
+        call<ApplyStatus>('orbo.vpn.updateClient', (t) => {
+          const name = 'orbo.vpn.updateClient';
+          const cur = current();
+          const bad = vpn.validateClient(cur, a, true);
+          if (bad)
+            return err('invalid', 'invalid VPN client change, nothing was staged', {
+              call: name,
+              fields: bad,
+            });
+          let devices = null;
+          if (a.devices !== undefined) {
+            const leases = Object.fromEntries(CLIENTS.map((c) => [c.mac.toLowerCase(), c.ip]));
+            const r = vpn.resolveDevices(cur, a.id, a.devices, leases);
+            if ('fields' in r)
+              return err('invalid', 'invalid VPN client devices, nothing was staged', {
+                call: name,
+                fields: r.fields,
+              });
+            devices = r.devices;
+          }
+          return vpnStage(name, vpn.CLIENT_LABEL, vpn.updateClientOps(cur, a, devices), t);
+        }),
+      removeClient: (id) =>
+        call<ApplyStatus>('orbo.vpn.removeClient', (t) => {
+          const name = 'orbo.vpn.removeClient';
+          if (vpn.validateClient(current(), { id }, false))
+            return err('not-found', 'no such VPN client', {
+              call: name,
+              code: 4,
+              fields: { id: 'not-found' },
+            });
+          return vpnStage(name, vpn.CLIENT_LABEL, vpn.removeClientOps(current(), id), t);
         }),
     },
 

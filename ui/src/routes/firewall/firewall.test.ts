@@ -27,7 +27,7 @@ describe('Firewall screen', () => {
       within(tiles)
         .getAllByRole('listitem')
         .map((li) => li.querySelector('strong')?.textContent),
-    ).toEqual(['Internet', 'Home', 'Guest', 'Smart home']);
+    ).toEqual(['Internet', 'Home', 'Guest', 'Smart home', 'VPN', 'VPN client']);
     expect(within(tiles).getByText(/192\.168\.40\.0\/24/)).toBeTruthy();
     expect(screen.getByText('Guest → Home: blocked.')).toBeTruthy();
     expect(screen.getByText('Only your 2 port forwards get in.')).toBeTruthy();
@@ -38,7 +38,7 @@ describe('Firewall screen', () => {
       within(guest)
         .getAllByRole('cell')
         .map((c) => c.textContent?.replace('—', '').trim()),
-    ).toEqual(['Allowed', 'Blocked', 'Same zone', 'Blocked']);
+    ).toEqual(['Allowed', 'Blocked', 'Blocked', 'Same zone', 'Blocked', 'Blocked']);
     expect(within(table).getByText('Forwards only')).toBeTruthy();
 
     const rules = screen.getByRole('list', { name: 'Traffic rules' });

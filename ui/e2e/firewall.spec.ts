@@ -42,7 +42,8 @@ test('let Guest reach Smart home → review → apply → keep', async ({ page }
   await page.getByRole('button', { name: 'Keep changes' }).click();
   await expect(page.getByText('Changes kept')).toBeVisible();
   const row = page.getByRole('table', { name: /Traffic allowed/ }).getByRole('row', { name: /^Guest/ });
-  await expect(row.getByRole('cell').nth(3)).toHaveText('Allowed');
+  // Columns: Internet, VPN client (#54), Home, Guest, Smart home, VPN.
+  await expect(row.getByRole('cell').nth(4)).toHaveText('Allowed');
 });
 
 test('warns before blocking router access from Home', async ({ page }) => {
