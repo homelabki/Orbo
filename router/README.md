@@ -11,6 +11,8 @@ router/
   libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
+  hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
+  libexec/orbo-event     events (#63): one-shot ucode writer of the RAM event log (/usr/libexec/orbo-event)
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```
