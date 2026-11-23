@@ -3,8 +3,6 @@
 import type { Component } from 'svelte';
 import type { MessageKey } from '$i18n';
 
-export type WizardMode = 'router' | 'meshNode';
-
 export const STEP_IDS = ['welcome', 'admin', 'ports', 'internet', 'lan', 'wifi', 'system', 'review'] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
@@ -12,14 +10,10 @@ export type StepId = (typeof STEP_IDS)[number];
 export interface StepProps<T = unknown> {
   /** This step's section of the draft; `undefined` until the step first calls `onChange`. */
   draft: T | undefined;
-  /** 'router' (main router) or 'meshNode' (satellite of an existing Orbo mesh). */
-  mode: WizardMode;
   /** Replace this step's section of the draft (saved to sessionStorage straight away). */
   onChange: (value: T) => void;
   /** Report whether the step's answers are complete; Next stays disabled until `true`. */
   onValid: (valid: boolean) => void;
-  /** Switch mode. Mesh node mode hides the steps marked `skipInMeshNode` and updates the count. */
-  setMode: (mode: WizardMode) => void;
   /** Jump to another shown step (the review step's "Edit" links). */
   goTo: (id: StepId) => void;
   /**
@@ -57,8 +51,6 @@ export interface StepDef {
   title: MessageKey;
   lead: MessageKey;
   load: () => Promise<StepModule>;
-  /** Hidden in mesh node mode: the node gets its network from the main router. */
-  skipInMeshNode?: boolean;
 }
 
 export const STEPS: StepDef[] = [
@@ -82,7 +74,6 @@ export const STEPS: StepDef[] = [
     title: 'setup.ports.title',
     lead: 'setup.ports.lead',
     load: () => import('./steps/Ports.svelte'),
-    skipInMeshNode: true,
   },
   {
     id: 'internet',
@@ -90,7 +81,6 @@ export const STEPS: StepDef[] = [
     title: 'setup.internet.title',
     lead: 'setup.internet.lead',
     load: () => import('./steps/Internet.svelte'),
-    skipInMeshNode: true,
   },
   {
     id: 'lan',
@@ -98,7 +88,6 @@ export const STEPS: StepDef[] = [
     title: 'setup.lan.title',
     lead: 'setup.lan.lead',
     load: () => import('./steps/Lan.svelte'),
-    skipInMeshNode: true,
   },
   {
     id: 'wifi',
@@ -122,11 +111,6 @@ export const STEPS: StepDef[] = [
     load: () => import('./steps/Review.svelte'),
   },
 ];
-
-/** The steps shown in `mode`, in order. */
-export function activeSteps(mode: WizardMode): StepDef[] {
-  return mode === 'meshNode' ? STEPS.filter((s) => !s.skipInMeshNode) : STEPS;
-}
 
 /** One cached chunk per step, so going back to a step does not flash the loading state. */
 const modules = new Map<StepId, Promise<StepModule>>();

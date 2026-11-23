@@ -1,11 +1,10 @@
 <!--
   Step 4, Internet (#26, board W4): how this router reaches the internet. One connection, two (dual WAN,
-  suggested when Port roles gave two internet ports), an upstream Wi-Fi, or "Mesh node" (Next switches the
-  wizard to mesh node mode, which skips this step). Per wired uplink: DHCP, PPPoE (+ VLAN ID), static IP, or
-  4G when a modem is detected, with what answered when the router probed the port (`wan.detect`).
-  In "Two connections" mode Next first opens a second page, Dual WAN details (#27, W4b: `DualDetails`), with
-  its own heading through `setView`; Back returns to the first page. The mesh node flow (#29, W4c) replaces
-  the "Mesh node" panel. Checked by `wizard.validate` on Next.
+  suggested when Port roles gave two internet ports), or an upstream Wi-Fi. Per wired uplink: DHCP, PPPoE
+  (+ VLAN ID), static IP, or 4G when a modem is detected, with what answered when the router probed the port
+  (`wan.detect`). In "Two connections" mode Next first opens a second page, Dual WAN details (#27, W4b:
+  `DualDetails`), with its own heading through `setView`; Back returns to the first page. Checked by
+  `wizard.validate` on Next.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -54,14 +53,12 @@
   import Uplink from '../internet/Uplink.svelte';
   import WwanPicker from '../internet/WwanPicker.svelte';
 
-  let { draft, onChange, onValid, setMode, goTo, registerNext, setView }: StepProps<WizardInternet> =
-    $props();
+  let { draft, onChange, onValid, goTo, registerNext, setView }: StepProps<WizardInternet> = $props();
 
   const CHOICES: { id: InternetChoice; icon: IconName }[] = [
     { id: 'single', icon: 'internet' },
     { id: 'dual', icon: 'backup' },
     { id: 'wwan', icon: 'wifi' },
-    { id: 'mesh', icon: 'mesh' },
   ];
   const uid = $props.id();
 
@@ -86,7 +83,7 @@
   let touched: Record<string, boolean> = $state({});
   let showErrors = $state(false);
 
-  const mode = $derived<WizardInternet['mode']>(choice === 'mesh' ? suggested : choice);
+  const mode = $derived<WizardInternet['mode']>(choice);
   const byRole = $derived(uplinkPorts(roles, ports));
   const section = $derived.by((): WizardInternet => {
     const v: WizardInternet = { mode, uplinks: needs(mode).map((id) => cleanUplink(store[id])) };
@@ -104,9 +101,7 @@
     page === 2 ? allErrors : Object.fromEntries(Object.entries(allErrors).filter(([f]) => !onPage2(f))),
   );
   const mwan3Missing = $derived(features.get('mwan3')?.installed === false);
-  const valid = $derived(
-    loaded && (choice === 'mesh' || (Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing))),
-  );
+  const valid = $derived(loaded && Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing));
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
   function probe(id: WiredId, again = false) {
@@ -167,7 +162,7 @@
 
   // untrack: saving the draft reads all of it (JSON), which must not make these effects depend on it.
   $effect(() => {
-    const v = loaded && choice !== 'mesh' ? $state.snapshot(section) : undefined;
+    const v = loaded ? $state.snapshot(section) : undefined;
     if (v) untrack(() => onChange(v as WizardInternet));
   });
   $effect(() => {
@@ -234,11 +229,6 @@
 
   async function next(): Promise<boolean> {
     if (!loaded) return false;
-    if (choice === 'mesh') {
-      // Mesh node mode hides this step: the frame moves on to the next step that is shown.
-      setMode('meshNode');
-      return false;
-    }
     showErrors = true;
     if (Object.keys(errors).length) return focusFirst(Object.keys(errors));
     const ports = wizard.sections.ports as WizardPlan['ports'];
@@ -356,74 +346,68 @@
       {/each}
     </div>
 
-    {#if choice === 'mesh'}
-      <Banner tone="info" icon="mesh" title={t('setup.internet.mesh.title')}>
-        {t('setup.internet.mesh.body')}
+    {#if missing}
+      <Banner tone="warning" title={t(`setup.internet.missing.${missing}.title`)}>
+        {t(`setup.internet.missing.${missing}.body`)}
+        {#snippet actions()}
+          <Button onclick={() => goTo('ports')}>{t('setup.internet.missing.go')}</Button>
+        {/snippet}
       </Banner>
-    {:else}
-      {#if missing}
-        <Banner tone="warning" title={t(`setup.internet.missing.${missing}.title`)}>
-          {t(`setup.internet.missing.${missing}.body`)}
-          {#snippet actions()}
-            <Button onclick={() => goTo('ports')}>{t('setup.internet.missing.go')}</Button>
-          {/snippet}
-        </Banner>
-      {/if}
-
-      {#if unplaced.length}
-        <Banner tone="danger" title={t('setup.internet.error.title')}>
-          <ul class="list">
-            {#each unplaced as m (m)}<li>{m}</li>{/each}
-          </ul>
-        </Banner>
-      {/if}
-
-      {#if needs(mode).length}
-        <section class="panel uplinks" aria-label={t('setup.internet.uplinks')}>
-          {#each needs(mode) as id, i (id)}
-            <div class="sep">
-              <Uplink
-                uplink={store[id]}
-                index={i}
-                port={byRole[id]}
-                {modems}
-                probe={probes[id]}
-                {err}
-                {fieldId}
-                onChange={(u) => setUplink(id, u)}
-                onProbe={() => probe(id, true)}
-              />
-            </div>
-          {/each}
-        </section>
-      {/if}
-
-      {#if mode === 'wwan'}
-        <WwanPicker value={wwan} {err} {fieldId} onChange={setWwan} />
-      {/if}
-
-      {#if mode === 'dual'}
-        {@const d = dual ?? defaultDual()}
-        {@const first = (d.members.find((m) => m.metric === Math.min(...d.members.map((x) => x.metric)))
-          ?.interface ?? 'wan') as WiredId}
-        <p class="line">
-          <Icon name="info" size={16} />
-          <span>
-            {d.policy === 'balance'
-              ? t('setup.internet.dual.balance', { a: nameOf('wan'), b: nameOf('wan2') })
-              : t('setup.internet.dual.failover', {
-                  first: nameOf(first),
-                  second: nameOf(first === 'wan' ? 'wan2' : 'wan'),
-                })}
-          </span>
-        </p>
-      {/if}
-
-      <details class="adv">
-        <summary>{t('setup.internet.advanced')}</summary>
-        <pre>{preview(section, byRole)}</pre>
-      </details>
     {/if}
+
+    {#if unplaced.length}
+      <Banner tone="danger" title={t('setup.internet.error.title')}>
+        <ul class="list">
+          {#each unplaced as m (m)}<li>{m}</li>{/each}
+        </ul>
+      </Banner>
+    {/if}
+
+    {#if needs(mode).length}
+      <section class="panel uplinks" aria-label={t('setup.internet.uplinks')}>
+        {#each needs(mode) as id, i (id)}
+          <div class="sep">
+            <Uplink
+              uplink={store[id]}
+              index={i}
+              port={byRole[id]}
+              {modems}
+              probe={probes[id]}
+              {err}
+              {fieldId}
+              onChange={(u) => setUplink(id, u)}
+              onProbe={() => probe(id, true)}
+            />
+          </div>
+        {/each}
+      </section>
+    {/if}
+
+    {#if mode === 'wwan'}
+      <WwanPicker value={wwan} {err} {fieldId} onChange={setWwan} />
+    {/if}
+
+    {#if mode === 'dual'}
+      {@const d = dual ?? defaultDual()}
+      {@const first = (d.members.find((m) => m.metric === Math.min(...d.members.map((x) => x.metric)))
+        ?.interface ?? 'wan') as WiredId}
+      <p class="line">
+        <Icon name="info" size={16} />
+        <span>
+          {d.policy === 'balance'
+            ? t('setup.internet.dual.balance', { a: nameOf('wan'), b: nameOf('wan2') })
+            : t('setup.internet.dual.failover', {
+                first: nameOf(first),
+                second: nameOf(first === 'wan' ? 'wan2' : 'wan'),
+              })}
+        </span>
+      </p>
+    {/if}
+
+    <details class="adv">
+      <summary>{t('setup.internet.advanced')}</summary>
+      <pre>{preview(section, byRole)}</pre>
+    </details>
   </div>
 {/if}
 
@@ -441,7 +425,7 @@
   }
   .modes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
     outline: none;
   }
@@ -557,11 +541,6 @@
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 12px;
     line-height: 18px;
-  }
-  @media (max-width: 1099.98px) {
-    .modes {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
   @media (max-width: 639.98px) {
     .modes {

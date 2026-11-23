@@ -82,10 +82,8 @@ describe('Dual WAN details page', () => {
   function mount() {
     render(Internet, {
       draft: undefined,
-      mode: 'router',
       onChange: (v: WizardInternet) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
       setView: (v: StepView | null) => (view = v),
