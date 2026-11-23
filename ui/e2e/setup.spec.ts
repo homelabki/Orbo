@@ -94,3 +94,73 @@ test('fits 360 px with 44 px targets, light and dark', async ({ page, isMobile }
     expect(small).toEqual([]);
   }
 });
+
+// Step 7, system (#33): starts on the step through a saved draft, in a browser set to Zurich time.
+test.describe('system step', () => {
+  test.use({ timezoneId: 'Europe/Zurich' });
+
+  test('name, time zone from the browser, update check off, theme', async ({ page, isMobile }) => {
+    await page.addInitScript(() => {
+      const key = 'orbo.setup.draft';
+      if (!sessionStorage.getItem(key))
+        sessionStorage.setItem(key, JSON.stringify({ mode: 'router', current: 'system', sections: {} }));
+    });
+    await signIn(page);
+    await expect(heading(page)).toHaveText('Last details');
+
+    const zone = page.getByRole('combobox', { name: 'Time zone' });
+    await expect(zone).toHaveValue('Europe/Zurich');
+    await expect(page.getByText('Detected from your browser')).toBeVisible();
+    const updates = page.getByRole('switch', { name: 'Check for updates automatically' });
+    await expect(updates).not.toBeChecked();
+    await expect(page.getByText('Orbo never sends telemetry.')).toBeVisible();
+
+    await zone.click();
+    await zone.fill('new york');
+    await expect(page.getByRole('option', { name: 'America/New York' })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(zone).toHaveValue('America/New York');
+    await expect(page.getByText('Detected from your browser')).toBeHidden();
+
+    const host = page.getByLabel('Router name');
+    await host.fill('attic_ap');
+    await expect(page.getByText(/Use letters, digits and hyphens only/)).toBeVisible();
+    await expect(next(page)).toBeDisabled();
+    await host.fill('attic-ap');
+    await expect(next(page)).toBeEnabled();
+
+    await updates.check();
+    await page.getByRole('radio', { name: 'System' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: 'Dark' })).toBeFocused();
+    await expect(page.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByText("orbo.main.update_check='1'")).toBeVisible();
+
+    if (isMobile) {
+      await page.setViewportSize({ width: 360, height: 780 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      const small = await page
+        .locator('.wizard main')
+        .locator('a:visible, button:visible, label:has(input), summary')
+        .evaluateAll((els) =>
+          els
+            .map((el) => ({ el, r: el.getBoundingClientRect() }))
+            .filter(({ r }) => r.height < 44 || r.width < 44)
+            .map(({ el, r }) => `${el.textContent?.trim()} ${r.width}x${r.height}`),
+        );
+      expect(small).toEqual([]);
+    }
+
+    await next(page).click();
+    await expect(heading(page)).toHaveText('Review and apply');
+    await page.reload();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByLabel('Router name')).toHaveValue('attic-ap');
+    await expect(page.getByRole('combobox', { name: 'Time zone' })).toHaveValue('America/New York');
+    await expect(page.getByRole('switch', { name: 'Check for updates automatically' })).toBeChecked();
+  });
+});
