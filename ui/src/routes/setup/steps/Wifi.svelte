@@ -3,7 +3,6 @@
   security, country, one name on all bands or a name per band, the bands among the detected radios) with
   a QR preview to join it, a one-click guest network and an optional smart-home network (2.4 GHz).
   Checked as you type (SSID ≤ 32 bytes of UTF-8, key 8–63 characters) and by the router on Next.
-  A mesh node gets its Wi-Fi from the main router: the step only says so.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -32,7 +31,7 @@
   import { generatePassword, strength } from '../wifi/password';
   import { encodeQr, qrPath, wifiPayload } from '../wifi/qr';
 
-  let { draft, mode, onChange, onValid, registerNext }: StepProps<WizardWifi> = $props();
+  let { draft, onChange, onValid, registerNext }: StepProps<WizardWifi> = $props();
 
   const BANDS: WifiBand[] = ['2g', '5g', '6g'];
   const SECURITY: WifiEncryption[] = ['sae-mixed', 'sae', 'psk2'];
@@ -67,7 +66,7 @@
     ],
   });
   const errors = $derived(loaded ? wifiErrors(value) : {});
-  const valid = $derived(mode === 'meshNode' || (loaded && (!radios.length || !Object.keys(errors).length)));
+  const valid = $derived(loaded && (!radios.length || !Object.keys(errors).length));
   const countryOptions = $derived(
     countries(country).map((c) => ({ value: c.code, label: `${c.name} (${c.code})` })),
   );
@@ -91,10 +90,6 @@
   }
 
   onMount(() => {
-    if (mode === 'meshNode') {
-      loaded = true;
-      return;
-    }
     void Promise.all([backend.wizard.status(), backend.wizard.defaults()]).then(([sr, dr]) => {
       if (dr.ok) base = dr.data;
       const now = dr.ok ? dr.data.wifi : undefined;
@@ -131,7 +126,7 @@
 
   // untrack: saving the draft reads all of it (JSON), which must not make these effects depend on it.
   $effect(() => {
-    if (!loaded || mode === 'meshNode' || !radios.length) return;
+    if (!loaded || !radios.length) return;
     const v = $state.snapshot(value) as WizardWifi;
     untrack(() => onChange(v));
   });
@@ -177,7 +172,7 @@
   }
 
   async function next(): Promise<boolean> {
-    if (mode === 'meshNode' || !radios.length) return true;
+    if (!radios.length) return true;
     showErrors = true;
     if (Object.keys(errors).length) return focusFirst(Object.keys(errors));
     const found = await wifiIssues(base, $state.snapshot(value) as WizardWifi);
@@ -273,8 +268,6 @@
 
 {#if !loaded}
   <Skeleton lines={6} announce />
-{:else if mode === 'meshNode'}
-  <Banner tone="info" title={t('setup.wifi.mesh.title')}>{t('setup.wifi.mesh.text')}</Banner>
 {:else if !radios.length}
   <Banner tone="info" title={t('setup.wifi.none.title')}>{t('setup.wifi.none.text')}</Banner>
 {:else}

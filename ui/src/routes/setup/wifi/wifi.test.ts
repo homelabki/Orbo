@@ -108,14 +108,12 @@ describe('Wi-Fi step', () => {
   let valid = false;
   let next: (() => boolean | Promise<boolean>) | null = null;
 
-  function mount(start?: WizardWifi, mode: 'router' | 'meshNode' = 'router') {
+  function mount(start?: WizardWifi) {
     draft = start;
     render(Wifi, {
       draft: start,
-      mode,
       onChange: (v: WizardWifi) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });
@@ -238,12 +236,5 @@ describe('Wi-Fi step', () => {
     cleanup();
     mount(saved);
     await waitFor(() => expect(field('Network name').value).toBe('Maison'));
-  });
-
-  it('only explains itself in mesh node mode', async () => {
-    mount(undefined, 'meshNode');
-    await waitFor(() => expect(valid).toBe(true));
-    expect(screen.getByText('Wi-Fi comes from the main router.')).toBeTruthy();
-    expect(draft).toBeUndefined();
   });
 });

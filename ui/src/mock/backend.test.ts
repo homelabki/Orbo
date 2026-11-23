@@ -165,7 +165,6 @@ describe('fixtures', () => {
     expect(online).toHaveLength(24);
     expect(online.filter((c) => c.link.kind === 'wifi')).toHaveLength(19);
     expect(online.filter((c) => c.link.kind === 'wired')).toHaveLength(5);
-    expect(online.filter((c) => c.link.kind === 'wifi' && c.link.node === 'upstairs')).toHaveLength(6);
     const net = (n: string) => CLIENTS.filter((c) => c.network === n).length;
     expect([net('lan'), net('guest'), net('iot')]).toEqual([15, 4, 6]);
   });
@@ -200,20 +199,15 @@ describe('fixtures', () => {
     expect(d.lan2!.speed).toBe('2500F');
   });
 
-  it('has 3 Wi-Fi networks on 3 radios and the mesh backhaul', async () => {
+  it('has 3 Wi-Fi networks on 3 radios, every Wi-Fi device on them', async () => {
     const w = unwrap(await b.wireless.status());
     const aps = Object.values(w).flatMap((r) => r.interfaces.filter((i) => i.config.mode === 'ap'));
     expect([...new Set(aps.map((i) => i.config.ssid))]).toEqual(['Orbo-Home', 'Orbo-Guest', 'Orbo-IoT']);
     expect(aps.find((i) => i.section === 'home_5g')!.config.key).toBe(WIFI_PASSWORD);
-    const mesh = w.radio1!.interfaces.find((i) => i.config.mode === 'mesh')!;
-    expect(mesh.ifname).toBe('phy1-mesh0');
-    const peer = unwrap(await b.wireless.stations('phy1-mesh0'));
-    expect(peer).toHaveLength(1);
-    expect(peer[0]!.rx.rate).toBeGreaterThan(700_000);
     const main = (
       await Promise.all(aps.map(async (i) => unwrap(await b.wireless.stations(i.ifname!)).length))
     ).reduce((a, n) => a + n, 0);
-    expect(main).toBe(13);
+    expect(main).toBe(19);
     expect(unwrap(await b.wireless.info('phy1-ap0'))).toMatchObject({
       ssid: 'Orbo-Home',
       channel: 44,

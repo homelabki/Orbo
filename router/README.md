@@ -5,7 +5,6 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  acl/orbo-mesh-pair.json  mesh (#30): rpcd's unauthenticated session may call `orbo.mesh pair`, nothing else
   ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, Wi-Fi scan, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
@@ -65,7 +64,7 @@ Boards covered by the unit tests (`tests/unit/ports.test.uc`, 150 chained random
 
 ### Netgear RBS350
 
-The RBS350 is an Orbi satellite: two Ethernet ports, neither labelled WAN, and its `board.json` declares both as LAN (`network.lan.ports = ["lan1", "lan2"]`, no `network.wan`). Whether the two ports are DSA user ports or plain netdevs, `br-lan` and its `bridge-vlan`s work the same, so the mapping is the one of any DSA board.
+The RBS350 is an Orbi add-on unit: two Ethernet ports, neither labelled WAN, and its `board.json` declares both as LAN (`network.lan.ports = ["lan1", "lan2"]`, no `network.wan`). Whether the two ports are DSA user ports or plain netdevs, `br-lan` and its `bridge-vlan`s work the same, so the mapping is the one of any DSA board.
 
 | Device | Index | Default label | Suggested role |
 | --- | --- | --- | --- |
@@ -76,5 +75,4 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 
 - The stock config has no `network.wan`. Because the board has no WAN, Orbo suggests the first port as `wan`; `setRoles` then adds `network.wan` (`device lan1`, `proto dhcp`). The default firewall already has a `wan` zone listing `wan`.
 - Either port can be WAN (`{ lan1: "lan", lan2: "wan" }` moves it), and with dual WAN the other port becomes `wan2`, which leaves no LAN port: clients then reach the router over Wi-Fi only, and `setRoles` refuses with `request-port` if the browser's own port would become `off`.
-- Used as a mesh node it keeps both ports `lan` (the wizard's node mode turns WAN off).
 - If a later OpenWrt image declares one of the ports as `network.wan`, that port is listed first and suggested as `wan` instead; nothing else changes.

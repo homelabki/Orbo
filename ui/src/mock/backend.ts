@@ -15,7 +15,6 @@ import type {
   ChangeOp,
   FeatureId,
   HealthCheckId,
-  MeshPairing,
   PackageJob,
   PortRole,
   RouterEvent,
@@ -31,11 +30,7 @@ import * as machine from './apply';
 import { hash, systemClock, type Clock } from './clock';
 import {
   BOOT_UPTIME,
-  DEMO_PAIRING_CODE,
   FEATURES,
-  MESH_NETWORKS,
-  MESH_SSIDS,
-  PAIRING_SECONDS,
   PORTS,
   REBOOT_SECONDS,
   SUGGESTED_ROLES,
@@ -43,7 +38,6 @@ import {
   UPLINKS,
   WWAN_SCAN,
   initialConfigs,
-  routerMac,
   scanFixture,
 } from './fixtures';
 import * as rt from './runtime';
@@ -106,7 +100,6 @@ export interface MockState {
   eventSeq?: number;
   // v0.2 First run
   wizard: MockWizard;
-  mesh: MockMesh;
 }
 
 /** What `orbo.wizard` keeps outside UCI: the root password and SSH settings. */
@@ -117,13 +110,6 @@ export interface MockWizard {
   held?: { admin: WizardAdmin; at: number; empty: boolean };
   /** ms */
   finishedAt?: number;
-}
-
-export interface MockMesh {
-  pairing?: { code: string; created: number; failures: number; node?: MeshPairing['node'] };
-  pairingSeq: number;
-  /** ticket -> mesh id and expiry (ms) */
-  tickets: Record<string, { mesh_id: string; expires: number }>;
 }
 
 export interface MockOptions {
@@ -188,7 +174,6 @@ function freshState(now: number, seed: number): MockState {
     jobs: {},
     jobSeq: 0,
     wizard: { passwordSet: true, ssh: { key_only: false, keys: [] } },
-    mesh: { pairingSeq: 0, tickets: {} },
   };
 }
 
@@ -427,11 +412,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   /* ── v0.2 First run ─────────────────────────────────────────────────── */
 
   const busyApply = () => state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back';
-  const planCtx = (t: number): wz.PlanContext => ({
+  const planCtx = (): wz.PlanContext => ({
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
-    tickets: state.mesh.tickets,
-    now: t,
   });
 
   /** Stage `ops` as one change set, like `orbo.apply stage`. Null when staged. */
@@ -444,8 +427,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     return e ? toError(e, name) : null;
   }
 
-  function validation(plan: WizardPlan, t: number): WizardValidation {
-    const { errors, warnings } = wz.validatePlan(plan, planCtx(t));
+  function validation(plan: WizardPlan): WizardValidation {
+    const { errors, warnings } = wz.validatePlan(plan, planCtx());
     const out: WizardValidation = { valid: errors.length === 0, errors, warnings, changes: [] };
     if (errors.length) return out;
     const cur = current();
@@ -485,19 +468,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       radios,
       pending: !!state.wizard.held,
       ...(state.wizard.finishedAt ? { finished_at: Math.floor(state.wizard.finishedAt / 1000) } : {}),
-    };
-  }
-
-  function pairingView(t: number): MeshPairing | null {
-    const p = state.mesh.pairing;
-    if (!p) return null;
-    const expires = p.created + PAIRING_SECONDS * 1000;
-    return {
-      code: p.code,
-      expires: Math.floor(expires / 1000),
-      seconds_left: Math.max(0, Math.ceil((expires - t) / 1000)),
-      state: p.node ? 'paired' : t >= expires ? 'expired' : 'waiting',
-      ...(p.node ? { node: { ...p.node } } : {}),
     };
   }
 
@@ -694,19 +664,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       defaults: () => call('orbo.wizard.defaults', () => ok(wz.defaultsOf(current(), state.wizard.ssh))),
       timezones: () => call('orbo.wizard.timezones', () => ok(TIMEZONES)),
       validate: (plan) =>
-        call('orbo.wizard.validate', (t) => {
+        call('orbo.wizard.validate', () => {
           if (!plan || typeof plan !== 'object')
             return err('invalid', 'plan must be an object', {
               call: 'orbo.wizard.validate',
               fields: { plan: 'required' },
             });
-          return ok(validation(plan, t));
+          return ok(validation(plan));
         }),
       stage: (plan) =>
         call<ApplyStatus>('orbo.wizard.stage', (t) => {
           const name = 'orbo.wizard.stage';
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
-          const v = validation(plan, t);
+          const v = validation(plan);
           if (!v.valid)
             return err('invalid', 'The plan has errors, nothing was staged', {
               call: name,
@@ -855,70 +825,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
         ),
-    },
-
-    mesh: {
-      createPairing: () =>
-        call('orbo.mesh.createPairing', (t) => {
-          if (!state.installed.mesh)
-            return err('not-found', 'wpad-mesh is not installed', {
-              call: 'orbo.mesh.createPairing',
-              fields: { feature: 'mesh' },
-            });
-          const seq = ++state.mesh.pairingSeq;
-          const code = String(hash(`pairing:${seq}`, state.seed) % 1_000_000).padStart(6, '0');
-          state.mesh.pairing = { code, created: t, failures: 0 };
-          return ok(pairingView(t)!);
-        }),
-      pairing: () => call('orbo.mesh.pairing', (t) => found('orbo.mesh.pairing', pairingView(t), 'Pairing')),
-      cancelPairing: () =>
-        call('orbo.mesh.cancelPairing', () => {
-          delete state.mesh.pairing;
-          return ok(undefined);
-        }),
-      scan: () =>
-        call('orbo.mesh.scan', () => ok(MESH_NETWORKS.map((m) => ({ ...m, main: { ...m.main } }))), {
-          delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0),
-        }),
-      join: (mesh_id, code, backhaul) =>
-        call('orbo.mesh.join', (t) => {
-          const name = 'orbo.mesh.join';
-          const bad = (fields: Record<string, string>, message: string) =>
-            err('invalid', message, { call: name, fields });
-          const net = MESH_NETWORKS.find((m) => m.mesh_id === mesh_id);
-          if (!net) return bad({ mesh_id: 'not-found' }, `Mesh "${mesh_id}" not found`);
-          if (backhaul !== 'wireless' && backhaul !== 'wired')
-            return bad({ backhaul: 'bad-value' }, 'Bad backhaul');
-          const digits = (code ?? '').replace(/\s/g, '');
-          if (!/^\d{6}$/.test(digits)) return bad({ code: 'bad-value' }, 'The code has 6 digits');
-          const p = state.mesh.pairing;
-          const view = pairingView(t);
-          const matchesActive = !!p && p.code === digits && !p.node;
-          if (matchesActive && view?.state === 'expired')
-            return bad({ code: 'expired' }, 'Pairing code expired');
-          if (!matchesActive && digits !== DEMO_PAIRING_CODE) {
-            if (p && ++p.failures >= 5) delete state.mesh.pairing;
-            return bad({ code: 'rejected' }, 'Wrong pairing code');
-          }
-          if (matchesActive && p) {
-            const sys = Object.values(current().system ?? {}).find((s) => s['.type'] === 'system');
-            p.node = {
-              hostname: String(sys?.hostname ?? 'OpenWrt'),
-              model: 'Orbo Demo AX3000',
-              mac: routerMac(0),
-            };
-          }
-          const expires = t + PAIRING_SECONDS * 1000;
-          const ticket = 'mt' + hash(`ticket:${digits}:${t}`, state.seed).toString(16).padStart(8, '0');
-          state.mesh.tickets[ticket] = { mesh_id, expires };
-          return ok({
-            mesh_id,
-            main: { hostname: net.main.hostname, address: net.main.address ?? '192.168.1.1' },
-            networks: [...MESH_SSIDS],
-            ticket,
-            expires: Math.floor(expires / 1000),
-          });
-        }),
     },
 
     /* traffic (#41) */

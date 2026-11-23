@@ -1,6 +1,6 @@
 // Logic of the Internet step (#26): which mode the ports suggest, the uplinks a mode needs, the client-side
 // checks (the same rules as `orbo.wizard validate`), router issues mapped to fields, and the UCI preview.
-// Dual WAN details (#27, W4b) and the mesh node flow (#29, W4c) build on `defaultDual` and `InternetChoice`.
+// Dual WAN details (#27, W4b) build on `defaultDual` and `InternetChoice`.
 import {
   backend,
   type PortInfo,
@@ -17,8 +17,8 @@ import {
 import { t } from '$i18n';
 
 export type WiredId = 'wan' | 'wan2';
-/** The tiles of W4: the three `WizardInternet` modes, plus "Mesh node" (switches the wizard's mode). */
-export type InternetChoice = WizardInternet['mode'] | 'mesh';
+/** The tiles of W4: the three `WizardInternet` modes. */
+export type InternetChoice = WizardInternet['mode'];
 
 /** What answered when the router probed an uplink port (`wan.detect`). */
 export type Probe = { state: 'checking' } | { state: 'done'; result: WanDetect } | { state: 'failed' };
@@ -151,7 +151,7 @@ export async function internetIssues(
   section: Partial<WizardPlan>,
 ): Promise<InternetErrors | null> {
   if (!base) return null;
-  const r = await backend.wizard.validate({ ...base, ...section, mesh: { mode: 'router' } });
+  const r = await backend.wizard.validate({ ...base, ...section });
   if (!r.ok) return null;
   const out: InternetErrors = {};
   for (const i of r.data.errors.filter((e: WizardIssue) => e.step === 'internet'))

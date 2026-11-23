@@ -6,8 +6,8 @@
 // Events come from two places, both without a daemon:
 // - the RAM ring buffer /tmp/orbo/events (router/lib/orbo/eventlog.uc), written by the hotplug
 //   scripts (iface, dhcp, net → /usr/libexec/orbo-event) and by orbo.apply;
-// - logd, read on demand (`log read`) when the UI asks, parsed for firewall blocks, roaming and
-//   mwan3 failover (router/lib/orbo/events.uc). Nothing from logd is copied into the buffer.
+// - logd, read on demand (`log read`) when the UI asks, parsed for firewall blocks and mwan3
+//   failover (router/lib/orbo/events.uc). Nothing from logd is copied into the buffer.
 // logd is its own process, so the synchronous ubus call is fine here (unlike rpcd's `uci`).
 
 'use strict';
