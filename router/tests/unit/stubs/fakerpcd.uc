@@ -239,6 +239,10 @@ function make() {
 		if (object == 'network.wireless' && method == 'status')
 			return F.wireless;
 
+		// dns (#56): dnsmasq's counters (null: dnsmasq without ubus).
+		if (object == 'dnsmasq' && method == 'metrics')
+			return F.metrics;
+
 		if (object == 'service' && method == 'list') {
 			const r = {};
 

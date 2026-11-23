@@ -208,6 +208,17 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       settings: () => call('orbo.traffic', 'settings'),
       configure: (s) => call('orbo.traffic', 'configure', { persist: s.persist }),
     },
+
+    /* dns (#56) */
+    dns: {
+      status: () => call('orbo.dns', 'status'),
+      log: (opts) => call('orbo.dns', 'log', opts?.limit === undefined ? {} : { limit: opts.limit }),
+      setUpstream: (u) => call('orbo.dns', 'setUpstream', { ...u }),
+      setFiltering: (f) => call('orbo.dns', 'setFiltering', { ...f }),
+      setLists: (lists) => call('orbo.dns', 'setLists', { lists }),
+      setGroup: (tag, lists) => call('orbo.dns', 'setGroup', { tag, lists }),
+      update: () => call('orbo.dns', 'update'),
+    },
   };
 }
 

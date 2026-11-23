@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `dhcp`, `firewall`, `mwan3`, `network`, `orbo`, `system`, `wireless`. A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`. A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -292,9 +292,63 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+## `orbo.dns` (DNS-over-HTTPS and blocklists, #56)
+
+File `router/ucode/orbo-dns.uc`, cron job `router/libexec/orbo-dns` (installed as `/usr/libexec/orbo-dns`), pure logic in `router/lib/orbo/dns.uc` (imported as `orbo.dns`; the wizard uses it for `lan.dns.mode = encrypted`). Types `DnsStatus`, `DnsLog`, `DnsUpstreamSet`, `DnsFilteringSet`, `BlocklistSet`. Every `set*` method stages through `orbo.apply stage` with the label `DNS` and returns `ApplyStatus` (a request that changes nothing stages nothing and returns `orbo.apply status`); validation errors are `invalid` with `fields`, nothing staged; `conflict` and `ops.<i>` rejections come from `orbo.apply` unchanged. The `set*` methods need the caller's `ubus_rpc_session`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `DnsStatus`: settings (`filtering`, `schedule`, `update_at`, `allow`, `query_log`, `rebind_protection`, `max_domains`), every list with its download state (`status`: `ok`, `pending`, `error` with `error`, or `off` when neither filtering nor a group uses it; `domains`, `updated_at`, `checked_at`), `groups`, `domains` compiled into dnsmasq (`capped` when `max_domains` cut some), `upstream` (`mode`, `servers`, `doh` instances, `doh_available`, `doh_running`), today's `stats`, `updating`, `queued`, `last_update`, `next_update`, `cron`. UCI values are the caller's view (committed + staged); download state and counters are what the router runs. |
+| `log` | `limit?: number` (1–200, default 50) | `DnsLog`: `enabled` (query log on), recent lookups newest first (`t`, `client` address, `type`, `domain`, `result`: `blocked`, `allowed`, `cached`, `local`), `top_blocked` today (10, with the client that asked most). `fields: { limit: "out-of-range" }`. |
+| `setUpstream` | `mode: "provider" \| "custom" \| "encrypted"`, `servers?` (custom: 1–4 IPv4, `ip#port` allowed), `doh?` (encrypted: 1–2 of `{ id: "quad9" \| "cloudflare" \| "google" }` or `{ id: "custom", url: "https://…", bootstrap: [IPv4, …] }`, primary first; default Quad9 then Cloudflare) | `ApplyStatus`. `dhcp`: `noresolv` and `server` (conditional-forwarding entries `/domain/…` are kept). `https-dns-proxy`: `orbo_doh1` (127.0.0.1#5053) and `orbo_doh2` (#5054) for `encrypted`, every instance removed otherwise. Fields: `mode`, `servers`, `servers.<i>`, `doh`, `doh.<i>.id`, `doh.<i>.url`, `doh.<i>.bootstrap(.<j>)`: `required`, `too-many`, `bad-value`. |
+| `setFiltering` | any of `enabled`, `schedule` (`daily`, `weekly` = Mondays, `manual`), `update_at` (`"HH:MM"`), `allow` (domains, replaces the allowlist, 500 at most), `query_log`, `rebind_protection` | `ApplyStatus`. Keys left out stay as they are (the method declares no rpcd arguments, so rpcd does not fill them in). `orbo.dns.filtering/schedule/update_at/allow`; `dhcp.<dnsmasq>.serversfile` (on: Orbo's file; off: removed if it is Orbo's), `logqueries` + `logfacility` (query log), `rebind_protection`. |
+| `setLists` | `lists: BlocklistSet[]` (16 at most) | `ApplyStatus`. Replaces every list, in display order: an entry with a known `id` updates it, one without adds `orbo.dnsl_<slug of name>`, lists left out are deleted (and dropped from groups). Fields `lists.<i>.name` (`required`, `too-long`: 64), `lists.<i>.url` (`required`, `bad-value`: `http(s)://` with no quote, space or shell character, 512 at most; `exists`: a duplicate), `lists.<i>.enabled`, `lists.<i>.id`. |
+| `setGroup` | `tag` (`[A-Za-z0-9_]`, 32 at most), `lists: string[]` (list ids; empty removes the group) | `ApplyStatus`. `orbo.dnsg_<tag>` (`tag`, `list`). Fields `tag`, `lists`, `lists.<i>: "not-found"`; `tag: "too-many"` past 16 groups. |
+| `update` | | `{ queued: true }`: the next run of the cron job (within a minute) downloads every list in use. Nothing is downloaded by the plugin itself. |
+
+UCI (`/etc/config/orbo`, created by `uci-defaults/90-orbo`):
+
+```
+config dns 'dns'
+	option filtering '0'          # 1: dnsmasq uses the compiled lists
+	option schedule 'daily'       # daily | weekly (Mondays) | manual
+	option update_at '04:37'      # random 03:11–05:59 at install, router local time
+	option max_domains '300000'   # domains compiled per file (1000–1000000)
+	option max_list_bytes '20971520'  # per download (1 KiB–64 MiB), longer downloads are refused
+	list allow 'shop.example.com'
+config dns_list 'dnsl_oisd_basic'
+	option name 'OISD basic'
+	option url 'https://small.oisd.nl/domainswild'
+	option enabled '1'
+config dns_group 'dnsg_kids'
+	option tag 'kids'
+	list list 'dnsl_oisd_basic'
+```
+
+### Upstream and DNS-over-HTTPS
+
+`https-dns-proxy` is a dependency of `orbo` and Orbo owns its config. `uci-defaults/90-orbo` (every install and upgrade) undoes what the package's own defaults do on install (point every dnsmasq at the proxy, `dnsmasq_config_update '*'`, through its `doh_backup_*` options), sets `dnsmasq_config_update '-'`, `force_dns '0'` (no DNS redirect firewall rules) and `heartbeat_domain '-'` (no lookup of the package's heartbeat domain), and deletes every instance unless dnsmasq already forwards to 127.0.0.1#5053/#5054. With no instance nothing runs, so the proxy makes no request until DoH is turned on (wizard `encrypted` or `setUpstream`). The init script stays enabled so procd keeps its config trigger: applying a DoH change through `orbo.apply` starts or stops the instances, and `dhcp`'s trigger restarts dnsmasq. `apk del orbo` (postrm) moves dnsmasq off 127.0.0.1#5053/#5054 back to the ISP's servers, since apk removes the proxy with Orbo.
+
+### Blocklists (no daemon)
+
+- `uci-defaults/90-orbo` adds `* * * * * /usr/libexec/orbo-dns tick` to `/etc/crontabs/root` once (never twice); `apk del orbo` removes it, the RAM files and Orbo's dnsmasq options.
+- Downloads are user-configured runtime requests: none happen until the user adds a list and turns filtering on (or a group uses it). A list is downloaded when it is in use and: never downloaded or its URL changed, its file is gone (after a reboot, lists live in RAM only), the schedule slot passed since the last attempt, "Update now" (`update`), or an hour after a failed attempt. Download: `uclient-fetch -T 30` piped through `head -c max_list_bytes+1`; a download that is too long (`too-large`), fails (`download-failed`), or has no domain (`empty`) is refused and **the previous list stays in use**.
+- Parsing: hosts files (`0.0.0.0 a.example b.example`), plain domain lists, Adblock `||a.example^` (rules with options or paths are skipped), dnsmasq `address=/…/`, `local=/…/`, `server=/…/`; comments, IPs and `localhost`-style names are dropped; lower-cased, deduplicated, at most `max_domains` per list. Each list becomes `/tmp/orbo/dns/lists/<id>.txt` (one domain per line); state in `/tmp/orbo/dns/lists.json`.
+- Compiling: the enabled lists, deduplicated and capped at `max_domains`, minus allowlisted domains (and their subdomains), become a dnsmasq servers-file: `server=/d/` per blocked domain (NXDOMAIN for it and its subdomains) and `server=/a/#` per allowlisted domain (forwarded as usual even under a blocked parent). The file is `<conf-dir>/.orbo-blocklist.servers` of the first dnsmasq section (default conf-dir `/tmp/dnsmasq.<section>.d`, which the init script creates and mounts into dnsmasq's jail; the dot keeps conf-dir from reading it as a config file), named by `dhcp.<section>.serversfile` while filtering is on, so turning filtering on or off goes through safe apply like any dnsmasq option. It is rewritten in place (the jail may bind-mount the file itself) only when its inputs change, then dnsmasq gets SIGHUP through procd (`service signal`), which re-reads a servers-file without a restart.
+- Memory (512 MB devices): at most `max_list_bytes` (20 MiB) of download in `/tmp` at a time, list files hold only domains, and dnsmasq holds at most `max_domains` (300 000) entries, roughly 30 MB. The job reads files line by line and writes in 2000-line chunks.
+
+### Counters and the query log
+
+- Queries: `ubus call dnsmasq metrics` (dnsmasq's own ubus object, no signal): `dns_queries_forwarded + dns_local_answered + dns_auth_answered + dns_stale_answered`, i.e. every query answered (local answers include the cache, local names and blocked domains). These counters are cumulative since dnsmasq started; the job samples them once a minute into today's count (`/tmp/orbo/dns/stats.json`), counting from zero after a dnsmasq restart and starting over at local midnight. `status` adds what dnsmasq answered since the last sample. SIGUSR1 is not used: it only writes the statistics to syslog.
+- Blocked: dnsmasq has no counter for them, so they come from the query log, only while the user turns it on (`blocked: null` otherwise; `blocked_since` when it started today). `query_log: true` sets `dhcp.<dnsmasq>.logqueries '1'` (`--log-queries=extra`) and `logfacility '/tmp/orbo-dns-query.log'`: dnsmasq then writes its log (DHCP messages included) to that file instead of syslog. Each minute the job reads the new lines (the last 1 MiB when the file grew past 2 MiB), then truncates the file (dnsmasq opened it `O_APPEND`). A query is matched to its answer by the serial number of the extra format; `config <d> is NXDOMAIN` (or `0.0.0.0`, `::`, `NODATA`) counts as blocked. Kept in `/tmp/orbo/dns/log.json`: the last 200 lookups, the day's top blocked domains (1000 at most, with up to 8 clients each), and at most 256 queries waiting for their answer. Turning the log off removes both options; the job deletes the file and the ring.
+
+### Groups (parental controls, #58)
+
+dnsmasq cannot filter per client or per DHCP tag: `dhcp-option` tags only change DHCP answers. A group is a set of extra lists for the devices that parental controls tag `<tag>`. The job compiles each group's lists (downloaded even when disabled globally) with the allowlist into `/tmp/orbo/dns/groups/<tag>.servers` (same format, same caps) and sends SIGHUP to every dnsmasq instance when one changes. To apply it, #58 runs a second dnsmasq instance for the tag, `dhcp.orbo_<tag>` with `serversfile '/tmp/orbo/dns/groups/<tag>.servers'`, `noresolv '1'`, `server '127.0.0.1#53'` (so the main instance's filtering and upstream still apply), its own `port`, and no DHCP (the `dhcp` sections need `instance` set to the main one); the tagged devices' DNS is steered to it (a firewall `redirect` of port 53 by `src_mac` to that port). `setGroup` and `group_path(tag)` / `groups_of()` in `orbo.dns` are the hook; the instance and redirect belong to #58.
+
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 

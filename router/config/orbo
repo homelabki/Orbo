@@ -12,3 +12,9 @@ config traffic 'traffic'
 	option save_interval '3600'
 	# A file name under /etc/orbo/ (kept across sysupgrade); other paths are ignored.
 	option db '/etc/orbo/traffic.json'
+
+# dns (#56): `config dns 'dns'` (created by /etc/uci-defaults/90-orbo: filtering '0', schedule
+# 'daily', update_at between 03:11 and 05:59, max_domains '300000', max_list_bytes '20971520'),
+# blocklists `config dns_list 'dnsl_<id>'` (name, url, enabled) and groups for parental controls
+# `config dns_group 'dnsg_<tag>'` (tag, list). Nothing is downloaded until a list is added and
+# filtering is on, or a group uses it. See docs/api.md › orbo.dns.

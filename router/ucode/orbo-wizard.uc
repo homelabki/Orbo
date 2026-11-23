@@ -221,6 +221,9 @@ function snapshot() {
 	for (let name in W.CONFIGS)
 		cfg[name] = c.get_all(name) ?? {};
 
+	// dns (#56): read for `lan.dns.mode = encrypted` (the DoH instances); not part of a backup restore.
+	cfg['https-dns-proxy'] = c.get_all('https-dns-proxy') ?? {};
+
 	return cfg;
 }
 

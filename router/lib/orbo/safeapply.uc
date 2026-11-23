@@ -12,7 +12,8 @@
 // parse `export function` declarations in modules.
 
 /** UCI configs the engine may stage. Keep equal to the `uci` write scope of router/acl/orbo.json. */
-const CONFIGS = ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'];
+// dns (#56): https-dns-proxy (DNS-over-HTTPS instances).
+const CONFIGS = ['dhcp', 'firewall', 'https-dns-proxy', 'mwan3', 'network', 'orbo', 'system', 'wireless'];
 
 const CHECKS = ['wan', 'lan', 'ui', 'dns'];
 
@@ -56,7 +57,7 @@ function is_value(v) {
 function check_config(f, p, config) {
 	if (type(config) != 'string' || !length(config))
 		f[p + 'config'] = 'required';
-	else if (!is_name(config))
+	else if (match(config, TYPE) == null)	// config names may contain '-' (https-dns-proxy)
 		f[p + 'config'] = 'bad-name';
 	else if (!(config in CONFIGS))
 		f[p + 'config'] = 'not-allowed';
