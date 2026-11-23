@@ -67,7 +67,8 @@ free_port() {
 }
 
 # qemu_args <rootfs.img> <hostfwd...>: QEMU command line. eth0 = LAN (192.168.1.1, static,
-# host ports forwarded to it), eth1 = WAN (DHCP from QEMU's user network, internet access).
+# host ports forwarded to it), eth1 = WAN (DHCP from QEMU's user network, internet access),
+# eth2 = second uplink for dual WAN (#28): another user network, 10.0.3.0/24, unconfigured at boot.
 qemu_args() {
   img=$1; shift
   fwd=
@@ -83,5 +84,6 @@ qemu_args() {
     "-drive file=$img,if=none,format=raw,id=hd0 -device virtio-blk-pci,drive=hd0" \
     "-netdev user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100$fwd" \
     "-device virtio-net-pci,netdev=lan,mac=52:54:00:12:34:56,romfile=" \
-    "-netdev user,id=wan -device virtio-net-pci,netdev=wan,mac=52:54:00:12:34:57,romfile="
+    "-netdev user,id=wan -device virtio-net-pci,netdev=wan,mac=52:54:00:12:34:57,romfile=" \
+    "-netdev user,id=wan2,net=10.0.3.0/24 -device virtio-net-pci,netdev=wan2,mac=52:54:00:12:34:58,romfile="
 }
