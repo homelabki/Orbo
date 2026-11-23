@@ -91,6 +91,7 @@ describe('Internet step', () => {
       setMode: (m: string) => (mode = m),
       goTo: (id: string) => (went = id),
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     } as never);
   }
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;

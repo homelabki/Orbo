@@ -81,6 +81,59 @@ export function defaultDual(prev?: WizardDual): WizardDual {
   };
 }
 
+/** Public resolvers people use as ping targets, by address: their name in `setup.internet.dual.target.*`. */
+export const KNOWN_TARGETS: Record<string, string> = {
+  '1.1.1.1': 'cloudflare',
+  '1.0.0.1': 'cloudflare',
+  '9.9.9.9': 'quad9',
+  '149.112.112.112': 'quad9',
+  '8.8.8.8': 'google',
+  '8.8.4.4': 'google',
+  '208.67.222.222': 'opendns',
+};
+export const MAX_TARGETS = 4;
+
+/** The wired lines of `d` in the order the user put them (first = used first). */
+export const wiredOrder = (d: WizardDual): WiredId[] => {
+  const wired = d.members.filter((m) => m.interface !== 'wwan');
+  const order = [...wired].sort((a, b) => a.metric - b.metric).map((m) => m.interface as WiredId);
+  return order.length === 2 ? order : ['wan', 'wan2'];
+};
+
+/**
+ * The `dual` section sent to the router: failover gives the lines metrics 1, 2 in order; load balancing
+ * gives both metric 1 and shares by weight. The Wi-Fi backup, when on, comes last with weight 1.
+ */
+export function dualFor(d: WizardDual, backup: boolean): WizardDual {
+  const order = wiredOrder(d);
+  const weight = (id: WiredId) => d.members.find((m) => m.interface === id)?.weight ?? 1;
+  const members: WizardDual['members'] = order.map((id, i) => ({
+    interface: id,
+    metric: d.policy === 'balance' ? 1 : i + 1,
+    weight: weight(id),
+  }));
+  if (backup)
+    members.push({ interface: 'wwan', metric: Math.max(...members.map((m) => m.metric)) + 1, weight: 1 });
+  return { ...d, members, track_ip: [...d.track_ip] };
+}
+
+/** Problems with the dual WAN details (W4b), the same rules as `orbo.wizard validate`. */
+export function dualErrors(d: WizardDual, wwan?: WizardWwan): InternetErrors {
+  const out: InternetErrors = {};
+  d.members.forEach((m, i) => {
+    if (!int(m.weight, 1, 1000)) out[`internet.dual.members.${i}.weight`] = { code: 'out-of-range' };
+  });
+  if (!d.track_ip.length) out['internet.dual.track_ip'] = { code: 'required' };
+  else if (d.track_ip.length > MAX_TARGETS)
+    out['internet.dual.track_ip'] = { code: 'too-many', params: { max: MAX_TARGETS } };
+  d.track_ip.forEach((ip, i) => {
+    if (!isIpv4(ip)) out[`internet.dual.track_ip.${i}`] = { code: 'bad-value' };
+  });
+  if (!int(d.interval, 1, 60)) out['internet.dual.interval'] = { code: 'out-of-range' };
+  if (!int(d.down, 1, 10)) out['internet.dual.down'] = { code: 'out-of-range' };
+  return wwan?.backup ? { ...out, ...wwanErrors(wwan) } : out;
+}
+
 /** Switch an uplink's connection type, keeping what was typed for the others. */
 export function withProto(u: WizardUplink, proto: UplinkProto, modem?: string): WizardUplink {
   const next: WizardUplink = { ...u, proto };
@@ -125,7 +178,8 @@ export function uplinkErrors(u: WizardUplink, i: number): InternetErrors {
 }
 
 export function wwanErrors(w: WizardWwan | undefined): InternetErrors {
-  if (!w?.ssid) return { 'internet.wwan.ssid': { code: 'required' } };
+  if (!w?.ssid) return { 'internet.wwan.ssid': { code: w?.hidden ? 'name-required' : 'required' } };
+  if (new TextEncoder().encode(w.ssid).length > 32) return { 'internet.wwan.ssid': { code: 'too-long' } };
   if (w.encryption === 'none') return {};
   const k = w.key ?? '';
   if (!k) return { 'internet.wwan.key': { code: 'required' } };
@@ -142,6 +196,7 @@ export function internetErrors(v: WizardInternet, roles: PortRoles): InternetErr
     if (!Object.values(roles).includes(id)) out['internet.mode'] ??= { code: 'no-port', params: { id } };
   v.uplinks.forEach((u, i) => (out = { ...out, ...uplinkErrors(u, i) }));
   if (v.mode === 'wwan') out = { ...out, ...wwanErrors(v.wwan) };
+  if (v.mode === 'dual' && v.dual) out = { ...out, ...dualErrors(v.dual, v.wwan) };
   return out;
 }
 
@@ -167,7 +222,7 @@ export function issueMessage(field: string, issue: FieldIssue): string {
   const sub = field
     .replace(/^internet\./, '')
     .replace(/^uplinks\.\d+\./, '')
-    .replace(/\.\d+$/, '');
+    .replace(/\.\d+(?=\.|$)/g, '');
   for (const key of [`setup.internet.error.${sub}.${issue.code}`, `setup.internet.error.${issue.code}`]) {
     const msg = t(key, issue.params);
     if (msg !== key) return msg;
@@ -199,8 +254,24 @@ export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortIn
     parts.push(`option metric '${metric}'`);
     lines.push(parts.join('  '));
   });
-  if (v.mode === 'dual') lines.push(`/etc/config/mwan3        (${t('setup.internet.adv.mwan3')})`);
-  if (v.mode === 'wwan' && v.wwan) {
+  if (v.mode === 'dual' && v.dual) {
+    const d = v.dual;
+    const name = (m: WizardDual['members'][number]) => `${m.interface}_m${m.metric}_w${m.weight}`;
+    const policy = d.policy === 'balance' ? 'balanced' : 'failover';
+    lines.push('/etc/config/mwan3');
+    lines.push(
+      `config policy '${policy}'  list use_member ${d.members.map((m) => `'${name(m)}'`).join(' ')}`,
+    );
+    for (const m of d.members)
+      lines.push(
+        `config interface '${m.interface}'  list track_ip ${d.track_ip.map((ip) => `'${ip}'`).join(' ')}  option interval '${d.interval}'  option down '${d.down}'`,
+      );
+    for (const m of d.members)
+      lines.push(
+        `config member '${name(m)}'  option interface '${m.interface}'  option metric '${m.metric}'  option weight '${m.weight}'`,
+      );
+  }
+  if (v.wwan && (v.mode === 'wwan' || v.wwan.backup)) {
     lines.push('/etc/config/wireless');
     lines.push(
       `config wifi-iface 'wwan'  option device '${v.wwan.radio}'  option mode 'sta'  option ssid '${v.wwan.ssid}'  option network 'wwan'`,

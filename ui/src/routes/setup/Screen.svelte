@@ -15,7 +15,7 @@
   import Stepper from '$lib/components/Stepper.svelte';
   import { goTo, move, resetDraft, setMode, setSection, steps, wizard } from './draft.svelte';
   import { setupStatus } from './status';
-  import { loadStep, type StepDef, type StepId } from './steps';
+  import { loadStep, type StepDef, type StepId, type StepView } from './steps';
 
   const PHONE = '(max-width: 639.98px)';
 
@@ -27,6 +27,8 @@
   let nextHandler: (() => boolean | Promise<boolean>) | null = null;
   let hasNextHandler = $state(false);
   let heading: HTMLHeadingElement | undefined = $state();
+  /** The current step's sub-page, when it shows one (`setView`). */
+  let view: StepView | null = $state(null);
 
   const shown = $derived(steps());
   const index = $derived(
@@ -61,6 +63,7 @@
     void step.id;
     nextHandler = null;
     hasNextHandler = false;
+    view = null;
     if (firstStep) {
       firstStep = false;
       return;
@@ -70,6 +73,22 @@
       heading?.focus();
     });
   });
+
+  // A sub-page (another heading): same as a new step for the scroll position and the screen reader.
+  function showView(v: StepView | null) {
+    const page = v?.title !== view?.title;
+    view = v;
+    if (page)
+      void tick().then(() => {
+        window.scrollTo(0, 0);
+        heading?.focus();
+      });
+  }
+
+  function back() {
+    if (view?.back) view.back();
+    else move(-1);
+  }
 
   async function next() {
     if (!canNext) return;
@@ -102,6 +121,9 @@
       if (wizard.current !== s.id) return;
       nextHandler = h;
       hasNextHandler = h !== null;
+    },
+    setView: (v: StepView | null) => {
+      if (wizard.current === s.id) showView(v);
     },
   });
 </script>
@@ -139,9 +161,9 @@
     <main class="main">
       <div class="intro">
         <h1 class={phone ? 'text-title' : 'text-display'} tabindex="-1" bind:this={heading}>
-          {t(step.title)}
+          {view?.title ?? t(step.title)}
         </h1>
-        <p class={phone ? 'lead-sm' : 'text-body-lg'}>{t(step.lead)}</p>
+        <p class={phone ? 'lead-sm' : 'text-body-lg'}>{view?.lead ?? t(step.lead)}</p>
       </div>
       {#key step.id}
         {#await loadStep(step)}
@@ -161,7 +183,7 @@
   </div>
 
   <footer class="foot">
-    <Button size="lg" icon="chevron-left" disabled={index === 0 || busy} onclick={() => move(-1)}>
+    <Button size="lg" icon="chevron-left" disabled={(index === 0 && !view?.back) || busy} onclick={back}>
       {t('setup.back')}
     </Button>
     {#if !phone}
@@ -180,7 +202,7 @@
           disabled={!canNext}
           onclick={() => void next()}
         >
-          {t('setup.next', { step: t(following!.label) })}
+          {t('setup.next', { step: view?.next ?? t(following!.label) })}
         </Button>
       {/if}
     </span>

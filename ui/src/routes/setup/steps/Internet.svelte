@@ -3,8 +3,9 @@
   suggested when Port roles gave two internet ports), an upstream Wi-Fi, or "Mesh node" (Next switches the
   wizard to mesh node mode, which skips this step). Per wired uplink: DHCP, PPPoE (+ VLAN ID), static IP, or
   4G when a modem is detected, with what answered when the router probed the port (`wan.detect`).
-  Extension points: dual WAN details (#27, W4b) edit `dual` and `wwan.backup` from `defaultDual()`; the mesh
-  node flow (#29, W4c) replaces the "Mesh node" panel. Checked by `wizard.validate` on Next.
+  In "Two connections" mode Next first opens a second page, Dual WAN details (#27, W4b: `DualDetails`), with
+  its own heading through `setView`; Back returns to the first page. The mesh node flow (#29, W4c) replaces
+  the "Mesh node" panel. Checked by `wizard.validate` on Next.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -13,6 +14,7 @@
     type ModemInfo,
     type PortInfo,
     type PortRoles,
+    type WanStatus,
     type WizardDual,
     type WizardInternet,
     type WizardPlan,
@@ -26,12 +28,15 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
+  import FeatureGate from '$lib/states/FeatureGate.svelte';
+  import { features } from '$lib/states/features.svelte';
   import { wizard } from '../draft.svelte';
   import type { StepProps } from '../steps';
   import {
     WIRED,
     cleanUplink,
     defaultDual,
+    dualFor,
     internetErrors,
     internetIssues,
     issueMessage,
@@ -45,10 +50,12 @@
     type Probe,
     type WiredId,
   } from '../internet/plan';
+  import DualDetails from '../internet/DualDetails.svelte';
   import Uplink from '../internet/Uplink.svelte';
   import WwanPicker from '../internet/WwanPicker.svelte';
 
-  let { draft, onChange, onValid, setMode, goTo, registerNext }: StepProps<WizardInternet> = $props();
+  let { draft, onChange, onValid, setMode, goTo, registerNext, setView }: StepProps<WizardInternet> =
+    $props();
 
   const CHOICES: { id: InternetChoice; icon: IconName }[] = [
     { id: 'single', icon: 'internet' },
@@ -70,6 +77,9 @@
   let roles: PortRoles = $state({});
   let ports: PortInfo[] = $state([]);
   let modems: ModemInfo[] = $state([]);
+  let live: WanStatus[] = $state([]);
+  /** 1: the connections; 2: Dual WAN details (two connections only). */
+  let page = $state<1 | 2>(1);
   let probes: Partial<Record<WiredId, Probe>> = $state({});
   let base: WizardPlan | null = null;
   let server: InternetErrors = $state({});
@@ -80,13 +90,23 @@
   const byRole = $derived(uplinkPorts(roles, ports));
   const section = $derived.by((): WizardInternet => {
     const v: WizardInternet = { mode, uplinks: needs(mode).map((id) => cleanUplink(store[id])) };
-    if (mode === 'dual') v.dual = dual ?? defaultDual();
+    const backup = mode === 'dual' && !!wwan?.backup;
+    if (mode === 'dual') v.dual = dualFor(dual ?? defaultDual(), backup);
     if (mode === 'wwan' && wwan) v.wwan = { ...wwan, backup: false };
-    if (mode === 'dual' && wwan?.backup) v.wwan = wwan;
+    if (backup) v.wwan = wwan;
     return v;
   });
-  const errors = $derived(loaded ? internetErrors(section, roles) : {});
-  const valid = $derived(loaded && (choice === 'mesh' || Object.keys(errors).length === 0));
+  /** Fields of the Dual WAN details page: checked there, not on the first page. */
+  const onPage2 = (f: string) =>
+    f.startsWith('internet.dual') || (mode === 'dual' && f.startsWith('internet.wwan'));
+  const allErrors = $derived(loaded ? internetErrors(section, roles) : {});
+  const errors = $derived(
+    page === 2 ? allErrors : Object.fromEntries(Object.entries(allErrors).filter(([f]) => !onPage2(f))),
+  );
+  const mwan3Missing = $derived(features.get('mwan3')?.installed === false);
+  const valid = $derived(
+    loaded && (choice === 'mesh' || (Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing))),
+  );
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
   function probe(id: WiredId, again = false) {
@@ -111,6 +131,7 @@
         base = dr.ok ? dr.data : null;
         ports = pr.ok ? pr.data : [];
         modems = wr.ok ? wr.data.modems : [];
+        live = wr.ok ? wr.data.uplinks : [];
         const fromPorts = (wizard.sections.ports as WizardPlan['ports'])?.roles;
         roles = fromPorts ?? base?.ports?.roles ?? Object.fromEntries(ports.map((p) => [p.device, p.role]));
         suggested = suggestMode(roles);
@@ -118,7 +139,6 @@
         const start =
           (draft ? ($state.snapshot(draft) as WizardInternet) : undefined) ??
           (base?.internet && base.internet.mode === suggested ? base.internet : undefined);
-        const live = wr.ok ? wr.data.uplinks : [];
         for (const id of WIRED) {
           const had = start?.uplinks.find((u) => u.interface === id) ??
             base?.internet?.uplinks.find((u) => u.interface === id) ?? { interface: id, proto: 'dhcp' };
@@ -127,11 +147,15 @@
           store[id] = structuredClone({ ...had, ...(name ? { name } : {}) });
         }
         dual = start?.dual
-          ? structuredClone(start.dual)
+          ? defaultDual(structuredClone(start.dual))
           : base?.internet?.dual
-            ? structuredClone(base.internet.dual)
+            ? defaultDual(structuredClone(base.internet.dual))
             : undefined;
-        wwan = start?.wwan ? structuredClone(start.wwan) : undefined;
+        wwan = start?.wwan
+          ? structuredClone(start.wwan)
+          : base?.internet?.wwan
+            ? structuredClone(base.internet.wwan)
+            : undefined;
         choice = start?.mode ?? suggested;
         loaded = true;
         for (const id of WIRED) probe(id);
@@ -149,6 +173,20 @@
   $effect(() => {
     const ok = valid;
     untrack(() => onValid(ok));
+  });
+  // The frame's heading, "Next: …" and Back follow the page.
+  $effect(() => {
+    const v =
+      page === 2
+        ? {
+            title: t('setup.internet.dual.title'),
+            lead: t('setup.internet.dual.lead'),
+            back: () => (page = 1),
+          }
+        : loaded && choice === 'dual'
+          ? { next: t('setup.internet.dual.next') }
+          : null;
+    untrack(() => setView(v));
   });
 
   function choose(c: InternetChoice) {
@@ -171,6 +209,11 @@
     const i = needs(mode).indexOf(id);
     const prefix = `internet.uplinks.${i}.`;
     server = Object.fromEntries(Object.entries(server).filter(([k]) => !k.startsWith(prefix)));
+  }
+
+  function setDual(d: WizardDual) {
+    dual = d;
+    server = Object.fromEntries(Object.entries(server).filter(([k]) => !k.startsWith('internet.dual')));
   }
 
   function setWwan(w: WizardWwan) {
@@ -203,9 +246,20 @@
       internet: $state.snapshot(section) as WizardInternet,
       ...(ports ? { ports } : {}),
     });
-    if (!found || !Object.keys(found).length) return true;
-    server = found;
-    return focusFirst(Object.keys(found));
+    // First page of two connections: the details page has its own checks, so only this page's issues stop.
+    const here =
+      found && page === 1 ? Object.fromEntries(Object.entries(found).filter(([f]) => !onPage2(f))) : found;
+    if (here && Object.keys(here).length) {
+      server = here;
+      return focusFirst(Object.keys(here));
+    }
+    if (mode === 'dual' && page === 1) {
+      page = 2;
+      showErrors = false;
+      touched = {};
+      return false;
+    }
+    return true;
   }
 
   async function focusFirst(fields: string[]): Promise<false> {
@@ -214,6 +268,7 @@
       const el =
         document.getElementById(fieldId(f)) ??
         document.getElementById(fieldId(f.replace(/\.[a-z_]+$/, '.proto'))) ??
+        document.getElementById(fieldId(f.replace(/\.\d+$/, ''))) ??
         (f.startsWith('internet.mode') || f === 'internet.uplinks'
           ? document.getElementById(`${uid}-mode-${choice}`)
           : null);
@@ -225,16 +280,48 @@
     return false;
   }
 
-  const unplaced = $derived(
-    Object.entries(server)
+  const unplaced = $derived.by(() => {
+    void page; // the fields on the page shown
+    return Object.entries(server)
       .filter(([f]) => !document.getElementById(fieldId(f)) && f !== 'internet.mode')
-      .map(([f, i]) => issueMessage(f, i)),
-  );
+      .map(([f, i]) => issueMessage(f, i));
+  });
   const nameOf = (id: WiredId) => store[id].name ?? t(`setup.internet.defaultName.${id}`);
 </script>
 
 {#if !loaded}
   <Skeleton lines={5} announce />
+{:else if page === 2}
+  <div class="step" {onfocusout}>
+    <FeatureGate feature="mwan3">
+      <div class="badges">
+        <Badge tone="info" dot={false}>{t('setup.internet.dual.page')}</Badge>
+        <Badge tone="success">{t('setup.internet.dual.installed')}</Badge>
+      </div>
+      {#if unplaced.length}
+        <Banner tone="danger" title={t('setup.internet.error.title')}>
+          <ul class="list">
+            {#each unplaced as m (m)}<li>{m}</li>{/each}
+          </ul>
+        </Banner>
+      {/if}
+      <DualDetails
+        dual={dual ?? defaultDual()}
+        {wwan}
+        names={{ wan: nameOf('wan'), wan2: nameOf('wan2') }}
+        ports={byRole}
+        {live}
+        {err}
+        {fieldId}
+        onChange={setDual}
+        onWwan={setWwan}
+      />
+      <details class="adv">
+        <summary>{t('setup.internet.advanced')}</summary>
+        <pre>{preview(section, byRole)}</pre>
+      </details>
+    </FeatureGate>
+  </div>
 {:else}
   <div class="step" {onfocusout}>
     <div class="modes" role="radiogroup" aria-label={t('setup.internet.modes')} tabindex="-1">
@@ -341,6 +428,11 @@
 {/if}
 
 <style>
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .step {
     display: flex;
     flex-direction: column;

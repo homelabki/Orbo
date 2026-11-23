@@ -27,6 +27,22 @@ export interface StepProps<T = unknown> {
    * resolve `false` to stay. Pass `null` to remove it. Cleared on every step change.
    */
   registerNext: (handler: (() => boolean | Promise<boolean>) | null) => void;
+  /**
+   * A step with sub-pages (Internet › Dual WAN details, #27): override the heading, the lead and the name
+   * after "Next:", and take over Back while it shows another page. `null` restores the step's own.
+   * Cleared on every step change.
+   */
+  setView: (view: StepView | null) => void;
+}
+
+/** What a step shows in the frame instead of its registry strings (already translated). */
+export interface StepView {
+  title?: string;
+  lead?: string;
+  /** Name in "Next: …" instead of the following step's label. */
+  next?: string;
+  /** Back stays on this step and calls this instead (back to the step's previous page). */
+  back?: () => void;
 }
 
 // Each step narrows `T` to its own section type, so the registry cannot name one type for all of them.
