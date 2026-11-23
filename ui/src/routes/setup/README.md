@@ -54,7 +54,8 @@ renders only its body. Props (`StepProps<T>` from `steps.ts`, `T` is the type of
 - After sign-in, `App.svelte` calls `redirectIfUnconfigured()`: an unconfigured router goes to `#/setup`.
 - Skip ("Skip, keep current configuration", "Skip" on phones) shows only when the router is configured;
   it clears the draft and goes to the dashboard.
-- `setupStatus()` answers "configured" until `orbo.wizard status` exists (TODO #35), so nothing changes yet.
+- `setupStatus()` reads `orbo.wizard status` (`backend.wizard.status()`): a fresh install (no root password,
+  wizard never ran) is not configured. When the call fails, nobody is redirected and Skip stays hidden.
 - Re-run from anywhere (Settings): `import { rerunSetup } from '../setup/status'` and call it (clears the
   draft, opens step 1), or link to `href(SETUP_PATH)` (`#/setup`, resumes a draft in progress). The global
   search has a "Re-run setup" action.

@@ -20,6 +20,10 @@ import { open, readfile, rename, mkdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
+// events (#63): apply, keep, revert and rollback are recorded in the RAM event log.
+import * as fs from 'fs';
+import * as E from 'orbo.events';
+import * as EL from 'orbo.eventlog';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -66,7 +70,27 @@ function load() {
 	return type(s) == 'object' ? s : L.empty_state();
 }
 
+/* events (#63): one event per transition of the state file; never fails a save. */
+function record_events(prev, next) {
+	try {
+		const events = E.apply_events(prev, next, time());
+
+		if (!length(events))
+			return;
+
+		const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
+
+		for (let e in events)
+			log.record(e, time());
+	}
+	catch (e) {
+		warn(`orbo.apply: event log: ${e}\n`);
+	}
+}
+
 function save(s) {
+	const prev = load();	// events (#63)
+
 	mkdir(STATE_DIR, 0700);
 
 	const tmp = `${STATE_FILE}.tmp`;
@@ -78,7 +102,12 @@ function save(s) {
 	f.write(sprintf('%J', s));
 	f.close();
 
-	return rename(tmp, STATE_FILE);
+	const ok = rename(tmp, STATE_FILE);
+
+	if (ok)
+		record_events(prev, s);	// events (#63)
+
+	return ok;
 }
 
 /* ── request plumbing ────────────────────────────────────────────────── */

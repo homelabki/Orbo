@@ -13,6 +13,7 @@
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
         "orbo.packages": ["features", "job"],
+        "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],

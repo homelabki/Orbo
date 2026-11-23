@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { route } from '$lib/router.svelte';
+import { backend, resetDemo } from '../../mock/backend';
 import { DRAFT_KEY, goTo, move, reloadDraft, resetDraft, setMode, setSection, wizard } from './draft.svelte';
 import { STEPS, activeSteps } from './steps';
 import * as status from './status';
@@ -9,7 +10,9 @@ import Screen from './Screen.svelte';
 const heading = () => screen.getByRole('heading', { level: 1 });
 const next = () => screen.getByRole('button', { name: /^Next: / });
 
-beforeEach(() => {
+beforeEach(async () => {
+  resetDemo();
+  await backend.session.login('root', 'demo');
   window.scrollTo = () => {};
   sessionStorage.clear();
   resetDraft();
@@ -94,6 +97,17 @@ describe('status', () => {
     expect(await status.redirectIfUnconfigured(async () => ({ configured: false }))).toBe(true);
     expect(route.path).toBe('/setup');
     expect(await status.redirectIfUnconfigured(async () => ({ configured: false }))).toBe(false);
+  });
+
+  it('reads orbo.wizard status: a fresh install is not configured', async () => {
+    expect(await status.setupStatus()).toEqual({ configured: true });
+    backend.demo.firstRun();
+    expect(await status.setupStatus()).toEqual({ configured: false });
+    vi.spyOn(backend.wizard, 'status').mockResolvedValue({
+      ok: false,
+      error: { kind: 'network', message: 'offline', call: 'orbo.wizard.status' },
+    });
+    await expect(status.setupStatus()).rejects.toThrow('offline');
   });
 
   it('re-runs the setup from the first step', () => {
