@@ -25,8 +25,8 @@ afterEach(() => {
 });
 
 describe('step registry', () => {
-  it('has the eight steps in order and drops three in mesh node mode', () => {
-    expect(STEPS.map((s) => s.id)).toEqual([
+  it('has the eight steps in order, and Join a mesh instead of four in mesh node mode', () => {
+    expect(activeSteps('router').map((s) => s.id)).toEqual([
       'welcome',
       'admin',
       'ports',
@@ -39,7 +39,7 @@ describe('step registry', () => {
     expect(activeSteps('meshNode').map((s) => s.id)).toEqual([
       'welcome',
       'admin',
-      'wifi',
+      'mesh',
       'system',
       'review',
     ]);
@@ -70,9 +70,12 @@ describe('draft', () => {
   it('moves off a step that mesh node mode hides, and ignores hidden steps', () => {
     goTo('internet');
     setMode('meshNode');
-    expect(wizard.current).toBe('wifi');
+    expect(wizard.current).toBe('mesh');
     goTo('lan');
-    expect(wizard.current).toBe('wifi');
+    expect(wizard.current).toBe('mesh');
+    move(1);
+    expect(wizard.current).toBe('system');
+    move(-1);
     move(-1);
     expect(wizard.current).toBe('admin');
   });
@@ -143,14 +146,14 @@ describe('Screen', () => {
     await waitFor(() => expect(heading().textContent).toBe('Welcome to Orbo'));
   });
 
-  it('mesh node mode skips Port roles, Internet and LAN and updates the count', async () => {
+  it('mesh node mode skips Port roles, Internet, LAN and Wi-Fi and updates the count', async () => {
     render(Screen);
     await fireEvent.click(await screen.findByLabelText(/Mesh node/));
     expect(wizard.mode).toBe('meshNode');
     expect(screen.getByText('Step 1 of 5')).toBeTruthy();
     expect(screen.queryByText('Port roles')).toBeNull();
     goTo('admin');
-    await waitFor(() => expect(next().textContent).toContain('Next: Wi-Fi'));
+    await waitFor(() => expect(next().textContent).toContain('Next: Join a mesh'));
   });
 
   it('keeps Next disabled until the step is valid, and Apply until the review step can apply', async () => {

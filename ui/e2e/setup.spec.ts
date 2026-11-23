@@ -42,14 +42,14 @@ test('walk the steps from the keyboard and keep the place on reload', async ({ p
   }
 });
 
-test('mesh node mode skips Port roles, Internet and LAN', async ({ page }) => {
+test('mesh node mode skips Port roles, Internet, LAN and Wi-Fi', async ({ page }) => {
   await signIn(page);
   await page.getByText('Mesh node', { exact: true }).click();
   await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await next(page).click();
-  await expect(next(page)).toHaveText('Next: Wi-Fi');
+  await expect(next(page)).toHaveText('Next: Join a mesh');
   await next(page).click();
-  await expect(heading(page)).toHaveText('Name your Wi-Fi');
+  await expect(heading(page)).toHaveText('Join an Orbo mesh');
   await expect(page.getByText('Step 3 of 5')).toBeVisible();
 });
 

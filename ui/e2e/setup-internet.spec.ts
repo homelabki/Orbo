@@ -52,7 +52,7 @@ test('Internet: Mesh node switches the wizard to mesh node mode', async ({ page 
   await page.getByRole('radio', { name: 'Mesh node' }).click();
   await expect(page.getByText('This router becomes a mesh node.')).toBeVisible();
   await next(page).click();
-  await expect(heading(page)).toHaveText('Name your Wi-Fi');
+  await expect(heading(page)).toHaveText('Join an Orbo mesh');
   await expect(page.getByText('Step 3 of 5')).toBeVisible();
 });
 

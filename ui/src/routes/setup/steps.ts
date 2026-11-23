@@ -5,7 +5,17 @@ import type { MessageKey } from '$i18n';
 
 export type WizardMode = 'router' | 'meshNode';
 
-export const STEP_IDS = ['welcome', 'admin', 'ports', 'internet', 'lan', 'wifi', 'system', 'review'] as const;
+export const STEP_IDS = [
+  'welcome',
+  'admin',
+  'ports',
+  'internet',
+  'mesh',
+  'lan',
+  'wifi',
+  'system',
+  'review',
+] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
 /** Props the frame passes to every step component. */
@@ -43,6 +53,8 @@ export interface StepDef {
   load: () => Promise<StepModule>;
   /** Hidden in mesh node mode: the node gets its network from the main router. */
   skipInMeshNode?: boolean;
+  /** Shown only in mesh node mode (Join a mesh, #29: in the place of Internet). */
+  onlyInMeshNode?: boolean;
 }
 
 export const STEPS: StepDef[] = [
@@ -77,6 +89,14 @@ export const STEPS: StepDef[] = [
     skipInMeshNode: true,
   },
   {
+    id: 'mesh',
+    label: 'setup.step.mesh',
+    title: 'setup.mesh.title',
+    lead: 'setup.mesh.lead',
+    load: () => import('./steps/Mesh.svelte'),
+    onlyInMeshNode: true,
+  },
+  {
     id: 'lan',
     label: 'setup.step.lan',
     title: 'setup.lan.title',
@@ -90,6 +110,8 @@ export const STEPS: StepDef[] = [
     title: 'setup.wifi.title',
     lead: 'setup.wifi.lead',
     load: () => import('./steps/Wifi.svelte'),
+    // A node copies the main router's Wi-Fi networks (W4c).
+    skipInMeshNode: true,
   },
   {
     id: 'system',
@@ -109,7 +131,7 @@ export const STEPS: StepDef[] = [
 
 /** The steps shown in `mode`, in order. */
 export function activeSteps(mode: WizardMode): StepDef[] {
-  return mode === 'meshNode' ? STEPS.filter((s) => !s.skipInMeshNode) : STEPS;
+  return STEPS.filter((s) => (mode === 'meshNode' ? !s.skipInMeshNode : !s.onlyInMeshNode));
 }
 
 /** One cached chunk per step, so going back to a step does not flash the loading state. */

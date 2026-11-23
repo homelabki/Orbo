@@ -3,8 +3,8 @@
   suggested when Port roles gave two internet ports), an upstream Wi-Fi, or "Mesh node" (Next switches the
   wizard to mesh node mode, which skips this step). Per wired uplink: DHCP, PPPoE (+ VLAN ID), static IP, or
   4G when a modem is detected, with what answered when the router probed the port (`wan.detect`).
-  Extension points: dual WAN details (#27, W4b) edit `dual` and `wwan.backup` from `defaultDual()`; the mesh
-  node flow (#29, W4c) replaces the "Mesh node" panel. Checked by `wizard.validate` on Next.
+  Extension point: dual WAN details (#27, W4b) edit `dual` and `wwan.backup` from `defaultDual()`. In mesh node
+  mode this step is replaced by Join a mesh (`Mesh.svelte`, #29, W4c). Checked by `wizard.validate` on Next.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
