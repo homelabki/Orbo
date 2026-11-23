@@ -111,6 +111,12 @@ until vm true 2>/dev/null; do
 done
 log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
 
+# QEMU's user network on the LAN side runs its own DHCP server; dnsmasq probes for one when it
+# (re)starts and refuses to run, which takes the VM's DNS down for every later apk download.
+# A real LAN has no second DHCP server, so force it in the test VM only.
+vm 'uci set dhcp.lan.force=1 && uci commit dhcp && /etc/init.d/dnsmasq restart' >/dev/null 2>&1 ||
+  log "note: could not set dhcp.lan.force"
+
 log "waiting for WAN and the package feeds"
 deadline=$(( $(date +%s) + 180 ))
 until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
