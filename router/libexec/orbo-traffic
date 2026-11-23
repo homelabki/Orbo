@@ -1,0 +1,329 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Traffic sampler (#41), installed as /usr/libexec/orbo-traffic. Not a daemon: busybox crond runs
+// `orbo-traffic sample` once a minute (the line is added by uci-defaults/90-orbo and removed when
+// the package is removed), it takes one sample and exits.
+//
+// One run, kept cheap on purpose (see docs/api.md "orbo.traffic", "CPU cost"):
+// - one ubus call (`network.interface dump`) and two sysfs reads per sampled network device;
+// - /proc/net/arp to map client IPv4 addresses to MAC addresses (IPv6 neighbours through ucode's
+//   rtnl module when it is installed);
+// - per-client counters from ONE process: `nlbw -c json -g mac` when nlbwmon runs, otherwise
+//   `nft -j list table inet orbo` (Orbo's own counters, see traffic.uc nft_ruleset()). No process
+//   per client, nothing when neither is available;
+// - small JSON files in RAM (/tmp/orbo/traffic); the 1-minute ring is rewritten every minute, the
+//   5-minute and hourly rings only when one of their buckets closes;
+// - flash (orbo.traffic.db, /etc/orbo/traffic.json) only with orbo.traffic.persist=1, at most
+//   once per save_interval (an hour or more).
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as T from 'orbo.traffic';
+
+const DIR = getenv('ORBO_TRAFFIC_DIR') ?? '/tmp/orbo/traffic';
+const NFT = '/usr/sbin/nft';
+const NLBW = '/usr/sbin/nlbw';
+const LOCK_STALE = 300;
+const MAX_MACS = 1024;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function write_text(path, text) {
+	const f = open(path, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	return true;
+}
+
+function run(cmd) {
+	const p = popen(cmd, 'r');
+
+	if (!p)
+		return [null, -1];
+
+	const out = p.read('all');
+
+	return [out, p.close()];
+}
+
+function lock() {
+	const path = `${DIR}/lock`;
+
+	if (mkdir(path, 0700))
+		return true;
+
+	// A run that died (power cut, OOM kill) must not stop sampling forever.
+	const s = stat(path);
+
+	if (s && time() - s.mtime > LOCK_STALE) {
+		rmdir(path);
+		return !!mkdir(path, 0700);
+	}
+
+	return false;
+}
+
+function counter(dev, name) {
+	const v = readfile(`/sys/class/net/${dev}/statistics/${name}`);
+
+	return v == null ? null : +trim(v);
+}
+
+/** IPv6 neighbours (address → MAC) when ucode's rtnl module is installed; {} otherwise. */
+function neigh6() {
+	const out = {};
+
+	try {
+		const rtnl = require('rtnl');
+		const res = rtnl.request(rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP, { family: rtnl.const.AF_INET6 });
+
+		for (let n in res ?? [])
+			if (type(n?.dst) == 'string' && type(n?.lladdr) == 'string' && length(n.lladdr) == 17)
+				out[n.dst] = uc(n.lladdr);
+	}
+	catch (e) {
+		// not installed: IPv6 clients are counted under their address
+	}
+
+	return out;
+}
+
+/** nftables counters; loads Orbo's table or refreshes its WAN set when needed. → parse_nft() result */
+function nft_counters(st, wan) {
+	let p = T.parse_nft(run(`${NFT} -j list table inet orbo 2>/dev/null`)[0]);
+
+	if (!p.ok) {
+		const file = `${DIR}/orbo.nft`;
+
+		if (!write_text(file, T.nft_ruleset(wan)))
+			return p;
+
+		const r = run(`${NFT} -f ${file} 2>&1`);
+
+		if (r[1] != 0) {
+			if (st.nft_error != r[0])
+				warn(`orbo-traffic: cannot load the nftables counters: ${r[0]}\n`);
+
+			st.nft_error = r[0];
+			return p;
+		}
+
+		delete st.nft_error;
+		return { ok: true, wan, up: {}, down: {} };
+	}
+
+	if (!T.same_set(p.wan, wan)) {
+		const file = `${DIR}/wan.nft`;
+
+		if (write_text(file, T.nft_wan_update(wan)))
+			run(`${NFT} -f ${file} 2>/dev/null`);
+	}
+
+	return p;
+}
+
+function observe(st) {
+	const obs = { ifaces: {}, raw: {}, ids: {}, meta: {}, src: 'none' };
+	const conn = connect(null, 5);
+	const dump = conn ? conn.call('network.interface', 'dump') : null;
+
+	for (let name, i in T.pick_interfaces(dump)) {
+		const rx = counter(i.dev, 'rx_bytes'), tx = counter(i.dev, 'tx_bytes');
+
+		if (rx != null && tx != null)
+			obs.ifaces[name] = { ...i, rx, tx };
+	}
+
+	// IP → MAC, remembered across runs so a client keeps its id after its ARP entry expires.
+	const macs = { ...(st.macs ?? {}), ...T.parse_arp(readfile('/proc/net/arp')) };
+	const ip_of = {};
+
+	for (let ip, mac in macs)
+		if (index(ip, ':') < 0)
+			ip_of[mac] = ip;
+
+	if (access(NLBW, 'x')) {
+		const n = T.parse_nlbw(run(`${NLBW} -c json -g mac 2>/dev/null`)[0]);
+
+		if (n) {
+			obs.src = 'nlbwmon';
+
+			for (let mac, v in n) {
+				obs.raw[`nlbw:${mac}`] = v;
+				obs.ids[`nlbw:${mac}`] = mac;
+				obs.meta[mac] = ip_of[mac] ? { mac, ip: ip_of[mac] } : { mac };
+			}
+
+			// Our own table is not needed while nlbwmon counts.
+			if (st.nft)
+				run(`${NFT} delete table inet orbo 2>/dev/null`);
+
+			st.nft = false;
+		}
+	}
+
+	if (obs.src == 'none' && access(NFT, 'x')) {
+		const p = nft_counters(st, T.wan_devices(obs.ifaces));
+
+		if (p.ok) {
+			obs.src = 'nft';
+			st.nft = true;
+
+			let n6 = null;
+
+			for (let ip in keys({ ...p.up, ...p.down })) {
+				const v6 = index(ip, ':') >= 0;
+
+				if (v6 && !macs[ip])
+					n6 ??= neigh6();
+
+				const mac = macs[ip] ?? n6?.[ip];
+				const id = mac ?? ip;
+
+				if (mac && v6)
+					macs[ip] = mac;
+
+				obs.raw[ip] = { d: p.down[ip] ?? 0, u: p.up[ip] ?? 0 };
+				obs.ids[ip] = id;
+				obs.meta[id] = { ...(obs.meta[id] ?? {}), ...(mac ? { mac } : {}), ...(v6 ? { ip6: ip } : { ip }) };
+			}
+		}
+	}
+
+	// Keep the IP → MAC memory bounded: drop addresses no counter mentions any more.
+	if (length(macs) > MAX_MACS)
+		for (let ip in keys(macs))
+			if (!(ip in obs.raw))
+				delete macs[ip];
+
+	st.macs = macs;
+
+	return obs;
+}
+
+/** The hourly ring saved to flash, when persistence is on and RAM has none (after a reboot). */
+function restore(cfg, st) {
+	if (!cfg.persist)
+		return null;
+
+	const snap = load(cfg.db);
+
+	if (type(snap) != 'object' || snap.v != 1)
+		return null;
+
+	if (snap.since != null && (st.since == null || snap.since < st.since))
+		st.since = snap.since;
+
+	for (let id, m in snap.meta ?? {})
+		st.meta[id] ??= m;
+
+	return T.ring_check('h1', snap.h1);
+}
+
+function persist(cfg, st, h1, now) {
+	const s = stat(cfg.db);
+
+	if (!T.save_due({ saved_at: s?.mtime }, cfg, now))
+		return;
+
+	mkdir('/etc/orbo', 0700);
+	save(cfg.db, T.snapshot(st, h1, now));
+}
+
+function sample() {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	if (!lock())
+		return 0;
+
+	try {
+		const now = time();
+		const cfg = T.settings(cursor().get_all('orbo', 'traffic'));
+		const old = load(`${DIR}/state.json`);
+		let st = T.check_state(old);
+		const rings = {};
+
+		// Fresh RAM (boot, or first run): bring back the saved hourly history.
+		if (old == null && !access(`${DIR}/h1.json`)) {
+			const r = restore(cfg, st);
+
+			if (r) {
+				save(`${DIR}/h1.json`, r);
+				rings.h1 = r;
+			}
+		}
+
+		st = T.ingest(st, observe(st), now);
+
+		for (let name, def in T.RINGS) {
+			if (!length(T.acc_closed(st.acc[name], def.step, now)))
+				continue;
+
+			const r = T.ring_check(name, rings[name] ?? load(`${DIR}/${name}.json`));
+
+			T.acc_flush(st.acc[name], r, now);
+			T.ring_prune(r);
+			save(`${DIR}/${name}.json`, r);
+			rings[name] = r;
+		}
+
+		if (rings.h1) {
+			rings.m5 ??= T.ring_check('m5', load(`${DIR}/m5.json`));
+			T.prune_meta(st, rings);
+			persist(cfg, st, rings.h1, now);
+		}
+
+		save(`${DIR}/state.json`, st);
+	}
+	catch (e) {
+		warn(`orbo-traffic: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+// router/tests/unit/traffic-sampler.test.uc loads this file and calls sample() itself.
+if (global.ORBO_TRAFFIC_TEST)
+	return { sample };
+
+switch (ARGV[0]) {
+case 'sample':
+	exit(sample());
+
+default:
+	warn('usage: orbo-traffic sample\n');
+	exit(2);
+}

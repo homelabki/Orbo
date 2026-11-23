@@ -14,7 +14,7 @@ function cursor() {
 			return option == null ? s['.type'] : s[option];
 		},
 
-		// wizard (#35): reads and direct writes (`finish`), committed on set; `commit` is logged.
+		// traffic (#41), wizard (#35): reads (copies) and direct writes; `commit` is logged.
 		get_all: (config, section) => {
 			const c = conf()[config];
 
@@ -36,7 +36,7 @@ function cursor() {
 			const c = conf()[config] ??= {};
 
 			if (value == null)
-				c[section] = { '.type': option, '.name': section, '.index': length(c) };
+				c[section] ??= { '.type': option };
 			else if (c[section])
 				c[section][option] = value;
 			else
@@ -46,7 +46,8 @@ function cursor() {
 		},
 
 		commit: (config) => {
-			push(global.FAKE.commits ??= [], config);
+			global.FAKE.commits ??= [];
+			push(global.FAKE.commits, config);
 			return true;
 		},
 	};

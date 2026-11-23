@@ -94,7 +94,34 @@ orbo_uhttpd() {
 	uci commit uhttpd
 }
 
+# traffic (#41): the orbo.traffic section (persistence off) and the cron line that runs
+# the sampler once a minute. busybox crond ships in every OpenWrt image; no daemon of ours.
+# The line is added once and never duplicated; `apk del orbo` (postrm) removes it.
+ORBO_CRON='* * * * * /usr/libexec/orbo-traffic sample'
+
+orbo_traffic() {
+	if [ "$(uci -q get orbo.traffic)" != traffic ]; then
+		uci -q delete orbo.traffic
+		uci set orbo.traffic=traffic
+		uci set orbo.traffic.persist='0'
+		uci set orbo.traffic.save_interval='3600'
+		uci commit orbo
+	fi
+
+	local tab=/etc/crontabs/root
+	grep -qsF '/usr/libexec/orbo-traffic' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo "$ORBO_CRON" >> "$tab"
+	# busybox crond reads the crontabs when it starts.
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 orbo_cert
 orbo_uhttpd
+orbo_traffic
 
 exit 0
