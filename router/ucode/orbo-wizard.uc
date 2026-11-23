@@ -16,7 +16,7 @@
 
 'use strict';
 
-import { open, readfile, rename, mkdir, unlink, popen, access, writefile } from 'fs';
+import { open, readfile, rename, mkdir, unlink, popen, access, writefile, lsdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
@@ -238,14 +238,23 @@ function ui_port() {
 	return p[0] ?? W.UI_PORT;
 }
 
+/** The browser's port ("You are here", orbo.ports #25), null when unsure. */
+function request_port(ports) {
+	const c = cursor();
+	const listen = [...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_http')), ...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_https'))];
+
+	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889]).here;
+}
+
 function plan_ctx() {
+	const ports = board_ports();
+
 	return {
 		cfg: snapshot(),
-		ports: board_ports(),
+		ports,
 		password_set: has_password(),
 		zones: ZONES,
-		// The browser's port is found by orbo.ports (#25); until then no request-port check.
-		request_port: null,
+		request_port: request_port(ports),
 		// 4G modems are detected by orbo.wan (#28); none until then.
 		modems: [],
 		doh: !!access(`${ROOT}/etc/init.d/https-dns-proxy`),

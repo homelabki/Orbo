@@ -48,6 +48,34 @@ function make() {
 		return out;
 	}
 
+	/** Section values as rpcd's `uci get` returns them: committed config with the session delta replayed. */
+	function view(sid, config, names) {
+		const values = {};
+		let i = 0;
+
+		for (let n, sec in F.committed[config] ?? {})
+			values[n] = { '.anonymous': false, '.type': sec?.['.type'] ?? 'section', ...(sec ?? {}), '.name': n, '.index': i++ };
+
+		for (let e in F.delta[sid]?.[config] ?? []) {
+			if (e[0] == 'add')
+				values[e[1]] = { '.anonymous': false, '.type': e[2], '.name': e[1], '.index': i++ };
+			else if (e[0] == 'set' && length(e) == 3)
+				values[e[1]] ??= { '.anonymous': false, '.type': e[2], '.name': e[1], '.index': i++ };
+			else if (e[0] == 'set' && values[e[1]])
+				values[e[1]][e[2]] = e[3];
+			else if (e[0] == 'remove' && length(e) == 2)
+				delete values[e[1]];
+			else if (e[0] == 'remove' && values[e[1]])
+				delete values[e[1]][e[2]];
+		}
+
+		for (let n in keys(values))
+			if (!(n in names))
+				delete values[n];
+
+		return values;
+	}
+
 	function stage(sid, config, entries) {
 		F.delta[sid] ??= {};
 		F.delta[sid][config] ??= [];
@@ -73,12 +101,7 @@ function make() {
 			if (names == null)
 				return [NOT_FOUND, null];
 
-			const values = {};
-
-			for (let n in names)
-				values[n] = { '.name': n };
-
-			return [OK, { values }];
+			return [OK, { values: view(sid, a.config, names) }];
 		}
 
 		case 'set': {

@@ -270,7 +270,7 @@ function uplink_of(cfg, id) {
  * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent; `mesh.mode` is `router`.
  */
 function defaults_of(cfg, ports, ssh) {
-	const roles = P.roles_of(cfg, ports);
+	const roles = P.roles_of(ports, cfg?.network);
 	const has = (r) => length(filter(values(roles), (x) => x == r)) > 0;
 	const ids = filter(['wan', 'wan2'], (id) => has(id) && cfg?.network?.[id] != null);
 	const radios = radios_of(cfg);
@@ -564,7 +564,7 @@ function validate_plan(plan, ctx) {
 
 	// ports
 	if (type(plan.ports) == 'object') {
-		const r = P.validate_roles(ctx.ports, plan.ports.roles, 'ports.roles.', {
+		const r = P.check_roles(ctx.ports, plan.ports.roles, 'ports.roles.', {
 			wan_optional: inet?.mode == 'wwan',
 			request_port: ctx.request_port,
 		});

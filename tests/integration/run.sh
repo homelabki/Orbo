@@ -196,6 +196,20 @@ fi
 bad=$(ubus_call "https://127.0.0.1:$p_https" '{"jsonrpc":"2.0","id":3,"method":"call","params":["00000000000000000000000000000000","session","login",{"username":"root","password":"wrong"}]}')
 printf '%s' "$bad" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && fail "wrong password must be refused" || pass "wrong password refused over HTTPS"
 
+# --- ports (#25): "You are here" from the host -----------------------------------
+# curl reaches eth0 through QEMU's port forward: the plugin must find this very connection
+# (peer 192.168.1.2 → neighbour MAC → br-lan FDB → eth0).
+if [ -n "$sid" ]; then
+  plist=$(ubus_call "http://127.0.0.1:$p_http" "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"call\",\"params\":[\"$sid\",\"orbo.ports\",\"list\",{}]}")
+  here=$(printf '%s' "$plist" | json "','.join(p['device'] for p in d['result'][1]['ports'] if p['is_request_port'])" 2>/dev/null || true)
+  if [ "$here" = eth0 ]; then
+    pass "orbo.ports list: the request came in on eth0"
+  else
+    fail "orbo.ports list: request port '$here', want eth0: $plist"
+    vm 'cat /proc/net/arp; bridge fdb show br br-lan 2>/dev/null; grep -i " 01 " /proc/net/tcp | head' 2>&1 | sed 's/^/    /'
+  fi
+fi
+
 # --- router tests inside the VM -------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'

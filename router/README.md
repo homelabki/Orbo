@@ -41,3 +41,40 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 - Firewall: no rule is added. The LAN zone accepts input by default, so 8888/8889 answer on LAN. They must never be opened on WAN.
 - `apk del orbo` removes the instance (`prerm` maps to apk's pre-deinstall, which runs on removal only, never on upgrade) and reloads uhttpd. LuCI's `uhttpd.main` is never touched.
 - `tests/*.sh` (sh) and `tests/*.uc` (ucode) run as root inside the QEMU image after `apk add orbo`, from a copy of this directory (`ORBO_SRC`). They print `ok -` / `not ok -` lines and exit non-zero on failure. `tests/integration/run.sh` finds them automatically.
+
+## Port roles (`orbo.ports`, #25)
+
+`ucode/orbo-ports.uc` reads `/etc/board.json`, sysfs, the `br-lan` FDB and the neighbour table; `lib/orbo/ports.uc` is the only place that maps roles to UCI and back (the setup wizard imports it too). The mapping is in [docs/api.md › orbo.ports](../docs/api.md#orboports-25). `setRoles` only stages, through `orbo.apply stage` (label `Port roles`); the change is applied with rollback like any other.
+
+Panel order is the board's WAN port first, then its LAN ports in `board.json` order. The labels printed on the case and names by use go in `/etc/config/orbo`:
+
+```
+config port 'port_lan1'
+	option label '2'
+	option name 'Cable modem'
+```
+
+Boards covered by the unit tests (`tests/unit/ports.test.uc`, 150 chained random role changes each, roles → UCI → roles must come back unchanged):
+
+| Board | `board.json` ports | Suggested | Notes |
+| --- | --- | --- | --- |
+| QEMU armsr/armv8 (CI) | `eth1` (wan), `eth0` | `eth1` wan, `eth0` lan | virtio NICs, `br-lan` = `eth0`. Also exercised in the VM (`tests/ports.uc`, "You are here" from the host in `tests/integration/run.sh`). |
+| 6-port dual-WAN (the demo "Orbo Home") | `wan`, `lan1`–`lan5` | `wan` wan, rest lan | `wan2` on `lan1`, IoT `lan4` (VLAN 30), guest `lan5` (VLAN 40). |
+| 5-port DSA router, stock config | `wan`, `lan1`–`lan4` | `wan` wan, rest lan | No VLANs until a port becomes guest or IoT. |
+| Netgear RBS350 (IPQ6018) | `lan1`, `lan2` | `lan1` wan, `lan2` lan | See below. |
+
+### Netgear RBS350
+
+The RBS350 is an Orbi satellite: two Ethernet ports, neither labelled WAN, and its `board.json` declares both as LAN (`network.lan.ports = ["lan1", "lan2"]`, no `network.wan`). Whether the two ports are DSA user ports or plain netdevs, `br-lan` and its `bridge-vlan`s work the same, so the mapping is the one of any DSA board.
+
+| Device | Index | Default label | Suggested role |
+| --- | --- | --- | --- |
+| `lan1` | 0 | LAN 1 | `wan` |
+| `lan2` | 1 | LAN 2 | `lan` |
+
+Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image names them differently.
+
+- The stock config has no `network.wan`. Because the board has no WAN, Orbo suggests the first port as `wan`; `setRoles` then adds `network.wan` (`device lan1`, `proto dhcp`). The default firewall already has a `wan` zone listing `wan`.
+- Either port can be WAN (`{ lan1: "lan", lan2: "wan" }` moves it), and with dual WAN the other port becomes `wan2`, which leaves no LAN port: clients then reach the router over Wi-Fi only, and `setRoles` refuses with `request-port` if the browser's own port would become `off`.
+- Used as a mesh node it keeps both ports `lan` (the wizard's node mode turns WAN off).
+- If a later OpenWrt image declares one of the ports as `network.wan`, that port is listed first and suggested as `wan` instead; nothing else changes.
