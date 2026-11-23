@@ -233,7 +233,7 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 
 ## `orbo.wan` (#28)
 
-File `router/ucode/orbo-wan.uc`. Read-only: uplinks are configured through `orbo.wizard stage` (and later screens).
+File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Read-only: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
 
 <!-- internet (#42) -->
 The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplink, IPv6 and Dynamic DNS without a plugin method of its own: `ui/src/routes/internet/ops.ts` builds the UCI ops from the configs it read (`uci get`), with the same mapping as `orbo.wizard stage` (below), and stages them with `orbo.apply stage` as one labelled change set per edit. Dynamic DNS writes one `ddns` `service` section (`orbo`, or the first enabled one) and is offered only when ddns-scripts is installed (feature `ddns`); there is no live update status yet.
@@ -244,6 +244,26 @@ The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplin
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
+
+`status`:
+
+- An uplink is listed when `network.<id>` exists and is not `disabled 1`. `name` from `orbo.<id>.name`, `port` from `orbo.port_<device>.label` (else the device), `ipv6_prefix` from the DHCPv6 sibling (`wan6` or netifd's `wan_6`).
+- `mwan3` comes from mwan3track's `/var/run/mwan3track/<id>/STATUS` (`online`/`disconnecting` → `online`, `offline`/`connecting` → `offline`, `disabled`), only for uplinks with an mwan3 `interface`; netifd down always wins. An online member whose metric in the default rule's policy is higher than another online member's is `standby`.
+- `policy`: `default_rule_v4`'s `use_policy` — `failover` or `balanced` (`balance`), another policy by its member metrics, absent for `single` (one uplink).
+- `modems`: `mmcli -L -J` and `mmcli -m <path> -J` when ModemManager is installed (it has no ubus object), else `[]`.
+
+`detect` runs udhcpc in the foreground with a print-only script (`/usr/libexec/orbo-dhcp-probe`), so the lease is reported and never applied, and without releasing: a port that already is a DHCP WAN keeps its lease (the server answers the second request from the same MAC with the same address). `pppoe-discovery -t 3 -a 1` (package dependency) only sends PADI and waits for PADO; it never opens a session. Both run at once, about 7 s at most (this blocks rpcd meanwhile; only the wizard's Internet step calls it). A port that is administratively down (unconfigured) is brought up for the probe and down again. A port that is a bridge member (still a LAN port) cannot be probed without cutting what is plugged in there: the bridge takes every frame before the probes' packet sockets see it, so only `carrier` is reported. `invalid` with `fields: { device: "required" | "bad-value" }` for a missing or malformed name.
+
+`wwanScan` calls rpcd's `iwinfo scan` deferred, one radio after the other (rpcd serves `iwinfo` itself). One row per SSID (hidden networks: one per BSSID) with the bands it was heard on and the strongest BSSID's channel, signal, quality and radio. `not-found` with `fields: { radio: "not-found" }` for an unknown radio.
+
+Generators (`router/lib/orbo/wan.uc`, for `orbo.wizard stage`): `internet_ops(b, internet, ports)` adds the ops of a valid `WizardInternet` to an op builder `b` (`orbo.uciops` `builder(cfg)`, shared with the wizard, which calls this for its Internet step), with `ports` = the device of each uplink's port (`{ wan: "wan", wan2: "lan1" }`). `internet_plan_ops(cfg, internet, ports)` returns the ops directly. Values already set are left out, so building on the result gives no ops. Beyond the UCI mapping above:
+
+- `wan2` joins the stock `wan` firewall zone (masquerade, input REJECT).
+- mwan3 interfaces get `family ipv4`, `track_ip`, `interval`, `down`, `up` = `down` and `reliability 1` (one answering target is enough; the stock `wan` has 2, which never comes online with a single target).
+- Policies `failover` / `balanced` and `single` use `last_resort default`: with every member offline, traffic follows the main routing table (metrics 10/20/30) instead of being dropped. The stock rules `default_rule_v4`, `default_rule_v6` and `https` (sticky, normally on `balanced`) all point at Orbo's policy, so no rule still uses stock members of a removed uplink; IPv6 has no Orbo members and falls through to the main table.
+- One uplink: mwan3 is left alone when the default rule's policy already uses it (the stock config, or an earlier dual setup); otherwise (WWAN only: the stock policies only know `wan`) policy `single` holds that uplink. mwan3 interfaces of uplinks the plan no longer has get `enabled 0`; `network.wan2` / `network.wwan` get `disabled 1`, `wireless.wwan` is deleted.
+
+WWAN recovery (travelmate-like, without a daemon): the `sta` interface is a normal netifd/wpa_supplicant client, so when the upstream disappears wpa_supplicant keeps scanning and reassociates when it comes back, netifd re-runs DHCP, and mwan3 (when `wwan` is a member: the "third backup") moves traffic away from it and back. The access points on the same radio stay up meanwhile (hostapd follows the station's channel). What travelmate adds on top, rotating through several saved upstream networks and captive-portal checks, is not part of v0.2.
 
 ## `orbo.traffic` (traffic counters, #41)
 
@@ -281,6 +301,62 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+## `orbo.speedtest` (speed test, #61)
+
+<!-- speedtest (#61) -->
+
+File `router/ucode/orbo-speedtest.uc`, runner `router/libexec/orbo-speedtest` (installed as `/usr/libexec/orbo-speedtest`), pure logic in `router/lib/orbo/speedtest.uc`. Types `SpeedtestStatus`, `SpeedtestResult`, `SpeedtestSettings`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `SpeedtestStatus`: `state` (`idle` \| `running` \| `done` \| `failed` \| `cancelled`), `progress` (0–100), while running `phase` (`starting`, `latency`, `download`, `upload`) and `live` (`idle_ms`, `down_bps`, `up_bps` so far), `started`, `finished`, `iface`, `error` (`unreachable`, `no-tls`, `no-wan`, `interrupted`, `internal`), `last` (newest `SpeedtestResult`), `server` (host name) and `estimate` `{ bytes, basis }`: the data a run will use, from the last result (`last`) or, without one, the configured limit (`limit`, an upper bound). Poll it every second or two while `running`. |
+| `start` | `iface?: string` (default: the line carrying the router's own traffic) | `SpeedtestStatus` (`running`), at once: the test runs in a detached process. `conflict` while a run is going (one at a time). `invalid` with `fields: { iface: "none" }` (no line with a default route), `"not-found"`, `"not-allowed"` (a backup line needs mwan3, which routes the test over it with `mwan3 use`) or `"bad-value"`. |
+| `cancel` | | `SpeedtestStatus`. Asks the running test to stop after its current round (about 2 s); it then ends `cancelled`. Does nothing when no test runs. |
+| `history` | `limit?: number` (default 10, 1–30) | `{ results: SpeedtestResult[] }`, newest first. `fields: { limit: "out-of-range" }`. |
+| `settings` | | `SpeedtestSettings`: `persist`, `db`, `saved_at?`, `download_url`, `upload_url`, `ping_host`, `server`, `duration`, `streams`, `limit_mb`, `lines` (`[{ iface, device, primary }]`, the lines a test can run on), `mwan3` (installed). |
+| `configure` | `persist: boolean` | Sets `orbo.speedtest.persist` and commits `/etc/config/orbo`. On: writes the results to flash now. Off: deletes the flash file. Returns `SpeedtestSettings`. `fields: { persist: "required" }`. |
+
+`SpeedtestResult`:
+
+```json
+{ "ts": 1795350000, "iface": "wan", "device": "eth1", "server": "speed.cloudflare.com", "sqm": true, "duration": 10,
+  "down_bps": 932000000, "up_bps": 318000000, "bytes": 1562000000,
+  "idle_ms": 8, "jitter_ms": 0.4, "loaded_down_ms": 12, "loaded_up_ms": 11, "loaded_ms": 12, "bloat_ms": 4, "grade": "A" }
+```
+
+- Speeds in bit/s, latencies in ms (median of the pings). `loaded_ms` is the worse of the two directions; `bloat_ms` = `loaded_ms − idle_ms` (never negative).
+- `grade` (bufferbloat, for QoS #60) from `bloat_ms`: **A** < 30, **B** < 60, **C** < 200, **D** < 400, **F** otherwise. Latency fields and `grade` are missing when the ping host did not answer.
+- `sqm`: sqm-scripts had an enabled queue on this line during the test. Tests are not routed around the smart queue: with SQM on, speeds are the shaped ones and the grade shows what SQM achieves; a test with `sqm: false` measures the raw line.
+- `bytes`: data the test moved (both directions).
+
+### How a test runs (no daemon, never scheduled)
+
+- **Only on explicit user action.** Nothing schedules a test: no cron line, no hotplug hook. `start` takes a lock (`/tmp/orbo/speedtest/lock`), writes the initial state and launches `/usr/libexec/orbo-speedtest run <iface>` through `sh -c '… &'`, so the ubus call returns at once. The runner releases the lock when it ends; a lock whose runner died (checked through `/proc/<pid>`) is taken over by the next `start`, and `status` then reports the dead run as `failed` / `interrupted`.
+- A run (about 25 s with the defaults): 5 pings for idle latency, then download and upload for `duration` seconds each. Each direction runs in rounds of `streams` parallel `uclient-fetch` requests (download: GET `download_url` with `{bytes}` replaced by the request size; upload: POST of a file of zeros in `/tmp/orbo/speedtest`) while `ping` runs alongside for loaded latency. Request sizes adapt so a round takes about 2 s (64 KiB up to 50 MiB down, up to 8 MiB up and at most an eighth of the free memory for all upload streams, since `uclient-fetch` holds a POST body in memory). The first round is left out of the speed when the others cover a second. A direction stops at `limit_mb` MB.
+- Progress and live speeds go to `/tmp/orbo/speedtest/state.json` after every round; `cancel` drops a flag file the runner checks between rounds.
+- When a test ends, `/usr/libexec/orbo-event record` adds an event (#63): type `system`, `events.speedtest.done` (`iface`, `down` and `up` in Mbit/s, `grade`) or, as a warning, `events.speedtest.failed` (`iface`, `reason`). A cancelled test records nothing.
+- A backup line (not the one with the lowest-metric default route) is tested with `mwan3 use <iface>` around each request and `ping -I <device>`.
+- Results: the last 30 in RAM (`/tmp/orbo/speedtest/history.json`, mode 0600 in a 0700 directory). Persistence: `orbo.speedtest.persist` (default `0`); when `1`, the list is also written to `orbo.speedtest.db` (default `/etc/orbo/speedtest.json`, only file names under `/etc/orbo/` are accepted, mode 0600) after each test, so at most one flash write per test the user started. After a reboot the saved list is the history. `apk del orbo` removes the RAM data; the flash file stays, like the certificate.
+
+### The speed test server: the one exception to "no runtime external requests"
+
+Orbo makes no request to the internet on its own. The speed test is the **single exception**, and only because the user starts it (the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
+
+```
+config speedtest 'speedtest'
+	option download_url 'https://speed.cloudflare.com/__down?bytes={bytes}'
+	option upload_url 'https://speed.cloudflare.com/__up'
+	option ping_host '1.1.1.1'
+	option duration '10'      # seconds per direction, 3–30
+	option streams '4'        # parallel requests, 1–8
+	option limit_mb '1000'    # at most this many MB per direction
+	option persist '0'
+	option db '/etc/orbo/speedtest.json'
+```
+
+Cloudflare's speed endpoints are public, need no account and serve any size; any server with a GET that returns `{bytes}` bytes (or a fixed large file: without `{bytes}` the URL is fetched as is) and a POST that accepts a body works, e.g. one on your own network. HTTPS needs `libustream-mbedtls` (in default OpenWrt images); without it an `https://` server fails with `no-tls`. URLs and the ping host are checked (no quotes, spaces or shell characters) and fall back to the defaults when invalid.
+
+<!-- /speedtest (#61) -->
 <!-- firewall (#49) -->
 ### Firewall screen (#49)
 
@@ -289,7 +365,7 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 

@@ -29,7 +29,7 @@ The scripts download the kernel, the ext4 root filesystem and `sha256sums` from 
 5. `apk del orbo`: the `orbo` instance is gone, 8888 is closed, `uhttpd.main` is unchanged and LuCI answers. Reinstall: ports answer again and the certificate is the same.
 6. The documented uninstall `apk del orbo` leaves wpad-basic-mbedtls installed.
 
-Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds. Nothing is opened on WAN. QEMU's LAN network has its own DHCP server, so the suite sets `dhcp.lan.force=1`; otherwise dnsmasq refuses to restart and the VM loses DNS.
+Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds; `eth2` is a second uplink on a third user network (10.0.3.0/24, unconfigured at boot) for the dual-WAN test (`router/tests/wan.uc`: failover by cutting wan's upstream with nftables while its link stays up, then 3:1 load balancing). Nothing is opened on WAN. QEMU's LAN network has its own DHCP server, so the suite sets `dhcp.lan.force=1`; otherwise dnsmasq refuses to restart and the VM loses DNS.
 
 Logs go to `build/integration-logs/` (`run.log`, serial `console.log`, every `apk` transaction, `router-test-*.log`, the served certificate, `logread`, final `/etc/apk/world` and `uhttpd` config). CI uploads them with the `.apk`.
 

@@ -971,6 +971,8 @@
   "internet.label.ipv6": "IPv6",
   "internet.advanced.title": "Advanced details",
   "internet.advanced.text": "The OpenWrt settings this page changes",
+  "events.speedtest.done": "Speed test on {iface}: {down} Mbps down, {up} Mbps up, bufferbloat grade {grade}.",
+  "events.speedtest.failed": "Speed test on {iface} did not finish ({reason}).",
   "demo.tryApply": "Try safe apply",
   "demo.label.channel": "5 GHz channel",
   "demo.label.width": "5 GHz channel width",

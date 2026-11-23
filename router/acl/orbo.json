@@ -17,7 +17,8 @@
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
-        "orbo.traffic": ["series", "settings", "summary"]
+        "orbo.traffic": ["series", "settings", "summary"],
+        "orbo.speedtest": ["history", "settings", "status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     },
@@ -28,7 +29,8 @@
         "orbo.packages": ["install"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
-        "orbo.traffic": ["configure"]
+        "orbo.traffic": ["configure"],
+        "orbo.speedtest": ["cancel", "configure", "start"]
       },
       "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     }
