@@ -145,7 +145,7 @@ check('timezones include Europe/Paris and UTC',
 
 const plan = wizard(A, 'defaults').data?.plan;
 
-check('defaults: a router plan', plan?.mesh?.mode == 'router' && type(plan?.ports?.roles) == 'object' && plan?.lan?.address == '192.168.1.1', plan);
+check('defaults: a router plan', type(plan?.ports?.roles) == 'object' && plan?.lan?.address == '192.168.1.1', plan);
 check('defaults: no password, the CI key', plan?.admin?.password == null && length(plan?.admin?.ssh?.keys ?? []) >= 1, plan?.admin);
 check('defaults: one WAN port', length(filter(values(plan?.ports?.roles ?? {}), (r) => r == 'wan')) == 1, plan?.ports);
 

@@ -78,17 +78,14 @@ describe('Internet step', () => {
   let draft: WizardInternet | undefined;
   let valid = false;
   let next: (() => boolean | Promise<boolean>) | null = null;
-  let mode: string | undefined;
   let went: string | undefined;
 
   function mount(start?: WizardInternet) {
     draft = start;
     render(Internet, {
       draft: start,
-      mode: 'router',
       onChange: (v: WizardInternet) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: (m: string) => (mode = m),
       goTo: (id: string) => (went = id),
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     } as never);
@@ -103,7 +100,7 @@ describe('Internet step', () => {
     probeCache.clear();
     valid = false;
     next = null;
-    mode = went = undefined;
+    went = undefined;
     await backend.session.login('root', 'demo');
   });
   afterEach(async () => {
@@ -229,17 +226,6 @@ describe('Internet step', () => {
     expect(screen.getByText('Two connections need a Backup internet port.')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Go to Port roles' }));
     expect(went).toBe('ports');
-  });
-
-  it('switches to mesh node mode on Next', async () => {
-    mount();
-    await waitFor(() => expect(valid).toBe(true));
-    const before = draft;
-    await fireEvent.click(radio('Mesh node'));
-    expect(screen.getByText('This router becomes a mesh node.')).toBeTruthy();
-    expect(draft).toBe(before);
-    expect(await next!()).toBe(false);
-    expect(mode).toBe('meshNode');
   });
 
   it('keeps the draft and maps the router’s issues to fields', async () => {

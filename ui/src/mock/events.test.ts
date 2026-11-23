@@ -33,7 +33,7 @@ describe('events.list', () => {
     expect(r.more).toBe(false);
     expect(r.events.map((e) => e.key)).toEqual([
       'events.dhcp.lease',
-      'events.roam.moved',
+      'events.dhcp.lease',
       'events.firewall.blocked',
       'events.apply.kept',
       'events.wan.online',
@@ -56,14 +56,14 @@ describe('events.list', () => {
     for (const e of unwrap(await b.events.list()).events) if (e.mac) expect(macs).toContain(e.mac);
     const ipad = CLIENTS.find((c) => c.name === 'Kids iPad')!;
     const r = unwrap(await b.events.list({ client: ipad.mac }));
-    expect(r.events.map((e) => e.type)).toEqual(['roam']);
+    expect(r.events.map((e) => e.type)).toEqual(['dhcp']);
   });
 
   it('filters by type, since and limit', async () => {
     const wan = unwrap(await b.events.list({ type: 'wan-failover' }));
     expect(wan.events.map((e) => e.severity)).toEqual(['success', 'warning']);
-    const two = unwrap(await b.events.list({ type: ['dhcp', 'roam'] }));
-    expect(two.events).toHaveLength(3);
+    const two = unwrap(await b.events.list({ type: ['dhcp', 'update'] }));
+    expect(two.events).toHaveLength(4);
     const recent = unwrap(await b.events.list({ since: nowS() - 30 * 60 }));
     expect(recent.events).toHaveLength(3);
     const limited = unwrap(await b.events.list({ limit: 2 }));
@@ -121,7 +121,7 @@ describe('events.summary', () => {
     const s = unwrap(await b.events.summary());
     expect(s.since).toBe(nowS() - 86400);
     expect(s.total).toBe(10);
-    expect(s.by_type).toMatchObject({ dhcp: 2, 'wan-failover': 2, 'firewall-block': 1, apply: 2 });
+    expect(s.by_type).toMatchObject({ dhcp: 3, 'wan-failover': 2, 'firewall-block': 1, apply: 2 });
     expect(s.alerts.map((e) => e.key)).toEqual(['events.wan.offline', 'events.update.available']);
   });
 

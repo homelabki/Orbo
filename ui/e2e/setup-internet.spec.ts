@@ -47,15 +47,6 @@ test('Internet: detected DHCP, PPPoE with VLAN, kept on reload', async ({ page }
   await expect(page.getByLabel('VLAN ID (optional)')).toHaveValue('35');
 });
 
-test('Internet: Mesh node switches the wizard to mesh node mode', async ({ page }) => {
-  await openInternet(page);
-  await page.getByRole('radio', { name: 'Mesh node' }).click();
-  await expect(page.getByText('This router becomes a mesh node.')).toBeVisible();
-  await next(page).click();
-  await expect(heading(page)).toHaveText('Name your Wi-Fi');
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
-});
-
 test('Internet fits 360 px with 44 px targets, light and dark', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'mobile only');
   await page.setViewportSize({ width: 360, height: 780 });

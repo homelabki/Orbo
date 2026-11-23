@@ -20,7 +20,6 @@ import {
   CLIENTS,
   IDLE_MBPS,
   MEMORY,
-  MESH_NODE,
   PORTS,
   ROOT,
   TMP,
@@ -155,11 +154,10 @@ export function placement(
   ctx: RuntimeCtx,
   c: DemoClient,
   ifaces = wifiIfaces(ctx),
-): WifiIface | 'wired' | 'upstairs' | null {
+): WifiIface | 'wired' | null {
   if (c.link.kind === 'offline') return null;
   const link = c.link;
   if (link.kind === 'wired') return PORTS.some((p) => p.device === link.device && p.speed) ? 'wired' : null;
-  if (link.node === 'upstairs') return ifaces.some((i) => i.mode === 'mesh') ? 'upstairs' : null;
   return (
     ifaces.find((i) => i.mode === 'ap' && i.band === link.band && i.networks.includes(c.network)) ?? null
   );
@@ -228,12 +226,6 @@ export function stations(ctx: RuntimeCtx, device: string): AssocStation[] | null
       tx: { rate: r('tx'), packets: Math.floor(txBytes / 1200), bytes: txBytes },
     } satisfies AssocStation;
   };
-  if (iface.mode === 'mesh') {
-    const upstairs = CLIENTS.filter((c) => placement(ctx, c, ifaces) === 'upstairs');
-    const down = upstairs.reduce((a, c) => a + meanDown(c), 0);
-    const upMean = upstairs.reduce((a, c) => a + meanUp(c), 0);
-    return [station(MESH_NODE.mac, MESH_NODE.mac, MESH_NODE.signal, MESH_NODE.rate, down, upMean)];
-  }
   return CLIENTS.filter((c) => placement(ctx, c, ifaces) === iface).map((c) => {
     const link = c.link as Extract<DemoClient['link'], { kind: 'wifi' }>;
     return station(c.mac, c.mac, link.signal, linkRate(iface.band, link.signal), meanDown(c), meanUp(c));
@@ -246,18 +238,15 @@ export function iwinfo(ctx: RuntimeCtx, device: string): IwinfoInfo | null {
   const channel = channelOf(i.radio, i.band);
   const sta = stations(ctx, i.ifname) ?? [];
   const bitrate = sta.length ? Math.round(sta.reduce((a, s) => a + s.tx.rate, 0) / sta.length) : undefined;
-  const mesh = i.mode === 'mesh';
   return {
     phy: `phy${i.radioIndex}`,
-    ssid: opt(i.section, mesh ? 'mesh_id' : 'ssid'),
+    ssid: opt(i.section, 'ssid'),
     bssid: i.bssid,
-    mode: mesh ? 'Mesh Point' : 'Master',
+    mode: 'Master',
     channel,
     frequency: frequency(i.band, channel),
     txpower: Number(opt(i.radio, 'txpower') ?? (i.band === '2g' ? 20 : 23)),
-    quality: mesh ? MESH_NODE.signal + 110 : undefined,
     quality_max: 70,
-    signal: mesh ? MESH_NODE.signal : undefined,
     noise: -92,
     bitrate,
     htmode: opt(i.radio, 'htmode'),
@@ -411,7 +400,7 @@ export function devices(ctx: RuntimeCtx): Record<string, DeviceStatus> {
     );
   }
   for (const i of ifaces) {
-    const [rx, tx] = i.mode === 'mesh' ? sum((x) => x.at === 'upstairs') : sum((x) => x.at === i);
+    const [rx, tx] = sum((x) => x.at === i);
     dev(
       i.ifname,
       { type: 'Network device', up: true, carrier: true, present: true, macaddr: i.bssid, mtu: 1500 },
@@ -481,7 +470,6 @@ export function hints(ctx: RuntimeCtx): HostHints {
     const ip6 = v6.filter((l) => l.macaddr === c.mac).map((l) => l.ip6addr!);
     out[c.mac] = { name: c.hostname, ipaddrs: [c.ip], ...(ip6.length ? { ip6addrs: ip6 } : {}) };
   }
-  out[MESH_NODE.mac] = { name: 'upstairs-node', ipaddrs: [MESH_NODE.ip] };
   return out;
 }
 
