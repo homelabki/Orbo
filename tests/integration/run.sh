@@ -36,7 +36,25 @@ fi
 started=$(date +%s)
 failures=0
 pass() { log "PASS $*"; }
-fail() { log "FAIL $*"; failures=$((failures + 1)); }
+fail() { log "FAIL $*"; failures=$((failures + 1)); show_step_log "$*"; }
+# show_step_log <message>: CI artifacts are best-effort, so when a FAIL message names a step
+# log ("see apk-readd.log"), print its last 60 lines to the job log; for apk steps also the
+# VM's network state (most apk failures there are fetch failures).
+show_step_log() {
+  f=$(printf '%s' "$1" | sed -n 's/.*see \([A-Za-z0-9._-]*\.log\).*/\1/p')
+  [ -n "$f" ] && [ -f "$logs/$f" ] || return 0
+  echo "    --- $f (last 60 lines)"
+  tail -n 60 "$logs/$f" | sed 's/^/    /'
+  case "$f" in apk-*) net_diag ;; esac
+}
+net_diag() {
+  echo "    --- network state in the VM"
+  vm 'ip -4 addr show dev eth1; ip -4 route; ip -4 rule; echo "resolv: $(grep -h nameserver /tmp/resolv.conf* /tmp/resolv.conf.d/* 2>/dev/null | tr "\n" " ")";
+    nslookup downloads.openwrt.org 127.0.0.1 2>&1 | tail -n 3; pidof dnsmasq >/dev/null && echo dnsmasq running || echo dnsmasq NOT running;
+    ifstatus wan 2>/dev/null | grep -E "\"(up|metric|proto)\"|address\"" ; nft list tables 2>&1;
+    ps w | grep -E "apk|init.d|reload|restart|uci-defaults|hotplug" | grep -v grep;
+    logread | grep -v dropbear | tail -n 30' 2>&1 | sed 's/^/    /' || true
+}
 
 # --- image, credentials, ports ------------------------------------------------
 
@@ -196,6 +214,20 @@ fi
 bad=$(ubus_call "https://127.0.0.1:$p_https" '{"jsonrpc":"2.0","id":3,"method":"call","params":["00000000000000000000000000000000","session","login",{"username":"root","password":"wrong"}]}')
 printf '%s' "$bad" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && fail "wrong password must be refused" || pass "wrong password refused over HTTPS"
 
+# --- ports (#25): "You are here" from the host -----------------------------------
+# curl reaches eth0 through QEMU's port forward: the plugin must find this very connection
+# (peer 192.168.1.2 → neighbour MAC → br-lan FDB → eth0).
+if [ -n "$sid" ]; then
+  plist=$(ubus_call "http://127.0.0.1:$p_http" "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"call\",\"params\":[\"$sid\",\"orbo.ports\",\"list\",{}]}")
+  here=$(printf '%s' "$plist" | json "','.join(p['device'] for p in d['result'][1]['ports'] if p['is_request_port'])" 2>/dev/null || true)
+  if [ "$here" = eth0 ]; then
+    pass "orbo.ports list: the request came in on eth0"
+  else
+    fail "orbo.ports list: request port '$here', want eth0: $plist"
+    vm 'cat /proc/net/arp; bridge fdb show br br-lan 2>/dev/null; grep -i " 01 " /proc/net/tcp | head' 2>&1 | sed 's/^/    /'
+  fi
+fi
+
 # --- router tests inside the VM -------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
@@ -218,6 +250,20 @@ done
 
 # --- remove and reinstall -------------------------------------------------------
 
+# feed_check <when>: can the VM still reach the package feeds? Logged (with the network state
+# when not), so a later apk failure shows whether the network broke before or during it.
+feed_check() {
+  feed=$(vm "grep -h '^http' /etc/apk/repositories.d/*.list /etc/apk/repositories 2>/dev/null | head -n1")
+  case "$feed" in *.adb) ;; *) feed="$feed/packages.adb" ;; esac
+  if vm "uclient-fetch -q -T 20 -O /dev/null '$feed'" >/dev/null 2>&1; then
+    log "feeds reachable $1"
+  else
+    log "feeds NOT reachable $1 ($feed)"
+    net_diag
+  fi
+}
+
+feed_check "before removal"
 cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
 luci_before=$(vm 'uci show uhttpd.main')
 vm 'apk del orbo' >"$logs/apk-del.log" 2>&1 && pass "apk del orbo" || fail "apk del orbo (see apk-del.log)"
@@ -232,6 +278,7 @@ vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
 
+feed_check "after removal"
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
 expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
 expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"

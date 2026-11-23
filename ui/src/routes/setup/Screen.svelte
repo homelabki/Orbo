@@ -4,8 +4,9 @@
   Nothing is applied before the review step; the draft survives a reload (./draft.svelte.ts).
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { t } from '$i18n';
+  import { apply } from '$lib/apply/apply.svelte';
   import { navigate } from '$lib/router.svelte';
   import { shell } from '$lib/shell/state.svelte';
   import Banner from '$lib/components/Banner.svelte';
@@ -49,6 +50,12 @@
     const onChange = () => (phone = mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
+  });
+
+  // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
+  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert.
+  $effect(() => {
+    if (apply.state === 'confirming' && !apply.foreign) untrack(() => goTo('review'));
   });
 
   $effect(() => {

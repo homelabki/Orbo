@@ -80,11 +80,11 @@ function stock_router() {
 }
 
 const ROUTER_PORTS = [
-	{ device: 'wan', suggested: 'wan' },
-	{ device: 'lan1', suggested: 'lan' },
-	{ device: 'lan2', suggested: 'lan' },
-	{ device: 'lan3', suggested: 'lan' },
-	{ device: 'lan4', suggested: 'lan' },
+	{ device: 'wan', label: 'WAN', index: 0, suggested: 'wan' },
+	{ device: 'lan1', label: 'LAN 1', index: 1, suggested: 'lan' },
+	{ device: 'lan2', label: 'LAN 2', index: 2, suggested: 'lan' },
+	{ device: 'lan3', label: 'LAN 3', index: 3, suggested: 'lan' },
+	{ device: 'lan4', label: 'LAN 4', index: 4, suggested: 'lan' },
 ];
 
 const ROUTER_BOARD = { network: { lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4'], protocol: 'static' }, wan: { device: 'wan', protocol: 'dhcp' } } };
@@ -112,7 +112,7 @@ function qemu(bridged) {
 	});
 }
 
-const QEMU_PORTS = [{ device: 'eth1', suggested: 'wan' }, { device: 'eth0', suggested: 'lan' }];
+const QEMU_PORTS = [{ device: 'eth1', label: 'eth1', index: 0, suggested: 'wan' }, { device: 'eth0', label: 'eth0', index: 1, suggested: 'lan' }];
 
 const ZONES = [['America/New_York', 'EST5EDT,M3.2.0,M11.1.0'], ['Europe/Paris', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['UTC', 'UTC0']];
 
