@@ -32,6 +32,7 @@
   import { describeError } from '$lib/states/describe';
   import { navigate } from '$lib/router.svelte';
   import { resetDraft, wizard } from '../draft.svelte';
+  import { finishSetup } from '../status';
   import { activeSteps, type StepId, type StepProps } from '../steps';
   import {
     buildPlan,
@@ -122,7 +123,7 @@
     // Kept from somewhere else, but not finished yet: finish now.
     const s = await backend.wizard.status();
     if (s.ok && s.data.pending && apply.state === 'idle' && apply.status?.last?.outcome === 'kept') {
-      const f = await backend.wizard.finish();
+      const f = await finishSetup();
       if (f.ok) {
         phase = 'done';
         return;
@@ -213,7 +214,7 @@
   async function finish() {
     phase = 'finishing';
     finishError = null;
-    const r = await backend.wizard.finish();
+    const r = await finishSetup();
     if (!r.ok) finishError = r.error;
     phase = 'done';
   }
