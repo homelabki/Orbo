@@ -3,7 +3,7 @@
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
 | `ci.yml` | PR, push to `main` | self-hosted `[self-hosted, Linux, X64]`; forks: `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 300 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB**, release pipeline smoke test (throwaway key), QEMU arm64 integration |
-| `release.yml` | push to `main`; manual (dry run) | self-hosted | release-please PR and tag; on release: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
+| `release.yml` | push of a `v*` tag; manual (dry run) | self-hosted | on a tag: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
 | `pages.yml` | push to `main` | self-hosted | landing page at `/`, demo UI at `/demo/` |
 | `codeql.yml` | PR, `main`, weekly | self-hosted | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
@@ -43,30 +43,48 @@ The account's Actions artifact storage is small while the repo is private, so no
 
 ## Releases
 
-`release.yml` runs on every push to `main`:
+Releases are cut by hand from a tag. No workflow opens pull requests, so the repository setting *Allow GitHub Actions to create and approve pull requests* stays off.
 
-1. **release-please** opens or updates the release PR (`chore(main): release X.Y.Z`) from the Conventional Commits since the last tag. It bumps `.release-please-manifest.json`, `CHANGELOG.md` and `PKG_VERSION` in `package/orbo/Makefile` (between the `x-release-please` annotations).
-2. Merging that PR makes release-please tag `vX.Y.Z` and create the GitHub Release.
-3. The **build** job then builds the `.apk` exactly like CI (`scripts/build-apk.sh`, UI and package budgets with `scripts/check-size.sh`), signs it (`scripts/sign-apk.sh`), builds and checks the feed (`scripts/build-feed.sh`, `scripts/check-feed.sh`), attaches `orbo-X.Y.Z-r1.apk` and `SHA256SUMS` to the release and appends the installed size, checksums and key fingerprint to the release notes (`scripts/release-notes.sh`). Re-running the job replaces the assets and that section, so it is safe to retry.
-4. If the repository is public, the same job publishes the feed to `feed/` on the `gh-pages` branch (`scripts/publish-pages.sh --feed`), leaving the landing page and `/demo/` alone (and `pages.yml` leaves `feed/` alone). While the repository is private this step is skipped with a notice.
+### Cutting a release
+
+1. Pick the version from the Conventional Commits since the last tag (`git log $(git describe --tags --abbrev=0 --match 'v[0-9]*')..origin/main --oneline`): `feat!`/`BREAKING CHANGE` bumps the major (the minor while in `0.x`), `feat` the minor, anything else the patch.
+2. On a fresh branch from an up-to-date `main`:
+
+   ```sh
+   git fetch origin
+   git switch -c chore/release-X.Y.Z origin/main
+   scripts/release-prepare.sh X.Y.Z
+   ```
+
+   The script sets `PKG_VERSION:=X.Y.Z` (and `PKG_RELEASE:=1`) in `package/orbo/Makefile`, prepends a `## X.Y.Z (date)` section to `CHANGELOG.md` built from the commit subjects since the previous `v*` tag (groups *Features*, *Fixes*, *Other*; PR numbers become links; `chore(release)` commits are skipped) and commits `chore(release): X.Y.Z`. It refuses to run on `main`, with uncommitted changes, or when the tag or the changelog section already exists. It creates no tag and pushes nothing. Edit `CHANGELOG.md` by hand if needed (amend the commit).
+3. Push the branch and open the PR titled `chore(release): X.Y.Z`; merge it once CI is green.
+4. Tag the merge commit and push the tag:
+
+   ```sh
+   git fetch origin
+   git tag -a vX.Y.Z -m vX.Y.Z <merge-commit-sha>
+   git push origin vX.Y.Z
+   ```
+
+5. The tag starts `release.yml`, in one job on the self-hosted runners:
+   1. It fails before building anything if the tag is not `v` + `PKG_VERSION` from the Makefile, if `CHANGELOG.md` has no section for that version, or if `APK_SIGNING_KEY` is not set.
+   2. It builds the `.apk` exactly like CI (`scripts/build-apk.sh`, UI and package budgets with `scripts/check-size.sh`), signs it (`scripts/sign-apk.sh`), builds and checks the feed (`scripts/build-feed.sh`, `scripts/check-feed.sh`) and writes the installed size, checksums and key fingerprint (`scripts/release-notes.sh`).
+   3. It creates the GitHub Release `vX.Y.Z` (marked latest) whose notes are the `CHANGELOG.md` section (`scripts/changelog-section.sh`) followed by that assets section, with `orbo-X.Y.Z-r1.apk` and `SHA256SUMS` attached.
+   4. If the repository is public, it publishes the feed to `feed/` on the `gh-pages` branch (`scripts/publish-pages.sh --feed`), leaving the landing page and `/demo/` alone (and `pages.yml` leaves `feed/` alone). While the repository is private this step is skipped with a notice.
+
+Re-running the workflow on the same tag (Actions > the failed run > Re-run) is safe: if the release exists, its assets are replaced (`--clobber`) and its notes rewritten. A wrong tag that has not produced a release can be deleted (`git push origin :refs/tags/vX.Y.Z`) and pushed again.
 
 Everything runs in one job on the self-hosted runners; nothing goes through Actions artifacts.
 
-**No unsigned release, ever.** Without `APK_SIGNING_KEY`, release-please runs with `skip-github-release`: it keeps the release PR current but creates no tag or release. If a release PR has been merged in that state, the workflow fails with an error naming the PR; add the secret and re-run the workflow to create the release. The build job also checks the key before building, and `scripts/signing-key.sh` refuses a key that is not an ECDSA P-256 PEM private key or that does not match the committed `keys/orbo.pem`.
-
-**CI on the release PR.** PRs opened with the workflow's `GITHUB_TOKEN` do not trigger other workflows, so `ci.yml` does not run on the release PR by itself. It only changes the version, the changelog and the manifest; close and reopen it (or push an empty commit to its branch) if you want CI on it.
+**No unsigned release, ever.** Without `APK_SIGNING_KEY` the tag build fails at its first check, before building, and creates no release. Add the secret (see [Signing key](#signing-key)) and re-run the failed workflow. `scripts/signing-key.sh` also refuses a key that is not an ECDSA P-256 PEM private key or that does not match the committed `keys/orbo.pem`.
 
 ### Dry run
 
-Actions > Release > Run workflow (or `gh workflow run release.yml --ref <branch>`) builds, checks both budgets, signs and builds the feed when `APK_SIGNING_KEY` is set (unsigned otherwise), and writes the release notes section to the job summary. It never creates a release or touches `gh-pages`. Use it after adding the secret to check the key before merging a release PR.
+Actions > Release > Run workflow (or `gh workflow run release.yml --ref <branch>`) builds, checks both budgets, signs and builds the feed when `APK_SIGNING_KEY` is set (unsigned otherwise), and writes the release notes section to the job summary. It never creates a release or touches `gh-pages`. Use it after adding the secret to check the key before pushing a release tag.
 
 CI also runs the release scripts on every PR (step *Release pipeline smoke test* of the `apk` job) with a throwaway key generated in the job: sign, index, fetch through `packages.adb` with a fresh aarch64 apk root that trusts only that key, and check that the same root without the key refuses the index.
 
 ### One-time setup (maintainer)
-
-#### release-please
-
-Settings > Actions > General > Workflow permissions: enable **Allow GitHub Actions to create and approve pull requests** (the default token permission can stay read-only: the workflow asks for the permissions it needs). Without it the release-please step fails with "GitHub Actions is not permitted to create or approve pull requests"; the workflow then fails with an error pointing here. Enable it and re-run.
 
 #### Signing key
 

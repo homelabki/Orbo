@@ -15,7 +15,7 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 1. Pick an issue (look for `good first issue` and `help wanted`) and say you are working on it.
 2. Branch from `main`: `feat/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<issue>-<slug>`.
 3. Keep the PR small: one issue per PR, `Closes #N` in the description.
-4. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and PR titles: `feat(ui): add port panel`, `fix(router): keep rollback timer on reload`. Scopes: `ui`, `router`, `packaging`, `ci`, `demo`, `docs`, `design`.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and PR titles: `feat(ui): add port panel`, `fix(router): keep rollback timer on reload`. Scopes: `ui`, `router`, `packaging`, `ci`, `demo`, `docs`, `design`, and `release` for release commits only (`chore(release): X.Y.Z`, see [docs/ci.md](docs/ci.md#releases)).
 5. Match the validated design (see [docs/design.md](docs/design.md)) on desktop and at 360 px.
 6. Add tests: Vitest for logic, component tests for key flows, Playwright for user flows against the mock backend.
 
