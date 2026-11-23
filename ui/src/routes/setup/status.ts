@@ -1,5 +1,6 @@
 // Is the router already set up? Decides the first-access redirect to #/setup and whether "Skip" shows.
 // Also the entry point other screens use to re-run the setup (Settings › "Re-run setup").
+import { backend } from '$api';
 import { navigate, route } from '$lib/router.svelte';
 import { resetDraft } from './draft.svelte';
 
@@ -12,12 +13,13 @@ export interface SetupStatus {
 }
 
 /**
- * The router's setup status.
- * TODO(#35): read `orbo.wizard status` (backend.wizard.status()) once the contract lands. Until then this
- * answers "configured", so existing users never get redirected and Skip always shows.
+ * The router's setup status, from `orbo.wizard status`. Rejects when the router cannot answer: the
+ * first-access redirect then leaves the user where they are, and the wizard hides Skip.
  */
 export async function setupStatus(): Promise<SetupStatus> {
-  return { configured: true };
+  const r = await backend.wizard.status();
+  if (!r.ok) throw new Error(r.error.message);
+  return { configured: r.data.configured };
 }
 
 /** First access: after sign-in, send an unconfigured router to the wizard. Returns whether it redirected. */

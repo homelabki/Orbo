@@ -1,0 +1,47 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Records one event in Orbo's RAM event log (#63). Runs and exits: no daemon.
+//   orbo-event iface|dhcp|net      from /etc/hotplug.d/<subsystem>/90-orbo-events (reads the env)
+//   orbo-event record '<json>'     any other producer (cron jobs, tests): { type, severity, key, params, mac?, iface? }
+// Exit status: 0 recorded or nothing to record, 1 invalid event, 2 usage.
+
+'use strict';
+
+import * as fs from 'fs';
+import * as E from 'orbo.events';
+import * as EL from 'orbo.eventlog';
+
+const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
+const sub = ARGV[0];
+
+if (sub == 'record') {
+	let e = null;
+
+	try {
+		e = json(ARGV[1] ?? '');
+	}
+	catch (err) {
+		e = null;
+	}
+
+	if (!log.record(e, time())) {
+		warn('orbo-event: invalid event\n');
+		exit(1);
+	}
+
+	exit(0);
+}
+
+if (!(sub in ['iface', 'dhcp', 'net'])) {
+	warn('usage: orbo-event iface|dhcp|net | record <json>\n');
+	exit(2);
+}
+
+const e = E.hotplug_event(sub, getenv(), time());
+
+if (e)
+	log.record(e, time());
+
+exit(0);
