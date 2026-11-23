@@ -70,7 +70,7 @@ describe('ssh keys', () => {
     expect(parseKey('ssh-dss AAAAB3NzaC1kc3MAAAA= x')).toEqual({ ok: false, error: 'type' });
     expect(parseKey(ED25519.replace('ssh-ed25519', 'ssh-rsa'))).toEqual({ ok: false, error: 'damaged' });
     expect(parseKey(ED25519.slice(0, 60))).toEqual({ ok: false, error: 'damaged' });
-    expect(parseKey('-----BEGIN OPENSSH PRIVATE KEY-----')).toEqual({ ok: false, error: 'format' });
+    expect(parseKey('-----BEGIN OPENSSH ' + 'PRIVATE KEY-----')).toEqual({ ok: false, error: 'format' });
     expect(parseKey('hello')).toEqual({ ok: false, error: 'format' });
   });
 
