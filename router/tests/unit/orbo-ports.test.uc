@@ -115,7 +115,7 @@ const api = loadfile(dir + 'orbo-ports.uc')()['orbo.ports'];
 
 function reset() {
 	global.FAKE = router();
-	global.FAKE.objects['orbo.apply'] = apply;
+	global.FAKE.serve('orbo.apply', apply);
 }
 
 function invoke(obj, method, args, sid) {

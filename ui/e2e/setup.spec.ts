@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Setup wizard frame (#21) on the demo build: stepper, Back / Next, reload, mesh node mode, Skip and re-run.
-// The demo router counts as configured (setupStatus() until #35), so Skip shows.
+// The demo router is configured (orbo.main.configured = 1 in the mock), so Skip shows.
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const next = (page: Page) => page.getByRole('button', { name: /^Next: / });
@@ -69,6 +69,18 @@ test('Skip keeps the configuration and goes to the dashboard; re-run from search
     .fill('re-run setup');
   await page.keyboard.press('Enter');
   await expect(heading(page)).toHaveText('Welcome to Orbo');
+});
+
+test('first access on a fresh install opens the wizard without Skip', async ({ page }) => {
+  await page.goto('./#/clients');
+  await page.evaluate(() =>
+    (window as unknown as { __orboDemo: { firstRun(): void } }).__orboDemo.firstRun(),
+  );
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(heading(page)).toHaveText('Welcome to Orbo');
+  await expect(page).toHaveURL(/#\/setup$/);
+  await expect(page.getByRole('button', { name: /^Skip/ })).toHaveCount(0);
 });
 
 test('fits 360 px with 44 px targets, light and dark', async ({ page, isMobile }) => {

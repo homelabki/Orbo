@@ -14,8 +14,11 @@
 //   with_names(ports, orbo)                → ports with labels/names from orbo.port_<device>
 //   roles_of(ports, network)               → PortRoles read back from `network`
 //   suggested_of(ports)                    → PortRoles of the board default
-//   validate_roles(ports, roles, here)     → null or { "roles.<device>" | "roles": code }
+//   check_roles(ports, roles, prefix, o)   → { errors, warnings } (wizard; o: wan_optional, request_port)
+//   validate_roles(ports, roles, here)     → null or { "roles.<device>" | "roles": code } (setRoles)
 //   role_ops(ports, cfgs, roles)           → ChangeOp[] for orbo.apply stage (cfgs: { network, dhcp, firewall })
+//   port_ops(b, ports, roles, used)        → the same, into an orbo.uciops builder (wizard stage)
+//   live(ports, readfile, lsdir, listen)   → { arp, behind, here } from /proc and sysfs
 //   tcp_peers(text, ports) / arp_parse(text) / fdb_parse(bytes) / request_port(...) → "You are here"
 //   port_info(...)                         → PortInfo
 //
@@ -197,6 +200,10 @@ function suggested_of(ports) {
 
 /* ── UCI → roles ─────────────────────────────────────────────────────── */
 
+function devices_of(ports) {
+	return map(ports ?? [], (p) => p.device);
+}
+
 function devset(ports) {
 	const d = {};
 
@@ -258,6 +265,12 @@ function roles_of(ports, network) {
 		roles[d] = (length(m) == 1 && m[0].role && !m[0].tagged) ? m[0].role : 'lan';
 	}
 
+	// No bridge: `lan` sits on the port itself.
+	const ld = br ? null : port_of(devices, opt(network?.lan, 'device'));
+
+	if (ld && roles[ld] == 'off')
+		roles[ld] = 'lan';
+
 	for (let p in ports) {
 		const s = port_device(network, p.device);
 
@@ -279,41 +292,67 @@ function roles_of(ports, network) {
 /* ── validation ──────────────────────────────────────────────────────── */
 
 /**
- * `setRoles` arguments. `here` is the caller's port (or null). Codes as in docs/api.md:
- * `roles.<device>`: required, not-found, bad-value, too-many (a second port with the same uplink
- * role); `roles`: required, no-wan, request-port (the caller's port would be `off`).
+ * Role map check shared by `setRoles` and the wizard. Field keys are `<prefix><device>` (or the
+ * prefix without its dot for the whole map): `required`, `bad-value`, `not-found`, `too-many` (a
+ * second port on one uplink), `no-wan` (unless `opts.wan_optional`), `request-port` for
+ * `opts.request_port` (a warning when it loses its LAN role, an error when it would be `off`).
+ * Returns { errors: [{ field, code }], warnings: [...] }.
  */
-function validate_roles(ports, roles, here) {
-	const f = {}, devices = devset(ports), uplink = {};
+function check_roles(ports, roles, prefix, opts) {
+	const errors = [], warnings = [], devices = devset(ports), uplink = {};
+	const whole = rtrim(prefix ?? '', '.');
+	const e = (field, code) => push(errors, { field, code });
 
-	if (type(roles) != 'object')
-		return { roles: 'required' };
+	if (type(roles) != 'object') {
+		e(whole, 'required');
+		return { errors, warnings };
+	}
 
 	for (let d, r in roles) {
 		if (!devices[d])
-			f[`roles.${d}`] = 'not-found';
+			e(prefix + d, 'not-found');
 		else if (!(r in ROLES))
-			f[`roles.${d}`] = 'bad-value';
+			e(prefix + d, 'bad-value');
 	}
 
 	for (let p in ports) {
-		const d = p.device, r = roles[p.device];
+		const d = p.device, r = roles[d];
 
 		if (r == null)
-			f[`roles.${d}`] ??= 'required';
+			e(prefix + d, 'required');
 		else if (r in UPLINKS) {
 			if (uplink[r])
-				f[`roles.${d}`] ??= 'too-many';
+				e(prefix + d, 'too-many');
 
 			uplink[r] = true;
 		}
 	}
 
-	if (!uplink.wan)
-		f.roles = 'no-wan';
+	if (!uplink.wan && !opts?.wan_optional)
+		e(whole, 'no-wan');
 
-	if (here && roles[here] == 'off')
-		f.roles = 'request-port';
+	const here = opts?.request_port;
+
+	if (here && roles[here] != null && roles[here] != 'lan')
+		push(roles[here] == 'off' ? errors : warnings, { field: prefix + here, code: 'request-port' });
+
+	return { errors, warnings };
+}
+
+/**
+ * `setRoles` arguments. `here` is the caller's port (or null). null when valid, else fields as in
+ * docs/api.md: `roles.<device>` (required, not-found, bad-value, too-many) and `roles` (required,
+ * no-wan, request-port when the caller's port would be `off`).
+ */
+function validate_roles(ports, roles, here) {
+	const f = {};
+
+	for (let x in check_roles(ports, roles, 'roles.', { request_port: here }).errors) {
+		if (x.code == 'request-port')
+			f.roles = 'request-port';
+		else if (x.field != 'roles' || f.roles == null)
+			f[x.field] ??= x.code;
+	}
 
 	return length(f) ? f : null;
 }
@@ -379,11 +418,11 @@ function builder(cfgs) {
 }
 
 /** Interface, DHCP pool and firewall zone of guest or iot, added only when missing. */
-function isolated_net(o, role) {
+function isolated_net(o, role, device) {
 	const network = o.cfgs.network, dhcp = o.cfgs.dhcp, fw = o.cfgs.firewall;
 
-	if (network?.[role] == null)
-		o.add('network', 'interface', role, { device: `${BRIDGE}.${VLAN[role]}`, proto: 'static', ipaddr: SUBNET[role] });
+	if (network?.[role] == null && !o.has('network', role))
+		o.add('network', 'interface', role, { device: device ?? `${BRIDGE}.${VLAN[role]}`, proto: 'static', ipaddr: SUBNET[role] });
 
 	if (dhcp != null && !find(dhcp, 'dhcp', (s) => opt(s, 'interface') == role) && !o.has('dhcp', `orbo_${role}`))
 		o.add('dhcp', 'dhcp', `orbo_${role}`, { interface: role, start: '100', limit: '150', leasetime: '12h' });
@@ -421,16 +460,34 @@ function role_ops(ports, cfgs, roles) {
 	const vlan_mode = length(vlans) > 0 || uses('guest') || uses('iot');
 
 	// br-lan members: keep the order of the current list, drop ports that leave, append newcomers.
-	let members = filter(list(br, 'ports'), (d) => !(d in changed) || roles[d] in BRIDGED);
+	// Without a bridge `lan` may sit on a port directly: it becomes a bridge once that changes.
+	const lan_port = br ? null : port_of(devices, opt(network.lan, 'device'));
+	let members = filter(br ? list(br, 'ports') : (lan_port ? [lan_port] : []), (d) => !(d in changed) || roles[d] in BRIDGED);
 
 	for (let d in changed)
 		if (roles[d] in BRIDGED && !(d in members))
 			push(members, d);
 
+	let lan_dev = opt(network.lan, 'device');
+
 	if (br)
 		o.set('network', br['.name'], { ports: members });
-	else if (length(members))
+	else if (length(members) && (vlan_mode || !same(members, lan_port ? [lan_port] : []))) {
 		o.add('network', 'device', 'orbo_br_lan', { name: BRIDGE, type: 'bridge', ports: members });
+
+		if (network.lan && !vlan_mode) {
+			o.set('network', 'lan', { device: BRIDGE });
+			lan_dev = BRIDGE;
+		}
+		else if (network.lan)
+			lan_dev = BRIDGE;
+	}
+	else if (lan_port && !length(members) && network.lan) {
+		// The port `lan` sat on takes another role: `lan` keeps an (empty) bridge of its own.
+		o.add('network', 'device', 'orbo_br_lan', { name: BRIDGE, type: 'bridge', bridge_empty: '1' });
+		o.set('network', 'lan', { device: BRIDGE });
+		lan_dev = BRIDGE;
+	}
 
 	if (vlan_mode) {
 		// Turning VLAN filtering on: every bridge member needs its VLAN (unchanged lan ports and
@@ -453,7 +510,7 @@ function role_ops(ports, cfgs, roles) {
 				o.add('network', 'bridge-vlan', `orbo_vlan_${r}`, { device: BRIDGE, vlan: VLAN[r], ports: entries });
 		}
 
-		if (fresh && opt(network.lan, 'device') == BRIDGE)
+		if (fresh && lan_dev == BRIDGE)
 			o.set('network', 'lan', { device: `${BRIDGE}.${VLAN.lan}` });
 	}
 
@@ -517,6 +574,68 @@ function role_ops(ports, cfgs, roles) {
 	}
 
 	return o.ops;
+}
+
+/**
+ * Wizard entry point: adds to builder `b` (orbo.uciops, against snapshot `b.cfg`) the ops that give
+ * the ports `roles`, i.e. role_ops replayed into the builder. `used` lists the side networks a Wi-Fi
+ * network serves (`{ guest: true }`): without a port of that role they still get their interface
+ * (on an empty bridge `br-<role>` when none exists), DHCP pool and firewall zone.
+ */
+function port_ops(b, ports, roles, used) {
+	const cfgs = { network: b.cfg?.network ?? {}, dhcp: b.cfg?.dhcp, firewall: b.cfg?.firewall };
+	const ops = role_ops(ports, cfgs, roles);
+	const o = builder(cfgs);
+
+	for (let id in ['guest', 'iot']) {
+		if (!used?.[id] || length(filter(ports, (p) => roles[p.device] == id)))
+			continue;
+
+		let device = null;
+
+		if (cfgs.network[id] == null) {
+			device = `br-${id}`;
+
+			if (!find(cfgs.network, 'device', (s) => opt(s, 'name') == device))
+				o.add('network', 'device', `orbo_br_${id}`, { name: device, type: 'bridge', bridge_empty: '1' });
+		}
+
+		for (let x in ops)
+			if (x.op == 'add')
+				o.added[`${x.config}.${x.name}`] = true;
+
+		isolated_net(o, id, device);
+	}
+
+	for (let op in [...ops, ...o.ops]) {
+		switch (op.op) {
+		case 'set':
+			b.set(op.config, op.section, op.values);
+			break;
+
+		case 'add':
+			if (op.name != null)
+				b.ensure(op.config, op.type, op.name, op.values ?? {});
+			else
+				b.add(op.config, op.type, op.values ?? {});
+
+			break;
+
+		case 'delete':
+			if (op.options) {
+				const v = {};
+
+				for (let k in op.options)
+					v[k] = '';
+
+				b.set(op.config, op.section, v);
+			}
+			else
+				b.remove(op.config, op.section);
+
+			break;
+		}
+	}
 }
 
 /* ── live state: link, FDB, neighbours, "You are here" ────────────────── */
@@ -690,6 +809,27 @@ function arp_by_dev(arp) {
 	return out;
 }
 
+/**
+ * Reads what the live fields need through the given functions (fs readfile/lsdir, so this module
+ * stays free of I/O): { arp, behind, here }. `listen` lists Orbo's uhttpd ports.
+ */
+function live(ports, readfile, lsdir, listen) {
+	const sys = '/sys/class/net', brif = {};
+
+	for (let d in lsdir(`${sys}/${BRIDGE}/brif`) ?? []) {
+		const n = hex(trim(readfile(`${sys}/${BRIDGE}/brif/${d}/port_no`) ?? ''));
+
+		if (type(n) == 'int')
+			brif[n] = d;
+	}
+
+	const arp = arp_parse(readfile('/proc/net/arp'));
+	const behind = fdb_by_dev(fdb_parse(readfile(`${sys}/${BRIDGE}/brforward`)), brif);
+	const peers = [...tcp_peers(readfile('/proc/net/tcp'), listen), ...tcp_peers(readfile('/proc/net/tcp6'), listen)];
+
+	return { arp, behind, here: request_port(ports, peers, arp, behind) };
+}
+
 /** DHCP leases file → { mac: hostname }. */
 function leases_parse(text) {
 	const out = {};
@@ -750,11 +890,14 @@ export {
 	sid_of,
 	default_label,
 	board_ports,
+	devices_of,
 	with_names,
 	suggested_of,
 	roles_of,
+	check_roles,
 	validate_roles,
 	role_ops,
+	port_ops,
 	tcp_peers,
 	arp_parse,
 	fdb_parse,
@@ -762,5 +905,6 @@ export {
 	arp_by_dev,
 	leases_parse,
 	request_port,
+	live,
 	port_info
 };

@@ -68,14 +68,29 @@ function access(path, mode) {
 	return global.FAKE.files[path] != null || !!global.FAKE.dirs?.[path] || !!global.FAKE.exec?.[path];
 }
 
-/** Runs global.FAKE.popen(cmd) → { out, rc }; the command line is logged in FAKE.cmds. */
+/**
+ * Runs global.FAKE.popen(cmd, input) → { out, rc }; the command line is logged in FAKE.cmds.
+ * It runs once, on read (mode 'r') or on close, after the input was written (wizard #35: `passwd`).
+ */
 function popen(cmd, mode) {
+	let input = '', res = null;
+
 	global.FAKE.cmds ??= [];
 	push(global.FAKE.cmds, cmd);
 
-	const r = global.FAKE.popen ? global.FAKE.popen(cmd) : { out: '', rc: 127 };
+	const run = () => res ??= (global.FAKE.popen ? global.FAKE.popen(cmd, input) : null) ?? { out: '', rc: 127 };
 
-	return { read: () => r.out, close: () => r.rc };
+	return {
+		write: (s) => { input += s; return length(s); },
+		read: () => run().out,
+		close: () => run().rc,
+	};
+}
+
+// wizard (#35)
+function writefile(path, data) {
+	global.FAKE.files[path] = `${data}`;
+	return length(`${data}`);
 }
 
 /* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
@@ -84,4 +99,4 @@ function lsdir(path) {
 	return global.FAKE.listings?.[path];
 }
 
-export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, lsdir };
+export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir };

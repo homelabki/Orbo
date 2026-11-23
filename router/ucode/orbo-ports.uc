@@ -163,20 +163,6 @@ function sys(dev, attr) {
 	return readfile(`${SYS}/${dev}/${attr}`);
 }
 
-/** Bridge port number → member device, from /sys/class/net/br-lan/brif/<dev>/port_no. */
-function brif() {
-	const out = {};
-
-	for (let d in lsdir(`${SYS}/${P.BRIDGE}/brif`) ?? []) {
-		const n = hex(trim(readfile(`${SYS}/${P.BRIDGE}/brif/${d}/port_no`) ?? ''));
-
-		if (type(n) == 'int')
-			out[n] = d;
-	}
-
-	return out;
-}
-
 function leasefile() {
 	let f = null;
 
@@ -187,12 +173,7 @@ function leasefile() {
 
 /** Everything the live fields need, read once per call. */
 function observe(ports) {
-	const arp = P.arp_parse(readfile('/proc/net/arp'));
-	const behind = P.fdb_by_dev(P.fdb_parse(readfile(`${SYS}/${P.BRIDGE}/brforward`)), brif());
-	const lp = orbo_listen_ports();
-	const peers = [...P.tcp_peers(readfile('/proc/net/tcp'), lp), ...P.tcp_peers(readfile('/proc/net/tcp6'), lp)];
-
-	return { arp, behind, here: P.request_port(ports, peers, arp, behind) };
+	return P.live(ports, readfile, lsdir, orbo_listen_ports());
 }
 
 /* ── methods ─────────────────────────────────────────────────────────── */

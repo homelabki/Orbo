@@ -92,6 +92,45 @@ File `router/ucode/orbo-packages.uc`.
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
+## `orbo.events` (event recorder, #63)
+
+<!-- events (#63) -->
+
+File `router/ucode/orbo-events.uc`, pure logic in `router/lib/orbo/events.uc`, the RAM ring buffer in `router/lib/orbo/eventlog.uc`. Read-only for the UI.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | `type?: EventType[]`, `client?: string` (MAC), `since?: number` (Unix s), `limit?: number` (default 100, 1–500) | `EventList`: `{ events: RouterEvent[], more }`, newest first; `more` when the filter matched more than `limit`. Bad filters are `invalid` with `fields` (`type.<i>`, `client`, `since`: `bad-value`; `limit`: `out-of-range`). |
+| `summary` | `since?: number` (default: 24 h ago) | `EventSummary`: `{ since, total, by_type, by_severity, alerts }`; `alerts` are the 3 newest warnings, errors and updates, firewall blocks excepted (the dashboard's Alerts). |
+
+`RouterEvent`:
+
+```json
+{ "id": "r0000002a", "ts": 1795350000, "type": "dhcp", "severity": "info",
+  "key": "events.dhcp.lease", "params": { "mac": "d4:3a:2c:6e:55:18", "ip": "192.168.1.61", "name": "Pixel-8", "device": "br-lan" },
+  "mac": "d4:3a:2c:6e:55:18" }
+```
+
+- `type`: `dhcp`, `roam`, `wan-failover`, `firewall-block`, `apply`, `update`, `interface`, `device`, `system`. `severity`: `info`, `success`, `warning`, `error`.
+- `key` is an `en.json` key (`events.*`), `params` its placeholders (strings and numbers). The UI renders `t(key, params)`; the router never sends English.
+- `mac` (lower case) is the client the event is about, `iface` the netifd interface; `count` (> 1) for grouped events.
+- `id` is `r…` for stored events and `l<logd id>` for events parsed from logd; ids from logd restart with the router.
+
+Where events come from (no daemon, nothing on flash):
+
+| Source | Events |
+| --- | --- |
+| `/etc/hotplug.d/iface/90-orbo-events` (netifd) | `interface`: `events.iface.up` (success on `wan*`), `events.iface.down` (warning on `wan*`), `events.iface.failed`. `ifupdate` is not recorded. |
+| `/etc/hotplug.d/dhcp/90-orbo-events` (dnsmasq `dhcp-script` → procd `hotplug.dhcp`) | `dhcp`: `events.dhcp.lease` / `events.dhcp.lease-unnamed` for a new lease. Renewals and expiries are not recorded. The package reloads dnsmasq once at install so it starts calling the script. |
+| `/etc/hotplug.d/net/90-orbo-events` (kernel) | `device`: `events.net.added`, `events.net.removed`; virtual devices (`lo`, `ifb*`, `veth*`, …) are skipped. |
+| `orbo.apply` (state-file transitions) | `apply`: `events.apply.started`, `kept` (success), `reverted`, `rolled-back` (warning, `params.reason`), `failed` (error). |
+| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `roam` (usteer lines, hostapd `BSS-TM-RESP` with status 0), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`). |
+| `/usr/libexec/orbo-event record '<json>'` | Any other producer (cron jobs such as update checks, `update`). |
+
+The buffer lives in `/tmp/orbo/events` (mode 0700): `log` and `log.1`, JSON lines, at most 32 KiB each (a few hundred events in 64 KiB), rotated atomically by rename under an `flock` that serialises concurrent hotplug writers. It is cleared on reboot and removed with the package.
+
+<!-- /events (#63) -->
+
 ## v0.2 First run (setup wizard)
 
 Contracts for #21–#35. Types (`WizardPlan`, `PortInfo`, `WanStatus`, …) are in the "v0.2 First run" block of `types.ts`. The four plugins below follow the same rules as `orbo.apply`: errors are `{ "error": { "kind", "message", "fields"? } }`, nothing outside `orbo.wizard stage`, `orbo.wizard restore` and `orbo.ports setRoles` changes UCI, and those three only stage into the caller's session through the safe-apply library (`router/lib/orbo/safeapply.uc`), so the change then goes through `orbo.apply apply` → `keep` like any other. `mwan3` is a writable config for this milestone.
@@ -165,6 +204,17 @@ UCI mapping (what `stage` writes; the plugins own the details):
 - `lan` → `network.lan.ipaddr` (CIDR), `dhcp.lan.start`/`limit`/`leasetime` (`start` = offset from the network address), `dhcp.@dnsmasq[0].domain`/`local`, DNS: `encrypted` = dnsmasq `noresolv 1` + `server 127.0.0.1#5053/5054` (https-dns-proxy), `provider` = `noresolv 0`, `custom` = `server` list.
 - `wifi` → `wireless.<radio>.country`; per network and band a `wifi-iface` `<network>_<band>` (`home_2g`, `guest_5g`, `iot_2g`), `disabled 1` when not enabled, removed when the network is left out; guest/iot get `isolate 1`; 6 GHz forces `encryption sae`.
 - `system` → `system.@system[0].hostname`/`zonename`/`timezone`, `orbo.main.update_check`/`theme`.
+
+Implementation (wizard #35): pure logic in `router/lib/orbo/wizard.uc` (validation, plan → ops, `defaults`, restore ops), the port-role translation in `router/lib/orbo/ports.uc` (for `orbo.ports`, #25, to reuse), the op builder in `router/lib/orbo/uciops.uc`, the zone table in `router/lib/orbo/zoneinfo.uc` (generated by `scripts/gen-zoneinfo.py` from tzdata). Details the mapping above leaves open:
+
+- `stage` reads the committed config, validates everything (plan checks, then the `orbo.apply` op checks on the ops it built), and only then calls `orbo.apply discard` and `orbo.apply stage` over ubus with the caller's session, in chunks of 200 ops (all chunks carry the label; a refused chunk discards the whole set again). A UCI-level refusal comes back as `invalid` with `fields` keyed `config.section`.
+- Ports: the bridge only filters VLANs (`bridge-vlan` per role, `lan` on `br-lan.1`) when a guest or IoT port exists or bridge VLANs are already configured; otherwise `br-lan` stays a plain bridge. A board without `br-lan` (one LAN port, e.g. the QEMU image) gets one only when the LAN ports change. A Wi-Fi-only guest or IoT network gets an empty bridge `br-guest`/`br-iot` (section `orbo_br_<id>`); new side networks get firewall zone `orbo_<id>`, forwarding to `wan` and DNS/DHCP input rules. `wan2` joins the `wan` zone.
+- Uplinks: `wwan` also gets a `lan` → `wwan` forwarding. mwan3 is only written in `dual` mode (`up` = `down`), `default_rule_v4` is created when missing.
+- LAN: an unchanged address keeps its `ipaddr`/`netmask` form; a new one is written in CIDR form and `netmask` removed. `lan.dns.mode: "encrypted"` is refused (`lan.dns.mode` `not-found`, `params.package: "https-dns-proxy"`) when https-dns-proxy is not installed, since nothing would resolve.
+- Wi-Fi: one radio per band (the first); stock or LuCI access points of `lan`/`guest`/`iot` under other names are replaced by the wizard's `<network>_<band>` sections; a radio serving an enabled network gets `disabled` removed. 6 GHz with `encryption: "none"` is refused (`wifi.networks.<i>.bands.<j>` `bad-value`).
+- Admin: passwords and SSH keys with a line break are refused (`bad-value` / `bad-key`). `finish` sets the password with `passwd root` (stdin) and checks that `/etc/shadow` changed; it restarts dropbear only when `PasswordAuth`/`RootPasswordAuth` change.
+- Not yet on the router: the request port (`orbo.ports`, #25) and modem detection (`orbo.wan`, #28), so `request-port` is never reported and `proto: "modem"` is `no-modem`. A mesh node's ticket is read from `/var/run/orbo/mesh-join.json`, written by `orbo.mesh join` (#30): `{ mesh_id, ticket, expires, main, mesh_key, wifi?: WizardWifi }`; `mesh_key` is the SAE key of the 802.11s link, `wifi` the main router's networks.
+- `restore` reads the archive with `tar -t` / `tar -xO` (nothing is extracted to disk from the archive's paths). uhttpd-mod-ubus refuses request bodies over 64 KiB, so through `/ubus` the archive is limited to about 48 KiB (a `sysupgrade -b` backup is typically 5–30 KiB); the 512 KiB limit applies to direct ubus calls.
 
 ## `orbo.ports` (#25)
 

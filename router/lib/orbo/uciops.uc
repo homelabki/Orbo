@@ -1,0 +1,337 @@
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Pure helpers shared by the plugins that turn a desired state into `orbo.apply` change ops
+// (orbo.wizard #35, orbo.ports #25): reading a UCI config snapshot and building ops that leave out
+// values that are already set. A snapshot is what `cursor().get_all(config)` returns, per config:
+//   { network: { lan: { '.type': 'interface', '.name': 'lan', '.index': 3, proto: 'static', … }, … }, … }
+// No I/O and no native modules (router/tests/unit runs it with a plain ucode).
+// Installed as /usr/share/ucode/orbo/uciops.uc, imported as 'orbo.uciops'.
+
+'use strict';
+
+/* ── reading a snapshot ──────────────────────────────────────────────── */
+
+/** Sections of `config` (of `type_` when given), in file order. */
+function sections(cfg, config, type_) {
+	const out = [];
+
+	for (let name, s in cfg?.[config] ?? {})
+		if (type(s) == 'object' && (type_ == null || s['.type'] == type_))
+			push(out, s);
+
+	return sort(out, (a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
+}
+
+/** First section of `type_` whose option `o` is `v`. */
+function find(cfg, config, type_, o, v) {
+	for (let s in sections(cfg, config, type_))
+		if (s[o] == v)
+			return s;
+
+	return null;
+}
+
+/** String option (null when absent or a list). */
+function opt(s, o) {
+	const v = s?.[o];
+
+	return type(v) == 'string' ? v : null;
+}
+
+/** List option; a plain option is split on whitespace (UCI lets both forms carry a list). */
+function list(s, o) {
+	const v = s?.[o];
+
+	if (type(v) == 'array')
+		return v;
+
+	if (type(v) == 'string')
+		return filter(split(v, /[ \t]+/), (x) => length(x));
+
+	return [];
+}
+
+/* ── addresses ───────────────────────────────────────────────────────── */
+
+function is_ipv4(s) {
+	if (type(s) != 'string')
+		return false;
+
+	const m = match(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
+
+	if (!m)
+		return false;
+
+	for (let i = 1; i <= 4; i++)
+		if ((length(m[i]) > 1 && substr(m[i], 0, 1) == '0') || +m[i] > 255)
+			return false;
+
+	return true;
+}
+
+function ip_to_int(s) {
+	const p = split(s, '.');
+
+	return (+p[0] << 24) | (+p[1] << 16) | (+p[2] << 8) | +p[3];
+}
+
+function int_to_ip(n) {
+	return sprintf('%d.%d.%d.%d', (n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
+}
+
+/** Number of addresses in a /mask. */
+function block(mask) {
+	return 1 << (32 - mask);
+}
+
+/** Network address of ip/mask, as an int. */
+function net_of(ip, mask) {
+	const n = ip_to_int(ip);
+
+	return n - (n % block(mask));
+}
+
+function overlaps(a, b) {
+	const m = min(a.mask, b.mask);
+
+	return net_of(a.address, m) == net_of(b.address, m);
+}
+
+const NETMASKS = {};
+
+for (let m = 0; m <= 32; m++)
+	NETMASKS[int_to_ip(m ? (0xffffffff << (32 - m)) & 0xffffffff : 0)] = m;
+
+/** { address, mask } from "a.b.c.d/nn", or from `ipaddr` + `netmask` options. Null when unreadable. */
+function parse_cidr(v, netmask) {
+	if (type(v) == 'array')
+		v = v[0];
+
+	if (type(v) != 'string')
+		return null;
+
+	const m = match(v, /^([0-9.]+)\/([0-9]+)$/);
+
+	if (m)
+		return (is_ipv4(m[1]) && +m[2] <= 32) ? { address: m[1], mask: +m[2] } : null;
+
+	if (!is_ipv4(v))
+		return null;
+
+	const mask = netmask != null ? NETMASKS[netmask] : 24;
+
+	return mask != null ? { address: v, mask } : null;
+}
+
+/** Address of interface section `s` (`ipaddr` in CIDR form or with `netmask`). */
+function iface_cidr(s) {
+	return parse_cidr(s?.ipaddr, opt(s, 'netmask'));
+}
+
+/* ── building ops ────────────────────────────────────────────────────── */
+
+/** An empty string or list: removes the option. */
+function is_empty(v) {
+	return v == null || (type(v) == 'string' && !length(v)) || (type(v) == 'array' && !length(v));
+}
+
+function same_value(cur, v) {
+	if (type(v) == 'array') {
+		if (type(cur) == 'array')
+			return join('\x00', cur) == join('\x00', v);
+
+		return !length(v) && cur == null;
+	}
+
+	if (is_empty(v))
+		return cur == null;
+
+	return type(cur) == 'string' && cur == v;
+}
+
+function copy(v) {
+	return json(sprintf('%J', v ?? null));
+}
+
+/**
+ * Op builder against a snapshot. `set` and `ensure` leave out values the section already has and
+ * merge into the earlier op for the same section, so building twice on one option keeps the last
+ * value and the change list stays short. An empty string or list removes the option (as rpcd does).
+ * `ops()` returns the ops, without `set`s that ended up empty.
+ */
+function builder(cfg) {
+	const out = [];
+	const pending = {};	// "config.section" → the op that last added or set it
+	const deleted = {};	// "config.section" → deleted by this builder
+
+	const b = { cfg };
+
+	/** Section as the change set leaves it: null when absent or deleted here. */
+	b.section = (config, name) => {
+		const k = `${config}.${name}`;
+
+		if (deleted[k])
+			return null;
+
+		if (pending[k]?.op == 'add')
+			return { '.type': pending[k].type, '.name': name, ...pending[k].values };
+
+		return cfg?.[config]?.[name];
+	};
+
+	b.has = (config, name) => b.section(config, name) != null;
+
+	b.set = (config, name, values) => {
+		const k = `${config}.${name}`, base = cfg?.[config]?.[name];
+		let op = pending[k];
+
+		if (op == null) {
+			op = { op: 'set', config, section: name, values: {} };
+			push(out, op);
+			pending[k] = op;
+		}
+
+		for (let o, v in values) {
+			if (op.op == 'add') {
+				if (is_empty(v))
+					delete op.values[o];
+				else
+					op.values[o] = copy(v);
+			}
+			else if (same_value(base?.[o], v))
+				delete op.values[o];
+			else
+				op.values[o] = copy(v);
+		}
+	};
+
+	/** `set` on an existing section, else `add` it under this name with the non-empty values. */
+	b.ensure = (config, type_, name, values) => {
+		if (b.has(config, name))
+			return b.set(config, name, values);
+
+		const v = {};
+
+		for (let o, x in values)
+			if (!is_empty(x))
+				v[o] = copy(x);
+
+		const op = { op: 'add', config, type: type_, name, values: v };
+
+		push(out, op);
+		pending[`${config}.${name}`] = op;
+		delete deleted[`${config}.${name}`];
+	};
+
+	/** Anonymous section (firewall rules, bridge VLANs). */
+	b.add = (config, type_, values) => {
+		const v = {};
+
+		for (let o, x in values)
+			if (!is_empty(x))
+				v[o] = copy(x);
+
+		push(out, { op: 'add', config, type: type_, values: v });
+	};
+
+	b.remove = (config, name) => {
+		if (!b.has(config, name))
+			return;
+
+		const k = `${config}.${name}`;
+
+		push(out, { op: 'delete', config, section: name });
+		delete pending[k];
+		deleted[k] = true;
+	};
+
+	b.ops = () => filter(out, (op) => op.op != 'set' || length(op.values));
+
+	return b;
+}
+
+/**
+ * PendingChange list (docs/api.md) for ops, as `orbo.apply diff` shows them once staged. Sections of
+ * anonymous adds are named "@<type>[+<n>]" since rpcd picks the real name when staging.
+ */
+function changes_of(ops, label) {
+	const out = [];
+	let n = 0;
+
+	const add = (c) => {
+		if (label != null)
+			c.label = label;
+
+		push(out, c);
+	};
+
+	for (let op in ops) {
+		switch (op.op) {
+		case 'set':
+			for (let o, v in op.values)
+				add(is_empty(v)
+					? { config: op.config, op: 'remove', section: op.section, option: o }
+					: { config: op.config, op: 'set', section: op.section, option: o, value: v });
+			break;
+
+		case 'add': {
+			const name = op.name ?? `@${op.type}[+${n++}]`;
+
+			add({ config: op.config, op: 'add', section: name, value: op.type });
+
+			for (let o, v in op.values ?? {})
+				add({ config: op.config, op: 'set', section: name, option: o, value: v });
+
+			break;
+		}
+
+		case 'delete':
+			if (length(op.options ?? []))
+				for (let o in op.options)
+					add({ config: op.config, op: 'remove', section: op.section, option: o });
+			else
+				add({ config: op.config, op: 'remove', section: op.section });
+
+			break;
+
+		case 'order':
+			for (let i = 0; i < length(op.sections); i++)
+				add({ config: op.config, op: 'order', section: op.sections[i], value: `${i}` });
+
+			break;
+		}
+	}
+
+	return out;
+}
+
+/** Section names per config of a snapshot (input of safeapply.validate_against). */
+function existing_of(cfg, configs) {
+	const out = {};
+
+	for (let c in configs)
+		out[c] = keys(cfg?.[c] ?? {});
+
+	return out;
+}
+
+export {
+	sections,
+	find,
+	opt,
+	list,
+	is_ipv4,
+	ip_to_int,
+	int_to_ip,
+	block,
+	net_of,
+	overlaps,
+	parse_cidr,
+	iface_cidr,
+	is_empty,
+	same_value,
+	builder,
+	changes_of,
+	existing_of
+};

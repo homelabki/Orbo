@@ -158,6 +158,20 @@ const BOARDS = {
 		board: { model: { id: 'netgear,rbs350', name: 'Netgear RBS350' }, network: { lan: { ports: ['lan1', 'lan2'], protocol: 'static' } } },
 		cfg: stock(['lan1', 'lan2'], null),
 	},
+	// armsr with `lan` on eth0 itself, no bridge (older config_generate).
+	unbridged: {
+		board: { network: { lan: { device: 'eth0', protocol: 'static' }, wan: { device: 'eth1', protocol: 'dhcp' } } },
+		cfg: {
+			network: config([
+				['interface', 'loopback', { device: 'lo', proto: 'static' }],
+				['interface', 'lan', { device: 'eth0', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' }],
+				['interface', 'wan', { device: 'eth1', proto: 'dhcp' }],
+				['interface', 'wan6', { device: 'eth1', proto: 'dhcpv6' }],
+			]),
+			dhcp: clone(DHCP),
+			firewall: clone(FIREWALL),
+		},
+	},
 	// A stock 5-port DSA router.
 	dsa5: {
 		board: { network: { lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4'], protocol: 'static' }, wan: { device: 'wan', protocol: 'dhcp' } } },
