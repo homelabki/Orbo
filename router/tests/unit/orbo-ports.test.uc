@@ -1,0 +1,263 @@
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Drives router/ucode/orbo-ports.uc against the fake rpcd (stubs/fakerpcd.uc), with the real
+// orbo.apply plugin behind it: list (board, sysfs, FDB, "You are here"), getRoles and setRoles
+// staging through orbo.apply (labels, validation, conflicts, round trip through the session delta).
+
+'use strict';
+
+import { test, eq, ok, done } from 't';
+import { make } from 'fakerpcd';
+
+for (let k, v in {
+	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_COMMAND: 1, UBUS_STATUS_INVALID_ARGUMENT: 2,
+	UBUS_STATUS_METHOD_NOT_FOUND: 3, UBUS_STATUS_NOT_FOUND: 4, UBUS_STATUS_NO_DATA: 5,
+	UBUS_STATUS_PERMISSION_DENIED: 6, UBUS_STATUS_TIMEOUT: 7, UBUS_STATUS_NOT_SUPPORTED: 8,
+	UBUS_STATUS_UNKNOWN_ERROR: 9, UBUS_STATUS_CONNECTION_FAILED: 10,
+})
+	global[k] = v;
+
+global.clock = (monotonic) => [global.FAKE.now, 0];
+global.time = () => global.FAKE.wall;
+
+const A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const SYS = '/sys/class/net';
+
+const BOARD = {
+	model: { id: 'example,dsa5', name: 'Example DSA5' },
+	network: { lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4'], protocol: 'static' }, wan: { device: 'wan', protocol: 'dhcp' } },
+};
+
+/** struct __fdb_entry */
+function fdb(mac, port, local) {
+	let s = '';
+
+	for (let b in split(mac, ':'))
+		s += chr(hex(b));
+
+	return s + chr(port, local ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 0);
+}
+
+function router() {
+	const F = make();
+
+	F.committed = {
+		network: {
+			loopback: { '.type': 'interface', device: 'lo', proto: 'static' },
+			cfg030f15: { '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3', 'lan4'] },
+			lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0' },
+			wan: { '.type': 'interface', device: 'wan', proto: 'dhcp' },
+			wan6: { '.type': 'interface', device: 'wan', proto: 'dhcpv6' },
+		},
+		dhcp: {
+			cfg01411c: { '.type': 'dnsmasq' },
+			lan: { '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h' },
+		},
+		firewall: {
+			cfg01e63d: { '.type': 'defaults' },
+			cfg02dc81: { '.type': 'zone', name: 'lan', network: ['lan'] },
+			cfg03dc81: { '.type': 'zone', name: 'wan', network: ['wan', 'wan6'] },
+		},
+		orbo: {
+			main: { '.type': 'orbo' },
+			port_wan: { '.type': 'port', label: '1', name: 'Fiber ONT' },
+			port_lan1: { '.type': 'port', label: '2' },
+		},
+	};
+	F.uciconf = {
+		uhttpd: { orbo: { '.type': 'uhttpd', listen_http: ['0.0.0.0:8888', '[::]:8888'], listen_https: ['0.0.0.0:8889'] } },
+		dhcp: { cfg01411c: { '.type': 'dnsmasq', leasefile: '/tmp/dhcp.leases' } },
+	};
+	F.dump = { interface: [] };
+	F.files['/etc/board.json'] = sprintf('%J', BOARD);
+
+	// Link state: wan 1G, lan2 2.5G, lan1/lan3/lan4 unplugged.
+	for (let d, l in { wan: ['1', '1000', 'full'], lan1: ['0', '-1', 'unknown'], lan2: ['1', '2500', 'full'], lan3: ['1', '100', 'half'] }) {
+		F.files[`${SYS}/${d}/carrier`] = l[0] + '\n';
+		F.files[`${SYS}/${d}/speed`] = l[1] + '\n';
+		F.files[`${SYS}/${d}/duplex`] = l[2] + '\n';
+	}
+
+	F.listings = { [`${SYS}/br-lan/brif`]: ['lan1', 'lan2', 'lan3', 'lan4'] };
+
+	for (let i, d in ['lan1', 'lan2', 'lan3', 'lan4'])
+		F.files[`${SYS}/br-lan/brif/${d}/port_no`] = sprintf('0x%x\n', i + 1);
+
+	// lan2: the NAS (the browser), lan3: a switch with three devices.
+	F.files[`${SYS}/br-lan/brforward`] = fdb('e4:5f:01:a3:f0:10', 1, true) + fdb('aa:bb:cc:00:00:01', 2, false) +
+		fdb('aa:bb:cc:00:00:02', 3, false) + fdb('aa:bb:cc:00:00:03', 3, false) + fdb('aa:bb:cc:00:00:04', 3, false);
+	F.files['/proc/net/arp'] = join('\n', [
+		'IP address       HW type     Flags       HW address            Mask     Device',
+		'192.168.1.100    0x1         0x2         aa:bb:cc:00:00:01     *        br-lan',
+		'192.168.1.101    0x1         0x2         aa:bb:cc:00:00:02     *        br-lan',
+		'203.0.113.1      0x1         0x2         aa:bb:cc:00:00:09     *        wan',
+		'',
+	]);
+	// The browser at 192.168.1.100 on 8888, an SSH session from 192.168.1.101.
+	F.files['/proc/net/tcp'] = join('\n', [
+		'  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+		'   0: 00000000:22B8 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1001 1',
+		'   1: 0101A8C0:22B8 6401A8C0:C350 01 00000000:00000000 00:00000000 00000000     0        0 2001 1',
+		'   2: 0101A8C0:0016 6501A8C0:C351 01 00000000:00000000 00:00000000 00000000     0        0 2002 1',
+		'',
+	]);
+	F.files['/tmp/dhcp.leases'] = '1795350000 aa:bb:cc:00:00:01 192.168.1.100 nas *\n';
+
+	return F;
+}
+
+global.FAKE = router();
+
+const dir = sourcepath(0, true) + '/../../ucode/';
+const apply = loadfile(dir + 'orbo-apply.uc')()['orbo.apply'];
+const api = loadfile(dir + 'orbo-ports.uc')()['orbo.ports'];
+
+function reset() {
+	global.FAKE = router();
+	global.FAKE.serve('orbo.apply', apply);
+}
+
+function invoke(obj, method, args, sid) {
+	const replies = [];
+	const req = {
+		args: { ...(args ?? {}) },
+		reply: (data, code) => {
+			if (length(replies))
+				die('Reply has already been sent');
+
+			push(replies, { code: code ?? 0, data });
+		},
+		defer: () => 'deferred',
+	};
+
+	if (sid)
+		req.args.ubus_rpc_session = sid;
+
+	const ret = obj[method].call(req);
+
+	if (type(ret) == 'object')
+		push(replies, { code: 0, data: ret });
+
+	global.FAKE.flush();
+
+	if (length(replies) != 1)
+		die(`${method}: expected exactly one reply, got ${length(replies)}`);
+
+	return replies[0];
+}
+
+const call = (method, args, sid) => invoke(api, method, args, sid);
+
+const ROLES = { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
+
+test('signature', () => {
+	eq(sort(keys(api)), ['getRoles', 'list', 'setRoles']);
+	eq(api.setRoles.args, { roles: {} });
+});
+
+test('list: panel order, labels, link, devices behind, You are here', () => {
+	reset();
+
+	const r = call('list', {}, A);
+
+	eq(r.code, 0);
+	eq(r.data.ports, [
+		{ device: 'wan', label: '1', index: 0, role: 'wan', suggested: 'wan', carrier: true, devices: 1, is_request_port: false, name: 'Fiber ONT', speed: 1000, duplex: 'full' },
+		{ device: 'lan1', label: '2', index: 1, role: 'lan', suggested: 'lan', carrier: false, devices: 0, is_request_port: false },
+		{ device: 'lan2', label: 'LAN 2', index: 2, role: 'lan', suggested: 'lan', carrier: true, devices: 1, is_request_port: true, name: 'nas', speed: 2500, duplex: 'full' },
+		{ device: 'lan3', label: 'LAN 3', index: 3, role: 'lan', suggested: 'lan', carrier: true, devices: 3, is_request_port: false, speed: 100, duplex: 'half' },
+		{ device: 'lan4', label: 'LAN 4', index: 4, role: 'lan', suggested: 'lan', carrier: false, devices: 0, is_request_port: false },
+	]);
+});
+
+test('list: no port when the peer cannot be resolved', () => {
+	reset();
+	global.FAKE.files['/proc/net/arp'] = 'IP address       HW type     Flags       HW address            Mask     Device\n';
+
+	ok(!length(filter(call('list', {}, A).data.ports, (p) => p.is_request_port)));
+});
+
+test('list and getRoles without board.json or orbo config', () => {
+	reset();
+	delete global.FAKE.committed.orbo;
+
+	eq(call('list', {}, A).data.ports[2].label, 'LAN 2');
+
+	delete global.FAKE.files['/etc/board.json'];
+
+	eq(call('list', {}, A).data, { ports: [] });
+	eq(call('getRoles', {}, A).data, { roles: {}, suggested: {} });
+});
+
+test('getRoles', () => {
+	reset();
+	eq(call('getRoles', {}, A), { code: 0, data: { roles: ROLES, suggested: ROLES } });
+	eq(call('getRoles').data.roles, ROLES, 'without a session: committed config');
+});
+
+test('setRoles: needs a session, validates, stages nothing on error', () => {
+	reset();
+
+	eq(call('setRoles', { roles: ROLES }).data.error.fields, { ubus_rpc_session: 'required' });
+
+	let r = call('setRoles', { roles: { ...ROLES, lan9: 'lan', lan1: 'dmz', wan: 'lan' } }, A);
+
+	eq(r.code, 2);
+	eq(r.data.error, { kind: 'invalid', message: 'invalid port roles, nothing was staged',
+		fields: { 'roles.lan1': 'bad-value', 'roles.lan9': 'not-found', roles: 'no-wan' } });
+
+	r = call('setRoles', { roles: { ...ROLES, lan2: 'off' } }, A);
+	eq(r.data.error.fields, { roles: 'request-port' }, 'the browser port cannot be turned off');
+
+	eq(call('setRoles', { roles: 'wan' }, A).data.error.fields, { roles: 'required' });
+	eq(global.FAKE.delta, {}, 'nothing staged');
+});
+
+test('setRoles: unchanged roles stage nothing', () => {
+	reset();
+	eq(call('setRoles', { roles: ROLES }, A), { code: 0, data: { state: 'idle', changes: 0, checks: [] } });
+	ok(!('uci.set' in global.FAKE.log) && !('uci.add' in global.FAKE.log));
+});
+
+test('setRoles: stages through orbo.apply with the label, round-trips through getRoles', () => {
+	reset();
+
+	const roles = { wan: 'lan', lan1: 'wan', lan2: 'lan', lan3: 'guest', lan4: 'off' };
+	const r = call('setRoles', { roles }, A);
+
+	eq(r.code, 0);
+	eq(r.data.state, 'staged');
+	ok(r.data.changes > 10, 'network, dhcp and firewall changes');
+	ok('orbo.apply.stage' in global.FAKE.log, 'went through orbo.apply stage');
+
+	eq(call('getRoles', {}, A).data.roles, roles, 'caller sees the staged roles');
+	eq(call('getRoles').data.roles, ROLES, 'committed config unchanged');
+	eq(map(call('list', {}, A).data.ports, (p) => p.role), ['lan', 'wan', 'lan', 'guest', 'off']);
+
+	const diff = invoke(apply, 'diff', {}, A).data.changes;
+
+	eq(sort(uniq(map(diff, (c) => c.config))), ['dhcp', 'firewall', 'network']);
+	eq(uniq(map(diff, (c) => c.label)), ['Port roles']);
+
+	// Same roles again: nothing more to stage.
+	const n = r.data.changes;
+
+	eq(call('setRoles', { roles }, A).data.changes, n);
+
+	// Back to the original roles: the session delta reads as the original roles again.
+	eq(call('setRoles', { roles: ROLES }, A).data.state, 'staged');
+	eq(call('getRoles', {}, A).data.roles, ROLES);
+});
+
+test('setRoles: conflict while a change set waits for confirmation', () => {
+	reset();
+	call('setRoles', { roles: { ...ROLES, lan4: 'iot' } }, A);
+	eq(invoke(apply, 'apply', {}, A).data.state, 'confirming');
+
+	const r = call('setRoles', { roles: { ...ROLES, lan4: 'guest' } }, A);
+
+	eq([r.code, r.data.error.kind], [9, 'conflict']);
+});
+
+done();
