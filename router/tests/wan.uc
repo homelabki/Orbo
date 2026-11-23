@@ -274,7 +274,13 @@ system('ubus call network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/
 wait_until('wan up again after restoring the configs', () => iface('wan')?.up, 90);
 check('wan2 gone after restoring the configs', iface('wan2') == null);
 wait_until('lan up after restoring the configs', () => iface('lan')?.up, 30);
-sleep(10);
+
+// mwan3's restart (iptables, ipsets, one tracker per uplink) keeps a TCG guest busy for a while;
+// let it finish so the harness's next SSH login (the next test) does not time out.
+wait_until('mwan3 tracks wan again after restoring the configs', () => track('wan') == 'online', 90);
+for (let i = 0; i < 90 && +split(readfile('/proc/loadavg') ?? '0', ' ')[0] >= 1.0; i++)
+	sleep(1000);
+sleep(5);
 
 printf('%d failure(s)\n', failures);
 exit(failures ? 1 : 0);
