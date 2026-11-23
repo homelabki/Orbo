@@ -281,20 +281,20 @@ test('role_ops: guest on a stock config turns on VLANs', () => {
 	const br = filter(values(n), (s) => s.name == 'br-lan')[0];
 
 	eq(br.ports, ['lan1', 'lan2', 'lan3', 'lan4'], 'bridge members unchanged');
-	eq([n.vlan_lan.vlan, n.vlan_lan.ports], ['1', ['lan1:u*', 'lan2:u*']]);
-	eq([n.vlan_iot.vlan, n.vlan_iot.ports], ['30', ['lan3:u*']]);
-	eq([n.vlan_guest.vlan, n.vlan_guest.ports], ['40', ['lan4:u*']]);
+	eq([n.orbo_vlan_lan.vlan, n.orbo_vlan_lan.ports], ['1', ['lan1:u*', 'lan2:u*']]);
+	eq([n.orbo_vlan_iot.vlan, n.orbo_vlan_iot.ports], ['30', ['lan3:u*']]);
+	eq([n.orbo_vlan_guest.vlan, n.orbo_vlan_guest.ports], ['40', ['lan4:u*']]);
 	eq(n.lan.device, 'br-lan.1', 'lan moves to VLAN 1');
 	eq([n.guest.device, n.guest.proto, n.guest.ipaddr], ['br-lan.40', 'static', '192.168.40.1/24']);
 	eq([n.iot.device, n.iot.ipaddr], ['br-lan.30', '192.168.30.1/24']);
 
 	const d = r.after.dhcp, f = r.after.firewall;
 
-	eq([d.guest.interface, d.guest.start, d.guest.limit, d.iot.interface], ['guest', '100', '150', 'iot']);
-	eq([f.guest.name, f.guest.network, f.guest.input, f.guest.forward], ['guest', ['guest'], 'REJECT', 'REJECT']);
-	eq([f.guest_wan.src, f.guest_wan.dest], ['guest', 'wan']);
-	eq([f.guest_dns.dest_port, f.guest_dns.target, f.guest_dhcp.dest_port], ['53', 'ACCEPT', '67']);
-	eq([f.iot.name, f.iot_wan.dest], ['iot', 'wan']);
+	eq([d.orbo_guest.interface, d.orbo_guest.start, d.orbo_guest.limit, d.orbo_iot.interface], ['guest', '100', '150', 'iot']);
+	eq([f.orbo_guest.name, f.orbo_guest.network, f.orbo_guest.input, f.orbo_guest.forward], ['guest', ['guest'], 'REJECT', 'REJECT']);
+	eq([f.orbo_guest_wan.src, f.orbo_guest_wan.dest], ['guest', 'wan']);
+	eq([f.orbo_guest_dns.dest_port, f.orbo_guest_dns.target, f.orbo_guest_dhcp.dest_port], ['53', 'ACCEPT', '67']);
+	eq([f.orbo_iot.name, f.orbo_iot_wan.dest], ['iot', 'wan']);
 	eq(filter(r.ops, (o) => o.config == 'firewall' && o.op != 'add'), [], 'firewall: only additions');
 });
 
@@ -351,12 +351,12 @@ test('role_ops: moving WAN keeps its VLAN, wan6 follows, wan2 joins the wan zone
 test('role_ops: off and back', () => {
 	const r = staged('armsr', { eth1: 'wan', eth0: 'off' });
 
-	eq(r.after.network.port_eth0, { '.anonymous': false, '.type': 'device', '.name': 'port_eth0', '.index': 6, name: 'eth0', enabled: '0' });
+	eq(r.after.network.orbo_port_eth0, { '.anonymous': false, '.type': 'device', '.name': 'orbo_port_eth0', '.index': 6, name: 'eth0', enabled: '0' });
 
 	const ports = P.board_ports(BOARDS.armsr.board);
 	const ops = P.role_ops(ports, r.after, { eth1: 'wan', eth0: 'lan' });
 
-	eq(filter(ops, (o) => o.op == 'delete'), [{ op: 'delete', config: 'network', section: 'port_eth0' }]);
+	eq(filter(ops, (o) => o.op == 'delete'), [{ op: 'delete', config: 'network', section: 'orbo_port_eth0' }]);
 
 	const back = apply(r.after, ops);
 

@@ -26,7 +26,8 @@
 //   wan/wan2       network.wan/wan2 `device` = the port (a VLAN suffix `.<vid>` is kept),
 //                  `disabled` removed; an uplink role nobody has → `disabled 1`.
 //   off            out of the bridge, `device` section for the port with `enabled 0`
-//                  (named `port_<device>` when Orbo creates it).
+//                  (named `orbo_port_<device>` when Orbo creates it). Sections Orbo creates
+//                  are `orbo_`-prefixed so a user's own sections are never clobbered.
 //   guest/iot get their interface (`br-lan.<vid>`, static), a DHCP pool and a firewall zone
 //   (forward to wan only, DNS/DHCP input allowed) the first time a port uses them.
 // Only ports whose role changes are touched, so a port Orbo cannot read as one role (reported
@@ -384,21 +385,21 @@ function isolated_net(o, role) {
 	if (network?.[role] == null)
 		o.add('network', 'interface', role, { device: `${BRIDGE}.${VLAN[role]}`, proto: 'static', ipaddr: SUBNET[role] });
 
-	if (dhcp != null && !find(dhcp, 'dhcp', (s) => opt(s, 'interface') == role) && !o.has('dhcp', role))
-		o.add('dhcp', 'dhcp', role, { interface: role, start: '100', limit: '150', leasetime: '12h' });
+	if (dhcp != null && !find(dhcp, 'dhcp', (s) => opt(s, 'interface') == role) && !o.has('dhcp', `orbo_${role}`))
+		o.add('dhcp', 'dhcp', `orbo_${role}`, { interface: role, start: '100', limit: '150', leasetime: '12h' });
 
-	if (fw == null || find(fw, 'zone', (s) => opt(s, 'name') == role) || o.has('firewall', role))
+	if (fw == null || find(fw, 'zone', (s) => opt(s, 'name') == role) || o.has('firewall', `orbo_${role}`))
 		return;
 
 	const Z = ZONE_NAME[role];
 
-	o.add('firewall', 'zone', role, { name: role, network: [role], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' });
+	o.add('firewall', 'zone', `orbo_${role}`, { name: role, network: [role], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' });
 
 	if (!find(fw, 'forwarding', (s) => opt(s, 'src') == role && opt(s, 'dest') == 'wan'))
-		o.add('firewall', 'forwarding', `${role}_wan`, { src: role, dest: 'wan' });
+		o.add('firewall', 'forwarding', `orbo_${role}_wan`, { src: role, dest: 'wan' });
 
-	o.add('firewall', 'rule', `${role}_dns`, { name: `Allow-${Z}-DNS`, src: role, dest_port: '53', proto: ['tcp', 'udp'], target: 'ACCEPT' });
-	o.add('firewall', 'rule', `${role}_dhcp`, { name: `Allow-${Z}-DHCP`, src: role, dest_port: '67', proto: 'udp', family: 'ipv4', target: 'ACCEPT' });
+	o.add('firewall', 'rule', `orbo_${role}_dns`, { name: `Allow-${Z}-DNS`, src: role, dest_port: '53', proto: ['tcp', 'udp'], target: 'ACCEPT' });
+	o.add('firewall', 'rule', `orbo_${role}_dhcp`, { name: `Allow-${Z}-DHCP`, src: role, dest_port: '67', proto: 'udp', family: 'ipv4', target: 'ACCEPT' });
 }
 
 /**
@@ -429,7 +430,7 @@ function role_ops(ports, cfgs, roles) {
 	if (br)
 		o.set('network', br['.name'], { ports: members });
 	else if (length(members))
-		o.add('network', 'device', 'br_lan', { name: BRIDGE, type: 'bridge', ports: members });
+		o.add('network', 'device', 'orbo_br_lan', { name: BRIDGE, type: 'bridge', ports: members });
 
 	if (vlan_mode) {
 		// Turning VLAN filtering on: every bridge member needs its VLAN (unchanged lan ports and
@@ -449,7 +450,7 @@ function role_ops(ports, cfgs, roles) {
 			if (s)
 				o.set('network', s['.name'], { ports: entries });
 			else if (length(entries))
-				o.add('network', 'bridge-vlan', `vlan_${r}`, { device: BRIDGE, vlan: VLAN[r], ports: entries });
+				o.add('network', 'bridge-vlan', `orbo_vlan_${r}`, { device: BRIDGE, vlan: VLAN[r], ports: entries });
 		}
 
 		if (fresh && opt(network.lan, 'device') == BRIDGE)
@@ -503,12 +504,12 @@ function role_ops(ports, cfgs, roles) {
 			if (s)
 				o.set('network', s['.name'], { enabled: '0' });
 			else
-				o.add('network', 'device', `port_${sid_of(d)}`, { name: d, enabled: '0' });
+				o.add('network', 'device', `orbo_port_${sid_of(d)}`, { name: d, enabled: '0' });
 		}
 		else if (s && opt(s, 'enabled') == '0') {
 			const own = filter(keys(s), (k) => substr(k, 0, 1) != '.' && k != 'name' && k != 'enabled');
 
-			if (s['.name'] == `port_${sid_of(d)}` && !length(own))
+			if (s['.name'] == `orbo_port_${sid_of(d)}` && !length(own))
 				push(o.ops, { op: 'delete', config: 'network', section: s['.name'] });
 			else
 				o.set('network', s['.name'], { enabled: null });
