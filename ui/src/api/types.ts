@@ -739,3 +739,107 @@ export interface WizardRestore {
   skipped: string[];
   status: ApplyStatus;
 }
+
+/* ── traffic (#41): orbo.traffic ─────────────────────────────────────── */
+
+/** Bytes, from the home's point of view: `down` towards the home (or the client), `up` away from it. */
+export interface TrafficBytes {
+  down: number;
+  up: number;
+}
+
+export interface TrafficPeriod extends TrafficBytes {
+  /** Bucket start (Unix seconds, router clock) and its bytes. */
+  start: number;
+}
+
+export type TrafficSource = 'nft' | 'nlbwmon' | 'none';
+
+export interface TrafficInterface {
+  /** Logical interface (`wan`, `lan`, `guest`, …). */
+  name: string;
+  /** Netifd L3 device, when the interface is up. */
+  device?: string;
+  /** `wan`: has a default route (download = received). `lan`: download = sent to the network. */
+  role: 'wan' | 'lan';
+  /** Last 24 hours. */
+  day: TrafficBytes;
+  /** Last 30 days. */
+  month: TrafficBytes;
+}
+
+export interface TrafficClient {
+  /** MAC address (upper case) when known, else the client's IP address. Use it with `series`. */
+  id: string;
+  mac?: string;
+  /** Last IPv4 / IPv6 address seen with traffic. */
+  ip?: string;
+  ip6?: string;
+  day: TrafficBytes;
+  month: TrafficBytes;
+}
+
+export interface TrafficSummary {
+  /** Router time of the summary (Unix seconds). */
+  now: number;
+  /** Where per-client counters come from: Orbo's nftables counters, nlbwmon, or none (interfaces only). */
+  source: TrafficSource;
+  /** Oldest data held (Unix seconds); absent before the first delta. */
+  since?: number;
+  /** WAN throughput over the last full minute, bytes/s. */
+  rate: TrafficBytes;
+  /** WAN, last 24 hours. `busiest_hour` is an hourly bucket. */
+  day: TrafficBytes & { busiest_hour?: TrafficPeriod };
+  /** WAN, last 30 local days (today included). `days` = days with traffic; `busiest_day` never is today. */
+  month: TrafficBytes & { days: number; busiest_day?: TrafficPeriod };
+  interfaces: TrafficInterface[];
+  /** Sorted by the last 24 hours, busiest first, at most `limit`. */
+  clients: TrafficClient[];
+  /** Clients with traffic in the last 30 days (before `limit`). */
+  clients_total: number;
+}
+
+export type TrafficRange = '1h' | '24h' | '30d';
+/** Bucket size in seconds. Interfaces and total: 60 (1h, 24h), 300 (1h, 24h), 3600 (24h, 30d), 86400 (30d). Clients: 300 (1h, 24h), 3600, 86400. */
+export type TrafficStep = 60 | 300 | 3600 | 86400;
+
+export interface TrafficQuery {
+  /** `total` (default): every WAN interface together. */
+  scope?: 'total' | 'interface' | 'client';
+  /** Interface name or client id; required unless scope is `total`. */
+  id?: string;
+  /** Default `24h`. */
+  range?: TrafficRange;
+  /** Default: 60 for 1h (300 for clients), 3600 for 24h, 86400 for 30d. */
+  step?: TrafficStep;
+}
+
+export interface TrafficSeries {
+  scope: 'total' | 'interface' | 'client';
+  id?: string;
+  range: TrafficRange;
+  step: TrafficStep;
+  /** Start of the first bucket (Unix seconds). For 86400 the buckets are local days starting at local midnight. */
+  start: number;
+  /** Bytes per bucket, oldest first; the last bucket is still running. */
+  down: number[];
+  up: number[];
+}
+
+export interface TrafficSettings {
+  /** Hourly history saved to flash so it survives a reboot. Off by default. */
+  persist: boolean;
+  /** Seconds between flash writes, 3600 or more. */
+  save_interval: number;
+  /** Flash file (under /etc/orbo). */
+  db: string;
+  /** When the flash file was last written. */
+  saved_at?: number;
+  source: TrafficSource;
+  /** nlbwmon is installed (it then provides the per-client counters). */
+  nlbwmon: boolean;
+  /** The sampler's cron line is installed. */
+  cron: boolean;
+  /** Last sample (Unix seconds). */
+  last_sample?: number;
+}

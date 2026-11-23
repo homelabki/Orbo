@@ -12,7 +12,12 @@ function cursor() {
 
 			return option == null ? s['.type'] : s[option];
 		},
+		// traffic (#41)
+		// clients (#40): without a section, the whole config with '.name' added, like the real cursor.
 		get_all: (config, section) => {
+			if (section != null)
+				return global.FAKE.uciconf[config]?.[section];
+
 			const c = global.FAKE.uciconf[config];
 
 			if (!c)
@@ -23,7 +28,22 @@ function cursor() {
 			for (let name, s in c)
 				out[name] = { ...s, '.name': name };
 
-			return section == null ? out : out[section];
+			return out;
+		},
+		set: (config, section, option, value) => {
+			global.FAKE.uciconf[config] ??= {};
+
+			if (value == null)
+				global.FAKE.uciconf[config][section] ??= { '.type': option };
+			else
+				global.FAKE.uciconf[config][section][option] = value;
+
+			return true;
+		},
+		commit: (config) => {
+			global.FAKE.commits ??= [];
+			push(global.FAKE.commits, config);
+			return true;
 		},
 	};
 }
