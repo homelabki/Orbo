@@ -277,6 +277,12 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+<!-- firewall (#49) -->
+### Firewall screen (#49)
+
+The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
+<!-- /firewall (#49) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
