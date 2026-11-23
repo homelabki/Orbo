@@ -39,6 +39,8 @@ import type {
   WizardValidation,
   WwanScanResult,
 } from './types';
+// traffic (#41)
+import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -203,5 +205,20 @@ export interface Backend {
      * `fields: { code: "rejected" | "expired" }` for a wrong or old code.
      */
     join(mesh_id: string, code: string, backhaul: 'wireless' | 'wired'): R<MeshJoin>;
+  };
+
+  /* traffic (#41) */
+  /**
+   * Traffic counters (`orbo.traffic`), sampled once a minute by cron into RAM on the router.
+   * Interfaces always; per client when Orbo's nftables counters or nlbwmon are available.
+   */
+  traffic: {
+    /** Totals for the dashboard and the Traffic screen; `limit` top clients (default 10, 0 = all). */
+    summary(opts?: { limit?: number }): R<TrafficSummary>;
+    /** One series: total, an interface or a client, over 1 h, 24 h or 30 days. */
+    series(q?: TrafficQuery): R<TrafficSeries>;
+    settings(): R<TrafficSettings>;
+    /** Turns the hourly flash persistence on or off (off deletes the saved file). */
+    configure(s: { persist: boolean }): R<TrafficSettings>;
   };
 }
