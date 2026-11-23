@@ -118,9 +118,19 @@ function configure(sid, inet, label) {
 	return check(`${label}: kept`, s?.last?.outcome == 'kept', s);
 }
 
-function fetch_ok() {
-	// 1.1.1.1 answers plain HTTP with a redirect to HTTPS on the same address: no DNS needed.
-	return system('uclient-fetch -q -T 10 --no-check-certificate -O /dev/null http://1.1.1.1/ >/dev/null 2>&1', 30000) == 0;
+function reach_ok() {
+	// Router-originated pings to the internet go through mwan3's OUTPUT hook like any connection
+	// (QEMU relays them when the CI host allows unprivileged ICMP; the stock mwan3 config tracks
+	// wan the same way). No DNS involved.
+	return system('ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1', 20000) == 0;
+}
+
+/** Waits for mwan3's own report of `policy` to match `re` (it rebuilds policies from hotplug). */
+function report_matches(what, re) {
+	return wait_until(what, () => {
+		const r = sh('mwan3 status 2>&1');
+		return match(r, re) ? r : null;
+	}, 45);
 }
 
 function rx_bytes(dev) {
@@ -194,7 +204,7 @@ if (configure(sid, FAILOVER, 'Dual WAN failover')) {
 	check('status: failover, wan online, wan2 standby',
 		st?.policy == 'failover' && uplink(st, 'wan')?.mwan3 == 'online' && uplink(st, 'wan2')?.mwan3 == 'standby' && uplink(st, 'wan2')?.name == 'Cable', st);
 
-	const internet = fetch_ok();
+	const internet = reach_ok();
 
 	if (!internet)
 		note('no internet from the VM: the traffic checks below are skipped, mwan3 state is still checked');
@@ -206,15 +216,14 @@ if (configure(sid, FAILOVER, 'Dual WAN failover')) {
 	st = conn.call('orbo.wan', 'status');
 	check('status: wan offline, wan2 online', uplink(st, 'wan')?.mwan3 == 'offline' && uplink(st, 'wan2')?.mwan3 == 'online' && uplink(st, 'wan')?.up, st);
 
-	const report = sh('mwan3 status 2>&1');
-
-	check('mwan3: failover policy now uses wan2 only', match(report, /failover:\n wan2 \(100%\)/) != null, report);
+	if (!report_matches('mwan3: failover policy uses wan2 only', /failover:\n wan2 \(100%\)\n/))
+		note(sh('mwan3 status 2>&1'));
 
 	if (internet) {
 		const rx = rx_bytes('eth2');
 
-		check('new connections leave through wan2 while wan is down', fetch_ok());
-		check('… and their replies arrive on eth2', rx_bytes('eth2') - rx > 300, { before: rx, after: rx_bytes('eth2') });
+		check('new connections leave through wan2 while wan is down', reach_ok());
+		check('… and their replies arrive on eth2', rx_bytes('eth2') - rx >= 2 * 98, { before: rx, after: rx_bytes('eth2') });
 	}
 
 	sh('nft delete table inet orbo_wan_test');
@@ -222,10 +231,10 @@ if (configure(sid, FAILOVER, 'Dual WAN failover')) {
 	wait_until('mwan3 marks wan online again', () => track('wan') == 'online', 60);
 	st = conn.call('orbo.wan', 'status');
 	check('status: wan back, wan2 standby again', uplink(st, 'wan')?.mwan3 == 'online' && uplink(st, 'wan2')?.mwan3 == 'standby', st);
-	check('mwan3: failover back on wan', match(sh('mwan3 status 2>&1'), /failover:\n wan \(100%\)/) != null);
+	report_matches('mwan3: failover policy back on wan', /failover:\n wan \(100%\)\n/);
 
 	if (internet)
-		check('traffic flows through wan again', fetch_ok());
+		check('traffic flows through wan again', reach_ok());
 }
 
 /* 3. load balancing 3:1 ──────────────────────────────────────────────── */
@@ -243,12 +252,8 @@ if (configure(sid, BALANCE, 'Dual WAN balance')) {
 
 	wait_until('both uplinks online after the reload', () => track('wan') == 'online' && track('wan2') == 'online', 90);
 
-	const report = wait_until('mwan3 reports the 3:1 split', () => {
-		const r = sh('mwan3 status 2>&1');
-		return match(r, /balanced:\n wan \(75%\)\n wan2 \(25%\)/) ? r : null;
-	}, 30);
-
-	if (!report)
+	// mwan3 lists the members in no fixed order.
+	if (!report_matches('mwan3 reports the 3:1 split', /balanced:\n( wan \(75%\)\n wan2 \(25%\)| wan2 \(25%\)\n wan \(75%\))\n/))
 		note(sh('mwan3 status 2>&1'));
 
 	st = conn.call('orbo.wan', 'status');
@@ -263,9 +268,9 @@ for (let c in CONFIGS)
 	if (saved[c] != null)
 		writefile(`/etc/config/${c}`, saved[c]);
 
-system('reload_config >/dev/null 2>&1');
-system('ip link set dev eth2 down >/dev/null 2>&1');
-wait_until('wan up again after restoring the configs', () => iface('wan')?.up && iface('wan2') == null, 60);
+system('/etc/init.d/network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/mwan3 restart >/dev/null 2>&1');
+wait_until('wan up again after restoring the configs', () => iface('wan')?.up, 90);
+check('wan2 gone after restoring the configs', iface('wan2') == null);
 
 printf('%d failure(s)\n', failures);
 exit(failures ? 1 : 0);
