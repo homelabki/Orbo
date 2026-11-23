@@ -1,0 +1,19 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// udhcpc script for `orbo.wan detect` (router/ucode/orbo-wan.uc): udhcpc runs it as
+// `orbo-dhcp-probe <event>` with the lease in the environment. It only prints the lease as one
+// JSON line on stdout and never touches the interface, so a probe leaves the running config alone
+// (the stock /usr/share/udhcpc/default.script would hand the lease to netifd).
+
+'use strict';
+
+const vars = { event: ARGV[0] ?? '' };
+
+for (let k in ['interface', 'ip', 'subnet', 'mask', 'router', 'dns', 'serverid', 'lease', 'domain'])
+	if (getenv(k) != null)
+		vars[k] = getenv(k);
+
+printf('%J\n', vars);
+exit(0);
