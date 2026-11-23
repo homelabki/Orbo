@@ -65,10 +65,22 @@ function reset() {
 	global.FAKE.serve('orbo.apply', apply);
 }
 
+function filter_args(args, declared) {
+	const out = {};
+
+	for (let k in keys(args))
+		if (k in declared)
+			out[k] = args[k];
+
+	return out;
+}
+
 function call(method, args, sid) {
 	const replies = [];
+	// Like rpcd: only the declared arguments reach the plugin, the ones not sent stay absent.
+	const declared = api[method].args ?? {};
 	const req = {
-		args: { ...(args ?? {}) },
+		args: filter_args(args ?? {}, declared),
 		reply: (data, code) => {
 			if (length(replies))
 				die('Reply has already been sent');
@@ -96,7 +108,8 @@ function call(method, args, sid) {
 
 test('signature', () => {
 	eq(sort(keys(api)), ['log', 'setFiltering', 'setGroup', 'setLists', 'setUpstream', 'status', 'update']);
-	eq(api.setFiltering.args, {}, 'no declared args: rpcd must not fill in false for keys left out');
+	// rpcd drops undeclared arguments: every key setFiltering reads must be declared.
+	eq(sort(keys(api.setFiltering.args)), ['allow', 'enabled', 'query_log', 'rebind_protection', 'schedule', 'update_at']);
 });
 
 test('status: settings, lists with their state, upstream, counters', () => {

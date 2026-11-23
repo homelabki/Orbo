@@ -304,7 +304,7 @@ function m_set_upstream(ctx, args) {
 function m_set_filtering(ctx, args) {
 	const req = {};
 
-	// Only the keys the caller sent (rpcd does not add undeclared ones; see the signature below).
+	// Only the keys the caller sent (rpcd leaves out the declared ones it did not get).
 	for (let k in ['enabled', 'schedule', 'update_at', 'allow', 'query_log', 'rebind_protection'])
 		if (k in args)
 			req[k] = args[k];
@@ -343,15 +343,18 @@ function m_update(ctx) {
 	respond(ctx, { queued: true });
 }
 
-// setFiltering declares no arguments: rpcd would otherwise fill the missing ones with zero values
-// (false, ''), and a partial update could not tell "off" from "not sent". Its arguments are
-// checked by orbo.dns itself.
+// rpcd passes a ucode plugin only the arguments its signature declares (plus ubus_rpc_session) and
+// leaves out the ones the caller did not send, so setFiltering declares every key it reads and a
+// partial update still tells "off" from "not sent". Values are checked by orbo.dns itself.
 return {
 	'orbo.dns': {
 		status: { args: {}, call: handler(m_status) },
 		log: { args: { limit: 0 }, call: handler(m_log) },
 		setUpstream: { args: { mode: '', servers: [], doh: [] }, call: handler(m_set_upstream) },
-		setFiltering: { args: {}, call: handler(m_set_filtering) },
+		setFiltering: {
+			args: { enabled: true, schedule: '', update_at: '', allow: [], query_log: true, rebind_protection: true },
+			call: handler(m_set_filtering),
+		},
 		setLists: { args: { lists: [] }, call: handler(m_set_lists) },
 		setGroup: { args: { tag: '', lists: [] }, call: handler(m_set_group) },
 		update: { args: {}, call: handler(m_update) },
