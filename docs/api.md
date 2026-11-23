@@ -92,6 +92,45 @@ File `router/ucode/orbo-packages.uc`.
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
+## `orbo.events` (event recorder, #63)
+
+<!-- events (#63) -->
+
+File `router/ucode/orbo-events.uc`, pure logic in `router/lib/orbo/events.uc`, the RAM ring buffer in `router/lib/orbo/eventlog.uc`. Read-only for the UI.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | `type?: EventType[]`, `client?: string` (MAC), `since?: number` (Unix s), `limit?: number` (default 100, 1–500) | `EventList`: `{ events: RouterEvent[], more }`, newest first; `more` when the filter matched more than `limit`. Bad filters are `invalid` with `fields` (`type.<i>`, `client`, `since`: `bad-value`; `limit`: `out-of-range`). |
+| `summary` | `since?: number` (default: 24 h ago) | `EventSummary`: `{ since, total, by_type, by_severity, alerts }`; `alerts` are the 3 newest warnings, errors and updates, firewall blocks excepted (the dashboard's Alerts). |
+
+`RouterEvent`:
+
+```json
+{ "id": "r0000002a", "ts": 1795350000, "type": "dhcp", "severity": "info",
+  "key": "events.dhcp.lease", "params": { "mac": "d4:3a:2c:6e:55:18", "ip": "192.168.1.61", "name": "Pixel-8", "device": "br-lan" },
+  "mac": "d4:3a:2c:6e:55:18" }
+```
+
+- `type`: `dhcp`, `roam`, `wan-failover`, `firewall-block`, `apply`, `update`, `interface`, `device`, `system`. `severity`: `info`, `success`, `warning`, `error`.
+- `key` is an `en.json` key (`events.*`), `params` its placeholders (strings and numbers). The UI renders `t(key, params)`; the router never sends English.
+- `mac` (lower case) is the client the event is about, `iface` the netifd interface; `count` (> 1) for grouped events.
+- `id` is `r…` for stored events and `l<logd id>` for events parsed from logd; ids from logd restart with the router.
+
+Where events come from (no daemon, nothing on flash):
+
+| Source | Events |
+| --- | --- |
+| `/etc/hotplug.d/iface/90-orbo-events` (netifd) | `interface`: `events.iface.up` (success on `wan*`), `events.iface.down` (warning on `wan*`), `events.iface.failed`. `ifupdate` is not recorded. |
+| `/etc/hotplug.d/dhcp/90-orbo-events` (dnsmasq `dhcp-script` → procd `hotplug.dhcp`) | `dhcp`: `events.dhcp.lease` / `events.dhcp.lease-unnamed` for a new lease. Renewals and expiries are not recorded. The package reloads dnsmasq once at install so it starts calling the script. |
+| `/etc/hotplug.d/net/90-orbo-events` (kernel) | `device`: `events.net.added`, `events.net.removed`; virtual devices (`lo`, `ifb*`, `veth*`, …) are skipped. |
+| `orbo.apply` (state-file transitions) | `apply`: `events.apply.started`, `kept` (success), `reverted`, `rolled-back` (warning, `params.reason`), `failed` (error). |
+| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `roam` (usteer lines, hostapd `BSS-TM-RESP` with status 0), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`). |
+| `/usr/libexec/orbo-event record '<json>'` | Any other producer (cron jobs such as update checks, `update`). |
+
+The buffer lives in `/tmp/orbo/events` (mode 0700): `log` and `log.1`, JSON lines, at most 32 KiB each (a few hundred events in 64 KiB), rotated atomically by rename under an `flock` that serialises concurrent hotplug writers. It is cleared on reboot and removed with the package.
+
+<!-- /events (#63) -->
+
 ## v0.2 First run (setup wizard)
 
 Contracts for #21–#35. Types (`WizardPlan`, `PortInfo`, `WanStatus`, …) are in the "v0.2 First run" block of `types.ts`. The four plugins below follow the same rules as `orbo.apply`: errors are `{ "error": { "kind", "message", "fields"? } }`, nothing outside `orbo.wizard stage`, `orbo.wizard restore` and `orbo.ports setRoles` changes UCI, and those three only stage into the caller's session through the safe-apply library (`router/lib/orbo/safeapply.uc`), so the change then goes through `orbo.apply apply` → `keep` like any other. `mwan3` is a writable config for this milestone.

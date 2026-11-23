@@ -64,6 +64,13 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/ucode/*.uc $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/orbo
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/lib/orbo/*.uc $(1)/usr/share/ucode/orbo/
+	# events (#63): hotplug hooks and the one-shot writer they run (no daemon)
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-event $(1)/usr/libexec/orbo-event
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface $(1)/etc/hotplug.d/dhcp $(1)/etc/hotplug.d/net
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/90-orbo-events $(1)/etc/hotplug.d/iface/90-orbo-events
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/dhcp/90-orbo-events $(1)/etc/hotplug.d/dhcp/90-orbo-events
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/net/90-orbo-events $(1)/etc/hotplug.d/net/90-orbo-events
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
@@ -88,6 +95,9 @@ define Package/orbo/postinst
 [ -f /etc/uci-defaults/90-orbo ] && ( . /etc/uci-defaults/90-orbo ) && rm -f /etc/uci-defaults/90-orbo
 /etc/init.d/rpcd reload
 /etc/init.d/uhttpd reload
+# events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
+# started; a reload restarts it once with --dhcp-script (same config, leases kept).
+pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 exit 0
 endef
 
@@ -115,6 +125,9 @@ fi
 nft delete table inet orbo 2>/dev/null
 rm -f /tmp/orbo/traffic/*
 rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
+# events (#63): the RAM event log goes with the package.
+rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
+rmdir /tmp/orbo/events 2>/dev/null
 exit 0
 endef
 
