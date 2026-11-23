@@ -286,8 +286,9 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
 
-# The documented uninstall: back to stock wpad in one transaction.
-if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
+# The documented uninstall: download stock wpad first (removing orbo also removes mwan3, which
+# can drop the WAN route mid-transaction), then swap back to it in one transaction.
+if vm "rm -rf /tmp/orbo-uninstall && mkdir /tmp/orbo-uninstall && apk fetch -o /tmp/orbo-uninstall wpad-basic-mbedtls && apk add /tmp/orbo-uninstall/wpad-basic-mbedtls-*.apk '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
   pass "apk add wpad-basic-mbedtls '!orbo'"
 else
   fail "apk add wpad-basic-mbedtls '!orbo' (see apk-uninstall.log)"
