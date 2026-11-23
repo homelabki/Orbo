@@ -16,6 +16,23 @@ function cursor() {
 				if (t == null || s['.type'] == t)
 					cb({ ...s, '.name': name });
 		},
+		// traffic (#41)
+		get_all: (config, section) => global.FAKE.uciconf[config]?.[section],
+		set: (config, section, option, value) => {
+			global.FAKE.uciconf[config] ??= {};
+
+			if (value == null)
+				global.FAKE.uciconf[config][section] ??= { '.type': option };
+			else
+				global.FAKE.uciconf[config][section][option] = value;
+
+			return true;
+		},
+		commit: (config) => {
+			global.FAKE.commits ??= [];
+			push(global.FAKE.commits, config);
+			return true;
+		},
 	};
 }
 

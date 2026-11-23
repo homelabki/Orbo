@@ -79,7 +79,7 @@ function router() {
 		F.files[`${SYS}/${d}/duplex`] = l[2] + '\n';
 	}
 
-	F.dirs = { [`${SYS}/br-lan/brif`]: ['lan1', 'lan2', 'lan3', 'lan4'] };
+	F.listings = { [`${SYS}/br-lan/brif`]: ['lan1', 'lan2', 'lan3', 'lan4'] };
 
 	for (let i, d in ['lan1', 'lan2', 'lan3', 'lan4'])
 		F.files[`${SYS}/br-lan/brif/${d}/port_no`] = sprintf('0x%x\n', i + 1);
