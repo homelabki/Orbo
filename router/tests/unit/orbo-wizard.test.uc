@@ -173,7 +173,6 @@ test('timezones and defaults', () => {
 
 	eq(p.ports.roles, { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
 	eq(p.admin, { ssh: { key_only: false, keys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExistingKeyExistingKeyExistingKeyExisting ci'] } });
-	eq(p.mesh, { mode: 'router' });
 });
 
 test('validate: errors in the result, invalid only for a non-object', () => {

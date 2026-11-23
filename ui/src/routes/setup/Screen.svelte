@@ -14,7 +14,7 @@
   import Logo from '$lib/components/Logo.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stepper from '$lib/components/Stepper.svelte';
-  import { goTo, move, resetDraft, setMode, setSection, steps, wizard } from './draft.svelte';
+  import { goTo, move, resetDraft, setSection, steps, wizard } from './draft.svelte';
   import { onSetupFinished, setupStatus } from './status';
   import { loadStep, type StepDef, type StepId } from './steps';
 
@@ -118,11 +118,9 @@
   }
 
   const stepProps = (s: StepDef) => ({
-    mode: wizard.mode,
     draft: wizard.sections[s.id],
     onChange: (value: unknown) => setSection(s.id, value),
     onValid: (ok: boolean) => (valid[s.id] = ok),
-    setMode,
     goTo,
     registerNext: (h: (() => boolean | Promise<boolean>) | null) => {
       if (wizard.current !== s.id) return;

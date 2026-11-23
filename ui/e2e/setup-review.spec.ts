@@ -18,11 +18,7 @@ async function openReview(page: Page, sections: Record<string, unknown>) {
   await expect(heading(page)).toHaveText('Welcome to Orbo');
   await demo(page, (d) => d.firstRun());
   await page.evaluate(
-    (s) =>
-      sessionStorage.setItem(
-        'orbo.setup.draft',
-        JSON.stringify({ mode: 'router', current: 'review', sections: s }),
-      ),
+    (s) => sessionStorage.setItem('orbo.setup.draft', JSON.stringify({ current: 'review', sections: s })),
     sections,
   );
   await page.reload();

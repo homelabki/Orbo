@@ -253,7 +253,7 @@
       description="Visitors get internet but cannot see your devices."
       bind:checked={guestNet}
     />
-    <Toggle label="Fast roaming" size="lg" />
+    <Toggle label="Smart-home network" size="lg" />
     <Toggle label="Remote access" description="Needs a VPN first." disabled />
     <SearchBar />
   </Card>

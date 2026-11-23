@@ -87,8 +87,8 @@ describe('AppShell', () => {
 
 describe('Placeholder', () => {
   it('says a screen is coming soon and offers LuCI', () => {
-    render(Placeholder, { kind: 'soon', name: 'Mesh', icon: 'mesh' });
-    expect(screen.getByRole('heading', { name: 'Mesh is coming soon' })).toBeTruthy();
+    render(Placeholder, { kind: 'soon', name: 'Firewall', icon: 'firewall' });
+    expect(screen.getByRole('heading', { name: 'Firewall is coming soon' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Do it in LuCI/ })).toBeTruthy();
   });
 

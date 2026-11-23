@@ -109,10 +109,8 @@ describe('LAN step', () => {
     draft = start;
     render(Lan, {
       draft: start,
-      mode: 'router',
       onChange: (v: WizardLan) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });
