@@ -28,6 +28,106 @@ export const WIFI_PASSWORD = 'maple-harbor-7319';
 export const GUEST_PASSWORD = 'sunny-guest-2026';
 export const IOT_PASSWORD = 'quiet-otter-5582';
 
+// vpn (#54): the VPN board. Home server wg0 (10.8.0.0/24) with Sam's phone (full tunnel) and the
+// travel laptop (home network only); "Office VPN" client, off, with the work laptop and its kill
+// switch. Keys are placeholders: the mock never needs a real one.
+const DEMO_KEY = 'demo-placeholder-not-a-key';
+const VPN_NETWORK: Def[] = [
+  [
+    'interface',
+    'wg0',
+    { proto: 'wireguard', private_key: DEMO_KEY, listen_port: '51820', addresses: ['10.8.0.1/24'] },
+  ],
+  [
+    'wireguard_wg0',
+    'orbo_peer_1',
+    {
+      description: "Sam's phone",
+      public_key: 'Sm9yYm9EZW1vU2Ftc1Bob25lUHVibGljS2V5MDAwMDA=',
+      allowed_ips: ['10.8.0.2/32'],
+    },
+  ],
+  [
+    'wireguard_wg0',
+    'orbo_peer_2',
+    {
+      description: 'Travel laptop',
+      public_key: 'T3Jib0RlbW9UcmF2ZWxMYXB0b3BQdWJsaWNLZXkwMDA=',
+      allowed_ips: ['10.8.0.3/32'],
+    },
+  ],
+  [
+    'interface',
+    'orbo_vpnc1',
+    {
+      proto: 'wireguard',
+      private_key: DEMO_KEY,
+      addresses: ['10.66.0.7/32'],
+      nohostroute: '1',
+      disabled: '1',
+    },
+  ],
+  [
+    'wireguard_orbo_vpnc1',
+    'orbo_vpnc1_peer1',
+    {
+      description: 'Office VPN',
+      public_key: 'T2ZmaWNlVlBOU2VydmVyUHVibGljS2V5RGVtbzAwMDA=',
+      endpoint_host: 'vpn.office.example',
+      endpoint_port: '51820',
+      allowed_ips: ['0.0.0.0/0', '::/0'],
+      persistent_keepalive: '25',
+      route_allowed_ips: '0',
+    },
+  ],
+  ['route', 'orbo_vpnc1_route', { interface: 'orbo_vpnc1', target: '0.0.0.0/0', table: '1001' }],
+];
+const WORK_LAPTOP = CLIENTS.find((c) => c.name === 'Work laptop')!;
+const VPN_DHCP: Def[] = [['host', 'orbo_pin_f018984c9e10', { mac: WORK_LAPTOP.mac, ip: WORK_LAPTOP.ip }]];
+const VPN_FIREWALL: Def[] = [
+  [
+    'zone',
+    'orbo_vpn',
+    { name: 'vpn', network: ['wg0'], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' },
+  ],
+  ['forwarding', 'orbo_vpn_lan', { src: 'vpn', dest: 'lan' }],
+  ['forwarding', 'orbo_vpn_wan', { src: 'vpn', dest: 'wan' }],
+  [
+    'rule',
+    'orbo_vpn_in',
+    { name: 'Allow-Orbo-VPN', src: 'wan', proto: 'udp', dest_port: '51820', target: 'ACCEPT' },
+  ],
+  [
+    'rule',
+    'orbo_lanonly_orbo_peer_2',
+    {
+      name: 'Orbo VPN home only: Travel laptop',
+      src: 'vpn',
+      src_ip: '10.8.0.3',
+      dest: 'wan',
+      target: 'REJECT',
+    },
+  ],
+  [
+    'zone',
+    'orbo_vpnc',
+    {
+      name: 'vpnc',
+      network: ['orbo_vpnc1'],
+      input: 'REJECT',
+      output: 'ACCEPT',
+      forward: 'REJECT',
+      masq: '1',
+      mtu_fix: '1',
+    },
+  ],
+  ['forwarding', 'orbo_vpnc_lan', { src: 'lan', dest: 'vpnc' }],
+];
+const VPN_ORBO: Def[] = [
+  ['vpn', 'vpn_server', { endpoint: 'orbo-home.duckdns.org' }],
+  ['vpn_client', 'orbo_vpnc1', { name: 'Office VPN', device: [`${WORK_LAPTOP.mac},${WORK_LAPTOP.ip},1`] }],
+];
+
 const network: Def[] = [
   ['interface', 'loopback', { device: 'lo', proto: 'static', ipaddr: '127.0.0.1', netmask: '255.0.0.0' }],
   ['globals', 'globals', { ula_prefix: 'fd3c:8a21:6b0e::/48', packet_steering: '1' }],
@@ -41,6 +141,7 @@ const network: Def[] = [
   ['interface', 'wan', { device: 'wan', proto: 'dhcp', metric: '10' }],
   ['interface', 'wan2', { device: 'lan1', proto: 'dhcp', metric: '20' }],
   ['interface', 'wan6', { device: '@wan', proto: 'dhcpv6', reqaddress: 'try', reqprefix: 'auto' }],
+  ...VPN_NETWORK,
 ];
 
 const roaming = { ieee80211k: '1', bss_transition: '1', ieee80211r: '1', mobility_domain: 'a3f0' };
@@ -220,6 +321,7 @@ const dhcp: Def[] = [
     { maindhcp: '0', leasefile: '/tmp/hosts/odhcpd', leasetrigger: '/usr/sbin/odhcpd-update' },
   ],
   ...HOSTS.map(([section, name, mac, ip]): Def => ['host', section, { name, mac, ip }]),
+  ...VPN_DHCP,
 ];
 
 const kids = CLIENTS.filter((c) => c.name === 'Kids iPad' || c.name === 'Kids laptop').map((c) => c.mac);
@@ -337,6 +439,7 @@ const firewall: Def[] = [
       enabled: '0',
     },
   ],
+  ...VPN_FIREWALL,
 ];
 
 const system: Def[] = [
@@ -394,6 +497,7 @@ const orbo: Def[] = [
   ['orbo', 'main', { configured: '1', update_check: '0', theme: 'system' }],
   ['uplink', 'wan', { name: 'Fiber' }],
   ['uplink', 'wan2', { name: 'Cable' }],
+  ...VPN_ORBO,
 ];
 
 /** Every config the demo knows. `uci get` on anything else is `not-found`. */

@@ -33,6 +33,10 @@ const SETTLE = 5;
 const MAX_LABEL_SESSIONS = 8;
 
 const NAME = /^[A-Za-z0-9_]+$/;
+
+// vpn (#54): option values `diff` replaces with REDACTED.
+const SECRET_OPTIONS = ['private_key', 'preshared_key'];
+const REDACTED = '(hidden)';
 const TYPE = /^[A-Za-z0-9_-]+$/;
 
 function is_name(s) {
@@ -313,6 +317,10 @@ function parse_changes(changes, labels) {
 				else
 					e.value = `${c[2]}`;
 			}
+
+			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff.
+			if (config == 'network' && e.option in SECRET_OPTIONS && e.value != null)
+				e.value = REDACTED;
 
 			const label = labels[`${config}.${c[1]}`] ?? labels[config];
 

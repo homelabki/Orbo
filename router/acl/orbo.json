@@ -18,7 +18,8 @@
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
         "orbo.mesh": ["pairing", "scan"],
-        "orbo.traffic": ["series", "settings", "summary"]
+        "orbo.traffic": ["series", "settings", "summary"],
+        "orbo.vpn": ["status"]
       },
       "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     },
@@ -30,7 +31,8 @@
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
         "orbo.mesh": ["cancelPairing", "createPairing", "join"],
-        "orbo.traffic": ["configure"]
+        "orbo.traffic": ["configure"],
+        "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "setServer", "updateClient", "updatePeer"]
       },
       "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     }

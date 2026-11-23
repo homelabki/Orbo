@@ -5,7 +5,7 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, speed test, health)
+  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
@@ -77,3 +77,7 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 - Either port can be WAN (`{ lan1: "lan", lan2: "wan" }` moves it), and with dual WAN the other port becomes `wan2`, which leaves no LAN port: clients then reach the router over Wi-Fi only, and `setRoles` refuses with `request-port` if the browser's own port would become `off`.
 - Used as a mesh node it keeps both ports `lan` (the wizard's node mode turns WAN off).
 - If a later OpenWrt image declares one of the ports as `network.wan`, that port is listed first and suggested as `wan` instead; nothing else changes.
+
+## VPN (`orbo.vpn`, #54)
+
+`ucode/orbo-vpn.uc` runs `wg genkey` / `wg pubkey` (wireguard-tools) and `wg show all dump`; `lib/orbo/vpn.uc` maps the server (`wg0`), its peers and imported VPN clients to `network`, `firewall`, `dhcp` and `orbo`, and parses wg-quick files. Every write only stages, through `orbo.apply stage` (labels `VPN server`, `VPN client`). The mapping, policy routing (per-device `ip rule`s into table `1000 + n`), the kill switch and how it coexists with mwan3 are in [docs/api.md › orbo.vpn](../docs/api.md). Unit tests: `tests/unit/vpn.test.uc` (mapping) and `tests/unit/orbo-vpn.test.uc` (plugin, fake `wg`); in the VM `tests/vpn.uc` applies a server, two peers and a loopback client tunnel to the server, checks the interfaces, `ip rule`, table 1001 and the fw4 kill-switch rule, and removes it all again.
