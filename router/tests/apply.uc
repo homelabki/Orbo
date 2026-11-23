@@ -30,7 +30,7 @@ function session() {
 	const sid = s.ubus_rpc_session;
 	const objects = [];
 
-	for (let c in ['dhcp', 'firewall', 'network', 'orbo', 'system', 'wireless'])
+	for (let c in ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'])
 		push(objects, [c, 'read'], [c, 'write']);
 
 	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });

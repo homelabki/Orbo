@@ -389,6 +389,13 @@ const mwan3: Def[] = [
   ['rule', 'default_rule_v4', { dest_ip: '0.0.0.0/0', use_policy: 'failover', family: 'ipv4' }],
 ];
 
+// v0.2 First run: Orbo's own settings (W7 "Advanced details") and the uplink names.
+const orbo: Def[] = [
+  ['orbo', 'main', { configured: '1', update_check: '0', theme: 'system' }],
+  ['uplink', 'wan', { name: 'Fiber' }],
+  ['uplink', 'wan2', { name: 'Cable' }],
+];
+
 /** Every config the demo knows. `uci get` on anything else is `not-found`. */
 export function initialConfigs(): Record<string, UciConfig> {
   return {
@@ -398,5 +405,6 @@ export function initialConfigs(): Record<string, UciConfig> {
     firewall: config(firewall),
     system: config(system),
     mwan3: config(mwan3),
+    orbo: config(orbo),
   };
 }
