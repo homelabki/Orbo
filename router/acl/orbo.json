@@ -17,7 +17,6 @@
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
-        "orbo.mesh": ["pairing", "scan"],
         "orbo.traffic": ["series", "settings", "summary"],
         "orbo.parental": ["status"]
       },
@@ -30,7 +29,6 @@
         "orbo.packages": ["install"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
-        "orbo.mesh": ["cancelPairing", "createPairing", "join"],
         "orbo.traffic": ["configure"],
         "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"]
       },
