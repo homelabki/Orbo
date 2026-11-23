@@ -44,6 +44,8 @@ import type {
 } from './types';
 // traffic (#41)
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
+// speedtest (#61)
+import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -236,5 +238,28 @@ export interface Backend {
     settings(): R<TrafficSettings>;
     /** Turns the hourly flash persistence on or off (off deletes the saved file). */
     configure(s: { persist: boolean }): R<TrafficSettings>;
+  };
+
+  /* speedtest (#61) */
+  /**
+   * Speed test from the router (`orbo.speedtest`): download, upload, idle and loaded latency and
+   * the bufferbloat grade. Runs only when the user starts it; it contacts the configured public
+   * server (the one exception to "no runtime external requests"), so show `estimate` first.
+   */
+  speedtest: {
+    /** Progress of the current or last run; poll every 1–2 s while `running`. */
+    status(): R<SpeedtestStatus>;
+    /**
+     * Starts a test on `iface` (default: the main line) and returns at once. `conflict` while one
+     * runs; `invalid` with `fields.iface` (`none`, `not-found`, `not-allowed`, `bad-value`).
+     */
+    start(opts?: { iface?: string }): R<SpeedtestStatus>;
+    /** Stops the running test after its current round. */
+    cancel(): R<SpeedtestStatus>;
+    /** Results, newest first (`limit` 1–30, default 10). */
+    history(opts?: { limit?: number }): R<SpeedtestResult[]>;
+    settings(): R<SpeedtestSettings>;
+    /** Keeps results on flash (or deletes the flash copy). */
+    configure(s: { persist: boolean }): R<SpeedtestSettings>;
   };
 }

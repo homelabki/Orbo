@@ -1,0 +1,341 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Speed test runner (#61), installed as /usr/libexec/orbo-speedtest. Not a daemon: orbo.speedtest
+// `start` launches `orbo-speedtest run [<iface>]` detached when the user asks for a test; it runs
+// once (about 25 s with the defaults) and exits. Nothing schedules it.
+//
+// A run: idle latency (ping), download, then upload, each for orbo.speedtest.duration seconds with
+// `streams` parallel uclient-fetch requests per round and ping running alongside (loaded latency).
+// Progress goes to /tmp/orbo/speedtest/state.json after every round, the result to the RAM history
+// (history.json, and orbo.speedtest.db on flash when persist=1), an event to the event log (#63).
+// A `cancel` file in the directory stops the run between rounds.
+//
+// The server (orbo.speedtest.download_url, upload_url, ping_host) is the single exception to
+// Orbo's "no runtime external requests" rule: it is contacted only by a run the user started.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as S from 'orbo.speedtest';
+
+const DIR = getenv('ORBO_SPEEDTEST_DIR') ?? S.DIR;
+const EVENT = getenv('ORBO_EVENT_BIN') ?? '/usr/libexec/orbo-event';
+const MWAN3 = '/usr/sbin/mwan3';
+const TLS = ['/lib/libustream-ssl.so', '/usr/lib/libustream-ssl.so'];
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function run(cmd) {
+	const p = popen(cmd, 'r');
+
+	if (!p)
+		return [null, -1];
+
+	const out = p.read('all');
+
+	return [out, p.close()];
+}
+
+/** Monotonic seconds (double). */
+function mono() {
+	const c = clock(true);
+
+	return c[0] + c[1] / 1e9;
+}
+
+/** This process's id, from /proc/self (ucode has no getpid). */
+function own_pid() {
+	const m = match(readfile('/proc/self/stat') ?? '', /^([0-9]+) /);
+
+	return m ? +m[1] : null;
+}
+
+function cancelled() {
+	return !!stat(`${DIR}/cancel`);
+}
+
+/** Writes an upload payload of `bytes` zero bytes (rewritten only when the size changes). */
+function payload(path, bytes) {
+	const s = stat(path);
+
+	if (s?.size == bytes)
+		return true;
+
+	const f = open(path, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	const block = sprintf('%65536s', '');
+	let left = bytes;
+
+	while (left > 0) {
+		const n = left > 65536 ? 65536 : left;
+
+		f.write(n == 65536 ? block : substr(block, 0, n));
+		left -= n;
+	}
+
+	f.close();
+
+	return true;
+}
+
+/**
+ * One direction: rounds of parallel requests until `duration` seconds or the byte limit, with ping
+ * running alongside. → { bps, bytes, rtt, failed }
+ */
+function transfer(dir, ctx, st, report) {
+	const lim = S.CHUNK[dir];
+	const cap = ctx.cfg.limit_mb * 1000000;
+	const pingf = `${DIR}/ping-${dir}.txt`;
+	const upf = `${DIR}/up.bin`;
+	const rounds = [];
+	let chunk = dir == 'up' ? min(lim.first, ctx.upcap) : lim.first;
+	let bytes = 0, fails = 0;
+
+	unlink(pingf);
+	system(`${S.ping_cmd(ctx.cfg.ping_host, ctx.cfg.duration + 2, ctx.line, ctx.cfg.duration + 2)} >${pingf} 2>&1 </dev/null &`);
+
+	const t0 = mono();
+
+	while (!cancelled()) {
+		const elapsed = mono() - t0;
+
+		if (elapsed >= ctx.cfg.duration - 0.3 || cap - bytes < lim.lo * ctx.cfg.streams)
+			break;
+
+		if (dir == 'up' && !payload(upf, chunk))
+			break;
+
+		const url = dir == 'down' ? S.download_url(ctx.cfg.download_url, chunk) : ctx.cfg.upload_url;
+		const r0 = mono();
+		const out = run(S.round_cmd(url, ctx.cfg.streams, ctx.line, dir == 'up' ? upf : null, 15))[0];
+		const secs = mono() - r0;
+		const n = S.round_ok(out);
+
+		if (!n) {
+			// Nothing came through: the server is unreachable (or refuses), no point going on.
+			if (++fails >= 2 || !length(rounds))
+				break;
+
+			continue;
+		}
+
+		push(rounds, { bytes: n * chunk, secs });
+		bytes += n * chunk;
+
+		st.live ??= {};
+		st.live[`${dir}_bps`] = S.throughput(rounds);
+		st.progress = S.progress(dir == 'down' ? 'download' : 'upload', (mono() - t0) / ctx.cfg.duration);
+		report(st);
+
+		chunk = S.next_chunk(chunk, secs, ctx.cfg.duration - (mono() - t0), cap - bytes, ctx.cfg.streams,
+			dir == 'up' ? { lo: lim.lo, hi: ctx.upcap } : lim);
+	}
+
+	// Only the pings sent while this direction ran.
+	const rtt = S.parse_ping(readfile(pingf));
+
+	unlink(pingf);
+
+	if (dir == 'up')
+		unlink(upf);
+
+	return { bps: S.throughput(rounds), bytes, rtt, failed: !length(rounds) };
+}
+
+function record_event(e) {
+	if (e && access(EVENT, 'x'))
+		system(`${EVENT} record ${S.sh_quote(sprintf('%J', e))} >/dev/null 2>&1 </dev/null`);
+}
+
+function store(cfg, r) {
+	let hist = load(`${DIR}/history.json`);
+
+	// Fresh RAM (after a reboot): carry on from the saved history.
+	if (hist == null && cfg.persist)
+		hist = load(cfg.db);
+
+	const list = S.history_add(S.check_history(hist), r);
+
+	save(`${DIR}/history.json`, S.snapshot(list));
+
+	if (cfg.persist) {
+		mkdir('/etc/orbo', 0700);
+		save(cfg.db, S.snapshot(list));
+	}
+}
+
+function measure(iface) {
+	const now = time();
+	const c = cursor();
+	const cfg = S.settings(c.get_all('orbo', 'speedtest'));
+	let st = load(`${DIR}/state.json`);
+
+	if (type(st) != 'object' || st.state != 'running')
+		st = { state: 'running', started: now };
+
+	st.pid = own_pid();
+	st.phase = 'starting';
+	st.progress = 0;
+	delete st.live;
+
+	const report = (s) => save(`${DIR}/state.json`, s);
+	const finish = (state, error, r) => {
+		st.state = state;
+		st.finished = time();
+		delete st.phase;
+		delete st.pid;
+
+		if (error)
+			st.error = error;
+
+		if (r)
+			st.result = r.ts;
+
+		report(st);
+		record_event(state == 'done' ? S.event_of(state, r) : state == 'failed' ? S.event_failed(st.iface, error) : null);
+		return state == 'done' ? 0 : 1;
+	};
+
+	report(st);
+
+	const conn = connect(null, 5);
+	const lines = S.wan_lines(conn ? conn.call('network.interface', 'dump') : null);
+	const pick = S.pick_line(lines, iface, !!access(MWAN3, 'x'));
+	const line = pick[0];
+
+	if (!line)
+		return finish('failed', 'no-wan');
+
+	st.iface = line.iface;
+
+	const https = substr(cfg.download_url, 0, 6) == 'https:' || substr(cfg.upload_url, 0, 6) == 'https:';
+
+	if (https && !access(TLS[0]) && !access(TLS[1]))
+		return finish('failed', 'no-tls');
+
+	const sqm = [];
+
+	c.foreach('sqm', 'queue', (s) => push(sqm, s));
+
+	const ctx = {
+		cfg, line,
+		upcap: S.upload_cap(readfile('/proc/meminfo'), cfg.streams),
+	};
+
+	// Idle latency.
+	st.phase = 'latency';
+	st.progress = S.progress('latency', 0);
+	report(st);
+
+	const idle = S.parse_ping(run(`${S.ping_cmd(cfg.ping_host, S.IDLE_PINGS, line)} 2>&1 </dev/null`)[0]);
+	const il = S.latency(idle);
+
+	if (il)
+		st.live = { idle_ms: il.ms };
+
+	if (cancelled())
+		return finish('cancelled');
+
+	st.phase = 'download';
+	st.progress = S.progress('download', 0);
+	report(st);
+
+	const down = transfer('down', ctx, st, report);
+
+	if (cancelled())
+		return finish('cancelled');
+
+	if (down.failed)
+		return finish('failed', 'unreachable');
+
+	st.phase = 'upload';
+	st.progress = S.progress('upload', 0);
+	report(st);
+
+	const up = transfer('up', ctx, st, report);
+
+	if (cancelled())
+		return finish('cancelled');
+
+	if (up.failed)
+		return finish('failed', 'unreachable');
+
+	const r = S.make_result({
+		ts: now, line, server: S.url_host(cfg.download_url), sqm: S.sqm_on(sqm, line), duration: cfg.duration,
+		down, up, idle, loaded_down: down.rtt, loaded_up: up.rtt,
+	});
+
+	store(cfg, r);
+
+	return finish('done', null, r);
+}
+
+function main(iface) {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	let rc = 1;
+
+	try {
+		rc = measure(iface);
+	}
+	catch (e) {
+		warn(`orbo-speedtest: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+
+		const st = load(`${DIR}/state.json`) ?? {};
+
+		st.state = 'failed';
+		st.error = 'internal';
+		st.finished = time();
+		delete st.phase;
+		delete st.pid;
+		save(`${DIR}/state.json`, st);
+		record_event(S.event_failed(st.iface, 'internal'));
+	}
+
+	unlink(`${DIR}/cancel`);
+	unlink(`${DIR}/up.bin`);
+	rmdir(`${DIR}/lock`);
+
+	return rc;
+}
+
+// router/tests/unit/speedtest-plugin.test.uc loads this file and calls main() itself.
+if (global.ORBO_SPEEDTEST_TEST)
+	return { main };
+
+switch (ARGV[0]) {
+case 'run':
+	exit(main(ARGV[1]));
+
+default:
+	warn('usage: orbo-speedtest run [<interface>]\n');
+	exit(2);
+}
