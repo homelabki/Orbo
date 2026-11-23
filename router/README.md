@@ -8,10 +8,12 @@ router/
   ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, Wi-Fi scan, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
+  libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
   hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
   libexec/orbo-event     events (#63): one-shot ucode writer of the RAM event log (/usr/libexec/orbo-event)
+  libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```

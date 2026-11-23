@@ -46,6 +46,7 @@ import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 import * as wifi from './wifi';
 import * as wz from './wizard';
+import * as sp from './speedtest'; // speedtest (#61)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -94,6 +95,8 @@ export interface MockState {
   wifiScans?: Record<string, number>;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
+  /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
+  speedtest?: sp.MockSpeedtest;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -283,6 +286,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       events.push({ ...e, id: `r${state.eventSeq.toString(16).padStart(8, '0')}` });
     }
     if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
+  }
+  /* speedtest (#61): a finished demo run lands in the history and the event log. */
+  function speedtest(t: number): sp.MockSpeedtest {
+    const st = (state.speedtest ??= { runs: [] });
+    const e = sp.settle(st, t, state.seed);
+    if (e) {
+      const events = (state.events ??= []);
+      state.eventSeq = (state.eventSeq ?? 0) + 1;
+      events.push({ ...e, id: `r${state.eventSeq.toString(16).padStart(8, '0')}` });
+      if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
+    }
+    return st;
   }
   const allEvents = () => [...ev.seededEvents(state.start), ...(state.events ?? [])];
 
@@ -856,6 +871,74 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           state.trafficPersist = s.persist;
           return ok(trafficSettings(t));
+        }),
+    },
+
+    /* speedtest (#61) */
+    speedtest: {
+      status: () =>
+        call('orbo.speedtest.status', (t) => ok(sp.status(speedtest(t), t, state.start, state.seed))),
+      start: (o) =>
+        call('orbo.speedtest.start', (t) => {
+          const name = 'orbo.speedtest.start';
+          const st = speedtest(t);
+          const iface = o?.iface || 'wan';
+          if (!/^[A-Za-z0-9_]{1,32}$/.test(iface))
+            return err('invalid', 'iface is not a valid interface name', {
+              call: name,
+              fields: { iface: 'bad-value' },
+            });
+          const line = sp.LINES.find((l) => l.iface === iface);
+          if (!line)
+            return err('invalid', 'no internet line to test', { call: name, fields: { iface: 'not-found' } });
+          if (!line.primary && !state.installed.mwan3)
+            return err('invalid', 'no internet line to test', {
+              call: name,
+              fields: { iface: 'not-allowed' },
+            });
+          if (st.current) return err('conflict', 'a speed test is already running', { call: name, code: 9 });
+          st.current = { started: t, iface };
+          delete st.ended;
+          return ok(sp.status(st, t, state.start, state.seed));
+        }),
+      cancel: () =>
+        call('orbo.speedtest.cancel', (t) => {
+          const st = speedtest(t);
+          if (st.current) {
+            st.ended = {
+              state: 'cancelled',
+              started: st.current.started,
+              finished: t,
+              iface: st.current.iface,
+            };
+            delete st.current;
+          }
+          return ok(sp.status(st, t, state.start, state.seed));
+        }),
+      history: (o) =>
+        call('orbo.speedtest.history', (t) => {
+          const limit = o?.limit ?? 10;
+          if (!Number.isInteger(limit) || limit < 1 || limit > sp.MAX_HISTORY)
+            return err('invalid', `limit must be 1..${sp.MAX_HISTORY}`, {
+              call: 'orbo.speedtest.history',
+              fields: { limit: 'out-of-range' },
+            });
+          return ok(sp.history(speedtest(t), state.start).slice(0, limit));
+        }),
+      settings: () =>
+        call('orbo.speedtest.settings', (t) => ok(sp.settings(speedtest(t), !!state.installed.mwan3))),
+      configure: (s) =>
+        call('orbo.speedtest.configure', (t) => {
+          if (typeof s?.persist !== 'boolean')
+            return err('invalid', 'persist must be true or false', {
+              call: 'orbo.speedtest.configure',
+              fields: { persist: 'required' },
+            });
+          const st = speedtest(t);
+          st.persist = s.persist;
+          if (s.persist) st.savedAt = Math.floor(t / 1000);
+          else delete st.savedAt;
+          return ok(sp.settings(st, !!state.installed.mwan3));
         }),
     },
   };
