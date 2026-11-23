@@ -75,6 +75,9 @@ function stock_router() {
 			['radio1', 'wifi-device', { type: 'mac80211', path: 'platform/soc/18000000.wifi+1', band: '5g', channel: '36', htmode: 'HE80', disabled: '1' }],
 			['default_radio1', 'wifi-iface', { device: 'radio1', network: 'lan', mode: 'ap', ssid: 'OpenWrt', encryption: 'none' }],
 		],
+		usteer: [
+			['cfg01fbc2', 'usteer', { network: 'lan', syslog: '1', ipv6: '0', local_mode: '0' }, true],
+		],
 		...COMMON,
 	});
 }
@@ -182,7 +185,15 @@ function node_plan() {
 const TICKET = {
 	mesh_id: 'orbo-mesh', ticket: 'tk-482913', expires: 1795350600, mesh_key: 'mesh-secret-1234',
 	main: { hostname: 'orbo-home', address: '192.168.1.1' },
-	wifi: { country: 'FR', networks: [{ network: 'lan', enabled: true, ssid: 'Orbo-Home', key: 'maple-harbor-7319', encryption: 'sae-mixed', bands: ['2g', '5g'] }] },
+	wifi: {
+		country: 'FR',
+		networks: [{ network: 'lan', enabled: true, ssid: 'Orbo-Home', key: 'maple-harbor-7319', encryption: 'sae-mixed', bands: ['2g', '5g'] }],
+		roaming: {
+			usteer: { network: 'lan', syslog: '1', min_snr: '20', roam_scan_snr: '-65' },
+			ap: { ieee80211r: '1', mobility_domain: '4f57', ft_over_ds: '0', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
+		},
+		mesh: { band: '5g', channel: '44', htmode: 'HE80' },
+	},
 };
 
 function ctx_of(cfg, ports, extra) {

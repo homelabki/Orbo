@@ -307,6 +307,78 @@ test('mesh node: 802.11s on 5 GHz, LAN as DHCP client, no DHCP server, no WAN', 
 	eq(F.apply_ops(cfg, W.plan_ops(wired, router)).wireless.mesh0.disabled, '1', 'wired backhaul');
 });
 
+test('mesh node: roaming settings and the backhaul channel from the ticket', () => {
+	const cfg = F.stock_router();
+	const ops = W.plan_ops(F.node_plan(), router);
+
+	ok(stageable(ops, cfg), 'stageable');
+
+	const after = F.apply_ops(cfg, ops);
+	const w = after.wireless;
+
+	eq([w.radio1.channel, w.radio1.disabled, w.radio1.htmode], ['44', null, 'HE80'], 'backhaul radio on the main router channel, own htmode kept');
+	eq(w.radio0.channel, '1', '2.4 GHz radio untouched');
+
+	for (let name in ['home_2g', 'home_5g'])
+		eq([w[name].ieee80211r, w[name].mobility_domain, w[name].ft_over_ds, w[name].ieee80211k, w[name].ieee80211v, w[name].bss_transition],
+			['1', '4f57', '0', '1', '1', '1'], `802.11r/k/v on ${name}`);
+
+	eq(after.usteer.cfg01fbc2, { '.name': 'cfg01fbc2', '.type': 'usteer', '.index': 0, '.anonymous': true,
+		network: 'lan', syslog: '1', ipv6: '0', local_mode: '0', min_snr: '20', roam_scan_snr: '-65' }, 'usteer section updated in place');
+
+	// The ticket's band picks the radio; `auto`, a band the node lacks or a wired backhaul leave the channel alone.
+	const t = F.clone(F.TICKET);
+
+	t.wifi.mesh = { band: '2g', channel: '6' };
+	let a = F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })));
+	eq([a.wireless.mesh0.device, a.wireless.radio0.channel, a.wireless.radio1.channel], ['radio0', '6', '36'], '2.4 GHz backhaul');
+
+	for (let m in [{ band: '5g', channel: 'auto' }, { band: '6g', channel: '37' }, { band: '5g', channel: '36; reboot' }, null]) {
+		t.wifi.mesh = m;
+		a = F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })));
+		eq([a.wireless.mesh0.device, a.wireless.radio1.channel], ['radio1', '36'], `channel kept for ${m}`);
+	}
+
+	t.wifi.mesh = { band: '5g', channel: 44 };
+	eq(F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t }))).wireless.radio1.channel, '44', 'numeric channel');
+
+	const wired = F.node_plan();
+
+	wired.mesh.backhaul = 'wired';
+	a = F.apply_ops(cfg, W.plan_ops(wired, router));
+	eq([a.wireless.radio1.channel, a.wireless.home_5g.ieee80211r, a.usteer.cfg01fbc2.min_snr], ['36', '1', '20'], 'wired: roaming yes, channel no');
+});
+
+test('mesh node: roaming values from the ticket are filtered', () => {
+	const t = F.clone(F.TICKET);
+
+	t.wifi.roaming = {
+		ap: { ieee80211r: '1', mobility_domain: 'ab\nreboot', macaddr: '00:11:22:33:44:55', ft_over_ds: 1 },
+		usteer: { 'bad key': '1', 'node_up_script': ['a', 'b'], min_snr: 'x\ny', nested: { a: 1 }, roam_trigger_snr: '-70' },
+	};
+
+	const cfg = F.stock_router();
+	const ctx = F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t });
+	const ops = W.plan_ops(F.node_plan(), ctx);
+
+	ok(stageable(ops, cfg), 'stageable');
+
+	const a = F.apply_ops(cfg, ops);
+
+	eq([a.wireless.home_5g.ieee80211r, a.wireless.home_5g.mobility_domain, a.wireless.home_5g.macaddr, a.wireless.home_5g.ft_over_ds], ['1', null, null, null]);
+	eq([a.usteer.cfg01fbc2.node_up_script, a.usteer.cfg01fbc2.roam_trigger_snr, a.usteer.cfg01fbc2.min_snr, a.usteer.cfg01fbc2['bad key']],
+		[['a', 'b'], '-70', null, null]);
+
+	// No usteer section on the node: a named one is added. No roaming in the ticket: nothing staged.
+	const bare = F.stock_router();
+
+	delete bare.usteer;
+	eq(F.find_op(W.plan_ops(F.node_plan(), F.ctx_of(bare, F.ROUTER_PORTS)), 'add', 'usteer', 'orbo')?.values?.min_snr, '20');
+
+	delete t.wifi.roaming;
+	eq(length(filter(W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })), (o) => o.config == 'usteer')), 0);
+});
+
 test('QEMU image: one port per role and no Wi-Fi stages only the uplink, LAN and system', () => {
 	for (let bridged in [true, false]) {
 		const cfg = F.qemu(bridged);
