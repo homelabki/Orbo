@@ -124,7 +124,7 @@
     <LoadingSkeleton shape="stats" what="usage" />
   </Card>
   <Card title="Loading" meta="Card grid">
-    <LoadingSkeleton shape="grid" count={2} what="mesh nodes" />
+    <LoadingSkeleton shape="grid" count={2} what="Wi-Fi networks" />
   </Card>
 
   <Card title="Lost connection" meta="Every screen, under the top bar">

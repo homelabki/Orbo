@@ -1,5 +1,5 @@
 // The demo router: "Orbo Demo AX3000" (hostname orbo-home), OpenWrt 25.12.0, dual WAN on ports 1
-// and 2, an Upstairs mesh node. Runtime facts that are not in UCI (DHCP results, link speeds) live here.
+// and 2. Runtime facts that are not in UCI (DHCP results, link speeds) live here.
 import type { BoardInfo, Feature, FeatureId } from '../../api/types';
 
 export const BOARD: Omit<BoardInfo, 'hostname'> = {
@@ -17,7 +17,7 @@ export const BOARD: Omit<BoardInfo, 'hostname'> = {
   },
 };
 
-/** Router uptime when the demo starts: 12 d 4 h (Main and Mesh boards). */
+/** Router uptime when the demo starts: 12 d 4 h (Main board). */
 export const BOOT_UPTIME = (12 * 24 + 4) * 3600 + 17 * 60;
 
 /** Seconds the router is unreachable after `system.reboot` (Maintenance: "about 1 minute"). */
@@ -95,21 +95,6 @@ export const UPLINKS = {
   },
 } as const;
 
-/** The Upstairs node (Mesh board). Its own clients are in CLIENTS with `node: 'upstairs'`. */
-export const MESH_NODE = {
-  name: 'Upstairs node',
-  model: 'Netgear RBS350',
-  role: 'Orbo mesh satellite',
-  mac: 'A0:40:A0:7C:31:5E',
-  ip: '192.168.1.2',
-  signal: -58,
-  /** Backhaul rate, kbit/s (866 Mbps). */
-  rate: 866_700,
-  band: '5g' as const,
-  channel: 44,
-  uptime: 6 * 24 * 3600 + 2 * 3600,
-};
-
 /** Optional features (Packages board): everything is installed except per-device history. */
 export const FEATURES: (Feature & { version: string })[] = [
   {
@@ -119,22 +104,6 @@ export const FEATURES: (Feature & { version: string })[] = [
     size: 23_000,
     installed_size: 64_512,
     version: '2.11.18-r1',
-  },
-  {
-    id: 'mesh',
-    installed: true,
-    packages: ['wpad-mesh-mbedtls'],
-    size: 402_000,
-    installed_size: 839_680,
-    version: '2025.08.26-r2',
-  },
-  {
-    id: 'usteer',
-    installed: true,
-    packages: ['usteer'],
-    size: 21_000,
-    installed_size: 53_248,
-    version: '2025.05.31-r1',
   },
   {
     id: 'sqm',
