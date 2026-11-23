@@ -89,13 +89,21 @@ const ROUTER_PORTS = [
 
 const ROUTER_BOARD = { network: { lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4'], protocol: 'static' }, wan: { device: 'wan', protocol: 'dhcp' } } };
 
-/** The QEMU armsr/armv8 image: lan on eth0 (no bridge), wan on eth1, no Wi-Fi. */
-function qemu() {
+/**
+ * The QEMU armsr/armv8 image: lan on eth0, wan on eth1, no Wi-Fi. config_generate always bridges
+ * lan (`br-lan` with the one port); `bridged: false` is a board config without that bridge.
+ */
+function qemu(bridged) {
+	const lan = bridged === false
+		? [['lan', 'interface', { device: 'eth0', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0', ip6assign: '60' }]]
+		: [['cfg030f15', 'device', { name: 'br-lan', type: 'bridge', ports: ['eth0'] }, true],
+			['lan', 'interface', { device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0', ip6assign: '60' }]];
+
 	return conf({
 		network: [
 			['loopback', 'interface', { device: 'lo', proto: 'static', ipaddr: '127.0.0.1', netmask: '255.0.0.0' }],
 			['globals', 'globals', { ula_prefix: 'fd12:3456:789a::/48' }],
-			['lan', 'interface', { device: 'eth0', proto: 'static', ipaddr: '192.168.1.1', netmask: '255.255.255.0', ip6assign: '60' }],
+			...lan,
 			['wan', 'interface', { device: 'eth1', proto: 'dhcp' }],
 			['wan6', 'interface', { device: 'eth1', proto: 'dhcpv6' }],
 		],

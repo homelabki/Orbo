@@ -308,21 +308,23 @@ test('mesh node: 802.11s on 5 GHz, LAN as DHCP client, no DHCP server, no WAN', 
 });
 
 test('QEMU image: one port per role and no Wi-Fi stages only the uplink, LAN and system', () => {
-	const cfg = F.qemu();
-	const ctx = F.ctx_of(cfg, F.QEMU_PORTS);
-	const plan = W.defaults_of(cfg, F.QEMU_PORTS, { key_only: false, keys: [] });
+	for (let bridged in [true, false]) {
+		const cfg = F.qemu(bridged);
+		const ctx = F.ctx_of(cfg, F.QEMU_PORTS);
+		const plan = W.defaults_of(cfg, F.QEMU_PORTS, { key_only: false, keys: [] });
 
-	eq(plan.ports.roles, { eth1: 'wan', eth0: 'lan' });
-	eq(plan.wifi.networks, []);
-	eq(errors(plan, ctx), []);
+		eq(plan.ports.roles, { eth1: 'wan', eth0: 'lan' });
+		eq(plan.wifi.networks, []);
+		eq(errors(plan, ctx), []);
 
-	plan.system.hostname = 'orbo-ci';
-	plan.lan.domain = 'ci.lan';
+		plan.system.hostname = 'orbo-ci';
+		plan.lan.domain = 'ci.lan';
 
-	const ops = W.plan_ops(plan, ctx);
-	const touched = sort(uniq(map(ops, (o) => `${o.config}.${o.section ?? o.name}`)));
+		const ops = W.plan_ops(plan, ctx);
+		const touched = sort(uniq(map(ops, (o) => `${o.config}.${o.section ?? o.name}`)));
 
-	eq(touched, ['dhcp.cfg01411c', 'network.wan', 'orbo.main', 'system.cfg01e48a'], 'no bridge for a single LAN port');
+		eq(touched, ['dhcp.cfg01411c', 'network.wan', 'orbo.main', 'system.cfg01e48a'], `bridged ${bridged}: no port changes`);
+	}
 });
 
 /* ── round trips ─────────────────────────────────────────────────────── */
