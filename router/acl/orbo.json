@@ -12,7 +12,8 @@
         "iwinfo": ["assoclist", "info", "scan"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
-        "orbo.packages": ["features", "job"]
+        "orbo.packages": ["features", "job"],
+        "orbo.events": ["list", "summary"]
       },
       "uci": ["dhcp", "firewall", "network", "orbo", "system", "wireless"]
     },

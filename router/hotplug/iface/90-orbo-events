@@ -1,0 +1,7 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# events (#63): record this iface hotplug event in Orbo's RAM event log
+# (/usr/libexec/orbo-event, a one-shot ucode script; no daemon).
+
+[ -x /usr/libexec/orbo-event ] && /usr/libexec/orbo-event iface >/dev/null 2>&1

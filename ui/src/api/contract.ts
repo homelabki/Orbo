@@ -12,6 +12,9 @@ import type {
   ChangeOp,
   DeviceStatus,
   DhcpLease,
+  EventFilter,
+  EventList,
+  EventSummary,
   Feature,
   FeatureId,
   HostHints,
@@ -108,5 +111,14 @@ export interface Backend {
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  // events (#63)
+  /** The event recorder (`orbo.events`): hotplug, safe apply and logd, newest first. */
+  events: {
+    /** `orbo.events list`. Filters combine; `type` may list several. */
+    list(filter?: EventFilter): R<EventList>;
+    /** `orbo.events summary` for the dashboard (default: the last 24 h). */
+    summary(since?: number): R<EventSummary>;
   };
 }

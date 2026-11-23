@@ -10,11 +10,12 @@
 // - In the demo build, `window.__orboDemo` exposes the `demo` controls for e2e and curious people.
 import type { Backend, R } from '../api/contract';
 import { err, ok, type ApiError, type Result } from '../api/errors';
-import type { ApplyStatus, FeatureId, HealthCheckId, PackageJob, Session } from '../api/types';
+import type { ApplyStatus, FeatureId, HealthCheckId, PackageJob, RouterEvent, Session } from '../api/types';
 import * as machine from './apply';
 import { hash, systemClock, type Clock } from './clock';
 import { BOOT_UPTIME, FEATURES, REBOOT_SECONDS, initialConfigs, scanFixture } from './fixtures';
 import * as rt from './runtime';
+import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -60,6 +61,10 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  // events (#63)
+  /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
+  events?: RouterEvent[];
+  eventSeq?: number;
 }
 
 export interface MockOptions {
@@ -199,6 +204,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (t < state.rebootUntil) return err('network', 'The router is restarting', { call: name });
       delete state.rebootUntil;
     }
+    const mark = ev.applyMark(state.apply); // events (#63)
     machine.tick(state.apply, t);
     if (auth) {
       const s = state.session;
@@ -213,10 +219,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
     }
     const r = fn(t);
+    recordApply(mark, t); // events (#63)
     save();
     // Hand out copies, like JSON over the wire: callers can never mutate the mock's state.
     return r.ok && r.data !== undefined ? ok(JSON.parse(JSON.stringify(r.data)) as T) : r;
   }
+
+  /* events (#63): safe-apply transitions land in the event log, like router/ucode/orbo-apply.uc. */
+  function recordApply(before: ev.ApplyMark, t: number) {
+    const list = ev.applyEvents(before, ev.applyMark(state.apply), Math.floor(t / 1000));
+    if (!list.length) return;
+    const events = (state.events ??= []);
+    for (const e of list) {
+      state.eventSeq = (state.eventSeq ?? 0) + 1;
+      events.push({ ...e, id: `r${state.eventSeq.toString(16).padStart(8, '0')}` });
+    }
+    if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
+  }
+  const allEvents = () => [...ev.seededEvents(state.start), ...(state.events ?? [])];
 
   const found = <T>(name: string, v: T | null | undefined, what: string): Result<T> =>
     v === null || v === undefined ? err('not-found', `${what} not found`, { call: name, code: 4 }) : ok(v);
@@ -439,6 +459,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         }),
       job: (id) =>
         call('orbo.packages.job', (t) => found('orbo.packages.job', jobView(id, t), `Job "${id}"`)),
+    },
+
+    // events (#63)
+    events: {
+      list: (filter) =>
+        call('orbo.events.list', () => {
+          const q = ev.eventQuery(filter);
+          return 'kind' in q ? toError(q, 'orbo.events.list') : ok(ev.selectEvents(allEvents(), q));
+        }),
+      summary: (since) =>
+        call('orbo.events.summary', (t) => {
+          if (since !== undefined && since !== 0 && (!Number.isInteger(since) || since < 0))
+            return err('invalid', 'invalid since', {
+              call: 'orbo.events.summary',
+              fields: { since: 'bad-value' },
+            });
+          return ok(ev.summarize(allEvents(), since || Math.floor(t / 1000) - ev.SUMMARY_WINDOW));
+        }),
     },
   };
 }
