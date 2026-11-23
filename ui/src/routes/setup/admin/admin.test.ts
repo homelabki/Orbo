@@ -91,10 +91,8 @@ describe('Admin step', () => {
     );
     render(Admin, {
       draft: start,
-      mode: 'router',
       onChange: (v: WizardAdmin) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });

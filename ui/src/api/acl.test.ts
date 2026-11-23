@@ -110,20 +110,3 @@ describe('rpcd ACL router/acl/orbo.json', () => {
     for (const c of [...read, ...write]) expect(['luci', 'rpcd', 'uhttpd', 'dropbear']).not.toContain(c);
   });
 });
-
-// mesh (#30): the one call a node makes before it has a login on the main router.
-describe('rpcd ACL router/acl/orbo-mesh-pair.json', () => {
-  const pair = JSON.parse(repo('router/acl/orbo-mesh-pair.json')) as Acl;
-
-  it("grants rpcd's unauthenticated session orbo.mesh pair and nothing else", () => {
-    expect(Object.keys(pair)).toEqual(['unauthenticated']);
-    const g = pair.unauthenticated!;
-    expect(Object.keys(g).sort()).toEqual(['description', 'read']);
-    expect(g.read).toEqual({ ubus: { 'orbo.mesh': ['pair'] } });
-  });
-
-  it('keeps pair out of the logged-in orbo group and the documented UI calls', () => {
-    expect([...grants(group.read), ...grants(group.write)]).not.toContain('orbo.mesh pair');
-    expect(documented()).not.toContain('orbo.mesh pair');
-  });
-});

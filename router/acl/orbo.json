@@ -17,10 +17,9 @@
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
-        "orbo.mesh": ["pairing", "scan"],
         "orbo.traffic": ["series", "settings", "summary"]
       },
-      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "usteer", "wireless"]
+      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     },
     "write": {
       "ubus": {
@@ -29,10 +28,9 @@
         "orbo.packages": ["install"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
-        "orbo.mesh": ["cancelPairing", "createPairing", "join"],
         "orbo.traffic": ["configure"]
       },
-      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "usteer", "wireless"]
+      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     }
   }
 }

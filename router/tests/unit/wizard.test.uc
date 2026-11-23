@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure wizard logic (router/lib/orbo/wizard.uc, ports.uc, uciops.uc): validation → WizardIssues on
-// the right steps, plan → UCI ops on several plans (single WAN, dual WAN, mesh node, the QEMU
-// image), round trips (defaults of the staged config stage nothing) and restore.
+// the right steps, plan → UCI ops on several plans (single WAN, dual WAN, the QEMU image),
+// round trips (defaults of the staged config stage nothing) and restore.
 
 'use strict';
 
@@ -59,7 +59,6 @@ const router = F.ctx_of(F.stock_router(), F.ROUTER_PORTS);
 test('the demo plans are valid', () => {
 	eq(errors(F.router_plan(), router), [], 'single WAN');
 	eq(errors(F.dual_plan(), router), [], 'dual WAN');
-	eq(errors(F.node_plan(), router), [], 'mesh node');
 });
 
 test('errors map to the step of their field', () => {
@@ -191,18 +190,9 @@ test('reconnect: new LAN address and new home Wi-Fi', () => {
 	eq(W.wifi_qr('a;b', 'psk2', 'k:1'), 'WIFI:T:WPA;S:a\\;b;P:k\\:1;;');
 });
 
-test('mesh node: ticket must match and be fresh', () => {
-	const p = F.node_plan();
-
-	p.mesh.ticket = 'other';
-	eq(codes(errors(p, router)), { 'mesh.ticket': 'internet:rejected' });
-	eq(codes(errors(F.node_plan(), F.ctx_of(F.stock_router(), F.ROUTER_PORTS, { now: F.TICKET.expires }))), { 'mesh.ticket': 'internet:expired' });
-	eq(codes(errors(F.node_plan(), F.ctx_of(F.qemu(), F.QEMU_PORTS))), { 'mesh.backhaul': 'internet:no-radio' }, 'wireless backhaul needs a radio');
-});
-
 test('malformed plans never throw', () => {
-	for (let p in [{}, { admin: 3, ports: [], internet: 'x', lan: null, wifi: { networks: [1, null] }, system: [], mesh: 'node' },
-		{ admin: { ssh: { keys: 'x' } }, ports: { roles: 'x' }, internet: { mode: 'dual', uplinks: [7], dual: { members: 'x' } }, lan: { dhcp: 1, dns: 2 }, wifi: { networks: [{ bands: 'x', band_ssids: 3 }] }, system: {}, mesh: { mode: 'router' } }])
+	for (let p in [{}, { admin: 3, ports: [], internet: 'x', lan: null, wifi: { networks: [1, null] }, system: [] },
+		{ admin: { ssh: { keys: 'x' } }, ports: { roles: 'x' }, internet: { mode: 'dual', uplinks: [7], dual: { members: 'x' } }, lan: { dhcp: 1, dns: 2 }, wifi: { networks: [{ bands: 'x', band_ssids: 3 }] }, system: {} }])
 		ok(length(errors(p, router)) > 0, sprintf('%J', p));
 
 	eq(codes(errors(null, router)), { plan: 'review:required' });
@@ -286,99 +276,6 @@ test('dual WAN: PPPoE VLAN, mwan3 failover, an off port, a guest port, new LAN',
 	eq([after.orbo.wan2.name, after.wireless.guest_5g.ssid], ['Cable', 'Orbo-Guest']);
 });
 
-test('mesh node: 802.11s on 5 GHz, LAN as DHCP client, no DHCP server, no WAN', () => {
-	const cfg = F.stock_router();
-	const ops = W.plan_ops(F.node_plan(), router);
-
-	ok(stageable(ops, cfg), 'stageable');
-
-	const after = F.apply_ops(cfg, ops);
-
-	eq([after.wireless.mesh0.device, after.wireless.mesh0.mode, after.wireless.mesh0.mesh_id, after.wireless.mesh0.encryption, after.wireless.mesh0.key],
-		['radio1', 'mesh', 'orbo-mesh', 'sae', 'mesh-secret-1234']);
-	eq([after.network.lan.proto, after.network.lan.ipaddr, after.dhcp.lan.ignore], ['dhcp', null, '1']);
-	eq([after.network.wan.disabled, after.network.wan6.disabled], ['1', '1']);
-	eq(after.wireless.home_5g.ssid, 'Orbo-Home', 'Wi-Fi from the ticket');
-	eq(after.system.cfg01e48a.hostname, 'upstairs');
-
-	const wired = F.node_plan();
-
-	wired.mesh.backhaul = 'wired';
-	eq(F.apply_ops(cfg, W.plan_ops(wired, router)).wireless.mesh0.disabled, '1', 'wired backhaul');
-});
-
-test('mesh node: roaming settings and the backhaul channel from the ticket', () => {
-	const cfg = F.stock_router();
-	const ops = W.plan_ops(F.node_plan(), router);
-
-	ok(stageable(ops, cfg), 'stageable');
-
-	const after = F.apply_ops(cfg, ops);
-	const w = after.wireless;
-
-	eq([w.radio1.channel, w.radio1.disabled, w.radio1.htmode], ['44', null, 'HE80'], 'backhaul radio on the main router channel, own htmode kept');
-	eq(w.radio0.channel, '1', '2.4 GHz radio untouched');
-
-	for (let name in ['home_2g', 'home_5g'])
-		eq([w[name].ieee80211r, w[name].mobility_domain, w[name].ft_over_ds, w[name].ieee80211k, w[name].ieee80211v, w[name].bss_transition],
-			['1', '4f57', '0', '1', '1', '1'], `802.11r/k/v on ${name}`);
-
-	eq(after.usteer.cfg01fbc2, { '.name': 'cfg01fbc2', '.type': 'usteer', '.index': 0, '.anonymous': true,
-		network: 'lan', syslog: '1', ipv6: '0', local_mode: '0', min_snr: '20', roam_scan_snr: '-65' }, 'usteer section updated in place');
-
-	// The ticket's band picks the radio; `auto`, a band the node lacks or a wired backhaul leave the channel alone.
-	const t = F.clone(F.TICKET);
-
-	t.wifi.mesh = { band: '2g', channel: '6' };
-	let a = F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })));
-	eq([a.wireless.mesh0.device, a.wireless.radio0.channel, a.wireless.radio1.channel], ['radio0', '6', '36'], '2.4 GHz backhaul');
-
-	for (let m in [{ band: '5g', channel: 'auto' }, { band: '6g', channel: '37' }, { band: '5g', channel: '36; reboot' }, null]) {
-		t.wifi.mesh = m;
-		a = F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })));
-		eq([a.wireless.mesh0.device, a.wireless.radio1.channel], ['radio1', '36'], `channel kept for ${m}`);
-	}
-
-	t.wifi.mesh = { band: '5g', channel: 44 };
-	eq(F.apply_ops(cfg, W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t }))).wireless.radio1.channel, '44', 'numeric channel');
-
-	const wired = F.node_plan();
-
-	wired.mesh.backhaul = 'wired';
-	a = F.apply_ops(cfg, W.plan_ops(wired, router));
-	eq([a.wireless.radio1.channel, a.wireless.home_5g.ieee80211r, a.usteer.cfg01fbc2.min_snr], ['36', '1', '20'], 'wired: roaming yes, channel no');
-});
-
-test('mesh node: roaming values from the ticket are filtered', () => {
-	const t = F.clone(F.TICKET);
-
-	t.wifi.roaming = {
-		ap: { ieee80211r: '1', mobility_domain: 'ab\nreboot', macaddr: '00:11:22:33:44:55', ft_over_ds: 1 },
-		usteer: { 'bad key': '1', 'node_up_script': ['a', 'b'], min_snr: 'x\ny', nested: { a: 1 }, roam_trigger_snr: '-70' },
-	};
-
-	const cfg = F.stock_router();
-	const ctx = F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t });
-	const ops = W.plan_ops(F.node_plan(), ctx);
-
-	ok(stageable(ops, cfg), 'stageable');
-
-	const a = F.apply_ops(cfg, ops);
-
-	eq([a.wireless.home_5g.ieee80211r, a.wireless.home_5g.mobility_domain, a.wireless.home_5g.macaddr, a.wireless.home_5g.ft_over_ds], ['1', null, null, null]);
-	eq([a.usteer.cfg01fbc2.node_up_script, a.usteer.cfg01fbc2.roam_trigger_snr, a.usteer.cfg01fbc2.min_snr, a.usteer.cfg01fbc2['bad key']],
-		[['a', 'b'], '-70', null, null]);
-
-	// No usteer section on the node: a named one is added. No roaming in the ticket: nothing staged.
-	const bare = F.stock_router();
-
-	delete bare.usteer;
-	eq(F.find_op(W.plan_ops(F.node_plan(), F.ctx_of(bare, F.ROUTER_PORTS)), 'add', 'usteer', 'orbo')?.values?.min_snr, '20');
-
-	delete t.wifi.roaming;
-	eq(length(filter(W.plan_ops(F.node_plan(), F.ctx_of(cfg, F.ROUTER_PORTS, { ticket: t })), (o) => o.config == 'usteer')), 0);
-});
-
 test('QEMU image: one port per role and no Wi-Fi stages only the uplink, LAN and system', () => {
 	for (let bridged in [true, false]) {
 		const cfg = F.qemu(bridged);
@@ -424,7 +321,6 @@ test('a stock router reads as a single-WAN plan', () => {
 	eq(p.lan, { address: '192.168.1.1', mask: 24, dhcp: { start: '192.168.1.100', end: '192.168.1.249', leasetime: 12 }, domain: 'lan', dns: { mode: 'provider' } });
 	eq(p.wifi, { country: 'US', networks: [{ network: 'lan', enabled: true, ssid: 'OpenWrt', encryption: 'none', bands: ['2g', '5g'] }] });
 	eq(p.admin, { ssh: { key_only: false, keys: [F.KEY] } });
-	eq(p.mesh, { mode: 'router' });
 });
 
 /* ── ports (shared with orbo.ports, #25) ─────────────────────────────── */
@@ -506,7 +402,7 @@ test('status helpers', () => {
 	eq(W.steps_of([]), ['welcome', 'admin', 'ports', 'internet', 'lan', 'system', 'review']);
 	eq(W.status_radios({ radio1: { config: { band: '5g' } }, radio0: { config: { band: '2g' } } }, {}), [{ radio: 'radio0', band: '2g' }, { radio: 'radio1', band: '5g' }]);
 	eq([W.lease_hours('12h'), W.lease_hours('2d'), W.lease_hours('600'), W.lease_hours('infinite')], [12, 48, 1, 12]);
-	eq([W.step_of('mesh.ticket'), W.uci_issue('wireless.home_2g.key', 'bad-value').step], ['internet', 'wifi']);
+	eq([W.step_of('internet.uplinks.0.proto'), W.uci_issue('wireless.home_2g.key', 'bad-value').step], ['internet', 'wifi']);
 	eq(W.op_fields([{ op: 'set', config: 'network', section: 'lan' }], { 'ops.0.section': 'not-found' }), { 'network.lan': 'not-found' });
 });
 

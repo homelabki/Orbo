@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Setup wizard frame (#21) on the demo build: stepper, Back / Next, reload, mesh node mode, Skip and re-run.
+// Setup wizard frame (#21) on the demo build: stepper, Back / Next, reload, Skip and re-run.
 // The demo router is configured (orbo.main.configured = 1 in the mock), so Skip shows.
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -40,17 +40,6 @@ test('walk the steps from the keyboard and keep the place on reload', async ({ p
       .click();
     await expect(heading(page)).toHaveText('Welcome to Orbo');
   }
-});
-
-test('mesh node mode skips Port roles, Internet and LAN', async ({ page }) => {
-  await signIn(page);
-  await page.getByText('Mesh node', { exact: true }).click();
-  await expect(page.getByText('Step 1 of 5')).toBeVisible();
-  await next(page).click();
-  await expect(next(page)).toHaveText('Next: Wi-Fi');
-  await next(page).click();
-  await expect(heading(page)).toHaveText('Name your Wi-Fi');
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
 });
 
 test('Skip keeps the configuration and goes to the dashboard; re-run from search', async ({

@@ -12,14 +12,11 @@
 //   3. revert path: stage another plan, apply, revert → the config is back as it was, finish refused
 //   4. restore: a `sysupgrade -b` backup taken at the start is staged as one change set, applied and
 //      kept: the VM is back to its original configuration
-//   5. mesh node (#117): with a fake /var/run/orbo/mesh-join.json and a pretend 5 GHz radio, a node
-//      plan stages the main router's roaming settings (usteer, 802.11r/k/v) and the backhaul channel;
-//      checked in `orbo.apply diff`, then discarded (applying would turn the LAN into a DHCP client)
 // The plan keeps the LAN address and the CI SSH key, so the test never cuts its own connection.
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { readfile, writefile, popen, unlink, access, mkdir } from 'fs';
+import { readfile, writefile, popen, unlink } from 'fs';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -42,7 +39,7 @@ function session() {
 	const sid = s.ubus_rpc_session;
 	const objects = [];
 
-	for (let c in ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'usteer', 'wireless'])
+	for (let c in ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'])
 		push(objects, [c, 'read'], [c, 'write']);
 
 	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
@@ -148,7 +145,7 @@ check('timezones include Europe/Paris and UTC',
 
 const plan = wizard(A, 'defaults').data?.plan;
 
-check('defaults: a router plan', plan?.mesh?.mode == 'router' && type(plan?.ports?.roles) == 'object' && plan?.lan?.address == '192.168.1.1', plan);
+check('defaults: a router plan', type(plan?.ports?.roles) == 'object' && plan?.lan?.address == '192.168.1.1', plan);
 check('defaults: no password, the CI key', plan?.admin?.password == null && length(plan?.admin?.ssh?.keys ?? []) >= 1, plan?.admin);
 check('defaults: one WAN port', length(filter(values(plan?.ports?.roles ?? {}), (r) => r == 'wan')) == 1, plan?.ports);
 
@@ -281,74 +278,6 @@ check('back to the original hostname and zone', committed('system', first_sectio
 	committed('system', first_section('system', 'system'), 'zonename') == original.zonename);
 check('back to the original lease time', committed('dhcp', 'lan', 'leasetime') == original.lan_leasetime);
 check('wizard sections gone', committed('orbo', 'wan') == null);
-
-/* 5. mesh node: roaming settings and backhaul channel from the ticket ── */
-
-const RADIO = 'orbotest5g';
-const TICKET_FILE = '/var/run/orbo/mesh-join.json';
-const had_wireless = !!access('/etc/config/wireless');
-
-if (!had_wireless)
-	writefile('/etc/config/wireless', '');
-
-let c = cursor();
-
-c.set('wireless', RADIO, 'wifi-device');
-c.set('wireless', RADIO, 'type', 'mac80211');
-c.set('wireless', RADIO, 'band', '5g');
-c.set('wireless', RADIO, 'channel', '36');
-c.set('wireless', RADIO, 'disabled', '1');
-c.commit('wireless');
-
-mkdir('/var/run/orbo', 0700);
-writefile(TICKET_FILE, sprintf('%J', {
-	mesh_id: 'orbo-ci-main-1a2b', ticket: 'ci-ticket-117', expires: time() + 600, mesh_key: 'ci-mesh-key-0123456789abcdefghij',
-	main: { hostname: 'ci-main', address: '192.168.1.1' },
-	wifi: {
-		country: 'FR',
-		networks: [{ network: 'lan', enabled: true, ssid: 'Orbo-CI', key: 'maple-harbor-7319', encryption: 'sae-mixed', bands: ['5g'] }],
-		roaming: {
-			usteer: { network: 'lan', min_snr: '20', roam_scan_snr: '-65' },
-			ap: { ieee80211r: '1', mobility_domain: '4f57', ieee80211k: '1', ieee80211v: '1', bss_transition: '1' },
-		},
-		mesh: { band: '5g', channel: '44', htmode: 'HE80' },
-	},
-}));
-
-const node = {
-	admin: { ssh: plan?.admin?.ssh ?? { key_only: false, keys: [] } },
-	system: { hostname: 'orbo-node', zonename: 'UTC', update_check: false, theme: 'system' },
-	mesh: { mode: 'node', mesh_id: 'orbo-ci-main-1a2b', ticket: 'ci-ticket-117', backhaul: 'wireless' },
-};
-
-v = wizard(A, 'validate', { plan: node }).data;
-check('node plan validates', v?.valid == true, v?.errors);
-
-r = wizard(A, 'stage', { plan: node });
-check('node plan staged', r.rc == 0 && r.data?.state == 'staged', r);
-
-const nd = apply(A, 'diff')?.changes ?? [];
-const has = (config, section, option, value) =>
-	length(filter(nd, (x) => x.config == config && (section == null || x.section == section) && x.option == option && sprintf('%J', x.value) == sprintf('%J', value))) > 0;
-
-check('node: radio on the backhaul channel', has('wireless', RADIO, 'channel', '44'), nd);
-check('node: 802.11s backhaul on that radio', has('wireless', 'mesh0', 'device', RADIO) && has('wireless', 'mesh0', 'mode', 'mesh'), nd);
-check('node: 802.11r/k/v on the home access point', has('wireless', 'home_5g', 'ieee80211r', '1') && has('wireless', 'home_5g', 'mobility_domain', '4f57') &&
-	has('wireless', 'home_5g', 'ieee80211k', '1') && has('wireless', 'home_5g', 'bss_transition', '1'), nd);
-check('node: usteer settings of the main router', has('usteer', null, 'min_snr', '20') && has('usteer', null, 'roam_scan_snr', '-65'), nd);
-check('node: one "Setup wizard" change set', length(nd) > 0 && !length(filter(nd, (x) => x.label != 'Setup wizard')));
-
-apply(A, 'discard');
-check('node plan discarded', apply(A, 'status')?.state == 'idle');
-
-unlink(TICKET_FILE);
-unlink('/var/run/orbo/wizard.json');
-c = cursor();
-c.delete('wireless', RADIO);
-c.commit('wireless');
-
-if (!had_wireless)
-	unlink('/etc/config/wireless');
 
 // Leave the VM as it was: the original root password, not-yet-configured marker.
 writefile('/etc/shadow', original.shadow);

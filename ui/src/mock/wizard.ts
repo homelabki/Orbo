@@ -271,7 +271,6 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
       update_check: opt(main, 'update_check') === '1',
       theme: (opt(main, 'theme') ?? 'system') as 'system' | 'light' | 'dark',
     },
-    mesh: { mode: 'router' },
   };
 }
 
@@ -280,16 +279,12 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
 export interface PlanContext {
   cfg: Configs;
   passwordSet: boolean;
-  /** Valid mesh tickets: ticket → mesh id and expiry (ms). */
-  tickets: Record<string, { mesh_id: string; expires: number }>;
-  now: number;
 }
 
 const STEP_OF: Record<string, WizardStepId> = {
   admin: 'admin',
   ports: 'ports',
   internet: 'internet',
-  mesh: 'internet',
   lan: 'lan',
   wifi: 'wifi',
   system: 'system',
@@ -343,17 +338,6 @@ export function validatePlan(
     if (!HOSTNAME.test(s.hostname ?? '')) e('system.hostname', 'bad-value');
     if (!TIMEZONES.some((z) => z.name === s.zonename)) e('system.zonename', 'not-found');
   }
-
-  // mesh node: nothing else to check
-  if (plan.mesh?.mode === 'node') {
-    const t = ctx.tickets[plan.mesh.ticket];
-    if (!plan.mesh.mesh_id) e('mesh.mesh_id', 'required');
-    if (!t || t.mesh_id !== plan.mesh.mesh_id) e('mesh.ticket', 'rejected');
-    else if (t.expires <= ctx.now) e('mesh.ticket', 'expired');
-    if (!['wireless', 'wired'].includes(plan.mesh.backhaul)) e('mesh.backhaul', 'bad-value');
-    return { errors, warnings };
-  }
-  if (plan.mesh?.mode !== 'router') e('mesh.mode', 'bad-value');
 
   for (const k of ['ports', 'internet', 'lan', 'wifi'] as const) if (!plan[k]) e(k, 'required');
   const roles = plan.ports?.roles ?? {};
@@ -749,32 +733,13 @@ function systemOps(o: Ops, cfg: Configs, plan: WizardPlan) {
   o.ensure('orbo', 'orbo', 'main', { update_check: s.update_check ? '1' : '0', theme: s.theme });
 }
 
-function meshNodeOps(o: Ops, plan: WizardPlan) {
-  if (plan.mesh.mode !== 'node') return;
-  o.ensure('wireless', 'wifi-iface', 'mesh0', {
-    device: 'radio1',
-    mode: 'mesh',
-    mesh_id: plan.mesh.mesh_id,
-    encryption: 'sae',
-    network: 'lan',
-    disabled: plan.mesh.backhaul === 'wired' ? '1' : '',
-  });
-  o.set('network', 'lan', { proto: 'dhcp', ipaddr: '' });
-  o.set('dhcp', 'lan', { ignore: '1' });
-  if (o.section('network', 'wan')) o.set('network', 'wan', { disabled: '1' });
-  if (o.section('network', 'wan2')) o.set('network', 'wan2', { disabled: '1' });
-}
-
 /** The ops `wizard stage` makes for a valid plan. */
 export function planOps(plan: WizardPlan, cfg: Configs): ChangeOp[] {
   const o = new Ops(cfg);
-  if (plan.mesh.mode === 'node') meshNodeOps(o, plan);
-  else {
-    portOps(o, cfg, plan.ports!.roles);
-    internetOps(o, cfg, plan);
-    lanOps(o, cfg, plan);
-    wifiOps(o, cfg, plan);
-  }
+  portOps(o, cfg, plan.ports!.roles);
+  internetOps(o, cfg, plan);
+  lanOps(o, cfg, plan);
+  wifiOps(o, cfg, plan);
   systemOps(o, cfg, plan);
   return o.ops;
 }

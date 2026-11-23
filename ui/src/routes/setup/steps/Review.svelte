@@ -32,7 +32,7 @@
   import { describeError } from '$lib/states/describe';
   import { navigate } from '$lib/router.svelte';
   import { resetDraft, wizard } from '../draft.svelte';
-  import { activeSteps, type StepId, type StepProps } from '../steps';
+  import { STEPS, type StepId, type StepProps } from '../steps';
   import {
     buildPlan,
     encryptionName,
@@ -44,7 +44,7 @@
   } from '../review/plan';
   import Reconnect from '../review/Reconnect.svelte';
 
-  let { mode, onValid, goTo, registerNext }: StepProps = $props();
+  let { onValid, goTo, registerNext }: StepProps = $props();
 
   type Phase = 'loading' | 'failed' | 'review' | 'applying' | 'finishing' | 'done';
   let phase: Phase = $state('loading');
@@ -72,8 +72,8 @@
     return { title, body: `${d.reason} ${d.fix}` };
   }
 
-  const shownIds = $derived(activeSteps(mode).map((s) => s.id));
-  const plan = $derived(base ? buildPlan($state.snapshot(wizard.sections), mode, base) : null);
+  const shownIds = STEPS.map((s) => s.id);
+  const plan = $derived(base ? buildPlan($state.snapshot(wizard.sections), base) : null);
   const errors = $derived(validation?.errors ?? []);
   const warnings = $derived(validation?.warnings ?? []);
   const changes = $derived(validation?.changes ?? []);
@@ -227,9 +227,7 @@
 
   const issuesOf = (list: WizardIssue[], step: StepId) =>
     list.filter((i) => stepFor(i.step, shownIds) === step);
-  const cardSteps = $derived<StepId[]>(
-    mode === 'meshNode' ? ['admin', 'system'] : ['admin', 'ports', 'internet', 'lan', 'wifi', 'system'],
-  );
+  const cardSteps: StepId[] = ['admin', 'ports', 'internet', 'lan', 'wifi', 'system'];
   const looseWarnings = $derived(warnings.filter((w) => !cardSteps.includes(stepFor(w.step, shownIds))));
 
   const roles = $derived(plan?.ports?.roles ?? {});
@@ -443,24 +441,6 @@
             'warning',
           )}{/if}
       </Card>
-
-      {#if mode === 'meshNode'}
-        {@const m = plan.mesh}
-        <Card title={t('setup.review.mesh.title')}>
-          {#snippet action()}{@render edit('welcome')}{/snippet}
-          <div>
-            {@render kv(t('setup.review.mesh.role'), t('setup.mode.meshNode'))}
-            {#if m.mode === 'node'}
-              {@render kv(t('setup.review.mesh.id'), m.mesh_id || t('setup.review.mesh.none'), true)}
-              {@render kv(
-                t('setup.review.mesh.backhaul'),
-                t(m.backhaul === 'wired' ? 'setup.review.mesh.wired' : 'setup.review.mesh.wireless'),
-              )}
-            {/if}
-            {@render kv(t('setup.review.mesh.wifi'), t('setup.review.mesh.wifiValue'))}
-          </div>
-        </Card>
-      {/if}
 
       {#if plan.ports}
         <Card title={t('setup.review.ports.title')}>

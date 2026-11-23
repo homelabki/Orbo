@@ -28,14 +28,7 @@ const ENCRYPTED_DNS = ['127.0.0.1#5053', '127.0.0.1#5054'];
 const UPLINK_METRIC = { wan: '10', wan2: '20', wwan: '30' };
 
 /** Configs `stage` and `restore` write (the `uci` write scope of the ACL). */
-const CONFIGS = ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'usteer', 'wireless'];
-
-/** 802.11r/k/v options a mesh node copies from the main router's home access point (orbo.mesh). */
-const ROAM_AP_OPTS = [
-	'ieee80211r', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local', 'reassociation_deadline',
-	'ieee80211k', 'ieee80211v', 'bss_transition', 'wnm_sleep_mode', 'rrm_neighbor_report',
-];
-const UCI_OPTION = /^[A-Za-z0-9_]+$/;
+const CONFIGS = ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'];
 
 const PASSWORD_MIN = 10;
 
@@ -45,7 +38,7 @@ const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 
-const STEP_OF = { admin: 'admin', ports: 'ports', internet: 'internet', mesh: 'internet', lan: 'lan', wifi: 'wifi', system: 'system' };
+const STEP_OF = { admin: 'admin', ports: 'ports', internet: 'internet', lan: 'lan', wifi: 'wifi', system: 'system' };
 
 function step_of(field) {
 	return STEP_OF[split(field, '.')[0]] ?? 'review';
@@ -279,7 +272,7 @@ function mwan3_policy(cfg) {
 
 /**
  * A plan from the current config: what the wizard starts from. `ports` from orbo.ports.board_ports,
- * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent; `mesh.mode` is `router`.
+ * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent.
  */
 function defaults_of(cfg, ports, ssh) {
 	const roles = P.roles_of(ports, cfg?.network);
@@ -432,7 +425,6 @@ function defaults_of(cfg, ports, ssh) {
 			update_check: U.opt(main, 'update_check') == '1',
 			theme: theme in ['system', 'light', 'dark'] ? theme : 'system',
 		},
-		mesh: { mode: 'router' },
 	};
 }
 
@@ -476,8 +468,7 @@ function wifi_qr(ssid, enc, key) {
 }
 
 /**
- * Checks a plan. `ctx`: { cfg, ports, password_set, zones, request_port?, modems?, doh?, ticket?, now }.
- * `ticket` is the pairing kept by `orbo.mesh join` ({ ticket, mesh_id, expires, mesh_key? }).
+ * Checks a plan. `ctx`: { cfg, ports, password_set, zones, request_port?, modems?, doh?, now }.
  * Returns { errors, warnings } (WizardIssue lists). Never throws on a malformed plan.
  */
 function validate_plan(plan, ctx) {
@@ -540,31 +531,6 @@ function validate_plan(plan, ctx) {
 		if (s.theme != null && !(s.theme in ['system', 'light', 'dark']))
 			e('system.theme', 'bad-value');
 	}
-
-	// mesh node: the main router's settings come with the ticket
-	const mesh = plan.mesh;
-
-	if (mesh?.mode == 'node') {
-		const t = ctx.ticket;
-
-		if (!is_str(mesh.mesh_id) || !length(mesh.mesh_id))
-			e('mesh.mesh_id', 'required');
-
-		if (!t || !is_str(mesh.ticket) || t.ticket != mesh.ticket || t.mesh_id != mesh.mesh_id)
-			e('mesh.ticket', 'rejected');
-		else if ((t.expires ?? 0) <= ctx.now)
-			e('mesh.ticket', 'expired');
-
-		if (!(mesh.backhaul in ['wireless', 'wired']))
-			e('mesh.backhaul', 'bad-value');
-		else if (mesh.backhaul == 'wireless' && !length(radios_of(cfg)))
-			e('mesh.backhaul', 'no-radio');
-
-		return { errors, warnings };
-	}
-
-	if (mesh?.mode != 'router')
-		e('mesh.mode', 'bad-value');
 
 	for (let k in ['ports', 'internet', 'lan', 'wifi'])
 		if (type(plan[k]) != 'object')
@@ -1172,118 +1138,6 @@ function system_ops(b, sys, zones) {
 	});
 }
 
-/** A UCI value from the ticket (string, or list of strings, without newlines), else null. */
-function ticket_value(v) {
-	if (is_str(v))
-		return has_newline(v) ? null : v;
-
-	if (type(v) == 'array' && length(v) && length(filter(v, (x) => is_str(x) && !has_newline(x))) == length(v))
-		return v;
-
-	return null;
-}
-
-/** The backhaul channel carried by the ticket ("36"), or null (absent, `auto`, malformed). */
-function backhaul_channel(m) {
-	const c = type(m?.channel) == 'int' ? `${m.channel}` : m?.channel;
-
-	return is_str(c) && match(c, /^[0-9]{1,3}$/) && +c > 0 ? c : null;
-}
-
-/**
- * Roaming settings of the main router (ticket `wifi.roaming`): the home network's 802.11r/k/v
- * options on the node's home access points, and the usteer section's options (the first usteer
- * section, else a new `usteer.orbo`). Only known AP options and plain UCI values are taken.
- */
-function roaming_ops(b, roaming) {
-	if (type(roaming) != 'object')
-		return;
-
-	const ap = {};
-
-	for (let k in ROAM_AP_OPTS) {
-		const v = roaming.ap?.[k];
-
-		if (is_str(v) && length(v) && !has_newline(v))
-			ap[k] = v;
-	}
-
-	if (length(ap)) {
-		const names = map(BANDS, (band) => `${IFACE_PREFIX.lan}_${band}`);
-
-		for (let s in U.sections(b.cfg, 'wireless', 'wifi-iface'))
-			if ((U.opt(s, 'mode') ?? 'ap') == 'ap' && network_of(s) == 'lan' && !(s['.name'] in names))
-				push(names, s['.name']);
-
-		for (let name in names)
-			if (b.has('wireless', name))
-				b.set('wireless', name, ap);
-	}
-
-	const values = {};
-
-	if (type(roaming.usteer) == 'object')
-		for (let k, v in roaming.usteer)
-			if (match(k, UCI_OPTION) && ticket_value(v) != null)
-				values[k] = ticket_value(v);
-
-	if (length(values)) {
-		const s = U.sections(b.cfg, 'usteer', 'usteer')[0];
-
-		if (s)
-			b.set('usteer', s['.name'], values);
-		else
-			b.ensure('usteer', 'usteer', 'orbo', values);
-	}
-}
-
-function mesh_node_ops(b, mesh, ticket) {
-	const cfg = b.cfg;
-	const per_band = radio_per_band(cfg);
-	const backhaul = ticket?.wifi?.mesh;
-	const radio = per_band[backhaul?.band] ?? per_band['5g'] ?? radios_of(cfg)[0]?.radio;
-	const wired = mesh.backhaul == 'wired';
-
-	if (radio) {
-		b.ensure('wireless', 'wifi-iface', 'mesh0', {
-			device: radio,
-			mode: 'mesh',
-			mesh_id: mesh.mesh_id,
-			encryption: ticket?.mesh_key ? 'sae' : 'none',
-			key: ticket?.mesh_key ?? '',
-			network: 'lan',
-			disabled: wired ? '1' : '',
-		});
-
-		if (!wired) {
-			const values = { disabled: '' };
-			const channel = backhaul_channel(backhaul);
-
-			// 802.11s peers only meet on one channel: the main router's backhaul channel.
-			if (channel != null && radio == per_band[backhaul.band])
-				values.channel = channel;
-
-			b.set('wireless', radio, values);
-		}
-	}
-
-	if (b.has('network', 'lan'))
-		b.set('network', 'lan', { proto: 'dhcp', ipaddr: '', netmask: '', gateway: '', dns: [] });
-
-	if (b.has('dhcp', 'lan'))
-		b.set('dhcp', 'lan', { ignore: '1' });
-
-	for (let wan in ['wan', 'wan2', 'wan6'])
-		if (b.has('network', wan))
-			b.set('network', wan, { disabled: '1' });
-
-	// The main router's Wi-Fi networks, when the ticket carries them.
-	if (type(ticket?.wifi?.networks) == 'array')
-		wifi_ops(b, ticket.wifi);
-
-	roaming_ops(b, ticket?.wifi?.roaming);
-}
-
 /** Networks a plan's Wi-Fi serves besides `lan` ({ guest: true }). */
 function wifi_used(wifi) {
 	const out = {};
@@ -1299,16 +1153,12 @@ function wifi_used(wifi) {
 function plan_ops(plan, ctx) {
 	const b = U.builder(ctx.cfg);
 
-	if (plan.mesh.mode == 'node')
-		mesh_node_ops(b, plan.mesh, ctx.ticket);
-	else {
-		const roles = plan.ports.roles;
+	const roles = plan.ports.roles;
 
-		P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
-		internet_ops(b, ctx.ports, roles, plan.internet);
-		lan_ops(b, plan.lan);
-		wifi_ops(b, plan.wifi);
-	}
+	P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
+	internet_ops(b, ctx.ports, roles, plan.internet);
+	lan_ops(b, plan.lan);
+	wifi_ops(b, plan.wifi);
 
 	system_ops(b, plan.system, ctx.zones);
 

@@ -19,9 +19,6 @@ import type {
   FeatureId,
   HostHints,
   IwinfoInfo,
-  MeshJoin,
-  MeshNetwork,
-  MeshPairing,
   NetworkInterface,
   PackageJob,
   PendingChange,
@@ -199,24 +196,6 @@ export interface Backend {
     detect(device: string): R<WanDetect>;
     /** Scan for upstream Wi-Fi networks to join as an uplink (takes a few seconds). `radio` defaults to all. */
     wwanScan(radio?: string): R<WwanScanResult[]>;
-  };
-
-  /** Mesh pairing (`orbo.mesh`, #30). */
-  mesh: {
-    /** Main router, "Add a node": a new 6-digit code valid for 10 minutes (replaces any earlier one). */
-    createPairing(): R<MeshPairing>;
-    /** Main router: the current pairing, or `not-found` when none was created. Poll while it is shown. */
-    pairing(): R<MeshPairing>;
-    /** Main router: drop the current code. */
-    cancelPairing(): R<void>;
-    /** Node: Orbo meshes in range (takes a few seconds). */
-    scan(): R<MeshNetwork[]>;
-    /**
-     * Node: pair with the main router of `mesh_id` using its code, and fetch its Wi-Fi and roaming
-     * settings. Stages nothing: put the ticket in `WizardMesh` and stage the plan. `invalid` with
-     * `fields: { code: "rejected" | "expired" }` for a wrong or old code.
-     */
-    join(mesh_id: string, code: string, backhaul: 'wireless' | 'wired'): R<MeshJoin>;
   };
 
   /* traffic (#41) */
