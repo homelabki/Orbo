@@ -138,7 +138,6 @@ function router_plan() {
 			],
 		},
 		system: { hostname: 'orbo-home', zonename: 'Europe/Paris', update_check: false, theme: 'system' },
-		mesh: { mode: 'router' },
 	};
 }
 
@@ -170,23 +169,8 @@ function dual_plan() {
 	return p;
 }
 
-/** Mesh node joining "orbo-mesh" over Wi-Fi. */
-function node_plan() {
-	return {
-		admin: { password: 'copper-lantern-river-42', ssh: { key_only: false, keys: [] } },
-		system: { hostname: 'upstairs', zonename: 'Europe/Paris', update_check: false, theme: 'system' },
-		mesh: { mode: 'node', mesh_id: 'orbo-mesh', ticket: 'tk-482913', backhaul: 'wireless' },
-	};
-}
-
-const TICKET = {
-	mesh_id: 'orbo-mesh', ticket: 'tk-482913', expires: 1795350600, mesh_key: 'mesh-secret-1234',
-	main: { hostname: 'orbo-home', address: '192.168.1.1' },
-	wifi: { country: 'FR', networks: [{ network: 'lan', enabled: true, ssid: 'Orbo-Home', key: 'maple-harbor-7319', encryption: 'sae-mixed', bands: ['2g', '5g'] }] },
-};
-
 function ctx_of(cfg, ports, extra) {
-	return { cfg, ports, password_set: true, zones: ZONES, request_port: null, modems: [], doh: true, ticket: TICKET, now: 1795350000, ui_port: 8888, ...(extra ?? {}) };
+	return { cfg, ports, password_set: true, zones: ZONES, request_port: null, modems: [], doh: true, ui_port: 8888, ...(extra ?? {}) };
 }
 
 /** Applies change ops to a snapshot, as rpcd's uci would (empty value = delete). */
@@ -253,5 +237,5 @@ function find_op(ops, op, config, section) {
 
 export {
 	clone, conf, stock_router, qemu, ROUTER_PORTS, ROUTER_BOARD, QEMU_PORTS, ZONES, KEY,
-	router_plan, dual_plan, node_plan, TICKET, ctx_of, apply_ops, find_op
+	router_plan, dual_plan, ctx_of, apply_ops, find_op
 };

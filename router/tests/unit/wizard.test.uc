@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure wizard logic (router/lib/orbo/wizard.uc, ports.uc, uciops.uc): validation → WizardIssues on
-// the right steps, plan → UCI ops on several plans (single WAN, dual WAN, mesh node, the QEMU
-// image), round trips (defaults of the staged config stage nothing) and restore.
+// the right steps, plan → UCI ops on several plans (single WAN, dual WAN, the QEMU image),
+// round trips (defaults of the staged config stage nothing) and restore.
 
 'use strict';
 
@@ -59,7 +59,6 @@ const router = F.ctx_of(F.stock_router(), F.ROUTER_PORTS);
 test('the demo plans are valid', () => {
 	eq(errors(F.router_plan(), router), [], 'single WAN');
 	eq(errors(F.dual_plan(), router), [], 'dual WAN');
-	eq(errors(F.node_plan(), router), [], 'mesh node');
 });
 
 test('errors map to the step of their field', () => {
@@ -191,18 +190,9 @@ test('reconnect: new LAN address and new home Wi-Fi', () => {
 	eq(W.wifi_qr('a;b', 'psk2', 'k:1'), 'WIFI:T:WPA;S:a\\;b;P:k\\:1;;');
 });
 
-test('mesh node: ticket must match and be fresh', () => {
-	const p = F.node_plan();
-
-	p.mesh.ticket = 'other';
-	eq(codes(errors(p, router)), { 'mesh.ticket': 'internet:rejected' });
-	eq(codes(errors(F.node_plan(), F.ctx_of(F.stock_router(), F.ROUTER_PORTS, { now: F.TICKET.expires }))), { 'mesh.ticket': 'internet:expired' });
-	eq(codes(errors(F.node_plan(), F.ctx_of(F.qemu(), F.QEMU_PORTS))), { 'mesh.backhaul': 'internet:no-radio' }, 'wireless backhaul needs a radio');
-});
-
 test('malformed plans never throw', () => {
-	for (let p in [{}, { admin: 3, ports: [], internet: 'x', lan: null, wifi: { networks: [1, null] }, system: [], mesh: 'node' },
-		{ admin: { ssh: { keys: 'x' } }, ports: { roles: 'x' }, internet: { mode: 'dual', uplinks: [7], dual: { members: 'x' } }, lan: { dhcp: 1, dns: 2 }, wifi: { networks: [{ bands: 'x', band_ssids: 3 }] }, system: {}, mesh: { mode: 'router' } }])
+	for (let p in [{}, { admin: 3, ports: [], internet: 'x', lan: null, wifi: { networks: [1, null] }, system: [] },
+		{ admin: { ssh: { keys: 'x' } }, ports: { roles: 'x' }, internet: { mode: 'dual', uplinks: [7], dual: { members: 'x' } }, lan: { dhcp: 1, dns: 2 }, wifi: { networks: [{ bands: 'x', band_ssids: 3 }] }, system: {} }])
 		ok(length(errors(p, router)) > 0, sprintf('%J', p));
 
 	eq(codes(errors(null, router)), { plan: 'review:required' });
@@ -286,27 +276,6 @@ test('dual WAN: PPPoE VLAN, mwan3 failover, an off port, a guest port, new LAN',
 	eq([after.orbo.wan2.name, after.wireless.guest_5g.ssid], ['Cable', 'Orbo-Guest']);
 });
 
-test('mesh node: 802.11s on 5 GHz, LAN as DHCP client, no DHCP server, no WAN', () => {
-	const cfg = F.stock_router();
-	const ops = W.plan_ops(F.node_plan(), router);
-
-	ok(stageable(ops, cfg), 'stageable');
-
-	const after = F.apply_ops(cfg, ops);
-
-	eq([after.wireless.mesh0.device, after.wireless.mesh0.mode, after.wireless.mesh0.mesh_id, after.wireless.mesh0.encryption, after.wireless.mesh0.key],
-		['radio1', 'mesh', 'orbo-mesh', 'sae', 'mesh-secret-1234']);
-	eq([after.network.lan.proto, after.network.lan.ipaddr, after.dhcp.lan.ignore], ['dhcp', null, '1']);
-	eq([after.network.wan.disabled, after.network.wan6.disabled], ['1', '1']);
-	eq(after.wireless.home_5g.ssid, 'Orbo-Home', 'Wi-Fi from the ticket');
-	eq(after.system.cfg01e48a.hostname, 'upstairs');
-
-	const wired = F.node_plan();
-
-	wired.mesh.backhaul = 'wired';
-	eq(F.apply_ops(cfg, W.plan_ops(wired, router)).wireless.mesh0.disabled, '1', 'wired backhaul');
-});
-
 test('QEMU image: one port per role and no Wi-Fi stages only the uplink, LAN and system', () => {
 	for (let bridged in [true, false]) {
 		const cfg = F.qemu(bridged);
@@ -352,7 +321,6 @@ test('a stock router reads as a single-WAN plan', () => {
 	eq(p.lan, { address: '192.168.1.1', mask: 24, dhcp: { start: '192.168.1.100', end: '192.168.1.249', leasetime: 12 }, domain: 'lan', dns: { mode: 'provider' } });
 	eq(p.wifi, { country: 'US', networks: [{ network: 'lan', enabled: true, ssid: 'OpenWrt', encryption: 'none', bands: ['2g', '5g'] }] });
 	eq(p.admin, { ssh: { key_only: false, keys: [F.KEY] } });
-	eq(p.mesh, { mode: 'router' });
 });
 
 /* ── ports (shared with orbo.ports, #25) ─────────────────────────────── */
@@ -434,7 +402,7 @@ test('status helpers', () => {
 	eq(W.steps_of([]), ['welcome', 'admin', 'ports', 'internet', 'lan', 'system', 'review']);
 	eq(W.status_radios({ radio1: { config: { band: '5g' } }, radio0: { config: { band: '2g' } } }, {}), [{ radio: 'radio0', band: '2g' }, { radio: 'radio1', band: '5g' }]);
 	eq([W.lease_hours('12h'), W.lease_hours('2d'), W.lease_hours('600'), W.lease_hours('infinite')], [12, 48, 1, 12]);
-	eq([W.step_of('mesh.ticket'), W.uci_issue('wireless.home_2g.key', 'bad-value').step], ['internet', 'wifi']);
+	eq([W.step_of('internet.uplinks.0.proto'), W.uci_issue('wireless.home_2g.key', 'bad-value').step], ['internet', 'wifi']);
 	eq(W.op_fields([{ op: 'set', config: 'network', section: 'lan' }], { 'ops.0.section': 'not-found' }), { 'network.lan': 'not-found' });
 });
 

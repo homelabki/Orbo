@@ -17,7 +17,6 @@ import { changesOf } from './uci';
 
 export const EVENT_TYPES: EventType[] = [
   'dhcp',
-  'roam',
   'wan-failover',
   'firewall-block',
   'apply',
@@ -61,7 +60,7 @@ const SEEDS: Seed[] = [
   { ago: 286, type: 'wan-failover', severity: 'success', key: 'events.wan.online', params: { iface: 'wan', device: 'wan' }, iface: 'wan' },
   { ago: 41, type: 'apply', severity: 'success', key: 'events.apply.kept', params: { changes: 1 } },
   { ago: 22, type: 'firewall-block', severity: 'warning', key: 'events.firewall.blocked', params: { src: '45.9.20.4', proto: 'tcp', zone: 'wan', action: 'drop', port: 23, count: 3 }, count: 3 },
-  { ago: 10, type: 'roam', severity: 'info', key: 'events.roam.moved', params: { mac: ipad.mac.toLowerCase(), node: 'Upstairs' }, mac: ipad.mac.toLowerCase() },
+  { ago: 10, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: ipad.mac.toLowerCase(), ip: ipad.ip, name: ipad.hostname, device: 'br-lan.1' }, mac: ipad.mac.toLowerCase() },
   { ago: 4, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: pixel.mac.toLowerCase(), ip: pixel.ip, name: pixel.hostname, device: 'br-lan.1' }, mac: pixel.mac.toLowerCase() },
 ];
 

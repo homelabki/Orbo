@@ -44,7 +44,6 @@ body:
         - label: Port roles match the physical ports
         - label: Rollback after 60 s without confirming
         - label: Dual WAN
-        - label: Mesh Wi-Fi with a second node
         - label: Wi-Fi, firewall, VPN, DNS filtering screens
   - type: textarea
     id: ports

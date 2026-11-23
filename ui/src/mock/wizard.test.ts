@@ -1,10 +1,10 @@
-// v0.2 First run: the mock `wizard`, `ports`, `wan` and `mesh` namespaces (docs/api.md).
+// v0.2 First run: the mock `wizard`, `ports` and `wan` namespaces (docs/api.md).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { unwrap } from '../api/errors';
 import type { WizardPlan } from '../api/types';
 import { createMockBackend, type MockBackend } from './backend';
 import { manualClock, type ManualClock } from './clock';
-import { DEMO_PAIRING_CODE, WIFI_PASSWORD } from './fixtures';
+import { WIFI_PASSWORD } from './fixtures';
 
 let clock: ManualClock;
 let b: MockBackend;
@@ -16,7 +16,6 @@ beforeEach(async () => {
 });
 
 const defaults = async () => unwrap(await b.wizard.defaults());
-const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 describe('wizard.status', () => {
   it('reports the demo router as set up, with 8 steps and 3 radios', async () => {
@@ -68,7 +67,6 @@ describe('wizard.defaults and validate', () => {
       theme: 'system',
     });
     expect(plan.admin.password).toBeUndefined();
-    expect(plan.mesh).toEqual({ mode: 'router' });
 
     const v = unwrap(await b.wizard.validate(plan));
     expect(v).toMatchObject({ valid: true, errors: [], warnings: [], changes: [] });
@@ -370,62 +368,5 @@ describe('wan', () => {
     expect(unwrap(await b.wan.wwanScan('radio1')).map((n) => n.ssid)).toEqual(['Neighbour-5G']);
     const r = await b.wan.wwanScan('radio9');
     expect(!r.ok && r.error.kind).toBe('not-found');
-  });
-});
-
-describe('mesh', () => {
-  it('creates a 6-digit code valid 10 minutes, spent by one join', async () => {
-    const p = unwrap(await b.mesh.createPairing());
-    expect(p.code).toMatch(/^\d{6}$/);
-    expect(p).toMatchObject({ state: 'waiting', seconds_left: 600 });
-    expect(p.expires).toBe(Math.floor(b.demo.now() / 1000) + 600);
-
-    const nets = unwrap(await b.mesh.scan());
-    expect(nets[0]).toMatchObject({ mesh_id: 'orbo-mesh', name: 'Orbo-Home mesh', band: '5g' });
-
-    const j = unwrap(await b.mesh.join('orbo-mesh', `${p.code.slice(0, 3)} ${p.code.slice(3)}`, 'wireless'));
-    expect(j).toMatchObject({
-      mesh_id: 'orbo-mesh',
-      main: { hostname: 'orbo-home', address: '192.168.1.1' },
-    });
-    expect(j.networks).toEqual(['Orbo-Home', 'Orbo-Guest', 'Orbo-IoT']);
-    expect(unwrap(await b.mesh.pairing())).toMatchObject({
-      state: 'paired',
-      node: { hostname: 'orbo-home' },
-    });
-  });
-
-  it('expires codes and refuses wrong ones', async () => {
-    const p = unwrap(await b.mesh.createPairing());
-    const wrong = p.code === '000000' ? '111111' : '000000';
-    let r = await b.mesh.join('orbo-mesh', wrong, 'wireless');
-    expect(!r.ok && r.error.fields).toEqual({ code: 'rejected' });
-    clock.advance(600_000);
-    expect(unwrap(await b.mesh.pairing()).state).toBe('expired');
-    r = await b.mesh.join('orbo-mesh', p.code, 'wireless');
-    expect(!r.ok && r.error.fields).toEqual({ code: 'expired' });
-    r = await b.mesh.join('nope', p.code, 'wireless');
-    expect(!r.ok && r.error.fields).toEqual({ mesh_id: 'not-found' });
-    unwrap(await b.mesh.cancelPairing());
-    const gone = await b.mesh.pairing();
-    expect(!gone.ok && gone.error.kind).toBe('not-found');
-  });
-
-  it('stages a mesh-node plan with the ticket from join', async () => {
-    const j = unwrap(await b.mesh.join('orbo-mesh', DEMO_PAIRING_CODE, 'wireless'));
-    const base = await defaults();
-    const plan: WizardPlan = {
-      admin: base.admin,
-      system: base.system,
-      mesh: { mode: 'node', mesh_id: j.mesh_id, ticket: j.ticket, backhaul: 'wireless' },
-    };
-    const v = unwrap(await b.wizard.validate(copy(plan)));
-    expect(v.valid).toBe(true);
-    expect(v.changes).toContainEqual(
-      expect.objectContaining({ config: 'network', section: 'lan', option: 'proto', value: 'dhcp' }),
-    );
-    clock.advance(600_000);
-    const late = unwrap(await b.wizard.validate(plan));
-    expect(late.errors).toEqual([{ step: 'internet', field: 'mesh.ticket', code: 'expired' }]);
   });
 });
