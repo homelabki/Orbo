@@ -36,7 +36,25 @@ fi
 started=$(date +%s)
 failures=0
 pass() { log "PASS $*"; }
-fail() { log "FAIL $*"; failures=$((failures + 1)); }
+fail() { log "FAIL $*"; failures=$((failures + 1)); show_step_log "$*"; }
+# show_step_log <message>: CI artifacts are best-effort, so when a FAIL message names a step
+# log ("see apk-readd.log"), print its last 60 lines to the job log; for apk steps also the
+# VM's network state (most apk failures there are fetch failures).
+show_step_log() {
+  f=$(printf '%s' "$1" | sed -n 's/.*see \([A-Za-z0-9._-]*\.log\).*/\1/p')
+  [ -n "$f" ] && [ -f "$logs/$f" ] || return 0
+  echo "    --- $f (last 60 lines)"
+  tail -n 60 "$logs/$f" | sed 's/^/    /'
+  case "$f" in apk-*) net_diag ;; esac
+}
+net_diag() {
+  echo "    --- network state in the VM"
+  vm 'ip -4 addr show dev eth1; ip -4 route; ip -4 rule; echo "resolv: $(grep -h nameserver /tmp/resolv.conf* /tmp/resolv.conf.d/* 2>/dev/null | tr "\n" " ")";
+    nslookup downloads.openwrt.org 127.0.0.1 2>&1 | tail -n 3; pidof dnsmasq >/dev/null && echo dnsmasq running || echo dnsmasq NOT running;
+    ifstatus wan 2>/dev/null | grep -E "\"(up|metric|proto)\"|address\"" ; nft list tables 2>&1;
+    ps w | grep -E "apk|init.d|reload|restart|uci-defaults|hotplug" | grep -v grep;
+    logread | grep -v dropbear | tail -n 30' 2>&1 | sed 's/^/    /' || true
+}
 
 # --- image, credentials, ports ------------------------------------------------
 
@@ -93,6 +111,12 @@ until vm true 2>/dev/null; do
 done
 log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
 
+# QEMU's user network on the LAN side runs its own DHCP server; dnsmasq probes for one when it
+# (re)starts and refuses to run, which takes the VM's DNS down for every later apk download.
+# A real LAN has no second DHCP server, so force it in the test VM only.
+vm 'uci set dhcp.lan.force=1 && uci commit dhcp && /etc/init.d/dnsmasq restart' >/dev/null 2>&1 ||
+  log "note: could not set dhcp.lan.force"
+
 log "waiting for WAN and the package feeds"
 deadline=$(( $(date +%s) + 180 ))
 until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
@@ -101,8 +125,8 @@ until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
 done
 
 # --- install, the way a user with a Wi-Fi image does ----------------------------
-# Stock Wi-Fi images ship wpad-basic-mbedtls, which conflicts with orbo's
-# wpad-mesh-mbedtls. armsr has no Wi-Fi, so put it there first.
+# Stock Wi-Fi images ship wpad-basic-mbedtls, and orbo must install next to it.
+# armsr has no Wi-Fi, so put it there first.
 
 vm 'apk add wpad-basic-mbedtls' >"$logs/apk-wpad-basic.log" 2>&1 || die "cannot install wpad-basic-mbedtls"
 
@@ -112,27 +136,18 @@ for f in "$apkdir"/*.apk; do
 done
 apk_file=$(cd "$apkdir" && ls orbo-*.apk | head -n1)
 
-# Plain `apk add` is expected to refuse (file conflict between the two wpad variants).
-if vm "apk add --simulate --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add-plain.log" 2>&1; then
-  log "note: plain 'apk add orbo' would succeed on a wpad-basic image"
-else
-  log "note: plain 'apk add orbo' refuses on a wpad-basic image:"
-  tail -n 6 "$logs/apk-add-plain.log" | sed 's/^/    /'
-fi
-
-# The documented install command (README): one transaction swaps wpad.
+# The documented install command (README), next to the stock wpad-basic-mbedtls.
 # --allow-untrusted only because CI builds are unsigned.
-if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file '!wpad-basic-mbedtls'" >"$logs/apk-add.log" 2>&1; then
-  pass "apk add orbo '!wpad-basic-mbedtls'"
+if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add.log" 2>&1; then
+  pass "apk add orbo"
 else
-  fail "apk add orbo '!wpad-basic-mbedtls' (see apk-add.log)"
+  fail "apk add orbo (see apk-add.log)"
   cat "$logs/apk-add.log"
   exit 1
 fi
 installed() { vm "apk list --installed $1 2>/dev/null | grep -q '^$1-[0-9]'"; }
-installed wpad-mesh-mbedtls && pass "wpad-mesh-mbedtls installed" || fail "wpad-mesh-mbedtls installed"
-installed wpad-basic-mbedtls && fail "wpad-basic-mbedtls removed" || pass "wpad-basic-mbedtls removed"
-for p in mwan3 usteer sqm-scripts wireguard-tools; do
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls kept" || fail "wpad-basic-mbedtls kept"
+for p in mwan3 sqm-scripts wireguard-tools; do
   installed "$p" && pass "$p installed" || fail "$p installed"
 done
 log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
@@ -232,9 +247,24 @@ done
 
 # --- remove and reinstall -------------------------------------------------------
 
+# feed_check <when>: can the VM still reach the package feeds? Logged (with the network state
+# when not), so a later apk failure shows whether the network broke before or during it.
+feed_check() {
+  feed=$(vm "grep -h '^http' /etc/apk/repositories.d/*.list /etc/apk/repositories 2>/dev/null | head -n1")
+  case "$feed" in *.adb) ;; *) feed="$feed/packages.adb" ;; esac
+  if vm "uclient-fetch -q -T 20 -O /dev/null '$feed'" >/dev/null 2>&1; then
+    log "feeds reachable $1"
+  else
+    log "feeds NOT reachable $1 ($feed)"
+    net_diag
+  fi
+}
+
+feed_check "before removal"
 cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
 luci_before=$(vm 'uci show uhttpd.main')
 vm 'apk del orbo' >"$logs/apk-del.log" 2>&1 && pass "apk del orbo" || fail "apk del orbo (see apk-del.log)"
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after apk del orbo" || fail "wpad-basic-mbedtls still installed after apk del orbo"
 [ -z "$(vm 'uci -q get uhttpd.orbo' || true)" ] && pass "uhttpd.orbo removed" || fail "uhttpd.orbo removed"
 [ "$(vm 'uci show uhttpd.main')" = "$luci_before" ] && pass "uhttpd.main unchanged" || fail "uhttpd.main unchanged"
 sleep 3
@@ -246,6 +276,7 @@ vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
 
+feed_check "after removal"
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
 expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
 expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
@@ -253,15 +284,10 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
 
-# The documented uninstall: back to stock wpad in one transaction.
-if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
-  pass "apk add wpad-basic-mbedtls '!orbo'"
-else
-  fail "apk add wpad-basic-mbedtls '!orbo' (see apk-uninstall.log)"
-fi
+# The documented uninstall: a plain apk del, stock wpad stays.
+vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninstall)" || fail "apk del orbo (uninstall, see apk-uninstall.log)"
 installed orbo && fail "orbo removed by the uninstall command" || pass "orbo removed by the uninstall command"
-installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls back" || fail "wpad-basic-mbedtls back"
-installed wpad-mesh-mbedtls && fail "wpad-mesh-mbedtls removed" || pass "wpad-mesh-mbedtls removed"
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after uninstall" || fail "wpad-basic-mbedtls still installed after uninstall"
 expect_code "LuCI still answers on 80 after uninstall" 200 "http://127.0.0.1:$p_luci/"
 
 # --- wrap up ------------------------------------------------------------------------

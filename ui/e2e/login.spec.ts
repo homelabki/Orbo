@@ -56,10 +56,10 @@ test('log out, then the router is named on the next login', async ({ page, isMob
 });
 
 test('an expired session comes back to the same screen', async ({ page }) => {
-  await page.goto('./#/mesh');
+  await page.goto('./#/firewall');
   await password(page).fill('demo');
   await signInButton(page).click();
-  await expect(title(page)).toHaveText('Mesh');
+  await expect(title(page)).toHaveText('Firewall');
   await expect(page.locator('[data-apply-state]')).toHaveAttribute('data-apply-state', 'idle');
   await page.evaluate(() =>
     (window as unknown as { __orboDemo: { expireSession(): void } }).__orboDemo.expireSession(),
@@ -70,7 +70,7 @@ test('an expired session comes back to the same screen', async ({ page }) => {
   await expect(page.getByText('Sign in again to continue where you left off.')).toBeVisible();
   await password(page).fill('demo');
   await signInButton(page).click();
-  await expect(title(page)).toHaveText('Mesh');
+  await expect(title(page)).toHaveText('Firewall');
 });
 
 test('fits 360 px with 44 px targets, light and dark', async ({ page, isMobile }) => {

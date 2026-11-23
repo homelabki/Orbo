@@ -43,10 +43,8 @@ describe('System step', () => {
     vi.spyOn(backend.wizard, 'timezones').mockResolvedValue(ok(ZONES));
     render(System, {
       draft: start,
-      mode: 'router',
       onChange: (v: WizardSystem) => (draft = v),
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });
