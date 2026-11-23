@@ -43,6 +43,7 @@ jobs:
             demo
             docs
             design
+            release
           requireScope: false
 
   fork-checks:
