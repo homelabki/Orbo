@@ -396,6 +396,30 @@ const orbo: Def[] = [
   ['uplink', 'wan2', { name: 'Cable' }],
 ];
 
+// parental (#58): the Parental board, "Pause kids: 2 devices · next pause 21:00". Old tablet is
+// paused on its own (Devices table, "Paused").
+const orbo_parental: Def[] = [
+  ['group', 'kids', { name: 'Kids', mac: kids, enabled: '1', filter: 'adult', paused: '0' }],
+  [
+    'schedule',
+    'kids_school',
+    {
+      group: 'kids',
+      name: 'School nights',
+      enabled: '1',
+      day: ['sun', 'mon', 'tue', 'wed', 'thu'],
+      start: '21:00',
+      stop: '07:00',
+    },
+  ],
+  [
+    'schedule',
+    'kids_weekend',
+    { group: 'kids', name: 'Weekends', enabled: '1', day: ['fri', 'sat'], start: '23:00', stop: '08:00' },
+  ],
+  ['device', 'dev_60d2627a13c4', { mac: '60:D2:62:7A:13:C4', name: 'Old tablet', paused: '1' }],
+];
+
 /** Every config the demo knows. `uci get` on anything else is `not-found`. */
 export function initialConfigs(): Record<string, UciConfig> {
   return {
@@ -406,5 +430,6 @@ export function initialConfigs(): Record<string, UciConfig> {
     system: config(system),
     mwan3: config(mwan3),
     orbo: config(orbo),
+    orbo_parental: config(orbo_parental), // parental (#58)
   };
 }

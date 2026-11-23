@@ -1,0 +1,24 @@
+# Orbo parental controls (#58), installed as
+# /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft. Do not edit.
+#
+# fw4 includes this file after its own table on every firewall start and reload, and
+# /usr/libexec/orbo-parental sync loads it with `nft -f` whenever what is blocked changes.
+# It rebuilds Orbo's own table each time: a forward chain with an accept policy that runs
+# before fw4's (priority filter - 10) and drops what the MACs in @blocked send. The set is
+# filled from the RAM file the sync writes (/tmp/orbo/parental/blocked.nft); a wildcard
+# include matching no file is not an error, so before the first sync nothing is blocked.
+
+table inet orbo_parental {
+	set blocked {
+		type ether_addr
+	}
+
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+	}
+}
+
+flush chain inet orbo_parental forward
+flush set inet orbo_parental blocked
+add rule inet orbo_parental forward ether saddr @blocked counter drop comment "orbo parental"
+include "/tmp/orbo/parental/*.nft"

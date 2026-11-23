@@ -835,3 +835,108 @@ export interface TrafficSettings {
   /** Last sample (Unix seconds). */
   last_sample?: number;
 }
+
+/* ── parental (#58): orbo.parental ──────────────────────────────────── */
+
+export type ParentalDay = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
+
+/** DNS filtering for a group, enforced by the DNS plugin (#56) through the group's dnsmasq tag. */
+export type ParentalFilter = 'off' | 'adult';
+
+/** What is enforced for a group or device right now. Times are Unix seconds. */
+export interface ParentalState {
+  blocked: boolean;
+  reason?: 'pause' | 'schedule';
+  /** Schedule id, when `reason` is `schedule`. */
+  schedule?: string;
+  /** When the block ends; absent while blocked: until resumed (or a schedule that never ends). */
+  until?: number;
+  /** Next schedule start after the current block (absent: no enabled schedule). */
+  next_pause?: number;
+}
+
+export interface ParentalSchedule {
+  id: string;
+  group: string;
+  name: string;
+  enabled: boolean;
+  /** Days the offline window starts on. */
+  days: ParentalDay[];
+  /** `HH:MM`, router local time. A stop not after the start ends the next day. */
+  start: string;
+  stop: string;
+}
+
+export interface ParentalGroup {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Upper case, colon separated. */
+  macs: string[];
+  filter: ParentalFilter;
+  /** The dnsmasq tag #56 gives the group's devices (`orbo_parental_<id>`). */
+  dns_tag: string;
+  paused: boolean;
+  pause_until?: number;
+  schedules: ParentalSchedule[];
+  state: ParentalState;
+}
+
+/** A device paused on its own ("Pause one device without changing the group"). */
+export interface ParentalDevice {
+  mac: string;
+  name?: string;
+  paused: boolean;
+  pause_until?: number;
+  /** Ids of the groups it is in. */
+  groups: string[];
+  state: ParentalState;
+}
+
+export interface ParentalDnsHook {
+  group: string;
+  tag: string;
+  filter: ParentalFilter;
+  macs: string[];
+}
+
+export interface ParentalStatus {
+  /** Router clock (Unix seconds). */
+  now: number;
+  /** POSIX TZ string the schedules are evaluated in. */
+  timezone: string;
+  groups: ParentalGroup[];
+  devices: ParentalDevice[];
+  /** MACs without internet now. */
+  blocked: string[];
+  dns: ParentalDnsHook[];
+  /** Orbo's parental lines in the crontab. */
+  cron: number;
+  /** Last sync (Unix seconds). */
+  synced_at?: number;
+  /** Last sync could not load the nftables table. */
+  error?: string;
+}
+
+export interface ParentalGroupInput {
+  /** Absent: a new group. */
+  id?: string;
+  name: string;
+  macs: string[];
+  enabled?: boolean;
+  filter?: ParentalFilter;
+}
+
+export interface ParentalScheduleInput {
+  /** Absent: a new schedule. */
+  id?: string;
+  group: string;
+  name: string;
+  days: ParentalDay[];
+  start: string;
+  stop: string;
+  enabled?: boolean;
+}
+
+/** A group (by id) or one device (by MAC). */
+export type ParentalTarget = { group: string; mac?: never } | { mac: string; group?: never };

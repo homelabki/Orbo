@@ -396,6 +396,9 @@
   "events.roam.transition": "{mac} moved to access point {bssid}.",
   "events.update.available": "Update check: {name} {version} is available.",
   "events.system.backup": "Scheduled backup saved.",
+  "events.parental.paused": "{name} paused: no internet on {devices} device(s).",
+  "events.parental.schedule-start": "{name} went offline for {schedule}.",
+  "events.parental.resumed": "{name} is back online.",
   "demo.tryApply": "Try safe apply",
   "demo.label.channel": "5 GHz channel",
   "demo.label.width": "5 GHz channel width"

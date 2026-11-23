@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `dhcp`, `firewall`, `mwan3`, `network`, `orbo`, `system`, `wireless`. A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `dhcp`, `firewall`, `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -292,9 +292,47 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+## `orbo.parental` (parental controls, #58)
+
+File `router/ucode/orbo-parental.uc`, sync `router/libexec/orbo-parental` (installed as `/usr/libexec/orbo-parental`), init script `router/init.d/orbo-parental`, fw4 include `router/nftables.d/ruleset-post/90-orbo-parental.nft`, pure logic in `router/lib/orbo/parental.uc`. Config `/etc/config/orbo_parental` (staged through `orbo.apply` like every other config, kept across sysupgrade). Types `ParentalStatus`, `ParentalGroup`, `ParentalSchedule`, `ParentalDevice`, `ParentalState`, `ParentalGroupInput`, `ParentalScheduleInput`, `ParentalTarget`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `ParentalStatus`: what the router enforces now (committed config, not the caller's staged changes; read `uci.get('orbo_parental')` for those). `groups` with their `schedules`, `dns_tag` and `state`; `devices` paused on their own; `blocked` (MACs without internet now); `dns` (the #56 hook below); `timezone` (POSIX string the schedules are evaluated in); `cron` (Orbo's lines in `/etc/crontabs/root`); `synced_at` and `error` from the last sync. |
+| `setGroup` | `group: ParentalGroupInput` | `ApplyStatus`. Without `id`: adds a group (section name from the name, e.g. `kids`, `kids_2`). With `id`: replaces its name, MACs, `enabled` and `filter`. Label `Parental group <name>`. Fields: `group.name` `required`/`bad-value` (1–64 characters), `group.macs` `required`/`too-many` (64), `group.macs.<i>` `bad-value`/`exists`, `group.filter` `bad-value`, `group.id` `bad-name`/`not-found`, `group` `too-many` (16 groups). |
+| `deleteGroup` | `id` | `ApplyStatus`. Deletes the group and its schedules. `id` `not-found`. |
+| `setSchedule` | `schedule: ParentalScheduleInput` | `ApplyStatus`. Adds (`<group>_<name>`) or replaces a schedule. Label `Schedule <name>`. Fields: `schedule.group` `not-found`, `schedule.days.<i>` `bad-value`, `schedule.start`/`stop` `required`/`bad-value` (`HH:MM`), `schedule.id` `not-found`, `schedule` `too-many` (64). |
+| `deleteSchedule` | `id` | `ApplyStatus`. `id` `not-found`. |
+| `pause` | `group` or `mac`, `minutes?` (1–10080; 0 or absent: until resumed) | `ApplyStatus`. Pauses a group (`paused 1`, `pause_until` = now + minutes) or one device (a `device` section `dev_<mac>`). Label `Pause <name>`. Fields: `group` `required`/`not-found`, `mac` `bad-value` (or both given), `minutes` `out-of-range`. |
+| `resume` | `group` or `mac` | `ApplyStatus`. Ends a pause (`paused 0`; a device's section is deleted). Schedules still apply. Nothing to resume stages nothing (the reply is `orbo.apply status`). Label `Resume <name>`. |
+
+Errors as in the rules at the top: `invalid` with `fields` (nothing staged), `conflict` while an apply waits for confirmation (from `orbo.apply stage`). The changes take effect when the change set is applied: rpcd's `uci apply` (and a rollback) sends `config.change`, procd's reload trigger runs `/etc/init.d/orbo-parental reload`, which runs the sync. Pausing your own device cuts the browser off: the 60 s rollback then undoes it.
+
+### UCI (`/etc/config/orbo_parental`)
+
+- `config group '<id>'`: `name`, `list mac` (any case, stored `AA:BB:…`), `enabled` (default `1`), `filter` (`off` default, `adult`), `paused` (`1` = no internet now), `pause_until` (Unix seconds; absent = until resumed; ignored once past).
+- `config schedule '<id>'`: `group`, `name`, `enabled`, `list day` (`sun` … `sat`), `start`, `stop` (`HH:MM`, router local time). The window starts on each listed day; a `stop` not after `start` ends the next day (`sun` 21:00–07:00 is Sunday night to Monday morning); `start` = `stop` is a whole day.
+- `config device '<id>'`: `mac`, `paused`, `pause_until`, optional `name`. Pauses one device whatever its groups.
+
+A MAC has no internet when an enabled group it is in is paused or inside one of its enabled schedules, or its own `device` is paused. Times: `state.until` is when the current block ends (absent: until resumed, or a schedule that never ends), `state.next_pause` the next schedule start after it.
+
+### How it is enforced (no daemon)
+
+- nftables: Orbo's own table `inet orbo_parental`, a set `blocked` (`ether_addr`) and one rule `ether saddr @blocked counter drop` in a `forward` chain at priority `filter - 10` (before fw4, accept policy otherwise). Only forwarded traffic is dropped: the router itself (DNS, DHCP, this UI) still answers, so a paused device keeps its address and sees a "no internet" state. With flow offloading on, connections already offloaded keep going until they end; new ones are blocked.
+- The table is defined in the fw4 include `/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft`, which fw4 loads after its own table on every start, reload and restart: it recreates the table, flushes the chain and the set and includes `/tmp/orbo/parental/*.nft` (the elements file the sync writes; no file is not an error). So a firewall reload never loses or duplicates anything, and the set always matches the last sync.
+- `orbo-parental sync` (one ucode process, exits): reads the config and `system.@system[0].timezone`, evaluates every group and device at the current local time (POSIX TZ string parsed in `parental.uc`, DST included, so a time zone change applies on the next run whatever time zone the process has), writes `/tmp/orbo/parental/blocked.nft`, runs `nft -f` on the include, rewrites Orbo's lines in `/etc/crontabs/root` only when they change (and writes `cron.update` so busybox crond re-reads it without a restart), records events, and keeps `state.json` in `/tmp/orbo/parental` (0700).
+- busybox crond runs the sync at every schedule transition (`M H * * <days>`, local time, one line per distinct time) and once at the minute a timed pause ends (`M H <day> <month> *`). Nothing timed, no line. Other lines in the crontab are never touched.
+- procd: `/etc/init.d/orbo-parental` (START 99, after the firewall, no instance like `/etc/init.d/firewall`) runs the sync at boot and on `config.change` of `orbo_parental` (apply, keep, rollback) or `system` (time zone; crond is restarted then, since it keeps the zone it started with).
+- Events (`orbo.events`, type `device`): `events.parental.paused` (`name`, `devices`), `events.parental.schedule-start` (`name`, `devices`, `schedule`), `events.parental.resumed`; device events carry `mac`. The first sync after boot records none (baseline).
+- `apk del orbo` removes the table, the cron lines, the RAM state, the include and the boot link; `/etc/config/orbo_parental` stays like `/etc/config/orbo`.
+
+### DNS filtering hook (#56)
+
+Per-group DNS filtering is configured here (`group.filter`) and enforced by the DNS plugin (#56), which owns dnsmasq. `status.dns` (and `dns_hook()` in `parental.uc`, for the #56 plugin to import) lists every enabled group with filtering on: `{ group, tag, filter, macs }`. `tag` is `orbo_parental_<group>`: #56 gives those MACs that dnsmasq tag (`dhcp` `host`/`tag` sections) and maps the tag to its filtering upstream or blocklist for `filter` (`adult`: adult content blocked, safe search forced). This plugin writes nothing to dnsmasq.
+
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 

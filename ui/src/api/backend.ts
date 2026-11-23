@@ -208,6 +208,17 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       settings: () => call('orbo.traffic', 'settings'),
       configure: (s) => call('orbo.traffic', 'configure', { persist: s.persist }),
     },
+
+    /* parental (#58) */
+    parental: {
+      status: () => call('orbo.parental', 'status'),
+      setGroup: (group) => call('orbo.parental', 'setGroup', { group }),
+      deleteGroup: (id) => call('orbo.parental', 'deleteGroup', { id }),
+      setSchedule: (schedule) => call('orbo.parental', 'setSchedule', { schedule }),
+      deleteSchedule: (id) => call('orbo.parental', 'deleteSchedule', { id }),
+      pause: (t) => call('orbo.parental', 'pause', { ...t }),
+      resume: (t) => call('orbo.parental', 'resume', { ...t }),
+    },
   };
 }
 

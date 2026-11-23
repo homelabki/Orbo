@@ -84,7 +84,7 @@ test('field paths for every error', () => {
 });
 
 test('the writable configs match the ACL', () => {
-	eq(sort([...L.CONFIGS]), ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless']);
+	eq(sort([...L.CONFIGS]), ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'orbo_parental', 'system', 'wireless']);
 });
 
 /* ── validate_against ────────────────────────────────────────────────── */
