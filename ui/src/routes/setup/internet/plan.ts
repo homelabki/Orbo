@@ -1,0 +1,211 @@
+// Logic of the Internet step (#26): which mode the ports suggest, the uplinks a mode needs, the client-side
+// checks (the same rules as `orbo.wizard validate`), router issues mapped to fields, and the UCI preview.
+// Dual WAN details (#27, W4b) and the mesh node flow (#29, W4c) build on `defaultDual` and `InternetChoice`.
+import {
+  backend,
+  type PortInfo,
+  type PortRoles,
+  type UplinkProto,
+  type WanDetect,
+  type WizardDual,
+  type WizardInternet,
+  type WizardIssue,
+  type WizardPlan,
+  type WizardUplink,
+  type WizardWwan,
+} from '$api';
+import { t } from '$i18n';
+
+export type WiredId = 'wan' | 'wan2';
+/** The tiles of W4: the three `WizardInternet` modes, plus "Mesh node" (switches the wizard's mode). */
+export type InternetChoice = WizardInternet['mode'] | 'mesh';
+
+/** What answered when the router probed an uplink port (`wan.detect`). */
+export type Probe = { state: 'checking' } | { state: 'done'; result: WanDetect } | { state: 'failed' };
+
+/** Probes take up to 10 s: their answers are kept, by device, while the page is open. */
+export const probeCache = new Map<string, Probe>();
+
+export const WIRED: WiredId[] = ['wan', 'wan2'];
+export const PROTOS: UplinkProto[] = ['dhcp', 'pppoe', 'static', 'modem'];
+
+/** One problem with a field: an i18n code (`setup.internet.error.*`) and its values. */
+export interface FieldIssue {
+  code: string;
+  params?: Record<string, string | number>;
+}
+/** Problems keyed by plan path (`internet.uplinks.0.pppoe.username`, `internet.wwan.key`). */
+export type InternetErrors = Record<string, FieldIssue>;
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+export const isIpv4 = (s: string | undefined): boolean => !!s && IPV4.test(s);
+const int = (v: unknown, min: number, max: number) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+/** The port that has each uplink role. */
+export function uplinkPorts(roles: PortRoles, ports: PortInfo[]): Partial<Record<WiredId, PortInfo>> {
+  const out: Partial<Record<WiredId, PortInfo>> = {};
+  for (const id of WIRED) {
+    const dev = Object.keys(roles).find((d) => roles[d] === id);
+    const p = dev ? ports.find((x) => x.device === dev) : undefined;
+    if (p) out[id] = p;
+  }
+  return out;
+}
+
+/** Two internet ports → two connections; one → single; none → join a Wi-Fi network. */
+export function suggestMode(roles: PortRoles): WizardInternet['mode'] {
+  const n = WIRED.filter((id) => Object.values(roles).includes(id)).length;
+  return n >= 2 ? 'dual' : n === 1 ? 'single' : 'wwan';
+}
+
+/** The interfaces a mode uses, in order. */
+export const needs = (mode: WizardInternet['mode']): WiredId[] =>
+  mode === 'dual' ? ['wan', 'wan2'] : mode === 'single' ? ['wan'] : [];
+
+/** Failover from the first line to the second, checked every 5 s against two public resolvers (W4b). */
+export function defaultDual(prev?: WizardDual): WizardDual {
+  const keep = (prev?.members ?? []).filter((m) => m.interface === 'wan' || m.interface === 'wan2');
+  return {
+    policy: prev?.policy ?? 'failover',
+    members:
+      keep.length === 2
+        ? keep
+        : [
+            { interface: 'wan', metric: 1, weight: 3 },
+            { interface: 'wan2', metric: 2, weight: 1 },
+          ],
+    track_ip: prev?.track_ip?.length ? prev.track_ip : ['1.1.1.1', '9.9.9.9'],
+    interval: prev?.interval ?? 5,
+    down: prev?.down ?? 3,
+  };
+}
+
+/** Switch an uplink's connection type, keeping what was typed for the others. */
+export function withProto(u: WizardUplink, proto: UplinkProto, modem?: string): WizardUplink {
+  const next: WizardUplink = { ...u, proto };
+  if (proto === 'pppoe') next.pppoe ??= { username: '', password: '' };
+  if (proto === 'static') next.static ??= { address: '', mask: 24, gateway: '', dns: [] };
+  if (proto === 'modem') next.modem ??= { device: modem ?? '', apn: '' };
+  return next;
+}
+
+/** Only the settings of the chosen type go to the router. */
+export function cleanUplink(u: WizardUplink): WizardUplink {
+  const out: WizardUplink = { interface: u.interface, proto: u.proto };
+  if (u.name) out.name = u.name;
+  if (u.proto === 'pppoe' && u.pppoe) out.pppoe = { ...u.pppoe };
+  if (u.proto === 'static' && u.static) out.static = { ...u.static, dns: u.static.dns.filter(Boolean) };
+  if (u.proto === 'modem' && u.modem) out.modem = { ...u.modem };
+  return out;
+}
+
+export function uplinkErrors(u: WizardUplink, i: number): InternetErrors {
+  const f = `internet.uplinks.${i}`;
+  const out: InternetErrors = {};
+  if (u.name !== undefined && u.name.length > 32) out[`${f}.name`] = { code: 'too-long' };
+  if (u.proto === 'pppoe') {
+    if (!u.pppoe?.username) out[`${f}.pppoe.username`] = { code: 'required' };
+    if (!u.pppoe?.password) out[`${f}.pppoe.password`] = { code: 'required' };
+    if (u.pppoe?.vlan !== undefined && !int(u.pppoe.vlan, 1, 4094))
+      out[`${f}.pppoe.vlan`] = { code: 'out-of-range' };
+  } else if (u.proto === 'static') {
+    const s = u.static;
+    if (!isIpv4(s?.address)) out[`${f}.static.address`] = { code: s?.address ? 'bad-value' : 'required' };
+    if (!int(s?.mask, 1, 32)) out[`${f}.static.mask`] = { code: 'out-of-range' };
+    if (!isIpv4(s?.gateway)) out[`${f}.static.gateway`] = { code: s?.gateway ? 'bad-value' : 'required' };
+    (s?.dns ?? []).forEach((d, j) => {
+      if (d && !isIpv4(d)) out[`${f}.static.dns.${j}`] = { code: 'bad-value' };
+    });
+  } else if (u.proto === 'modem') {
+    if (!u.modem?.device) out[`${f}.proto`] = { code: 'no-modem' };
+    if (!u.modem?.apn) out[`${f}.modem.apn`] = { code: 'required' };
+  }
+  return out;
+}
+
+export function wwanErrors(w: WizardWwan | undefined): InternetErrors {
+  if (!w?.ssid) return { 'internet.wwan.ssid': { code: 'required' } };
+  if (w.encryption === 'none') return {};
+  const k = w.key ?? '';
+  if (!k) return { 'internet.wwan.key': { code: 'required' } };
+  if (/^[0-9A-Fa-f]{64}$/.test(k)) return {};
+  if (k.length < 8) return { 'internet.wwan.key': { code: 'too-short', params: { count: k.length } } };
+  if (k.length > 63) return { 'internet.wwan.key': { code: 'too-long', params: { count: k.length } } };
+  return {};
+}
+
+/** Every client-side problem of the section, plus `internet.mode` `no-port` when a needed port is missing. */
+export function internetErrors(v: WizardInternet, roles: PortRoles): InternetErrors {
+  let out: InternetErrors = {};
+  for (const id of needs(v.mode))
+    if (!Object.values(roles).includes(id)) out['internet.mode'] ??= { code: 'no-port', params: { id } };
+  v.uplinks.forEach((u, i) => (out = { ...out, ...uplinkErrors(u, i) }));
+  if (v.mode === 'wwan') out = { ...out, ...wwanErrors(v.wwan) };
+  return out;
+}
+
+/** This step's router issues keyed by plan path, or null when the router could not be asked. */
+export async function internetIssues(
+  base: WizardPlan | null,
+  section: Partial<WizardPlan>,
+): Promise<InternetErrors | null> {
+  if (!base) return null;
+  const r = await backend.wizard.validate({ ...base, ...section, mesh: { mode: 'router' } });
+  if (!r.ok) return null;
+  const out: InternetErrors = {};
+  for (const i of r.data.errors.filter((e: WizardIssue) => e.step === 'internet'))
+    out[i.field] ??= { code: i.code, ...(i.params ? { params: i.params } : {}) };
+  return out;
+}
+
+/**
+ * Message for a problem: `setup.internet.error.<field>.<code>` (field without `internet.`, uplink and list
+ * indexes, e.g. `pppoe.vlan`, `static.dns`), else `setup.internet.error.<code>`, else a generic one.
+ */
+export function issueMessage(field: string, issue: FieldIssue): string {
+  const sub = field
+    .replace(/^internet\./, '')
+    .replace(/^uplinks\.\d+\./, '')
+    .replace(/\.\d+$/, '');
+  for (const key of [`setup.internet.error.${sub}.${issue.code}`, `setup.internet.error.${issue.code}`]) {
+    const msg = t(key, issue.params);
+    if (msg !== key) return msg;
+  }
+  return t('setup.internet.error.invalid');
+}
+
+/** What `wizard stage` writes for the uplinks ("Advanced details"). */
+export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortInfo>>): string {
+  const lines = ['/etc/config/network'];
+  v.uplinks.forEach((u) => {
+    const metric = u.interface === 'wan' ? 10 : 20;
+    const dev = ports[u.interface]?.device ?? u.interface;
+    const parts = [`config interface '${u.interface}'`];
+    if (u.proto === 'pppoe') {
+      const vlan = u.pppoe?.vlan;
+      parts.push(`option device '${vlan ? `${dev}.${vlan}` : dev}'`, `option proto 'pppoe'`);
+      parts.push(`option username '${u.pppoe?.username ?? ''}'`, `option password '••••'`);
+    } else if (u.proto === 'static') {
+      parts.push(
+        `option device '${dev}'`,
+        `option proto 'static'`,
+        `option ipaddr '${u.static?.address ?? ''}/${u.static?.mask ?? ''}'`,
+        `option gateway '${u.static?.gateway ?? ''}'`,
+      );
+    } else if (u.proto === 'modem')
+      parts.push(`option proto 'modemmanager'`, `option apn '${u.modem?.apn ?? ''}'`);
+    else parts.push(`option device '${dev}'`, `option proto 'dhcp'`);
+    parts.push(`option metric '${metric}'`);
+    lines.push(parts.join('  '));
+  });
+  if (v.mode === 'dual') lines.push(`/etc/config/mwan3        (${t('setup.internet.adv.mwan3')})`);
+  if (v.mode === 'wwan' && v.wwan) {
+    lines.push('/etc/config/wireless');
+    lines.push(
+      `config wifi-iface 'wwan'  option device '${v.wwan.radio}'  option mode 'sta'  option ssid '${v.wwan.ssid}'  option network 'wwan'`,
+    );
+    lines.push(`/etc/config/network\nconfig interface 'wwan'  option proto 'dhcp'  option metric '30'`);
+  }
+  return lines.join('\n');
+}
