@@ -116,6 +116,7 @@ const original = {
 	hostname: committed('system', sys, 'hostname'),
 	zonename: committed('system', sys, 'zonename'),
 	lan_leasetime: committed('dhcp', 'lan', 'leasetime'),
+	lan_ipaddr: committed('network', 'lan', 'ipaddr'),
 	shadow: readfile('/etc/shadow'),
 	keys: readfile('/etc/dropbear/authorized_keys'),
 	configured: committed('orbo', 'main', 'configured'),
@@ -216,7 +217,7 @@ check('UCI: system', committed('system', sys, 'hostname') == 'orbo-ci' && commit
 check('UCI: dhcp lease time', committed('dhcp', 'lan', 'leasetime') == '6h', committed('dhcp', 'lan', 'leasetime'));
 check('UCI: uplink name and metric', committed('orbo', 'wan', 'name') == 'QEMU uplink' && committed('network', 'wan', 'metric') == '10');
 check('UCI: orbo.main', committed('orbo', 'main', 'theme') == 'dark' && committed('orbo', 'main', 'update_check') == '0');
-check('UCI: LAN address unchanged', committed('network', 'lan', 'ipaddr') == '192.168.1.1' || committed('network', 'lan', 'ipaddr') == '192.168.1.1/24');
+check('UCI: LAN address unchanged (same form)', sprintf('%J', committed('network', 'lan', 'ipaddr')) == sprintf('%J', original.lan_ipaddr), [committed('network', 'lan', 'ipaddr'), original.lan_ipaddr]);
 
 r = wizard(A, 'finish');
 check('finish after Keep', r.rc == 0 && r.data?.configured == true && r.data?.pending == false && r.data?.finished_at > 0, r);
