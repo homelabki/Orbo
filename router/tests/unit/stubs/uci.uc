@@ -1,45 +1,50 @@
 // Fake 'uci' module for unit tests: reads global.FAKE.uciconf ({ config: { section: { '.type', options } } }).
-// get_all() returns the committed sections with '.name' added, like the real cursor.
 'use strict';
 
 function cursor() {
+	const conf = () => global.FAKE.uciconf;
+
 	return {
 		get: (config, section, option) => {
-			const s = global.FAKE.uciconf[config]?.[section];
+			const s = conf()[config]?.[section];
 
 			if (!s)
 				return null;
 
 			return option == null ? s['.type'] : s[option];
 		},
-		// traffic (#41)
-		// clients (#40): without a section, the whole config with '.name' added, like the real cursor.
+
+		// traffic (#41), wizard (#35): reads (copies) and direct writes; `commit` is logged.
 		get_all: (config, section) => {
-			if (section != null)
-				return global.FAKE.uciconf[config]?.[section];
+			const c = conf()[config];
 
-			const c = global.FAKE.uciconf[config];
-
-			if (!c)
+			if (c == null)
 				return null;
 
-			const out = {};
-
-			for (let name, s in c)
-				out[name] = { ...s, '.name': name };
-
-			return out;
+			return json(sprintf('%J', section == null ? c : c[section]));
 		},
-		set: (config, section, option, value) => {
-			global.FAKE.uciconf[config] ??= {};
 
-			if (value == null)
-				global.FAKE.uciconf[config][section] ??= { '.type': option };
-			else
-				global.FAKE.uciconf[config][section][option] = value;
+		foreach: (config, type_, fn) => {
+			for (let name, s in conf()[config] ?? {})
+				if (type_ == null || s['.type'] == type_)
+					fn(json(sprintf('%J', s)));
 
 			return true;
 		},
+
+		set: (config, section, option, value) => {
+			const c = conf()[config] ??= {};
+
+			if (value == null)
+				c[section] ??= { '.type': option };
+			else if (c[section])
+				c[section][option] = value;
+			else
+				return false;
+
+			return true;
+		},
+
 		commit: (config) => {
 			global.FAKE.commits ??= [];
 			push(global.FAKE.commits, config);

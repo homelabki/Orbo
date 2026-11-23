@@ -334,6 +334,66 @@ export interface WakeResult {
   port: number;
 }
 
+/* ── events (#63): the event recorder (orbo.events) ───────────────────── */
+
+export type EventType =
+  | 'dhcp'
+  | 'roam'
+  | 'wan-failover'
+  | 'firewall-block'
+  | 'apply'
+  | 'update'
+  | 'interface'
+  | 'device'
+  | 'system';
+
+export type EventSeverity = 'info' | 'success' | 'warning' | 'error';
+
+/** One recorded event. The UI renders `t(key, params)`; the router never sends English. */
+export interface RouterEvent {
+  /** `r…` stored by the router, `l<logd id>` parsed from logd. */
+  id: string;
+  /** Unix seconds. */
+  ts: number;
+  type: EventType;
+  severity: EventSeverity;
+  /** An `events.*` key of en.json. */
+  key: string;
+  params: Record<string, string | number>;
+  /** The client this is about, lower case. */
+  mac?: string;
+  /** netifd interface. */
+  iface?: string;
+  /** Grouped events (e.g. 3 blocked attempts), when more than 1. */
+  count?: number;
+}
+
+export interface EventFilter {
+  type?: EventType | EventType[];
+  /** Client MAC, any case. */
+  client?: string;
+  /** Unix seconds. */
+  since?: number;
+  /** 1–500, default 100. */
+  limit?: number;
+}
+
+export interface EventList {
+  /** Newest first. */
+  events: RouterEvent[];
+  /** More events matched than `limit`. */
+  more: boolean;
+}
+
+export interface EventSummary {
+  since: number;
+  total: number;
+  by_type: Partial<Record<EventType, number>>;
+  by_severity: Partial<Record<EventSeverity, number>>;
+  /** The 3 newest warnings, errors and updates (firewall blocks excepted). */
+  alerts: RouterEvent[];
+}
+
 // v0.2 First run ─────────────────────────────────────────────────────────
 // Setup wizard (#21–#35): `orbo.wizard`, `orbo.ports`, `orbo.wan`, `orbo.mesh`. The wizard collects
 // one `WizardPlan` in the browser and hands it to the router once, at the review step.

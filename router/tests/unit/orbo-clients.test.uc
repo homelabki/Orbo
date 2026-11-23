@@ -118,8 +118,8 @@ function router() {
 
 	F.dump = DUMP;
 	F.services = {};
+	F.wireless = WIRELESS;
 	F.objects = {
-		'network.wireless.status': () => WIRELESS,
 		'network.device.status': () => DEVICES,
 		'usteer.get_clients': () => ({ [lc(IPAD)]: { '192.168.1.2#hostapd.phy1-ap0': { connected: true, signal: -63 } } }),
 		'usteer.remote_info': () => ({ '192.168.1.2#hostapd.phy1-ap0': { freq: 5220, ssid: 'Home' } }),

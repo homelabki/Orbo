@@ -6,6 +6,7 @@ import type {
   ApplyStatus,
   AssocStation,
   Client,
+  EventFilter,
   Feature,
   MeshNetwork,
   NetworkInterface,
@@ -39,6 +40,16 @@ function store(sid: string | null) {
   } catch {
     /* private mode: the session lives in memory only */
   }
+}
+
+/** events (#63): `orbo.events list` arguments; `type` is always an array on the wire. */
+export function eventArgs(f: EventFilter): Record<string, unknown> {
+  const a: Record<string, unknown> = {};
+  if (f.type !== undefined) a.type = Array.isArray(f.type) ? f.type : [f.type];
+  if (f.client) a.client = f.client;
+  if (f.since) a.since = f.since;
+  if (f.limit) a.limit = f.limit;
+  return a;
 }
 
 export function createRouterBackend(rpc = new Rpc()): Backend {
@@ -159,6 +170,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       wake: (mac) => call('orbo.clients', 'wake', { mac }),
     },
     // /clients (#40)
+    // events (#63)
+    events: {
+      list: (filter = {}) => call('orbo.events', 'list', eventArgs(filter)),
+      summary: (since) => call('orbo.events', 'summary', since ? { since } : {}),
+    },
+
     // v0.2 First run ─────────────────────────────────────────────────────
 
     wizard: {

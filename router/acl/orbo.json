@@ -14,6 +14,7 @@
         "orbo.apply": ["diff", "status"],
         "orbo.clients": ["get", "list"],
         "orbo.packages": ["features", "job"],
+        "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
