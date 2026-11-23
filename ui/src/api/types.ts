@@ -835,3 +835,91 @@ export interface TrafficSettings {
   /** Last sample (Unix seconds). */
   last_sample?: number;
 }
+
+/* speedtest (#61) */
+
+export type SpeedtestState = 'idle' | 'running' | 'done' | 'failed' | 'cancelled';
+export type SpeedtestPhase = 'starting' | 'latency' | 'download' | 'upload';
+export type SpeedtestError = 'unreachable' | 'no-tls' | 'no-wan' | 'interrupted' | 'internal';
+/** Bufferbloat grade from the extra latency under load: A < 30 ms, B < 60, C < 200, D < 400, F. */
+export type BufferbloatGrade = 'A' | 'B' | 'C' | 'D' | 'F';
+
+/** One finished speed test. Speeds in bit/s, latencies in ms (medians). */
+export interface SpeedtestResult {
+  /** Start (Unix seconds). */
+  ts: number;
+  /** netifd interface (line) it ran on, e.g. `wan`, and its device. */
+  iface: string;
+  device?: string;
+  /** Host name of the server. */
+  server?: string;
+  /** sqm-scripts shaped this line during the test (speeds are then the shaped ones). */
+  sqm: boolean;
+  /** Seconds per direction. */
+  duration?: number;
+  down_bps: number;
+  up_bps: number;
+  /** Data the test used, both directions. */
+  bytes: number;
+  /** Missing when the ping host did not answer (with the loaded ones, `bloat_ms` and `grade`). */
+  idle_ms?: number;
+  jitter_ms?: number;
+  loaded_down_ms?: number;
+  loaded_up_ms?: number;
+  /** The worse of the two loaded latencies. */
+  loaded_ms?: number;
+  /** `loaded_ms - idle_ms`, never negative. */
+  bloat_ms?: number;
+  grade?: BufferbloatGrade;
+}
+
+export interface SpeedtestEstimate {
+  /** Bytes a run will use. */
+  bytes: number;
+  /** `last`: from the last result; `limit`: no result yet, the configured upper bound. */
+  basis: 'last' | 'limit';
+}
+
+export interface SpeedtestStatus {
+  state: SpeedtestState;
+  /** 0–100. */
+  progress: number;
+  /** Only while running. */
+  phase?: SpeedtestPhase;
+  started?: number;
+  finished?: number;
+  iface?: string;
+  /** Measured so far in this run. */
+  live?: { idle_ms?: number; down_bps?: number; up_bps?: number };
+  error?: SpeedtestError;
+  /** Newest result. */
+  last?: SpeedtestResult;
+  /** Host name of the server the test contacts. */
+  server: string;
+  estimate: SpeedtestEstimate;
+}
+
+export interface SpeedtestLine {
+  iface: string;
+  device: string;
+  /** Carries the router's own traffic (lowest-metric default route); others need mwan3. */
+  primary: boolean;
+}
+
+export interface SpeedtestSettings {
+  /** Results also kept on flash. Off by default. */
+  persist: boolean;
+  db: string;
+  saved_at?: number;
+  download_url: string;
+  upload_url: string;
+  ping_host: string;
+  server: string;
+  /** Seconds per direction. */
+  duration: number;
+  streams: number;
+  /** At most this many MB per direction. */
+  limit_mb: number;
+  lines: SpeedtestLine[];
+  mwan3: boolean;
+}

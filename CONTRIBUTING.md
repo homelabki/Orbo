@@ -7,7 +7,7 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 - **English only** in code, UI strings, docs, issues and commits. UI strings live in `ui/src/i18n/en.json`; never hard-code text in components.
 - **Never lock anyone out.** Every change that affects networking goes through the safe-apply engine (stage, apply with rollback, health check, confirm).
 - **Never touch LuCI.** Do not modify its uhttpd instance, files or ACLs.
-- **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package.
+- **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package. The single exception is the speed test server, contacted only during a test the user started ([docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
 - **Stay small.** CI fails if the UI exceeds 300 KB gzipped or the package exceeds 1 MB.
 
 ## Workflow
