@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { route } from '$lib/router.svelte';
+import { route, startRouter } from '$lib/router.svelte';
 import { backend, resetDemo } from '../../mock/backend';
 import { DRAFT_KEY, goTo, move, reloadDraft, resetDraft, setSection, wizard } from './draft.svelte';
 import { STEPS } from './steps';
@@ -146,6 +146,29 @@ describe('Screen', () => {
     render(Screen);
     await waitFor(() => expect(next()).toHaveProperty('disabled', false));
     expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull();
+  });
+
+  it('refreshes Skip after the setup finishes and on each entry to #/setup (#133)', async () => {
+    const stop = startRouter();
+    onTestFinished(stop);
+    const read = vi.spyOn(status, 'setupStatus').mockResolvedValue({ configured: false });
+    render(Screen);
+    await waitFor(() => expect(next()).toHaveProperty('disabled', false));
+    expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull();
+
+    vi.spyOn(backend.wizard, 'finish').mockResolvedValue({
+      ok: true,
+      data: { configured: true, password_set: true, steps: [], radios: [], pending: false },
+    });
+    expect((await status.finishSetup()).ok).toBe(true);
+    await screen.findByRole('button', { name: 'Skip, keep current configuration' });
+
+    read.mockResolvedValue({ configured: false });
+    location.hash = '#/setup?again';
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull());
+    read.mockResolvedValue({ configured: true });
+    location.hash = '#/setup';
+    await screen.findByRole('button', { name: 'Skip, keep current configuration' });
   });
 
   it('uses the horizontal stepper and the short Skip on phones', async () => {
