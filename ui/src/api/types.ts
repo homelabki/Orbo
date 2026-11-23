@@ -176,12 +176,11 @@ export interface WirelessRadio {
     section: string;
     ifname?: string;
     config: {
-      mode: 'ap' | 'sta' | 'mesh' | 'adhoc' | 'monitor';
+      mode: 'ap' | 'sta' | 'adhoc' | 'monitor';
       ssid?: string;
       encryption?: string;
       network?: string[];
       hidden?: boolean;
-      mesh_id?: string;
       [k: string]: unknown;
     };
   }[];
@@ -243,7 +242,7 @@ export type HostHints = Record<string, { name?: string; ipaddrs?: string[]; ip6a
 
 /* ── optional features and packages (orbo.packages) ──────────────────── */
 
-export type FeatureId = 'mwan3' | 'mesh' | 'usteer' | 'sqm' | 'wireguard' | 'nlbwmon';
+export type FeatureId = 'mwan3' | 'sqm' | 'wireguard' | 'nlbwmon';
 
 export interface Feature {
   id: FeatureId;
@@ -269,15 +268,7 @@ export interface PackageJob {
 /* ── events (#63): the event recorder (orbo.events) ───────────────────── */
 
 export type EventType =
-  | 'dhcp'
-  | 'roam'
-  | 'wan-failover'
-  | 'firewall-block'
-  | 'apply'
-  | 'update'
-  | 'interface'
-  | 'device'
-  | 'system';
+  'dhcp' | 'wan-failover' | 'firewall-block' | 'apply' | 'update' | 'interface' | 'device' | 'system';
 
 export type EventSeverity = 'info' | 'success' | 'warning' | 'error';
 
@@ -327,10 +318,10 @@ export interface EventSummary {
 }
 
 // v0.2 First run ─────────────────────────────────────────────────────────
-// Setup wizard (#21–#35): `orbo.wizard`, `orbo.ports`, `orbo.wan`, `orbo.mesh`. The wizard collects
+// Setup wizard (#21–#35): `orbo.wizard`, `orbo.ports`, `orbo.wan`. The wizard collects
 // one `WizardPlan` in the browser and hands it to the router once, at the review step.
 
-/** Wizard steps, in order. A mesh node skips `ports` and `lan`; its `internet` step is "Join a mesh". */
+/** Wizard steps, in order. */
 export type WizardStepId = 'welcome' | 'admin' | 'ports' | 'internet' | 'lan' | 'wifi' | 'system' | 'review';
 
 export type WifiBand = '2g' | '5g' | '6g';
@@ -447,49 +438,6 @@ export interface WwanScanResult {
   radio: string;
 }
 
-/* ── mesh (orbo.mesh) ────────────────────────────────────────────────── */
-
-/** "Mesh › Add a node" on the main router: a one-time code, valid 10 minutes. */
-export interface MeshPairing {
-  /** 6 digits, e.g. "482913" (shown "482 913"). */
-  code: string;
-  /** Unix time on the router when the code stops working: creation + 600 s. */
-  expires: number;
-  /** Seconds left, from the router clock. */
-  seconds_left: number;
-  /** `waiting` for a node; `paired` once a node used the code (the code is then spent); `expired`. */
-  state: 'waiting' | 'paired' | 'expired';
-  /** The node that paired. */
-  node?: { hostname: string; model?: string; mac: string };
-}
-
-/** A mesh this router can hear (W4c "Pick it below"). */
-export interface MeshNetwork {
-  /** 802.11s mesh id: the value for `mesh.join` and `WizardMesh.mesh_id`. */
-  mesh_id: string;
-  /** Display name, e.g. "Orbo-Home mesh". */
-  name: string;
-  /** The main router, e.g. { hostname: "orbo-home", address: "192.168.1.1" }. */
-  main: { hostname: string; address?: string };
-  /** Band of the backhaul. */
-  band: WifiBand;
-  /** dBm */
-  signal: number;
-  /** 0–100 */
-  quality: number;
-}
-
-/** A successful pairing, on the node (`orbo.mesh join`). Nothing is staged yet. */
-export interface MeshJoin {
-  mesh_id: string;
-  main: { hostname: string; address: string };
-  /** SSIDs copied from the main router, e.g. ["Orbo-Home", "Orbo-Guest", "Orbo-IoT"]. */
-  networks: string[];
-  /** Opaque proof of the pairing, for `WizardMesh.ticket`. Valid until `expires` (unix time). */
-  ticket: string;
-  expires: number;
-}
-
 /* ── wizard plan (orbo.wizard) ───────────────────────────────────────── */
 
 /** Step "Admin password". */
@@ -569,7 +517,7 @@ export interface WizardDual {
 
 /** Step "Internet". */
 export interface WizardInternet {
-  /** `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only. Mesh nodes use `WizardMesh` instead. */
+  /** `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only. */
   mode: 'single' | 'dual' | 'wwan';
   /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
   uplinks: WizardUplink[];
@@ -644,22 +592,7 @@ export interface WizardSystem {
   theme: 'system' | 'light' | 'dark';
 }
 
-/** Main router (`router`), or satellite of an existing Orbo mesh (`node`). */
-export type WizardMesh =
-  | { mode: 'router' }
-  | {
-      mode: 'node';
-      mesh_id: string;
-      /** `MeshJoin.ticket`. */
-      ticket: string;
-      /** 802.11s over the 5 GHz radio, or Ethernet to the main router. */
-      backhaul: 'wireless' | 'wired';
-    };
-
-/**
- * Everything the wizard collected, one section per step. A router sends every section; a mesh
- * node sends only `admin`, `system` and `mesh` (its Wi-Fi comes from the main router).
- */
+/** Everything the wizard collected, one section per step. */
 export interface WizardPlan {
   admin: WizardAdmin;
   ports?: WizardPorts;
@@ -667,7 +600,6 @@ export interface WizardPlan {
   lan?: WizardLan;
   wifi?: WizardWifi;
   system: WizardSystem;
-  mesh: WizardMesh;
 }
 
 /** One problem with a plan: the step to send the user back to and the field to mark. */
@@ -707,7 +639,7 @@ export interface WizardStatus {
   configured: boolean;
   /** root has a password. False on a fresh install, where the wizard opens on first access. */
   password_set: boolean;
-  /** Steps this router offers, in order (e.g. no `wifi` without radios). Mesh-node mode drops `ports` and `lan` in the UI. */
+  /** Steps this router offers, in order (e.g. no `wifi` without radios). */
   steps: WizardStepId[];
   /** Detected radios (W1 "3 radios detected"). */
   radios: { radio: string; band: WifiBand }[];

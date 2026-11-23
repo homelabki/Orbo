@@ -23,13 +23,13 @@ The scripts download the kernel, the ext4 root filesystem and `sha256sums` from 
 ### What `run.sh` checks
 
 1. Boot, SSH (a throwaway key and a random root password are written into the image's `uci-defaults` before boot), `apk update` over the VM's WAN.
-2. `apk add wpad-basic-mbedtls` to look like a stock Wi-Fi image, then the documented install command `apk add orbo '!wpad-basic-mbedtls'` (local file, `--allow-untrusted` because CI builds are unsigned). wpad is swapped in one transaction; mwan3, usteer, sqm-scripts and wireguard-tools are installed.
+2. `apk add wpad-basic-mbedtls` to look like a stock Wi-Fi image, then the documented install command `apk add orbo` (local file, `--allow-untrusted` because CI builds are unsigned). It must succeed with wpad-basic-mbedtls still installed; mwan3, sqm-scripts and wireguard-tools are installed.
 3. From the host: 8888 and 8889 (HTTPS) serve the UI's `index.html`, LuCI still answers on 80, `session.login` as root over Orbo's `/ubus` works and the session can call `system board`, a wrong password is refused.
 4. Every `router/tests/*.sh` (run with `sh`) and `router/tests/*.uc` (run with `ucode`) runs inside the VM as root from `/tmp/orbo-src`, a copy of `router/` (also in `ORBO_SRC`). Exit 0 = pass; the output goes to `router-test-<name>.log` and, on failure, into the job log.
 5. `apk del orbo`: the `orbo` instance is gone, 8888 is closed, `uhttpd.main` is unchanged and LuCI answers. Reinstall: ports answer again and the certificate is the same.
-6. The documented uninstall `apk add wpad-basic-mbedtls '!orbo'` restores stock wpad.
+6. The documented uninstall `apk del orbo` leaves wpad-basic-mbedtls installed.
 
-Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds. Nothing is opened on WAN.
+Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds. Nothing is opened on WAN. QEMU's LAN network has its own DHCP server, so the suite sets `dhcp.lan.force=1`; otherwise dnsmasq refuses to restart and the VM loses DNS.
 
 Logs go to `build/integration-logs/` (`run.log`, serial `console.log`, every `apk` transaction, `router-test-*.log`, the served certificate, `logread`, final `/etc/apk/world` and `uhttpd` config). CI uploads them with the `.apk`.
 
@@ -46,4 +46,4 @@ macOS (Apple Silicon): `brew install qemu e2fsprogs coreutils`, with `$(brew --p
 
 ## Real devices
 
-The reference device is the Netgear RBS350 (IPQ6018, arm64, 2 LAN ports, no labelled WAN). A second arm64 router covers mesh tests. Community results come in through the "Device report" issue template.
+The reference device is the Netgear RBS350 (IPQ6018, arm64, 2 LAN ports, no labelled WAN). Community results come in through the "Device report" issue template.

@@ -19,32 +19,32 @@
 
 ## Install (once v1.0 ships)
 
-Connect over Ethernet first: Orbo needs `wpad-mesh-mbedtls` (mesh Wi-Fi), which replaces the `wpad-basic-mbedtls` that stock images ship, so Wi-Fi restarts during the install. The two conflict, so a plain `apk add orbo` refuses; this swaps them in the same transaction:
+Orbo installs next to the stock `wpad-basic-mbedtls` Wi-Fi daemon; nothing is swapped:
 
 ```sh
 # once: trust Orbo's signing key and add its feed (see docs/install.md to check the key)
 wget -O /etc/apk/keys/orbo.pem https://homelabki.github.io/Orbo/feed/orbo.pem
 echo "https://homelabki.github.io/Orbo/feed/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
 apk update
-apk add orbo '!wpad-basic-mbedtls'
+apk add orbo
 # open http://<router-ip>:8888 (or https://<router-ip>:8889)
 # follow the setup wizard
 ```
 
-`'!wpad-basic-mbedtls'` (keep the quotes) tells apk the basic variant must not be installed, so it is removed while `wpad-mesh-mbedtls` comes in. On an image without `wpad-basic-mbedtls` it does nothing. To uninstall and get the stock Wi-Fi daemon back, again in one transaction:
+To uninstall:
 
 ```sh
-apk add wpad-basic-mbedtls '!orbo'
+apk del orbo
 ```
 
 Both commands are checked on every change by the QEMU suite ([docs/testing.md](docs/testing.md)). Ports 8888/8889 answer on LAN only: no firewall rule is added, and the default WAN zone rejects them.
 
 ## Features
 
-- Setup wizard: password, port roles, single or dual WAN, Wi-Fi uplink, mesh node, LAN, Wi-Fi
+- Setup wizard: password, port roles, single or dual WAN, Wi-Fi uplink, LAN, Wi-Fi
 - Dashboard with live throughput, port panel, top clients and alerts
 - Network map, client list and per-client controls (fixed IP, block, limits, schedules, Wake-on-LAN)
-- Internet, LAN and VLANs, Wi-Fi with QR codes and a channel advisor, mesh Wi-Fi with roaming
+- Internet, LAN and VLANs, Wi-Fi with QR codes and a channel advisor
 - Firewall, port forwarding, UPnP, DMZ, WireGuard VPN, DNS-over-HTTPS and ad blocking, parental controls
 - Traffic history, smart queue (SQM) and speed test, logs and events
 - Safe apply on every change: automatic rollback after 60 s unless you keep it
@@ -55,7 +55,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 
 - OpenWrt 25.12 or later (`apk` package manager)
 - arm64 (`aarch64_*`); the package itself is architecture-independent
-- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, wpad-mesh, usteer, sqm-scripts, wireguard-tools)
+- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, sqm-scripts, wireguard-tools)
 - LuCI keeps working on ports 80/443
 
 ## Learn more
