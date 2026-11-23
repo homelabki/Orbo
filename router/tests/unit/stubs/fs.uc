@@ -93,4 +93,10 @@ function writefile(path, data) {
 	return length(`${data}`);
 }
 
-export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile };
+/* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
+
+function lsdir(path) {
+	return global.FAKE.listings?.[path];
+}
+
+export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir };
