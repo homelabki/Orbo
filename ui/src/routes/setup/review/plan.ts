@@ -4,14 +4,13 @@ import type {
   PortInfo,
   PortRole,
   WizardIssue,
-  WizardMesh,
   WizardPlan,
   WizardStepId,
   WizardUplink,
   WifiEncryption,
 } from '$api';
 import { t } from '$i18n';
-import type { StepId, WizardMode } from '../steps';
+import type { StepId } from '../steps';
 
 type Sections = Partial<Record<StepId, unknown>>;
 
@@ -19,31 +18,13 @@ const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'o
 const pick = <T>(v: unknown, fallback: T): T => (obj(v) ? (v as T) : fallback);
 
 /**
- * The mesh answers of a mesh node. The frame keeps them in the `internet` section (the step that becomes
- * "Join a mesh" in mesh node mode, #29), either as a `WizardMesh` or under `mesh`. Missing answers stay
- * empty, so `wizard.validate` reports them.
- */
-export function meshOf(section: unknown): WizardMesh {
-  const s = obj(section) && obj(section.mesh) ? section.mesh : section;
-  const str = (v: unknown) => (typeof v === 'string' ? v : '');
-  return {
-    mode: 'node',
-    mesh_id: obj(s) ? str(s.mesh_id) : '',
-    ticket: obj(s) ? str(s.ticket) : '',
-    backhaul: obj(s) && s.backhaul === 'wired' ? 'wired' : 'wireless',
-  };
-}
-
-/**
  * The plan to validate and stage: every step's section of the draft, and the router's defaults for the
- * steps not visited. A mesh node sends only `admin`, `system` and `mesh` (its network and Wi-Fi come from
- * the main router).
+ * steps not visited.
  */
-export function buildPlan(sections: Sections, mode: WizardMode, base: WizardPlan): WizardPlan {
+export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
   const admin = pick(sections.admin, base.admin);
   const system = pick(sections.system, base.system);
-  if (mode === 'meshNode') return { admin, system, mesh: meshOf(sections.internet) };
-  const plan: WizardPlan = { admin, system, mesh: { mode: 'router' } };
+  const plan: WizardPlan = { admin, system };
   const ports = pick(sections.ports, base.ports);
   const internet = pick(sections.internet, base.internet);
   const lan = pick(sections.lan, base.lan);
@@ -55,7 +36,7 @@ export function buildPlan(sections: Sections, mode: WizardMode, base: WizardPlan
   return plan;
 }
 
-/** The step to send the user to for an issue: its own step when shown, else Welcome (where the mode is chosen). */
+/** The step to send the user to for an issue: its own step when shown, else Welcome. */
 export function stepFor(step: WizardStepId, shown: StepId[]): StepId {
   return shown.includes(step) ? step : 'welcome';
 }
@@ -78,8 +59,6 @@ const ISSUE_CODES = new Set([
   'exists',
   'request-port',
   'reconnect',
-  'rejected',
-  'expired',
 ]);
 
 /** One sentence for a validation issue, e.g. "Too short: at least 10 characters." */

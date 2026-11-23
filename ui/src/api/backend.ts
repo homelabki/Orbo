@@ -8,7 +8,6 @@ import type {
   Client,
   EventFilter,
   Feature,
-  MeshNetwork,
   NetworkInterface,
   PendingChange,
   PortInfo,
@@ -205,19 +204,6 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
           }),
           (d) => d.results,
         ),
-    },
-
-    mesh: {
-      createPairing: () => call('orbo.mesh', 'createPairing'),
-      pairing: () => call('orbo.mesh', 'pairing'),
-      cancelPairing: async () => empty(await call('orbo.mesh', 'cancelPairing')),
-      scan: async () =>
-        map(
-          await call<{ results: MeshNetwork[] }>('orbo.mesh', 'scan', {}, { timeoutMs: 30_000 }),
-          (d) => d.results,
-        ),
-      join: (mesh_id, code, backhaul) =>
-        call('orbo.mesh', 'join', { mesh_id, code, backhaul }, { timeoutMs: 60_000 }),
     },
 
     /* traffic (#41) */

@@ -343,53 +343,6 @@ function limit_includes(firewall) {
 	return out;
 }
 
-/** Addresses of the other mesh nodes in usteer `remote_info` ("<ip>#<node>" keys). */
-function node_ips(remote_info) {
-	const out = [];
-
-	for (let node in keys(remote_info ?? {})) {
-		const hash = index(node, '#');
-		const ip = hash > 0 ? substr(node, 0, hash) : null;
-
-		if (ip && !(ip in out))
-			push(out, ip);
-	}
-
-	return out;
-}
-
-/** usteer `get_clients` + `remote_info` → { mac: { node, band, signal } } for clients on other nodes. */
-function remote_stations(clients, remote_info, names) {
-	const out = {};
-
-	for (let m, nodes in clients ?? {}) {
-		const mac = norm_mac(m);
-
-		if (!mac)
-			continue;
-
-		for (let node, st in nodes ?? {}) {
-			const hash = index(node, '#');
-
-			if (hash < 0 || !st?.connected)
-				continue;
-
-			const host = substr(node, 0, hash);
-			const freq = remote_info?.[node]?.freq ?? 0;
-
-			out[mac] = {
-				node: host,
-				node_name: names?.[host],
-				band: freq >= 5925 ? '6g' : freq >= 5000 ? '5g' : freq > 0 ? '2g' : null,
-				ssid: remote_info?.[node]?.ssid,
-				signal: st.signal,
-			};
-		}
-	}
-
-	return out;
-}
-
 /* ── merge ───────────────────────────────────────────────────────────── */
 
 const MAX_NAME = 64;
@@ -415,14 +368,12 @@ function clean(o) {
  *   fdb          { bridge device: { fdb: parse_fdb(), ports: { port_no: ifname } } }
  *   stations     [{ ifname, mac, signal, inactive, connected_time, rx, tx }]       (iwinfo assoclist)
  *   radios       radios()
- *   remote       remote_stations()
  *   nets         client_networks()
  *   own          { mac: true } MACs of the router itself
  *   hosts        static_hosts()
  *   blocks       block_rules()
  *   limits       limit_includes()
  *   meta         { mac: { name, first_seen } }                                     (/etc/orbo/clients.json)
- *   node_ips     [IPv4 of other mesh nodes]: infrastructure, left out
  *   vendor       (mac) → name | null
  */
 function merge(src) {
@@ -527,7 +478,6 @@ function merge(src) {
 		c._online = true;
 		c._wifi = clean({
 			type: 'wifi',
-			node: null,
 			band: r.band,
 			ifname: s.ifname,
 			ssid: r.ssid,
@@ -539,19 +489,6 @@ function merge(src) {
 			connected_time: s.connected_time,
 		});
 		c._wifi_net = r.networks?.[0];
-	}
-
-	for (let mac, r in src.remote ?? {}) {
-		const c = by[mac] ?? (port_of[mac] ? get(mac, null) : null);
-
-		if (!c || c._wifi)
-			continue;
-
-		if (!('wifi' in c.sources))
-			push(c.sources, 'wifi');
-
-		c._online = true;
-		c._wifi = clean({ type: 'wifi', node: r.node, node_name: r.node_name, band: r.band, ssid: r.ssid, signal: r.signal });
 	}
 
 	for (let h in src.hosts ?? [])
@@ -601,9 +538,6 @@ function merge(src) {
 
 		if (!conn && c._online)
 			conn = port?.device && !wireless[port.device] ? { type: 'wired', device: port.device } : { type: 'unknown' };
-
-		if (c.ipv4 && c.ipv4 in (src.node_ips ?? []))
-			continue;
 
 		const net = (c.ipv4 ? network_of(nets, c.ipv4)?.name : null) ?? c._wifi_net;
 		const v = src.vendor ? src.vendor(mac) : null;
@@ -904,7 +838,7 @@ export {
 	norm_mac, mac12, is_random, ip4, ip4_str, in_subnet, broadcast,
 	oui_decode, vendor,
 	parse_arp, parse_leases, parse_fdb, client_networks, network_of, radios, static_hosts,
-	block_rules, is_block_rule, limit_includes, parse_limit_path, remote_stations, node_ips,
+	block_rules, is_block_rule, limit_includes, parse_limit_path, 
 	merge, update_meta, check_name, dns_name,
 	fixed_ip_ops, wan_zone, block_ops, unblock_ops, limit_ops, limit_rules, kbit, magic_packet,
 	LIMIT_DIR, MAX_NAME

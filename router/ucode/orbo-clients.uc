@@ -6,7 +6,7 @@
 // One list from what the router already knows: DHCP leases and host hints (luci-rpc), the ARP
 // table (/proc/net/arp), the bridge forwarding database (/sys/class/net/<bridge>/brforward, which
 // port a MAC is on and whether it is still there), Wi-Fi associations (iwinfo assoclist on every
-// AP interface; usteer for clients of other mesh nodes), static leases, blocking rules and speed
+// AP interface), static leases, blocking rules and speed
 // limits (UCI), names and first-seen dates (/etc/orbo/clients.json) and the offline vendor table
 // (orbo/oui.uc). nlbwmon is not needed.
 //
@@ -15,7 +15,7 @@
 // Names live in /etc/orbo/clients.json and take effect at once: they change nothing on the network.
 //
 // `luci-rpc`, `iwinfo` and `orbo.apply` are served by rpcd itself, the process running this
-// script, so they are called asynchronously (conn.defer); netifd, usteer and the files are read
+// script, so they are called asynchronously (conn.defer); netifd and the files are read
 // synchronously. No shell, no daemon.
 
 'use strict';
@@ -259,14 +259,6 @@ function inventory(ctx, done) {
 			for (let s in r[2 + i]?.results ?? [])
 				push(stations, { ...s, ifname: aps[i] });
 
-		// Mesh nodes are DHCP clients of the main router: name them by their host name.
-		const names = {};
-
-		for (let l in leases)
-			if (l.ipaddr && l.hostname)
-				names[l.ipaddr] = l.hostname;
-
-		const remote_info = call_or_null('usteer', 'remote_info');
 		const meta = load_meta();
 		const hosts = C.static_hosts(dhcp);
 		const nets = C.client_networks(dump);
@@ -279,8 +271,6 @@ function inventory(ctx, done) {
 			fdb: bridges(devices),
 			stations,
 			radios,
-			remote: C.remote_stations(call_or_null('usteer', 'get_clients'), remote_info, names),
-			node_ips: C.node_ips(remote_info),
 			nets,
 			own,
 			hosts,

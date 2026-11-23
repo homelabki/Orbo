@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Setup wizard frame (#21) on the demo build: stepper, Back / Next, reload, mesh node mode, Skip and re-run.
+// Setup wizard frame (#21) on the demo build: stepper, Back / Next, reload, Skip and re-run.
 // The demo router is configured (orbo.main.configured = 1 in the mock), so Skip shows.
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -40,17 +40,6 @@ test('walk the steps from the keyboard and keep the place on reload', async ({ p
       .click();
     await expect(heading(page)).toHaveText('Welcome to Orbo');
   }
-});
-
-test('mesh node mode skips Port roles, Internet and LAN', async ({ page }) => {
-  await signIn(page);
-  await page.getByText('Mesh node', { exact: true }).click();
-  await expect(page.getByText('Step 1 of 5')).toBeVisible();
-  await next(page).click();
-  await expect(next(page)).toHaveText('Next: Wi-Fi');
-  await next(page).click();
-  await expect(heading(page)).toHaveText('Name your Wi-Fi');
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
 });
 
 test('Skip keeps the configuration and goes to the dashboard; re-run from search', async ({
@@ -167,4 +156,66 @@ test('LAN fits 360 px with 44 px targets, light and dark', async ({ page, isMobi
       );
     expect(small).toEqual([]);
   }
+});
+
+// Step 2, admin password (#23), on a fresh install (demo control `firstRun()`: no root password yet).
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICDTLxiVhH57JaMO6RzPbWGsizRfuW2hDnB2P2f91rdY sam@laptop';
+
+test('admin password: Next unlocks at Fair, keys only needs a valid key', async ({ page, isMobile }) => {
+  await signIn(page);
+  await page.evaluate(() =>
+    (window as unknown as { __orboDemo: { firstRun(): void } }).__orboDemo.firstRun(),
+  );
+  await next(page).click();
+  await expect(heading(page)).toHaveText('Set the admin password');
+  await expect(next(page)).toBeDisabled();
+
+  const pw = page.getByLabel('New password');
+  const again = page.getByLabel('Type it again');
+  await pw.fill('aaaaaaaaaaaa');
+  await again.fill('aaaaaaaaaaaa');
+  await expect(page.getByText('Weak', { exact: true })).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+
+  await pw.fill('copper-lantern-river-42');
+  await again.fill('copper-lantern-river-42');
+  await expect(page.getByText('Good', { exact: true })).toBeVisible();
+  await expect(page.getByText('Both passwords match.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show passwords' }).click();
+  await expect(pw).toHaveAttribute('type', 'text');
+
+  const keyOnly = page.getByRole('switch', { name: 'Allow SSH with keys only' });
+  await keyOnly.focus();
+  await page.keyboard.press('Space');
+  await expect(keyOnly).not.toBeChecked();
+  await expect(page.getByText('Add a valid key first')).toBeVisible();
+
+  await page.getByLabel('Your SSH public key').fill(KEY);
+  await expect(page.getByText('Key looks valid')).toBeVisible();
+  await keyOnly.check();
+  await expect(page.getByText('SSH will stop accepting the password')).toBeVisible();
+
+  if (isMobile) {
+    await page.setViewportSize({ width: 360, height: 780 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    const small = await page
+      .locator('.wizard main')
+      .locator('a:visible, button:visible, label:has(input), summary')
+      .evaluateAll((els) =>
+        els
+          .map((el) => ({ el, r: el.getBoundingClientRect() }))
+          .filter(({ r }) => r.height < 44)
+          .map(({ el, r }) => `${el.textContent?.trim()} ${r.width}x${r.height}`),
+      );
+    expect(small).toEqual([]);
+  }
+
+  await next(page).click();
+  await expect(heading(page)).toHaveText('What is each port for?');
+  await page.reload();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByLabel('New password')).toHaveValue('copper-lantern-river-42');
+  await expect(page.getByRole('switch', { name: 'Allow SSH with keys only' })).toBeChecked();
 });

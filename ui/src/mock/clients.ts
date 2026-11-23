@@ -1,13 +1,11 @@
 // clients (#40): the mock `orbo.clients`, following router/lib/orbo/clients.uc. The inventory comes
 // from the demo devices (fixtures/clients.ts) as the running config and the runtime views place
 // them, so it agrees with leases, stations and port traffic: 25 devices, 24 online, 19 on Wi-Fi
-// (6 of them on the Upstairs node) and 5 wired. Change sets are the same ops the router stages.
+// and 5 wired. Change sets are the same ops the router stages.
 import type { ChangeOp, Client, ClientConnection, ClientDetail, UciConfig, UciSection } from '../api/types';
-import { CLIENTS, MESH_NODE, type DemoClient } from './fixtures';
+import { CLIENTS, type DemoClient } from './fixtures';
 import * as rt from './runtime';
 
-/** Mesh node name as the router finds it (its DHCP host name). */
-export const MESH_NODE_NAME = 'Upstairs';
 const LIMIT_DIR = '/etc/orbo/limits';
 const MAX_NAME = 64;
 const LIMIT_MAX = 10_000_000;
@@ -141,7 +139,6 @@ function connections(ctx: rt.RuntimeCtx): Map<string, ClientConnection> {
       for (const s of rt.stations(ctx, i.ifname) ?? []) {
         out.set(s.mac, {
           type: 'wifi',
-          node: null,
           band: radio.config.band as '2g' | '5g' | '6g',
           ifname: i.ifname,
           ...(i.config.ssid ? { ssid: i.config.ssid } : {}),
@@ -156,14 +153,6 @@ function connections(ctx: rt.RuntimeCtx): Map<string, ClientConnection> {
     }
   }
   return out;
-}
-
-function ssidFor(ctx: rt.RuntimeCtx, c: DemoClient): string | undefined {
-  for (const radio of Object.values(rt.wirelessStatus(ctx)))
-    for (const i of radio.interfaces)
-      if (i.config.mode === 'ap' && (i.config.network ?? []).includes(c.network) && i.config.ssid)
-        return i.config.ssid;
-  return undefined;
 }
 
 function byName(a: Client, b: Client): number {
@@ -189,15 +178,6 @@ export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
     const lease = leased.get(mac);
     const where = c ? rt.placement(ctx, c) : null;
     let connection: ClientConnection = conn.get(mac) ?? { type: 'unknown' };
-    if (c && where === 'upstairs' && c.link.kind === 'wifi')
-      connection = {
-        type: 'wifi',
-        node: MESH_NODE.ip,
-        node_name: MESH_NODE_NAME,
-        band: c.link.band,
-        ...(ssidFor(ctx, c) ? { ssid: ssidFor(ctx, c)! } : {}),
-        signal: c.link.signal,
-      };
     if (c && where === 'wired' && c.link.kind === 'wired')
       connection = { type: 'wired', device: c.link.device };
     const online = where !== null && where !== undefined;

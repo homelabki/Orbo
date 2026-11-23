@@ -24,7 +24,7 @@ async function applyKeep() {
 }
 
 describe('clients.list', () => {
-  it('matches the demo home: 25 devices, 24 online, 19 Wi-Fi (6 Upstairs), 5 wired', async () => {
+  it('matches the demo home: 25 devices, 24 online, 19 Wi-Fi, 5 wired', async () => {
     const l = await list();
     expect(l).toHaveLength(25);
     const online = l.filter((c) => c.online);
@@ -32,9 +32,6 @@ describe('clients.list', () => {
     const wifi = online.filter((c) => c.connection.type === 'wifi');
     expect(wifi).toHaveLength(19);
     expect(online.filter((c) => c.connection.type === 'wired')).toHaveLength(5);
-    expect(
-      wifi.filter((c) => c.connection.type === 'wifi' && c.connection.node_name === 'Upstairs'),
-    ).toHaveLength(6);
     expect(l.filter((c) => c.network === 'lan')).toHaveLength(15);
     expect(l.filter((c) => c.network === 'guest')).toHaveLength(4);
     expect(l.filter((c) => c.network === 'iot')).toHaveLength(6);
@@ -56,11 +53,11 @@ describe('clients.list', () => {
       online: true,
       fixed_ip: '192.168.1.57',
       blocked: false,
-      connection: { type: 'wifi', node: '192.168.1.2', node_name: 'Upstairs', band: '5g', signal: -63 },
+      connection: { type: 'wifi', band: '5g', ifname: expect.any(String) },
     });
     expect(ipad.sources).toEqual(['dhcp', 'neigh', 'wifi', 'static']);
     const tv = byName(l, 'Living-room TV');
-    expect(tv.connection).toMatchObject({ type: 'wifi', node: null, band: '5g', ifname: expect.any(String) });
+    expect(tv.connection).toMatchObject({ type: 'wifi', band: '5g', ifname: expect.any(String) });
     expect(byName(l, 'NAS').connection).toEqual({ type: 'wired', device: 'lan2' });
     expect(byName(l, 'Old tablet')).toMatchObject({
       online: false,

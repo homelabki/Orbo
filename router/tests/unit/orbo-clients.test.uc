@@ -27,7 +27,7 @@ const A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 const IPAD = '3C:22:FB:90:11:AE', NAS = '00:11:32:8E:4F:02', LAPTOP = 'F0:18:98:4C:9E:10';
 const OLD = '60:D2:62:7A:13:C4', PHONE = '9A:2E:A1:05:6B:D2', ESP = '24:6F:28:3F:2A:9B';
-const ROUTER = 'A0:40:A0:00:00:01', NODE = 'A0:40:A0:7C:31:5E';
+const ROUTER = 'A0:40:A0:00:00:01';
 
 /* ── fixtures ────────────────────────────────────────────────────────── */
 
@@ -57,12 +57,11 @@ const WIRELESS = {
 	] },
 	radio1: { config: { band: '5g' }, interfaces: [
 		{ section: 'default_radio1', ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home', network: ['lan'] } },
-		{ section: 'mesh_radio1', ifname: 'phy1-mesh0', config: { mode: 'mesh', network: ['lan'] } },
 	] },
 };
 
 const DEVICES = {
-	'br-lan': { type: 'bridge', up: true, macaddr: lc(ROUTER), 'bridge-members': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0', 'phy1-mesh0'] },
+	'br-lan': { type: 'bridge', up: true, macaddr: lc(ROUTER), 'bridge-members': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0'] },
 	'br-guest': { type: 'bridge', up: true, macaddr: lc(ROUTER), 'bridge-members': ['phy0-ap1'] },
 	lan1: { type: 'Network device', up: true, macaddr: lc(ROUTER) },
 	wan: { type: 'Network device', up: true, macaddr: 'a0:40:a0:00:00:02' },
@@ -70,7 +69,9 @@ const DEVICES = {
 
 const STATIONS = {
 	'phy1-ap0': [{ mac: LAPTOP, signal: -47, noise: -92, inactive: 10, connected_time: 3600,
-		rx: { rate: 864800, packets: 10, bytes: 1000 }, tx: { rate: 1200900, packets: 20, bytes: 5000 } }],
+		rx: { rate: 864800, packets: 10, bytes: 1000 }, tx: { rate: 1200900, packets: 20, bytes: 5000 } },
+		{ mac: IPAD, signal: -63, inactive: 20, connected_time: 600,
+			rx: { rate: 433300, packets: 5, bytes: 200 }, tx: { rate: 390000, packets: 6, bytes: 300 } }],
 	'phy0-ap1': [{ mac: PHONE, signal: -60, inactive: 100, connected_time: 120, rx: { rate: 72000, packets: 1 }, tx: { rate: 86000, packets: 1 } }],
 	'phy0-ap0': [],
 };
@@ -81,7 +82,6 @@ const LEASES = {
 		{ expires: 30000, hostname: 'nas', macaddr: lc(NAS), ipaddr: '192.168.1.10' },
 		{ expires: 20000, hostname: 'Work-MacBook-Pro', macaddr: lc(LAPTOP), ipaddr: '192.168.1.23' },
 		{ expires: 7000, hostname: 'Galaxy-S24', macaddr: lc(PHONE), ipaddr: '192.168.40.101' },
-		{ expires: 500, hostname: 'Upstairs', macaddr: lc(NODE), ipaddr: '192.168.1.2' },
 	],
 	dhcp6_leases: [{ expires: 40000, hostname: 'Kids-iPad', macaddr: lc(IPAD), ip6addr: 'fd00::57' }],
 };
@@ -121,8 +121,6 @@ function router() {
 	F.wireless = WIRELESS;
 	F.objects = {
 		'network.device.status': () => DEVICES,
-		'usteer.get_clients': () => ({ [lc(IPAD)]: { '192.168.1.2#hostapd.phy1-ap0': { connected: true, signal: -63 } } }),
-		'usteer.remote_info': () => ({ '192.168.1.2#hostapd.phy1-ap0': { freq: 5220, ssid: 'Home' } }),
 	};
 	F.files['/proc/net/arp'] = join('\n', [
 		'IP address       HW type     Flags       HW address            Mask     Device',
@@ -133,9 +131,9 @@ function router() {
 		'192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        br-lan',
 		'203.0.113.1      0x1         0x2         00:00:5e:00:01:01     *        wan',
 	]) + '\n';
-	F.dirs = { '/sys/class/net/br-lan/brif': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0', 'phy1-mesh0'], '/sys/class/net/br-guest/brif': ['phy0-ap1'] };
+	F.dirs = { '/sys/class/net/br-lan/brif': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0'], '/sys/class/net/br-guest/brif': ['phy0-ap1'] };
 
-	const ports = { lan1: 1, lan2: 2, 'phy0-ap0': 3, 'phy1-ap0': 4, 'phy1-mesh0': 5 };
+	const ports = { lan1: 1, lan2: 2, 'phy0-ap0': 3, 'phy1-ap0': 4 };
 
 	for (let p, n in ports)
 		F.files[`/sys/class/net/br-lan/brif/${p}/port_no`] = sprintf('0x%x\n', n);
@@ -143,7 +141,7 @@ function router() {
 	F.files['/sys/class/net/br-guest/brif/phy0-ap1/port_no'] = '0x1\n';
 	// The old tablet's ARP entry is stale: it is not in the forwarding database any more.
 	F.files['/sys/class/net/br-lan/brforward'] = fdb_entry(ROUTER, 1, true) + fdb_entry(NAS, 2, false) +
-		fdb_entry(LAPTOP, 4, false) + fdb_entry(IPAD, 5, false) + fdb_entry(NODE, 5, false) + fdb_entry(ESP, 3, false);
+		fdb_entry(LAPTOP, 4, false) + fdb_entry(IPAD, 4, false) + fdb_entry(ESP, 3, false);
 	F.files['/sys/class/net/br-guest/brforward'] = fdb_entry(PHONE, 1, false);
 	F.deferred = {
 		'luci-rpc': (method, args, cb) => cb(0, method == 'getDHCPLeases' ? LEASES : HINTS),
@@ -294,7 +292,7 @@ test('list: one merged inventory', () => {
 
 	const L = r.data.clients;
 
-	eq(map(L, (c) => c.mac), [ESP, PHONE, IPAD, NAS, LAPTOP, OLD], 'online first, by name; the router and the mesh node left out');
+	eq(map(L, (c) => c.mac), [ESP, PHONE, IPAD, NAS, LAPTOP, OLD], 'online first, by name; the router left out');
 
 	eq(client(L, LAPTOP), {
 		mac: LAPTOP, name: 'Work-MacBook-Pro', hostname: 'Work-MacBook-Pro', vendor: 'Apple', random_mac: false,
@@ -306,7 +304,8 @@ test('list: one merged inventory', () => {
 
 	const ipad = client(L, IPAD);
 
-	eq(ipad.connection, { type: 'wifi', node: '192.168.1.2', node_name: 'Upstairs', band: '5g', ssid: 'Home', signal: -63 }, 'on the mesh node, via usteer');
+	eq(ipad.connection, { type: 'wifi', band: '5g', ifname: 'phy1-ap0', ssid: 'Home', signal: -63, rx_rate: 433300,
+		tx_rate: 390000, rx_bytes: 200, tx_bytes: 300, connected_time: 600 }, 'associated here, via iwinfo');
 	eq(ipad.ipv6, ['fd00::57', 'fe80::1']);
 	ok(!ipad.blocked, 'a schedule is not a block');
 
@@ -334,16 +333,15 @@ test('list: one merged inventory', () => {
 	eq(json(FAKE.files['/etc/orbo/clients.json'])[OLD], null, 'offline devices are not recorded');
 });
 
-test('list: works with luci-rpc and usteer missing (lease file fallback)', () => {
+test('list: works with luci-rpc missing (lease file fallback)', () => {
 	reset();
 	FAKE.deferred['luci-rpc'] = (method, args, cb) => cb(UBUS_STATUS_NOT_FOUND, null);
-	delete FAKE.objects['usteer.get_clients'];
 	FAKE.files['/tmp/dhcp.leases'] = '1795360000 f0:18:98:4c:9e:10 192.168.1.23 Work-MacBook-Pro *\n';
 
 	const L = call('list').data.clients;
 
 	eq(client(L, LAPTOP).lease_expires, 10000);
-	eq(client(L, IPAD).connection, { type: 'unknown' }, 'no usteer: online, link unknown');
+	eq(client(L, IPAD).connection.type, 'wifi', 'still associated (iwinfo)');
 	ok(client(L, IPAD).online);
 });
 

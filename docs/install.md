@@ -29,20 +29,18 @@ apk update
 
 ## 3. Install
 
-Connect over Ethernet: Orbo brings `wpad-mesh-mbedtls`, which replaces the stock `wpad-basic-mbedtls`, so Wi-Fi restarts during the install.
-
 ```sh
-apk add orbo '!wpad-basic-mbedtls'
+apk add orbo
 ```
 
-Then open `http://<router-ip>:8888` (or `https://<router-ip>:8889`). Upgrades come with `apk upgrade` like any other package. See the [README](../README.md#install-once-v10-ships) for uninstalling.
+Then open `http://<router-ip>:8888` (or `https://<router-ip>:8889`). Upgrades come with `apk upgrade` like any other package. Orbo works with the Wi-Fi daemon the image already has (the stock `wpad-basic-mbedtls`) and does not replace it. To uninstall: `apk del orbo`.
 
 ## Direct install from a release
 
 Every GitHub Release has the signed `orbo-X.Y.Z-r1.apk` and a `SHA256SUMS` file. Copy the `.apk` to the router (for example with `scp -O`), install the key as in step 1, then:
 
 ```sh
-apk add ./orbo-X.Y.Z-r1.apk '!wpad-basic-mbedtls'
+apk add ./orbo-X.Y.Z-r1.apk
 ```
 
-The dependencies (uhttpd, rpcd, mwan3, wpad-mesh-mbedtls, usteer, sqm-scripts, wireguard-tools, ...) still come from the OpenWrt feeds, so run `apk update` first.
+The dependencies (uhttpd, rpcd, mwan3, sqm-scripts, wireguard-tools, ...) still come from the OpenWrt feeds, so run `apk update` first.

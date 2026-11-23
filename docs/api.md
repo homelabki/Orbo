@@ -88,7 +88,7 @@ File `router/ucode/orbo-packages.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `mesh` (wpad-mesh-mbedtls), `usteer`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, each with `installed`, `packages`, sizes when the index is cached. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, each with `installed`, `packages`, sizes when the index is cached. |
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
@@ -118,12 +118,11 @@ Sources, all read on each call (no daemon, no cache besides the decoded vendor t
 | IPv4 neighbours | `/proc/net/arp` (complete entries on LAN-side static interfaces) |
 | Presence and port | `/sys/class/net/<bridge>/brforward` (bridge forwarding database, kept about 5 minutes) and `brif/*/port_no` |
 | Wi-Fi on this router | `iwinfo assoclist` on every AP interface of `network.wireless status` |
-| Wi-Fi on other mesh nodes | `usteer get_clients` and `remote_info` (node named by its DHCP host name) |
 | Fixed IPs, blocks, limits | UCI `dhcp` (`host`), `firewall` (`rule`, `include`) |
 | Names, first seen | `/etc/orbo/clients.json` (0600, at most 1,000 devices; first seen is recorded the first time a device is online) |
 | Vendor | `router/lib/orbo/oui.uc` |
 
-A device is **online** when it is associated (here or on a mesh node), or in a bridge's forwarding database, or has a complete ARP entry on an interface that is not a bridge. On a bridge an ARP entry alone is not enough: Linux keeps stale entries for a long time. Devices listed while offline: unexpired leases, static leases, blocked or limited devices, named devices. The router's own MACs and the other mesh nodes (the hosts in usteer `remote_info`) are left out. Traffic counters are not part of this plugin (`orbo.traffic`, #41); nlbwmon is not needed.
+A device is **online** when it is associated, or in a bridge's forwarding database, or has a complete ARP entry on an interface that is not a bridge. On a bridge an ARP entry alone is not enough: Linux keeps stale entries for a long time. Devices listed while offline: unexpired leases, static leases, blocked or limited devices, named devices. The router's own MACs are left out. Traffic counters are not part of this plugin (`orbo.traffic`, #41); nlbwmon is not needed.
 
 `Client`:
 
@@ -139,7 +138,7 @@ A device is **online** when it is associated (here or on a mesh node), or in a b
   "ipv6": ["fd00::57"],
   "network": "lan",
   "online": true,
-  "connection": { "type": "wifi", "node": "192.168.1.2", "node_name": "Upstairs", "band": "5g", "ssid": "Home", "signal": -63 },
+  "connection": { "type": "wifi", "band": "5g", "ifname": "phy1-ap0", "ssid": "Home", "signal": -63, "rx_rate": 433300, "tx_rate": 390000, "connected_time": 600 },
   "lease_expires": 40000,
   "fixed_ip": "192.168.1.57",
   "blocked": false,
@@ -149,13 +148,13 @@ A device is **online** when it is associated (here or on a mesh node), or in a b
 }
 ```
 
-`name` is the first of: the Orbo name, the static lease name, the DHCP host name, the host hint, the vendor, the MAC. `connection` is `{ type: "wifi", node: null | "<node IP>", node_name?, band?, ifname?, ssid?, signal?, rx_rate?, tx_rate? (kbit/s), rx_bytes?, tx_bytes?, connected_time? }` (`node: null` = this router; rates and counters only for this router's own stations), `{ type: "wired", device }` (the bridge port, e.g. `lan2`) or `{ type: "unknown" }`. `lease_expires` is seconds left, `-1` for an infinite lease. `random_mac` marks locally administered ("private") addresses, which never have a vendor.
+`name` is the first of: the Orbo name, the static lease name, the DHCP host name, the host hint, the vendor, the MAC. `connection` is `{ type: "wifi", band?, ifname?, ssid?, signal?, rx_rate?, tx_rate? (kbit/s), rx_bytes?, tx_bytes?, connected_time? }`, `{ type: "wired", device }` (the bridge port, e.g. `lan2`) or `{ type: "unknown" }`. `lease_expires` is seconds left, `-1` for an infinite lease. `random_mac` marks locally administered ("private") addresses, which never have a vendor.
 
 ### OUI vendor table
 
 `scripts/gen-oui.py <oui.csv>` writes `router/lib/orbo/oui.uc` from the IEEE MA-L registry (`https://standards-oui.ieee.org/oui/oui.csv`; Debian's `ieee-data` package ships the same file). It keeps the makers seen on home networks (about 13,000 prefixes of 115 vendors, listed in the script) under short names, delta-encoded per vendor in a base-32 varint alphabet: 41 KB, under the 60 KB budget that CI checks (`scripts/check-size.sh oui`). Run it by hand to refresh and commit the result; nothing is downloaded at build time or on the router. MA-M and MA-S blocks are not included.
 
-The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices and the running config: 25 devices, 24 online (19 on Wi-Fi, 6 of them on the Upstairs node, 5 wired), Old tablet offline and blocked. Its fixed IP, block, unblock and limit calls stage the same ops and labels through the simulated safe apply; names persist with the rest of the demo state.
+The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices and the running config: 25 devices, 24 online (19 on Wi-Fi, 5 wired), Old tablet offline and blocked. Its fixed IP, block, unblock and limit calls stage the same ops and labels through the simulated safe apply; names persist with the rest of the demo state.
 <!-- /clients (#40) -->
 
 ## `orbo.events` (event recorder, #63)
@@ -177,7 +176,7 @@ File `router/ucode/orbo-events.uc`, pure logic in `router/lib/orbo/events.uc`, t
   "mac": "d4:3a:2c:6e:55:18" }
 ```
 
-- `type`: `dhcp`, `roam`, `wan-failover`, `firewall-block`, `apply`, `update`, `interface`, `device`, `system`. `severity`: `info`, `success`, `warning`, `error`.
+- `type`: `dhcp`, `wan-failover`, `firewall-block`, `apply`, `update`, `interface`, `device`, `system`. `severity`: `info`, `success`, `warning`, `error`.
 - `key` is an `en.json` key (`events.*`), `params` its placeholders (strings and numbers). The UI renders `t(key, params)`; the router never sends English.
 - `mac` (lower case) is the client the event is about, `iface` the netifd interface; `count` (> 1) for grouped events.
 - `id` is `r…` for stored events and `l<logd id>` for events parsed from logd; ids from logd restart with the router.
@@ -190,7 +189,7 @@ Where events come from (no daemon, nothing on flash):
 | `/etc/hotplug.d/dhcp/90-orbo-events` (dnsmasq `dhcp-script` → procd `hotplug.dhcp`) | `dhcp`: `events.dhcp.lease` / `events.dhcp.lease-unnamed` for a new lease. Renewals and expiries are not recorded. The package reloads dnsmasq once at install so it starts calling the script. |
 | `/etc/hotplug.d/net/90-orbo-events` (kernel) | `device`: `events.net.added`, `events.net.removed`; virtual devices (`lo`, `ifb*`, `veth*`, …) are skipped. |
 | `orbo.apply` (state-file transitions) | `apply`: `events.apply.started`, `kept` (success), `reverted`, `rolled-back` (warning, `params.reason`), `failed` (error). |
-| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `roam` (usteer lines, hostapd `BSS-TM-RESP` with status 0), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`). |
+| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`). |
 | `/usr/libexec/orbo-event record '<json>'` | Any other producer (cron jobs such as update checks, `update`). |
 
 The buffer lives in `/tmp/orbo/events` (mode 0700): `log` and `log.1`, JSON lines, at most 32 KiB each (a few hundred events in 64 KiB), rotated atomically by rename under an `flock` that serialises concurrent hotplug writers. It is cleared on reboot and removed with the package.
@@ -203,7 +202,7 @@ Contracts for #21–#35. Types (`WizardPlan`, `PortInfo`, `WanStatus`, …) are 
 
 Flow: `wizard status` (show the wizard? "Skip"?) → `wizard defaults` (prefill) → the steps, calling `wizard validate` with the plan so far when leaving a step → `wizard stage` on "Apply" → `apply apply` (60 s) → `apply keep` → `wizard finish`. The plan stays in the browser (sessionStorage) until `stage`; nothing is sent to the router before the review step except reads and probes.
 
-Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment (`mesh.*` → `internet`), and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `no-modem`, `expired` (pairing code or ticket).
+Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment, and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `no-modem`.
 
 ## `orbo.wizard` (#35)
 
@@ -212,7 +211,7 @@ File `router/ucode/orbo-wizard.uc`.
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `status` | | `WizardStatus`: `configured` (`orbo.main.configured = 1`, or a root password exists and the wizard never ran), `password_set` (`/etc/shadow`), `steps`, `radios` (from `network.wireless status`), `pending`, `finished_at`. |
-| `defaults` | | `{ plan: WizardPlan }` from the current config: roles from `orbo.ports getRoles`, uplinks from `network`, mwan3 policy, LAN, Wi-Fi (`band_ssids` only when the bands differ), system. `admin.password` is absent; `admin.ssh.keys` lists `/etc/dropbear/authorized_keys`. `mesh.mode` is `router`. |
+| `defaults` | | `{ plan: WizardPlan }` from the current config: roles from `orbo.ports getRoles`, uplinks from `network`, mwan3 policy, LAN, Wi-Fi (`band_ssids` only when the bands differ), system. `admin.password` is absent; `admin.ssh.keys` lists `/etc/dropbear/authorized_keys`. |
 | `timezones` | | `{ zones: TimeZone[] }` sorted by name, from the zoneinfo table shipped with the package (same data as LuCI's `luci.sys.zoneinfo`), always including `UTC`. |
 | `validate` | `plan: WizardPlan` | `WizardValidation`. Never fails for a bad plan: problems are in `errors` (blocking) and `warnings`. `changes` is the `PendingChange` list `stage` would produce, computed on a scratch copy (never touches the session delta). `reconnect` is set when the LAN address, the UI port's role, or the SSID/password of the network the browser is on changes. `invalid` only when `plan` is not an object. |
 | `stage` | `plan: WizardPlan` | `ApplyStatus` (`state: "staged"`). Runs `validate`; any error → `invalid` with `fields` (plan path → code), nothing staged. Otherwise builds the ops for `network`, `wireless`, `dhcp`, `firewall`, `mwan3`, `system` and `orbo` and stages them as one change set labelled `Setup wizard` (all or nothing, like `orbo.apply stage`). Drops this session's earlier staged changes first (the review warns when `orbo.apply diff` is not empty). When the plan changes nothing in UCI, nothing is staged (`state` stays `idle`) and the UI calls `finish` right away. Holds `admin` (password, keys, key-only) in `/var/run/orbo/wizard.json` (mode 0600, RAM only, never logged) for `finish`. `conflict` while an apply is waiting for confirmation. |
@@ -256,12 +255,9 @@ File `router/ucode/orbo-wizard.uc`.
       { "network": "guest", "enabled": true, "ssid": "Orbo-Guest", "key": "sunny-guest-2026", "encryption": "sae-mixed", "bands": ["2g", "5g"] }
     ]
   },
-  "system": { "hostname": "orbo-home", "zonename": "Europe/Paris", "update_check": false, "theme": "system" },
-  "mesh": { "mode": "router" }
+  "system": { "hostname": "orbo-home", "zonename": "Europe/Paris", "update_check": false, "theme": "system" }
 }
 ```
-
-A mesh node sends `{ "admin", "system", "mesh": { "mode": "node", "mesh_id", "ticket", "backhaul" } }`: the plugin stages the 802.11s interface (or the wired backhaul), `lan` as a DHCP client bridged to the backhaul, the Wi-Fi networks and roaming settings carried by the ticket, and turns off the node's DHCP server and WAN.
 
 UCI mapping (what `stage` writes; the plugins own the details):
 
@@ -279,7 +275,7 @@ Implementation (wizard #35): pure logic in `router/lib/orbo/wizard.uc` (validati
 - LAN: an unchanged address keeps its `ipaddr`/`netmask` form; a new one is written in CIDR form and `netmask` removed. `lan.dns.mode: "encrypted"` is refused (`lan.dns.mode` `not-found`, `params.package: "https-dns-proxy"`) when https-dns-proxy is not installed, since nothing would resolve.
 - Wi-Fi: one radio per band (the first); stock or LuCI access points of `lan`/`guest`/`iot` under other names are replaced by the wizard's `<network>_<band>` sections; a radio serving an enabled network gets `disabled` removed. 6 GHz with `encryption: "none"` is refused (`wifi.networks.<i>.bands.<j>` `bad-value`).
 - Admin: passwords and SSH keys with a line break are refused (`bad-value` / `bad-key`). `finish` sets the password with `passwd root` (stdin) and checks that `/etc/shadow` changed; it restarts dropbear only when `PasswordAuth`/`RootPasswordAuth` change.
-- Not yet on the router: the request port (`orbo.ports`, #25) and modem detection (`orbo.wan`, #28), so `request-port` is never reported and `proto: "modem"` is `no-modem`. A mesh node's ticket is read from `/var/run/orbo/mesh-join.json`, written by `orbo.mesh join` (#30): `{ mesh_id, ticket, expires, main, mesh_key, wifi?: WizardWifi }`; `mesh_key` is the SAE key of the 802.11s link, `wifi` the main router's networks.
+- Not yet on the router: the request port (`orbo.ports`, #25) and modem detection (`orbo.wan`, #28), so `request-port` is never reported and `proto: "modem"` is `no-modem`.
 - `restore` reads the archive with `tar -t` / `tar -xO` (nothing is extracted to disk from the archive's paths). uhttpd-mod-ubus refuses request bodies over 64 KiB, so through `/ubus` the archive is limited to about 48 KiB (a `sysupgrade -b` backup is typically 5–30 KiB); the 512 KiB limit applies to direct ubus calls.
 
 ## `orbo.ports` (#25)
@@ -309,25 +305,6 @@ File `router/ucode/orbo-wan.uc`. Read-only: uplinks are configured through `orbo
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
-
-## `orbo.mesh` (#30)
-
-File `router/ucode/orbo-mesh.uc`, pure logic in `router/lib/orbo/mesh.uc`. A pairing code is 6 random digits (from `/dev/urandom`, without modulo bias), valid 600 s on the monotonic clock, single use, kept in `/var/run/orbo/pairing.json` (0600). After 5 wrong codes the pairing is cancelled.
-
-| Method | Arguments | Result |
-| --- | --- | --- |
-| `createPairing` | | `MeshPairing` (`state: "waiting"`), replacing any earlier code. When the caller's `wireless` (committed + staged) has no 802.11s interface yet, it first stages one through `orbo.apply stage`, label `Mesh backhaul` (see below); errors of that call are passed on. `not-found` with `fields: { feature: "mesh" }` when wpad-mesh is missing (no wpad/wpa_supplicant build with mesh support in the apk database). |
-| `pairing` | | `MeshPairing` of the current code (`waiting`, `paired` with `node`, or `expired`); `not-found` when none was created. |
-| `cancelPairing` | | Drops the current code. |
-| `scan` | | `{ results: MeshNetwork[] }`: Orbo meshes in range, strongest first: `iwinfo scan` on every radio, mesh points (`mode` "Mesh Point") whose mesh id starts with `orbo-`, merged by mesh id. `main.hostname` comes from the mesh id, `main.address` is not known from a beacon. |
-| `join` | `mesh_id`, `code`, `backhaul: "wireless" \| "wired"`, `address?` (IPv4 of the main router) | `MeshJoin`. Pairs with the main router of `mesh_id` and fetches its Wi-Fi networks and roaming settings into the ticket (valid 10 min). Stages nothing. `invalid` with `fields: { code: "rejected" }` (wrong code), `{ code: "expired" }`, `{ mesh_id: "not-found" }`, `{ code \| backhaul \| mesh_id \| address: "required" \| "bad-value" }`; `timeout` when the main router does not answer. |
-
-### mesh (#30): backhaul, pairing call and ticket
-
-- **Backhaul (main router).** `wireless.mesh0`: `wifi-iface`, `mode mesh`, `device` = the 5 GHz radio (else the first radio with a band; the radio gets `disabled 0`), `mesh_id` = `orbo-<hostname>-<4 hex>` (at most 32 bytes, fixed once created), `encryption sae`, `key` = 32 random characters, `network lan`, `mesh_fwding 1`. An existing 802.11s interface is reused as it is. Without a radio nothing is staged and the mesh id/key live in the pairing only (wired nodes).
-- **Pairing call.** The node calls `orbo.mesh pair` with `{ mesh_id, code, node: { hostname, model?, mac } }` on the main router's `https://<address>:8889/ubus` as rpcd's unauthenticated session (`00000000000000000000000000000000`). `router/acl/orbo-mesh-pair.json` grants that session exactly this one method; it is not in the `orbo` group and the UI never calls it. The code is the only secret: a wrong mesh id answers `{ mesh_id: "not-found" }` and is not counted; once expired every code answers `{ code: "expired" }`; a spent code, no pairing, a wrong code, or a try less than 2 s after a wrong code answer `{ code: "rejected" }`; the 5th wrong code cancels the pairing. Codes are compared in constant time and never logged. On success the pairing becomes `paired` with the sanitised `node`, and the answer is `{ mesh_id, mesh_key, main: { hostname }, wifi }`, where `wifi` is a `WizardWifi` of the main router's committed access points plus `roaming` (`usteer`: the usteer section's options; `ap`: 802.11r/k/v options of the home network's access point, e.g. `ieee80211r`, `mobility_domain`) and `mesh` (`band`, `channel`, `htmode?` of the backhaul radio).
-- **Finding the main router (node).** `address` when given, then the IPv4 default gateways of the node's up interfaces (netifd), skipping the node's own addresses, at most 4. Each is tried with `uclient-fetch` (8 s timeout, the request in a 0600 file, never on the command line; TLS without certificate check: protects against passive sniffing, not an active man-in-the-middle on the LAN during the 10 minutes). rpcd is blocked during the call. The first exchange needs an IP path to the main router (a cable to its LAN, or the node's WAN port on the home LAN); with `backhaul: "wireless"` the node then switches to the 802.11s backhaul with the key it received.
-- **Ticket (node).** `/var/run/orbo/mesh-join.json` (0600) = `{ mesh_id, ticket, expires, main: { hostname, address }, mesh_key, wifi }`, read by `orbo.wizard stage` for `WizardMesh.ticket`. `ticket` is 16 random bytes in hex, `expires` = now + 600.
 
 ## `orbo.traffic` (traffic counters, #41)
 
@@ -365,10 +342,16 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+<!-- firewall (#49) -->
+### Firewall screen (#49)
+
+The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
+<!-- /firewall (#49) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 
-`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, `mesh join` accepts the active pairing code or the board code `482913`, and `restore` accepts any gzip data and stages the demo identity.
+`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.

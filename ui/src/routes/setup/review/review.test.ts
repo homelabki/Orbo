@@ -4,9 +4,9 @@ import { backend, type WizardPlan } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
 import { backend as mock, resetDemo } from '../../../mock/backend';
 import { resetDraft, setSection, wizard } from '../draft.svelte';
-import type { StepId, WizardMode } from '../steps';
+import type { StepId } from '../steps';
 import Review from '../steps/Review.svelte';
-import { buildPlan, issueText, meshOf, portsLine, stepFor } from './plan';
+import { buildPlan, issueText, portsLine, stepFor } from './plan';
 
 const PASSWORD = 'correct-horse-battery';
 
@@ -23,37 +23,15 @@ const base = (): WizardPlan => ({
   },
   wifi: { country: 'FR', networks: [] },
   system: { hostname: 'orbo-home', zonename: 'Europe/Paris', update_check: false, theme: 'system' },
-  mesh: { mode: 'router' },
 });
 
 describe('plan', () => {
   it('takes each visited step from the draft and the router defaults for the rest', () => {
     const admin = { password: PASSWORD, ssh: { key_only: false, keys: [] } };
-    const plan = buildPlan({ admin, welcome: { x: 1 } }, 'router', base());
+    const plan = buildPlan({ admin, welcome: { x: 1 } }, base());
     expect(plan.admin).toEqual(admin);
     expect(plan.lan).toEqual(base().lan);
-    expect(plan.mesh).toEqual({ mode: 'router' });
-    expect(Object.keys(plan).sort()).toEqual(['admin', 'internet', 'lan', 'mesh', 'ports', 'system', 'wifi']);
-  });
-
-  it('sends only admin, system and mesh for a mesh node, with the mesh answers from the internet section', () => {
-    const plan = buildPlan(
-      { internet: { mesh_id: 'orbo-home', ticket: 'tk', backhaul: 'wired' } },
-      'meshNode',
-      base(),
-    );
-    expect(plan).toEqual({
-      admin: base().admin,
-      system: base().system,
-      mesh: { mode: 'node', mesh_id: 'orbo-home', ticket: 'tk', backhaul: 'wired' },
-    });
-    expect(meshOf({ mesh: { mesh_id: 'm', ticket: 't' } })).toEqual({
-      mode: 'node',
-      mesh_id: 'm',
-      ticket: 't',
-      backhaul: 'wireless',
-    });
-    expect(meshOf(undefined)).toEqual({ mode: 'node', mesh_id: '', ticket: '', backhaul: 'wireless' });
+    expect(Object.keys(plan).sort()).toEqual(['admin', 'internet', 'lan', 'ports', 'system', 'wifi']);
   });
 
   it('describes ports and issues in plain words', () => {
@@ -72,13 +50,11 @@ describe('Review step', () => {
   let next: (() => boolean | Promise<boolean>) | null = null;
   let went: StepId | null = null;
 
-  function mount(mode: WizardMode = 'router') {
+  function mount() {
     render(Review, {
       draft: undefined,
-      mode,
       onChange: () => {},
       onValid: (v: boolean) => (valid = v),
-      setMode: () => {},
       goTo: (id: StepId) => (went = id),
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
     });

@@ -111,6 +111,12 @@ until vm true 2>/dev/null; do
 done
 log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | grep DISTRIB_DESCRIPTION')"
 
+# QEMU's user network on the LAN side runs its own DHCP server; dnsmasq probes for one when it
+# (re)starts and refuses to run, which takes the VM's DNS down for every later apk download.
+# A real LAN has no second DHCP server, so force it in the test VM only.
+vm 'uci set dhcp.lan.force=1 && uci commit dhcp && /etc/init.d/dnsmasq restart' >/dev/null 2>&1 ||
+  log "note: could not set dhcp.lan.force"
+
 log "waiting for WAN and the package feeds"
 deadline=$(( $(date +%s) + 180 ))
 until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
@@ -119,8 +125,8 @@ until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
 done
 
 # --- install, the way a user with a Wi-Fi image does ----------------------------
-# Stock Wi-Fi images ship wpad-basic-mbedtls, which conflicts with orbo's
-# wpad-mesh-mbedtls. armsr has no Wi-Fi, so put it there first.
+# Stock Wi-Fi images ship wpad-basic-mbedtls, and orbo must install next to it.
+# armsr has no Wi-Fi, so put it there first.
 
 vm 'apk add wpad-basic-mbedtls' >"$logs/apk-wpad-basic.log" 2>&1 || die "cannot install wpad-basic-mbedtls"
 
@@ -130,27 +136,18 @@ for f in "$apkdir"/*.apk; do
 done
 apk_file=$(cd "$apkdir" && ls orbo-*.apk | head -n1)
 
-# Plain `apk add` is expected to refuse (file conflict between the two wpad variants).
-if vm "apk add --simulate --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add-plain.log" 2>&1; then
-  log "note: plain 'apk add orbo' would succeed on a wpad-basic image"
-else
-  log "note: plain 'apk add orbo' refuses on a wpad-basic image:"
-  tail -n 6 "$logs/apk-add-plain.log" | sed 's/^/    /'
-fi
-
-# The documented install command (README): one transaction swaps wpad.
+# The documented install command (README), next to the stock wpad-basic-mbedtls.
 # --allow-untrusted only because CI builds are unsigned.
-if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file '!wpad-basic-mbedtls'" >"$logs/apk-add.log" 2>&1; then
-  pass "apk add orbo '!wpad-basic-mbedtls'"
+if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add.log" 2>&1; then
+  pass "apk add orbo"
 else
-  fail "apk add orbo '!wpad-basic-mbedtls' (see apk-add.log)"
+  fail "apk add orbo (see apk-add.log)"
   cat "$logs/apk-add.log"
   exit 1
 fi
 installed() { vm "apk list --installed $1 2>/dev/null | grep -q '^$1-[0-9]'"; }
-installed wpad-mesh-mbedtls && pass "wpad-mesh-mbedtls installed" || fail "wpad-mesh-mbedtls installed"
-installed wpad-basic-mbedtls && fail "wpad-basic-mbedtls removed" || pass "wpad-basic-mbedtls removed"
-for p in mwan3 usteer sqm-scripts wireguard-tools; do
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls kept" || fail "wpad-basic-mbedtls kept"
+for p in mwan3 sqm-scripts wireguard-tools; do
   installed "$p" && pass "$p installed" || fail "$p installed"
 done
 log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
@@ -267,6 +264,7 @@ feed_check "before removal"
 cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
 luci_before=$(vm 'uci show uhttpd.main')
 vm 'apk del orbo' >"$logs/apk-del.log" 2>&1 && pass "apk del orbo" || fail "apk del orbo (see apk-del.log)"
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after apk del orbo" || fail "wpad-basic-mbedtls still installed after apk del orbo"
 [ -z "$(vm 'uci -q get uhttpd.orbo' || true)" ] && pass "uhttpd.orbo removed" || fail "uhttpd.orbo removed"
 [ "$(vm 'uci show uhttpd.main')" = "$luci_before" ] && pass "uhttpd.main unchanged" || fail "uhttpd.main unchanged"
 sleep 3
@@ -286,15 +284,10 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
 
-# The documented uninstall: back to stock wpad in one transaction.
-if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
-  pass "apk add wpad-basic-mbedtls '!orbo'"
-else
-  fail "apk add wpad-basic-mbedtls '!orbo' (see apk-uninstall.log)"
-fi
+# The documented uninstall: a plain apk del, stock wpad stays.
+vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninstall)" || fail "apk del orbo (uninstall, see apk-uninstall.log)"
 installed orbo && fail "orbo removed by the uninstall command" || pass "orbo removed by the uninstall command"
-installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls back" || fail "wpad-basic-mbedtls back"
-installed wpad-mesh-mbedtls && fail "wpad-mesh-mbedtls removed" || pass "wpad-mesh-mbedtls removed"
+installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after uninstall" || fail "wpad-basic-mbedtls still installed after uninstall"
 expect_code "LuCI still answers on 80 after uninstall" 200 "http://127.0.0.1:$p_luci/"
 
 # --- wrap up ------------------------------------------------------------------------

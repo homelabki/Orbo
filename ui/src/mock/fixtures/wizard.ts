@@ -1,5 +1,5 @@
 // v0.2 First run: demo data of the setup wizard boards (W1–W8, W4b, W4c) that is not in UCI.
-import type { MeshNetwork, PortRole, TimeZone, WwanScanResult } from '../../api/types';
+import type { PortRole, TimeZone, WwanScanResult } from '../../api/types';
 
 /** Board default layout of the demo router ("Reset to suggested roles"): port 1 is WAN, the rest LAN. */
 export const SUGGESTED_ROLES: Record<string, PortRole> = {
@@ -44,25 +44,6 @@ export const WWAN_SCAN: WwanScanResult[] = [
     radio: 'radio0',
   },
 ];
-
-/** Meshes the demo router hears (W4c). `mesh_id` matches `wireless.mesh0.mesh_id`. */
-export const MESH_NETWORKS: MeshNetwork[] = [
-  {
-    mesh_id: 'orbo-mesh',
-    name: 'Orbo-Home mesh',
-    main: { hostname: 'orbo-home', address: '192.168.1.1' },
-    band: '5g',
-    signal: -58,
-    quality: 74,
-  },
-];
-
-/** The code on the W4c board ("482 913"): `mesh.join` always accepts it in the demo. */
-export const DEMO_PAIRING_CODE = '482913';
-/** Pairing codes and tickets live 10 minutes. */
-export const PAIRING_SECONDS = 600;
-/** SSIDs a node receives from the main router (W4c banner). */
-export const MESH_SSIDS = ['Orbo-Home', 'Orbo-Guest', 'Orbo-IoT'];
 
 /** Time zones of the W7 list, with their POSIX TZ strings. */
 export const TIMEZONES: TimeZone[] = [
