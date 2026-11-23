@@ -5,7 +5,7 @@
   enough and typed twice), and reaches the router through rpcd at the review step; it is never logged.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { backend, type WizardAdmin, type WizardPlan } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
@@ -74,9 +74,14 @@
   });
 
   $effect(() => {
-    if (ready) onChange($state.snapshot(value) as WizardAdmin);
+    // untrack: saving the draft reads all of it (JSON), which must not make this effect depend on it.
+    const v = $state.snapshot(value) as WizardAdmin;
+    if (ready) untrack(() => onChange(v));
   });
-  $effect(() => onValid(ready && passwordSet !== undefined && passwordOk && keysOk));
+  $effect(() => {
+    const ok = ready && passwordSet !== undefined && passwordOk && keysOk;
+    untrack(() => onValid(ok));
+  });
 
   async function next(): Promise<boolean> {
     const issues = await adminIssues(base, $state.snapshot(value) as WizardAdmin);
