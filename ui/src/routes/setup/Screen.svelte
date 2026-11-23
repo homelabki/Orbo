@@ -4,8 +4,9 @@
   Nothing is applied before the review step; the draft survives a reload (./draft.svelte.ts).
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { t } from '$i18n';
+  import { apply } from '$lib/apply/apply.svelte';
   import { navigate } from '$lib/router.svelte';
   import { shell } from '$lib/shell/state.svelte';
   import Banner from '$lib/components/Banner.svelte';
@@ -13,9 +14,10 @@
   import Logo from '$lib/components/Logo.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stepper from '$lib/components/Stepper.svelte';
-  import { goTo, move, resetDraft, setMode, setSection, steps, wizard } from './draft.svelte';
+  import { goTo, move, resetDraft, setSection, steps, wizard } from './draft.svelte';
   import { setupStatus } from './status';
   import { loadStep, type StepDef, type StepId } from './steps';
+  import { isRestoring } from './welcome/restore';
 
   const PHONE = '(max-width: 639.98px)';
 
@@ -49,6 +51,14 @@
     const onChange = () => (phone = mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
+  });
+
+  // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
+  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert. A backup restored
+  // from the Welcome step keeps its countdown there.
+  $effect(() => {
+    if (apply.state === 'confirming' && !apply.foreign && !isRestoring(wizard.sections.welcome))
+      untrack(() => goTo('review'));
   });
 
   $effect(() => {
@@ -92,11 +102,9 @@
   }
 
   const stepProps = (s: StepDef) => ({
-    mode: wizard.mode,
     draft: wizard.sections[s.id],
     onChange: (value: unknown) => setSection(s.id, value),
     onValid: (ok: boolean) => (valid[s.id] = ok),
-    setMode,
     goTo,
     registerNext: (h: (() => boolean | Promise<boolean>) | null) => {
       if (wizard.current !== s.id) return;

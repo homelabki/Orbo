@@ -149,7 +149,20 @@ jobs:
         # The package needs the UI and the router files the Makefile installs (#12, #14, #15).
         run: |
           echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "integration=$([ -x tests/integration/run.sh ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          integration=$([ -x tests/integration/run.sh ] && echo true || echo false)
+          # The self-hosted runner is shared and QEMU takes ~6 min: a PR that changes nothing the
+          # router runs besides the UI bundle (ui/, docs, *.md) skips QEMU. The package is still
+          # built and size-checked, and every push to main runs the full suite.
+          if [ "$integration" = true ] && [ "${{ github.event_name }}" = pull_request ]; then
+            git fetch -q --depth=200 origin "${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}" || true
+            changed=$(git diff --name-only "origin/${{ github.base_ref }}...${{ github.event.pull_request.head.sha }}" 2>/dev/null || echo unknown)
+            if [ "$changed" != unknown ] && [ -n "$changed" ] &&
+               ! printf '%s\n' "$changed" | grep -Ev '^(ui/|docs/|[^/]*\.md$)' | grep -q .; then
+              integration=false
+              echo "::notice::Only ui/ and docs changed: QEMU integration skipped on this PR (it runs on main)."
+            fi
+          fi
+          echo "integration=$integration" >> "$GITHUB_OUTPUT"
       - if: steps.detect.outputs.ready == 'false'
         run: echo "::notice::Router files not in place yet; skipping the SDK build."
       - if: steps.detect.outputs.ready == 'true'

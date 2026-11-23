@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { backend } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
 import { backend as mock, resetDemo } from '../../../mock/backend';
-import type { WizardMode } from '../steps';
 import Welcome from '../steps/Welcome.svelte';
 import { MAX_BASE64, MAX_BYTES, checkArchive, toBase64 } from './restore';
 
@@ -28,15 +27,12 @@ describe('restore checks', () => {
 
 describe('Welcome step', () => {
   let valid = false;
-  let mode: WizardMode = 'router';
 
   function mount() {
     render(Welcome, {
       draft: undefined,
-      mode,
       onChange: () => {},
       onValid: (v: boolean) => (valid = v),
-      setMode: (m: WizardMode) => (mode = m),
       goTo: () => {},
       registerNext: () => {},
     });
@@ -53,13 +49,12 @@ describe('Welcome step', () => {
     resetDemo();
     sessionStorage.clear();
     valid = false;
-    mode = 'router';
     await backend.session.login('root', 'demo');
     await apply.refresh();
   });
   afterEach(() => cleanup());
 
-  it('shows the detected device, ports and radios, and keeps the mode choice', async () => {
+  it('shows the detected device, ports and radios', async () => {
     mount();
     await screen.findByText('Orbo Demo AX3000');
     expect(valid).toBe(true);
@@ -68,8 +63,6 @@ describe('Welcome step', () => {
     expect(screen.getByText('3 radios detected')).toBeTruthy();
     expect(screen.getByText(/NAS · 2.5 Gbps · you/)).toBeTruthy();
     expect(screen.getByText('This router is already set up.')).toBeTruthy();
-    await fireEvent.click(screen.getByRole('radio', { name: /Mesh node/ }));
-    expect(mode).toBe('meshNode');
   });
 
   it('explains files that cannot be restored', async () => {

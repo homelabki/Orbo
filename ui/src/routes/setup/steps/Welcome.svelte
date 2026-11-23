@@ -1,6 +1,6 @@
 <!--
   Step 1, welcome (#22, board W1): what Orbo found (model, firmware, ports with link, radios), what the
-  wizard does, what this router will be (main router or mesh node: must be known before Port roles), and
+  wizard does, and
   "Restore from backup": an Orbo or LuCI `.tar.gz` goes to `wizard.restore` (staged as one change set), then
   through safe apply (countdown, Keep / Revert). After Keep the router is set up and the wizard ends.
 -->
@@ -28,10 +28,17 @@
   import { describeError, formatSize } from '$lib/states/describe';
   import { navigate } from '$lib/router.svelte';
   import { resetDraft } from '../draft.svelte';
-  import type { StepProps, WizardMode } from '../steps';
-  import { MAX_BYTES, checkArchive, toBase64, type ArchiveError } from '../welcome/restore';
+  import type { StepProps } from '../steps';
+  import {
+    MAX_BYTES,
+    checkArchive,
+    isRestoring,
+    toBase64,
+    type ArchiveError,
+    type WelcomeDraft,
+  } from '../welcome/restore';
 
-  let { mode, setMode, onValid }: StepProps = $props();
+  let { draft, onChange, onValid }: StepProps<WelcomeDraft> = $props();
 
   let board = $state.raw<BoardInfo | null>(null);
   let ram = $state<number | null>(null);
@@ -51,7 +58,17 @@
 
   onMount(() => {
     void load();
+    if (isRestoring(draft)) void resume();
   });
+
+  // A reload during the restore's countdown: show the countdown again, or forget the restore once it ended.
+  async function resume() {
+    await apply.refresh();
+    if (apply.state === 'confirming') {
+      phase = 'applying';
+      watching = true;
+    } else onChange({});
+  }
 
   $effect(() => {
     const ok = phase === 'idle';
@@ -78,10 +95,6 @@
     loading = false;
   }
 
-  const choices: { mode: WizardMode; icon: IconName; title: string; text: string }[] = [
-    { mode: 'router', icon: 'internet', title: t('setup.mode.router'), text: t('setup.mode.router.text') },
-    { mode: 'meshNode', icon: 'mesh', title: t('setup.mode.meshNode'), text: t('setup.mode.meshNode.text') },
-  ];
   const promises: { icon: IconName; title: string; text: string }[] = [
     { icon: 'refresh', title: t('setup.welcome.promise.time'), text: t('setup.welcome.promise.timeText') },
     { icon: 'check', title: t('setup.welcome.promise.safe'), text: t('setup.welcome.promise.safeText') },
@@ -141,8 +154,10 @@
     restored = { configs: r.data.configs, skipped: r.data.skipped };
     await apply.refresh();
     phase = 'applying';
+    onChange({ restoring: true });
     await apply.apply();
     if (!apply.active) {
+      onChange({});
       const e = apply.error?.error;
       restoreError = e ? errorOf(e) : { title: t('apply.error.apply'), body: '' };
       await discardStaged();
@@ -169,6 +184,7 @@
 
   async function ended() {
     watching = false;
+    onChange({});
     const last = apply.status?.last;
     if (apply.state === 'idle' && last?.outcome === 'kept') {
       phase = 'done';
@@ -372,27 +388,6 @@
         {/if}
       </div>
     </div>
-
-    <fieldset class="choices">
-      <legend class="text-heading">{t('setup.mode.label')}</legend>
-      {#each choices as c (c.mode)}
-        <label class={['choice', mode === c.mode && 'on']}>
-          <input
-            type="radio"
-            name="setup-mode"
-            class="sr-only"
-            value={c.mode}
-            checked={mode === c.mode}
-            onchange={() => setMode(c.mode)}
-          />
-          <span class="ico"><Icon name={c.icon} size={22} /></span>
-          <span class="rt">
-            <span class="title">{c.title}</span>
-            <span class="sub">{c.text}</span>
-          </span>
-        </label>
-      {/each}
-    </fieldset>
   </div>
 {/if}
 
@@ -569,64 +564,12 @@
     border-color: var(--accent);
     background: var(--accent-tint);
   }
-  .choices {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  legend {
-    padding: 0;
-    margin-bottom: 10px;
-  }
-  .choice {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    color: var(--ink);
-    cursor: pointer;
-  }
-  .choice:hover {
-    border-color: var(--border-strong);
-  }
-  .choice:has(:focus-visible) {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .choice.on {
-    border: 2px solid var(--accent);
-    background: var(--accent-tint);
-    padding: 15px;
-  }
-  .on .ico {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .title {
-    font-weight: 700;
-    font-size: 15px;
-    line-height: 20px;
-  }
-  .sub {
-    color: var(--ink-muted);
-    font-size: 13px;
-    line-height: 18px;
-  }
   @media (max-width: 1099.98px) {
     .grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 639.98px) {
-    .choices,
     .ports {
       grid-template-columns: minmax(0, 1fr);
     }

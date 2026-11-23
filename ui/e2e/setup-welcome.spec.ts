@@ -33,8 +33,7 @@ test('shows what Orbo found and what the wizard does', async ({ page }) => {
   await expect(page.getByText('3 radios detected')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What the wizard does' })).toBeVisible();
   await expect(page.getByText('This router is already set up.')).toBeVisible();
-  await page.getByText('Mesh node', { exact: true }).click();
-  await expect(page.getByText('Step 1 of 5')).toBeVisible();
+  await expect(page.getByText('Step 1 of 8')).toBeVisible();
 });
 
 test('first run: restore a backup, keep it, and the router is set up', async ({ page }) => {

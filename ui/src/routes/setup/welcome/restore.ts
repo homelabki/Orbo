@@ -9,6 +9,18 @@ export const MAX_BASE64 = 48 * 1024;
 /** Largest file that fits once base64 encoded (4 characters per 3 bytes). */
 export const MAX_BYTES = Math.floor(MAX_BASE64 / 4) * 3;
 
+/**
+ * The Welcome step's section of the draft. `restoring` is set while a restored backup waits for Keep, so the
+ * frame leaves the countdown on the Welcome step (it sends other countdowns to the review step) and a reload
+ * comes back to it.
+ */
+export interface WelcomeDraft {
+  restoring?: boolean;
+}
+
+export const isRestoring = (section: unknown): boolean =>
+  !!section && typeof section === 'object' && (section as WelcomeDraft).restoring === true;
+
 export type ArchiveError = 'empty' | 'too-big' | 'not-gzip';
 
 /** Why the file cannot be restored, or null when it looks like a backup (.tar.gz). */
