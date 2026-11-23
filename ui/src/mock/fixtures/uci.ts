@@ -512,6 +512,7 @@ const orbo: Def[] = [
       enabled: '1',
     },
   ],
+  ...VPN_ORBO,
 ];
 
 // dns (#56): Orbo's DNS-over-HTTPS instances, Quad9 then Cloudflare (DNS board "Upstream DNS").
@@ -537,7 +538,6 @@ const httpsDnsProxy: Def[] = [
       listen_port: '5054',
     },
   ],
-  ...VPN_ORBO,
 ];
 
 /** Every config the demo knows. `uci get` on anything else is `not-found`. */
