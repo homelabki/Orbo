@@ -32,7 +32,7 @@ define Package/orbo
   PKGARCH:=all
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
-	+ucode-mod-uci +ucode-mod-ubus \
+	+ucode-mod-uci +ucode-mod-ubus +uclient-fetch \
 	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools
 endef
 
@@ -60,6 +60,8 @@ define Package/orbo/install
 	$(CP) $(ORBO_ROOT)/ui/dist/. $(1)/www/orbo/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/acl/orbo.json $(1)/usr/share/rpcd/acl.d/orbo.json
+	# mesh (#30): the unauthenticated pairing call, nothing else
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/acl/orbo-mesh-pair.json $(1)/usr/share/rpcd/acl.d/orbo-mesh-pair.json
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/ucode/*.uc $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/orbo
