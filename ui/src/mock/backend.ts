@@ -10,12 +10,43 @@
 // - In the demo build, `window.__orboDemo` exposes the `demo` controls for e2e and curious people.
 import type { Backend, R } from '../api/contract';
 import { err, ok, type ApiError, type Result } from '../api/errors';
-import type { ApplyStatus, FeatureId, HealthCheckId, PackageJob, Session } from '../api/types';
+import type {
+  ApplyStatus,
+  ChangeOp,
+  FeatureId,
+  HealthCheckId,
+  MeshPairing,
+  PackageJob,
+  PortRole,
+  Session,
+  WizardAdmin,
+  WizardPlan,
+  WizardStatus,
+  WizardStepId,
+  WizardValidation,
+} from '../api/types';
 import * as machine from './apply';
 import { hash, systemClock, type Clock } from './clock';
-import { BOOT_UPTIME, FEATURES, REBOOT_SECONDS, initialConfigs, scanFixture } from './fixtures';
+import {
+  BOOT_UPTIME,
+  DEMO_PAIRING_CODE,
+  FEATURES,
+  MESH_NETWORKS,
+  MESH_SSIDS,
+  PAIRING_SECONDS,
+  PORTS,
+  REBOOT_SECONDS,
+  SUGGESTED_ROLES,
+  TIMEZONES,
+  UPLINKS,
+  WWAN_SCAN,
+  initialConfigs,
+  routerMac,
+  scanFixture,
+} from './fixtures';
 import * as rt from './runtime';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
+import * as wz from './wizard';
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -23,7 +54,7 @@ export const STORAGE_KEY = 'orbo.demo';
 const SESSION_TIMEOUT = 1800;
 /** How long `features.install` takes, ms. */
 export const INSTALL_MS = 6000;
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 
 interface MockSession {
   id: string;
@@ -60,6 +91,26 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  // v0.2 First run
+  wizard: MockWizard;
+  mesh: MockMesh;
+}
+
+/** What `orbo.wizard` keeps outside UCI: the root password and SSH settings. */
+export interface MockWizard {
+  passwordSet: boolean;
+  ssh: { key_only: boolean; keys: string[] };
+  /** `admin` held by `stage` until `finish`; `empty` when the plan changed nothing in UCI. */
+  held?: { admin: WizardAdmin; at: number; empty: boolean };
+  /** ms */
+  finishedAt?: number;
+}
+
+export interface MockMesh {
+  pairing?: { code: string; created: number; failures: number; node?: MeshPairing['node'] };
+  pairingSeq: number;
+  /** ticket -> mesh id and expiry (ms) */
+  tickets: Record<string, { mesh_id: string; expires: number }>;
 }
 
 export interface MockOptions {
@@ -99,6 +150,8 @@ export interface DemoControls {
   wanRate(): { down: number; up: number };
   /** A copy of the persisted state, for tests. */
   state(): MockState;
+  /** v0.2: behave like a fresh install (no root password, not configured): the wizard runs. */
+  firstRun(): void;
 }
 
 export interface MockBackend extends Backend {
@@ -121,6 +174,8 @@ function freshState(now: number, seed: number): MockState {
     installed: Object.fromEntries(FEATURES.map((f) => [f.id, f.installed])),
     jobs: {},
     jobSeq: 0,
+    wizard: { passwordSet: true, ssh: { key_only: false, keys: [] } },
+    mesh: { pairingSeq: 0, tickets: {} },
   };
 }
 
@@ -282,7 +337,90 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     now,
     wanRate: () => rt.wanRate(ctx()),
     state: () => JSON.parse(JSON.stringify(state)) as MockState,
+    firstRun() {
+      state.wizard = { passwordSet: false, ssh: { key_only: false, keys: [] } };
+      const main = state.committed.orbo?.main;
+      if (main) main.configured = '0';
+      save();
+    },
   };
+
+  /* ── v0.2 First run ─────────────────────────────────────────────────── */
+
+  const busyApply = () => state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back';
+  const planCtx = (t: number): wz.PlanContext => ({
+    cfg: current(),
+    passwordSet: state.wizard.passwordSet,
+    tickets: state.mesh.tickets,
+    now: t,
+  });
+
+  /** Stage `ops` as one change set, like `orbo.apply stage`. Null when staged. */
+  function stageSet(name: string, ops: ChangeOp[], label: string): Result<never> | null {
+    const cur = current();
+    const r = stageOps(cur, ops, (config, type) => freshAnonName(cur[config], type, state.anonCounter++));
+    if (!r.ok)
+      return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
+    const e = machine.stage(state.apply, { label, ops: r.ops });
+    return e ? toError(e, name) : null;
+  }
+
+  function validation(plan: WizardPlan, t: number): WizardValidation {
+    const { errors, warnings } = wz.validatePlan(plan, planCtx(t));
+    const out: WizardValidation = { valid: errors.length === 0, errors, warnings, changes: [] };
+    if (errors.length) return out;
+    const cur = current();
+    const ops = wz.planOps(plan, cur);
+    if (ops.length) {
+      let n = state.anonCounter;
+      const r = stageOps(cur, ops, (config, type) => freshAnonName(cur[config], type, n++));
+      if (!r.ok) {
+        out.valid = false;
+        out.errors = Object.entries(r.fields).map(([k, code]) => wz.uciIssue(k, code));
+        return out;
+      }
+      out.changes = changesOf([{ label: wz.WIZARD_LABEL, ops: r.ops }]);
+    }
+    const reconnect = wz.reconnectOf(plan, warnings);
+    if (reconnect) out.reconnect = reconnect;
+    return out;
+  }
+
+  function wizardStatus(): WizardStatus {
+    const radios = wz.radiosOf(running());
+    const steps: WizardStepId[] = [
+      'welcome',
+      'admin',
+      'ports',
+      'internet',
+      'lan',
+      'wifi',
+      'system',
+      'review',
+    ];
+    const main = state.committed.orbo?.main;
+    return {
+      configured: main ? main.configured === '1' : state.wizard.passwordSet,
+      password_set: state.wizard.passwordSet,
+      steps: radios.length ? steps : steps.filter((s) => s !== 'wifi'),
+      radios,
+      pending: !!state.wizard.held,
+      ...(state.wizard.finishedAt ? { finished_at: Math.floor(state.wizard.finishedAt / 1000) } : {}),
+    };
+  }
+
+  function pairingView(t: number): MeshPairing | null {
+    const p = state.mesh.pairing;
+    if (!p) return null;
+    const expires = p.created + PAIRING_SECONDS * 1000;
+    return {
+      code: p.code,
+      expires: Math.floor(expires / 1000),
+      seconds_left: Math.max(0, Math.ceil((expires - t) / 1000)),
+      state: p.node ? 'paired' : t >= expires ? 'expired' : 'waiting',
+      ...(p.node ? { node: { ...p.node } } : {}),
+    };
+  }
 
   save();
 
@@ -439,6 +577,240 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         }),
       job: (id) =>
         call('orbo.packages.job', (t) => found('orbo.packages.job', jobView(id, t), `Job "${id}"`)),
+    },
+
+    // v0.2 First run ─────────────────────────────────────────────────────
+
+    wizard: {
+      status: () => call('orbo.wizard.status', () => ok(wizardStatus())),
+      defaults: () => call('orbo.wizard.defaults', () => ok(wz.defaultsOf(current(), state.wizard.ssh))),
+      timezones: () => call('orbo.wizard.timezones', () => ok(TIMEZONES)),
+      validate: (plan) =>
+        call('orbo.wizard.validate', (t) => {
+          if (!plan || typeof plan !== 'object')
+            return err('invalid', 'plan must be an object', {
+              call: 'orbo.wizard.validate',
+              fields: { plan: 'required' },
+            });
+          return ok(validation(plan, t));
+        }),
+      stage: (plan) =>
+        call<ApplyStatus>('orbo.wizard.stage', (t) => {
+          const name = 'orbo.wizard.stage';
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const v = validation(plan, t);
+          if (!v.valid)
+            return err('invalid', 'The plan has errors, nothing was staged', {
+              call: name,
+              fields: wz.fieldsOf(v.errors),
+            });
+          // The wizard's change set replaces whatever this session had staged.
+          if (state.apply.phase === 'staged') machine.discard(state.apply);
+          const ops = wz.planOps(plan, current());
+          state.wizard.held = { admin: plan.admin, at: t, empty: ops.length === 0 };
+          if (ops.length) {
+            const e = stageSet(name, ops, wz.WIZARD_LABEL);
+            if (e) {
+              delete state.wizard.held;
+              return e;
+            }
+          }
+          return status(t);
+        }),
+      finish: () =>
+        call('orbo.wizard.finish', (t) => {
+          const name = 'orbo.wizard.finish';
+          const held = state.wizard.held;
+          if (!held) return err('not-found', 'Nothing was staged by the wizard', { call: name, code: 4 });
+          const last = state.apply.last;
+          const kept =
+            state.apply.phase === 'idle' && last?.outcome === 'kept' && last.at >= Math.floor(held.at / 1000);
+          if (!held.empty && !kept)
+            return err('conflict', 'The wizard change set was not kept', { call: name });
+          if (held.admin.password) state.wizard.passwordSet = true;
+          if (held.admin.ssh.keys.length) state.wizard.ssh.keys = [...held.admin.ssh.keys];
+          state.wizard.ssh.key_only = held.admin.ssh.key_only;
+          const main = state.committed.orbo?.main;
+          if (main) main.configured = '1';
+          state.wizard.finishedAt = t;
+          delete state.wizard.held;
+          return ok(wizardStatus());
+        }),
+      restore: (archive) =>
+        call('orbo.wizard.restore', (t) => {
+          const name = 'orbo.wizard.restore';
+          let raw = '';
+          try {
+            raw = atob(archive);
+          } catch {
+            /* not base64 */
+          }
+          if (raw.length > 512 * 1024)
+            return err('invalid', 'Backup too large', { call: name, fields: { archive: 'too-long' } });
+          if (raw.charCodeAt(0) !== 0x1f || raw.charCodeAt(1) !== 0x8b)
+            return err('invalid', 'Not a backup archive', { call: name, fields: { archive: 'bad-value' } });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          // The demo cannot unpack a real archive: it "restores" the demo home's identity.
+          const sys = Object.values(current().system ?? {}).find((s) => s['.type'] === 'system');
+          const ops: ChangeOp[] = [
+            {
+              op: 'set',
+              config: 'system',
+              section: sys?.['.name'] ?? 'system',
+              values: { hostname: 'orbo-home' },
+            },
+            { op: 'set', config: 'orbo', section: 'main', values: { configured: '1' } },
+          ];
+          const e = stageSet(name, ops, 'Restore from backup');
+          if (e) return e;
+          return ok({
+            configs: ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'],
+            skipped: ['etc/config/luci', 'etc/config/rpcd', 'etc/config/uhttpd'],
+            status: machine.status(state.apply, t),
+          });
+        }),
+    },
+
+    ports: {
+      list: () => call('orbo.ports.list', () => ok(wz.portList(current()))),
+      getRoles: () =>
+        call('orbo.ports.getRoles', () =>
+          ok({ roles: wz.rolesOf(current()), suggested: { ...SUGGESTED_ROLES } }),
+        ),
+      setRoles: (roles) =>
+        call<ApplyStatus>('orbo.ports.setRoles', (t) => {
+          const name = 'orbo.ports.setRoles';
+          const fields: Record<string, string> = {};
+          const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+          for (const [dev, r] of Object.entries(roles ?? {})) {
+            if (!PORTS.some((p) => p.device === dev)) fields[`roles.${dev}`] = 'not-found';
+            else if (!valid.includes(r)) fields[`roles.${dev}`] = 'bad-value';
+          }
+          for (const p of PORTS) if (!(roles ?? {})[p.device]) fields[`roles.${p.device}`] ??= 'required';
+          if (!Object.values(roles ?? {}).includes('wan')) fields.roles = 'no-wan';
+          const here = wz.requestPort();
+          if (here && roles?.[here] === 'off') fields.roles = 'request-port';
+          if (Object.keys(fields).length)
+            return err('invalid', 'Invalid port roles, nothing was staged', { call: name, fields });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const ops = wz.roleOps(roles, current());
+          if (ops.length) {
+            const e = stageSet(name, ops, wz.PORTS_LABEL);
+            if (e) return e;
+          }
+          return status(t);
+        }),
+    },
+
+    wan: {
+      status: () =>
+        call('orbo.wan.status', (t) => ok(wz.wanOverview(running(), Math.floor((t - state.start) / 1000)))),
+      detect: (device) =>
+        call(
+          'orbo.wan.detect',
+          () => {
+            const port = PORTS.find((p) => p.device === device);
+            if (!port)
+              return err('not-found', `Device "${device}" not found`, { call: 'orbo.wan.detect', code: 4 });
+            const carrier = port.speed !== '';
+            const up = device === 'wan' ? UPLINKS.wan : device === 'lan1' ? UPLINKS.wan2 : undefined;
+            if (!up) return ok({ device, carrier });
+            return ok({
+              device,
+              carrier,
+              dhcp: {
+                address: up.ip,
+                mask: up.mask,
+                gateway: up.gateway,
+                dns: [...up.dns],
+                ...('ip6prefix' in up ? { ipv6_prefix: { ...up.ip6prefix } } : {}),
+              },
+              suggested: 'dhcp' as const,
+            });
+          },
+          { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
+        ),
+      wwanScan: (radio) =>
+        call(
+          'orbo.wan.wwanScan',
+          () => {
+            const radios = wz.radiosOf(running());
+            const r = radio === undefined ? undefined : radios.find((x) => x.radio === radio);
+            if (radio !== undefined && !r)
+              return err('not-found', `Radio "${radio}" not found`, { call: 'orbo.wan.wwanScan', code: 4 });
+            return ok(
+              WWAN_SCAN.filter((n) => !r || n.bands.includes(r.band)).map((n) => ({
+                ...n,
+                bands: [...n.bands],
+              })),
+            );
+          },
+          { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
+        ),
+    },
+
+    mesh: {
+      createPairing: () =>
+        call('orbo.mesh.createPairing', (t) => {
+          if (!state.installed.mesh)
+            return err('not-found', 'wpad-mesh is not installed', {
+              call: 'orbo.mesh.createPairing',
+              fields: { feature: 'mesh' },
+            });
+          const seq = ++state.mesh.pairingSeq;
+          const code = String(hash(`pairing:${seq}`, state.seed) % 1_000_000).padStart(6, '0');
+          state.mesh.pairing = { code, created: t, failures: 0 };
+          return ok(pairingView(t)!);
+        }),
+      pairing: () => call('orbo.mesh.pairing', (t) => found('orbo.mesh.pairing', pairingView(t), 'Pairing')),
+      cancelPairing: () =>
+        call('orbo.mesh.cancelPairing', () => {
+          delete state.mesh.pairing;
+          return ok(undefined);
+        }),
+      scan: () =>
+        call('orbo.mesh.scan', () => ok(MESH_NETWORKS.map((m) => ({ ...m, main: { ...m.main } }))), {
+          delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0),
+        }),
+      join: (mesh_id, code, backhaul) =>
+        call('orbo.mesh.join', (t) => {
+          const name = 'orbo.mesh.join';
+          const bad = (fields: Record<string, string>, message: string) =>
+            err('invalid', message, { call: name, fields });
+          const net = MESH_NETWORKS.find((m) => m.mesh_id === mesh_id);
+          if (!net) return bad({ mesh_id: 'not-found' }, `Mesh "${mesh_id}" not found`);
+          if (backhaul !== 'wireless' && backhaul !== 'wired')
+            return bad({ backhaul: 'bad-value' }, 'Bad backhaul');
+          const digits = (code ?? '').replace(/\s/g, '');
+          if (!/^\d{6}$/.test(digits)) return bad({ code: 'bad-value' }, 'The code has 6 digits');
+          const p = state.mesh.pairing;
+          const view = pairingView(t);
+          const matchesActive = !!p && p.code === digits && !p.node;
+          if (matchesActive && view?.state === 'expired')
+            return bad({ code: 'expired' }, 'Pairing code expired');
+          if (!matchesActive && digits !== DEMO_PAIRING_CODE) {
+            if (p && ++p.failures >= 5) delete state.mesh.pairing;
+            return bad({ code: 'rejected' }, 'Wrong pairing code');
+          }
+          if (matchesActive && p) {
+            const sys = Object.values(current().system ?? {}).find((s) => s['.type'] === 'system');
+            p.node = {
+              hostname: String(sys?.hostname ?? 'OpenWrt'),
+              model: 'Orbo Demo AX3000',
+              mac: routerMac(0),
+            };
+          }
+          const expires = t + PAIRING_SECONDS * 1000;
+          const ticket = 'mt' + hash(`ticket:${digits}:${t}`, state.seed).toString(16).padStart(8, '0');
+          state.mesh.tickets[ticket] = { mesh_id, expires };
+          return ok({
+            mesh_id,
+            main: { hostname: net.main.hostname, address: net.main.address ?? '192.168.1.1' },
+            networks: [...MESH_SSIDS],
+            ticket,
+            expires: Math.floor(expires / 1000),
+          });
+        }),
     },
   };
 }

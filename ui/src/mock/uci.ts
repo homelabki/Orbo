@@ -14,6 +14,8 @@ export interface ChangeSet {
 }
 
 const NAME = /^[A-Za-z0-9_]+$/;
+/** Section types may contain "-" (`wifi-iface`, `bridge-vlan`), like TYPE in router/lib/orbo/safeapply.uc. */
+const TYPE = /^[A-Za-z0-9_-]+$/;
 
 export const cloneConfigs = (c: Configs): Configs => JSON.parse(JSON.stringify(c)) as Configs;
 
@@ -73,7 +75,7 @@ function applyOp(cfgs: Configs, op: StagedOp, fields: Record<string, string>): [
     case 'add': {
       const name = op.name ?? '';
       const key = `${op.config}.${name}`;
-      if (!NAME.test(op.type)) {
+      if (!TYPE.test(op.type)) {
         fields[`${op.config}.${name || op.type}`] = 'invalid-type';
         return null;
       }

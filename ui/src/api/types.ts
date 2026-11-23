@@ -265,3 +265,409 @@ export interface PackageJob {
   log: string[];
   error?: string;
 }
+
+// v0.2 First run ─────────────────────────────────────────────────────────
+// Setup wizard (#21–#35): `orbo.wizard`, `orbo.ports`, `orbo.wan`, `orbo.mesh`. The wizard collects
+// one `WizardPlan` in the browser and hands it to the router once, at the review step.
+
+/** Wizard steps, in order. A mesh node skips `ports` and `lan`; its `internet` step is "Join a mesh". */
+export type WizardStepId = 'welcome' | 'admin' | 'ports' | 'internet' | 'lan' | 'wifi' | 'system' | 'review';
+
+export type WifiBand = '2g' | '5g' | '6g';
+/** `sae-mixed` = WPA3/WPA2 (recommended), `sae` = WPA3 only, `psk2` = WPA2 only, `none` = open. */
+export type WifiEncryption = 'sae-mixed' | 'sae' | 'psk2' | 'none';
+
+/* ── ports (orbo.ports) ──────────────────────────────────────────────── */
+
+/** What a port is for. `wan2` is the second uplink (dual WAN); `off` leaves the port unused. */
+export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off';
+
+/** One physical Ethernet port, as on the case (from `/etc/board.json` and netifd). */
+export interface PortInfo {
+  /** Netifd/DSA device, e.g. "wan", "lan1". The key of `PortRoles`. */
+  device: string;
+  /** Label printed on the case, e.g. "1", "WAN", "LAN 2". */
+  label: string;
+  /** Position on the panel, 0-based, left to right as seen from the back. */
+  index: number;
+  /** Role in the current config (committed plus this session's staged changes). */
+  role: PortRole;
+  /** Role the board's default layout suggests ("Reset to suggested roles"). */
+  suggested: PortRole;
+  /** Label by use: what is plugged in, e.g. "Fiber ONT", "NAS", "Office switch". Absent when unknown. */
+  name?: string;
+  /** Cable plugged in and link up. */
+  carrier: boolean;
+  /** Link speed in Mbit/s (10, 100, 1000, 2500, 10000), only while `carrier`. */
+  speed?: number;
+  duplex?: 'full' | 'half';
+  /** Devices seen behind this port (bridge FDB), e.g. 3 behind a switch. */
+  devices: number;
+  /** The browser's request came in on this port ("You are here"). At most one port has it. */
+  is_request_port: boolean;
+}
+
+/** Role per port, keyed by `PortInfo.device`. Every port of the board is listed. */
+export type PortRoles = Record<string, PortRole>;
+
+/* ── internet (orbo.wan) ─────────────────────────────────────────────── */
+
+/** Uplink interfaces the wizard manages: the two WAN-role ports and the Wi-Fi uplink. */
+export type UplinkId = 'wan' | 'wan2' | 'wwan';
+
+export type UplinkProto = 'dhcp' | 'pppoe' | 'static' | 'modem';
+
+/** Live state of one configured uplink (W4 "answered on DHCP", W4b priorities, Internet board). */
+export interface WanStatus {
+  interface: UplinkId;
+  /** Name by use, e.g. "Fiber", "Cable". Absent when none was given. */
+  name?: string;
+  /** Netifd device, e.g. "wan", "lan1", "phy0-sta0". */
+  device?: string;
+  /** `PortInfo.label` of the port, for wired uplinks. */
+  port?: string;
+  proto: UplinkProto;
+  up: boolean;
+  /** Seconds since the interface came up. */
+  uptime?: number;
+  ipv4?: { address: string; mask: number; gateway?: string };
+  /** Delegated IPv6 prefix, e.g. { address: "2a01:e0a:1f2:7c40::", mask: 56 }. */
+  ipv6_prefix?: IpAddr;
+  dns: string[];
+  /** mwan3 tracking state. `standby`: online but unused by a failover policy. Absent without mwan3. */
+  mwan3?: 'online' | 'offline' | 'standby' | 'disabled';
+  /** Last measured throughput, bit/s, when known (W4b "940 / 320 Mbps"). */
+  speed?: { down: number; up: number };
+}
+
+/** A cellular modem the router can drive. The 4G option is offered only when one is detected. */
+export interface ModemInfo {
+  /** Value for `WizardUplink.modem.device`, e.g. "/sys/devices/platform/soc/11200000.usb/usb2/2-1". */
+  device: string;
+  model?: string;
+  /** The SIM needs a PIN. */
+  pin_required?: boolean;
+}
+
+/** `orbo.wan status`. */
+export interface WanOverview {
+  uplinks: WanStatus[];
+  modems: ModemInfo[];
+  /** Policy of the default mwan3 rule, when mwan3 is configured. */
+  policy?: 'failover' | 'balance';
+}
+
+/** What answered on a port when the router probed it (`orbo.wan detect`). Probing changes no config. */
+export interface WanDetect {
+  device: string;
+  carrier: boolean;
+  /** A DHCP server answered (W4 "Fiber ONT answered on DHCP: 84.12.53.201"). */
+  dhcp?: { address: string; mask: number; gateway?: string; dns: string[]; ipv6_prefix?: IpAddr };
+  /** A PPPoE access concentrator answered (PADO). */
+  pppoe?: { ac?: string };
+  /** `dhcp` if DHCP answered, else `pppoe` if PPPoE did. */
+  suggested?: 'dhcp' | 'pppoe';
+}
+
+/** One upstream Wi-Fi the router can join as an uplink (`orbo.wan wwanScan`), one row per SSID. */
+export interface WwanScanResult {
+  /** Absent for a hidden network (then one row per BSSID). */
+  ssid?: string;
+  /** Strongest BSSID of this SSID. */
+  bssid: string;
+  /** Bands it was seen on, e.g. ["2g", "5g"] (W4b "WPA2 · 2.4 + 5 GHz"). */
+  bands: WifiBand[];
+  channel: number;
+  /** dBm of the strongest BSSID. */
+  signal: number;
+  /** 0–100, for the signal meter. */
+  quality: number;
+  encryption: WifiEncryption | 'wpa2-eap' | 'wpa3-eap' | 'wep';
+  /** Radio that heard it best: the value for `WizardWwan.radio`. */
+  radio: string;
+}
+
+/* ── mesh (orbo.mesh) ────────────────────────────────────────────────── */
+
+/** "Mesh › Add a node" on the main router: a one-time code, valid 10 minutes. */
+export interface MeshPairing {
+  /** 6 digits, e.g. "482913" (shown "482 913"). */
+  code: string;
+  /** Unix time on the router when the code stops working: creation + 600 s. */
+  expires: number;
+  /** Seconds left, from the router clock. */
+  seconds_left: number;
+  /** `waiting` for a node; `paired` once a node used the code (the code is then spent); `expired`. */
+  state: 'waiting' | 'paired' | 'expired';
+  /** The node that paired. */
+  node?: { hostname: string; model?: string; mac: string };
+}
+
+/** A mesh this router can hear (W4c "Pick it below"). */
+export interface MeshNetwork {
+  /** 802.11s mesh id: the value for `mesh.join` and `WizardMesh.mesh_id`. */
+  mesh_id: string;
+  /** Display name, e.g. "Orbo-Home mesh". */
+  name: string;
+  /** The main router, e.g. { hostname: "orbo-home", address: "192.168.1.1" }. */
+  main: { hostname: string; address?: string };
+  /** Band of the backhaul. */
+  band: WifiBand;
+  /** dBm */
+  signal: number;
+  /** 0–100 */
+  quality: number;
+}
+
+/** A successful pairing, on the node (`orbo.mesh join`). Nothing is staged yet. */
+export interface MeshJoin {
+  mesh_id: string;
+  main: { hostname: string; address: string };
+  /** SSIDs copied from the main router, e.g. ["Orbo-Home", "Orbo-Guest", "Orbo-IoT"]. */
+  networks: string[];
+  /** Opaque proof of the pairing, for `WizardMesh.ticket`. Valid until `expires` (unix time). */
+  ticket: string;
+  expires: number;
+}
+
+/* ── wizard plan (orbo.wizard) ───────────────────────────────────────── */
+
+/** Step "Admin password". */
+export interface WizardAdmin {
+  /** New root password (Orbo, LuCI and SSH), ≥ 10 characters. Absent: keep the current one (only allowed when one is set). */
+  password?: string;
+  ssh: {
+    /** SSH with keys only: dropbear `PasswordAuth` and `RootPasswordAuth` off. Needs at least one key. */
+    key_only: boolean;
+    /** OpenSSH public keys, one per entry. Replaces `/etc/dropbear/authorized_keys` when not empty. */
+    keys: string[];
+  };
+}
+
+/** Step "Port roles". */
+export interface WizardPorts {
+  roles: PortRoles;
+}
+
+export interface WizardStatic {
+  /** e.g. "84.12.53.201" */
+  address: string;
+  /** Prefix length, 1–32. */
+  mask: number;
+  gateway: string;
+  dns: string[];
+}
+
+/** One wired (or 4G) uplink. Its `interface` needs a port with that role, `modem` a detected modem. */
+export interface WizardUplink {
+  interface: 'wan' | 'wan2';
+  /** Name by use shown everywhere, e.g. "Fiber" (≤ 32 characters). */
+  name?: string;
+  proto: UplinkProto;
+  /** `vlan`: 802.1Q VLAN ID, 1–4094, when the ISP needs one. */
+  pppoe?: { username: string; password: string; vlan?: number };
+  static?: WizardStatic;
+  modem?: { device: string; apn: string; pin?: string; username?: string; password?: string };
+}
+
+/** Upstream Wi-Fi as the uplink (mode `wwan`) or as the last backup in dual mode. */
+export interface WizardWwan {
+  /** Radio section, e.g. "radio0". */
+  radio: string;
+  ssid: string;
+  /** Pin one access point. */
+  bssid?: string;
+  /** The network does not broadcast its name (typed in by hand). */
+  hidden: boolean;
+  encryption: WifiEncryption;
+  key?: string;
+  /** Dual mode: join only when every wired uplink is down ("Use as third backup"). */
+  backup: boolean;
+}
+
+/** One mwan3 member. Lower `metric` is used first; members with the same metric share by `weight`. */
+export interface WizardMember {
+  interface: UplinkId;
+  /** 1 = first. */
+  metric: number;
+  /** 1–1000: load-balancing share, e.g. 3 and 1 for 3:1. */
+  weight: number;
+}
+
+/** Dual WAN through mwan3 (W4b). */
+export interface WizardDual {
+  policy: 'failover' | 'balance';
+  /** One per uplink, `wwan` included when `wwan.backup`. */
+  members: WizardMember[];
+  /** Ping targets, 1–4, e.g. ["1.1.1.1", "9.9.9.9"]. */
+  track_ip: string[];
+  /** Seconds between checks, 1–60. */
+  interval: number;
+  /** Missed checks before switching, 1–10. */
+  down: number;
+}
+
+/** Step "Internet". */
+export interface WizardInternet {
+  /** `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only. Mesh nodes use `WizardMesh` instead. */
+  mode: 'single' | 'dual' | 'wwan';
+  /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
+  uplinks: WizardUplink[];
+  /** Required in `dual` mode. */
+  dual?: WizardDual;
+  /** Required in `wwan` mode; optional backup in `dual` mode. */
+  wwan?: WizardWwan;
+}
+
+export interface WizardSubnet {
+  /** Router address, e.g. "192.168.1.1". */
+  address: string;
+  /** Prefix length; the UI offers 24, 23 and 22. */
+  mask: number;
+}
+
+export type WizardDns =
+  | { mode: 'encrypted' } // DNS over HTTPS, Quad9 + Cloudflare
+  | { mode: 'provider' } // the servers the uplink hands out
+  | { mode: 'custom'; servers: string[] }; // 1–2 addresses
+
+/** Step "LAN": the Home network, plus the subnets of Guests and Smart home when a port or Wi-Fi uses them. */
+export interface WizardLan extends WizardSubnet {
+  dhcp: {
+    /** First and last address handed out, inside the subnet, e.g. "192.168.1.100" – "192.168.1.250". */
+    start: string;
+    end: string;
+    /** Lease time in hours, 1–168. */
+    leasetime: number;
+  };
+  /** Local domain, e.g. "home.lan". */
+  domain: string;
+  dns: WizardDns;
+  /** Absent: keep the current one, or 192.168.40.1/24 for a new guest network. */
+  guest?: WizardSubnet;
+  /** Absent: keep the current one, or 192.168.30.1/24 for a new smart-home network. */
+  iot?: WizardSubnet;
+}
+
+/** One Wi-Fi network: an SSID on one or more bands. */
+export interface WizardWifiNetwork {
+  /** The network it serves. */
+  network: 'lan' | 'guest' | 'iot';
+  enabled: boolean;
+  ssid: string;
+  /** 8–63 characters or 64 hex digits; not used with `none`. */
+  key?: string;
+  encryption: WifiEncryption;
+  /** Bands it is on, all among the detected radios. 6 GHz always uses WPA3 (`sae`). */
+  bands: WifiBand[];
+  /** "One name on all bands" off: the SSID per band (bands not listed use `ssid`). */
+  band_ssids?: Partial<Record<WifiBand, string>>;
+  hidden?: boolean;
+}
+
+/** Step "Wi-Fi". */
+export interface WizardWifi {
+  /** ISO 3166-1 alpha-2, e.g. "FR". Sets the allowed channels on every radio. */
+  country: string;
+  /** At most one per `network`. A network left out is removed. */
+  networks: WizardWifiNetwork[];
+}
+
+/** Step "System". */
+export interface WizardSystem {
+  /** RFC 1123 label, e.g. "orbo-home". */
+  hostname: string;
+  /** IANA zone, e.g. "Europe/Paris". The router derives `system.timezone` (POSIX TZ) from it. */
+  zonename: string;
+  /** Daily release check against downloads.openwrt.org. Off by default. */
+  update_check: boolean;
+  theme: 'system' | 'light' | 'dark';
+}
+
+/** Main router (`router`), or satellite of an existing Orbo mesh (`node`). */
+export type WizardMesh =
+  | { mode: 'router' }
+  | {
+      mode: 'node';
+      mesh_id: string;
+      /** `MeshJoin.ticket`. */
+      ticket: string;
+      /** 802.11s over the 5 GHz radio, or Ethernet to the main router. */
+      backhaul: 'wireless' | 'wired';
+    };
+
+/**
+ * Everything the wizard collected, one section per step. A router sends every section; a mesh
+ * node sends only `admin`, `system` and `mesh` (its Wi-Fi comes from the main router).
+ */
+export interface WizardPlan {
+  admin: WizardAdmin;
+  ports?: WizardPorts;
+  internet?: WizardInternet;
+  lan?: WizardLan;
+  wifi?: WizardWifi;
+  system: WizardSystem;
+  mesh: WizardMesh;
+}
+
+/** One problem with a plan: the step to send the user back to and the field to mark. */
+export interface WizardIssue {
+  step: WizardStepId;
+  /** Path in the plan, e.g. "lan.dhcp.end", "wifi.networks.0.key", "ports.roles.lan2". */
+  field: string;
+  /** i18n key suffix, e.g. "out-of-range", "too-short", "request-port", "reconnect". */
+  code: string;
+  /** Values for the message, e.g. { min: "192.168.1.2" }. */
+  params?: Record<string, string | number>;
+}
+
+/** `orbo.wizard validate`: what staging the plan would do, without staging anything. */
+export interface WizardValidation {
+  valid: boolean;
+  /** Blocking: `stage` refuses the plan while there is one. */
+  errors: WizardIssue[];
+  /** Not blocking, shown on the step and on the review. */
+  warnings: WizardIssue[];
+  /** The UCI changes `stage` would make ("Advanced details", "Show all changes"). Empty when invalid. */
+  changes: PendingChange[];
+  /** Set when this page will be lost after apply (W8b reconnect guide). */
+  reconnect?: {
+    /** New address of the UI, e.g. "http://192.168.1.1:8888". */
+    url: string;
+    /** Wi-Fi to join when the main SSID or its password changes. */
+    ssid?: string;
+    /** `WIFI:T:SAE;S:…;P:…;;` payload for the QR code of `ssid`. */
+    qr?: string;
+  };
+}
+
+/** `orbo.wizard status`: whether to run the wizard, and what this router has. */
+export interface WizardStatus {
+  /** Set up already (the wizard finished, or `orbo.main.configured`): the wizard offers "Skip". */
+  configured: boolean;
+  /** root has a password. False on a fresh install, where the wizard opens on first access. */
+  password_set: boolean;
+  /** Steps this router offers, in order (e.g. no `wifi` without radios). Mesh-node mode drops `ports` and `lan` in the UI. */
+  steps: WizardStepId[];
+  /** Detected radios (W1 "3 radios detected"). */
+  radios: { radio: string; band: WifiBand }[];
+  /** A wizard change set is staged or waiting for Keep; `finish` is due after Keep. */
+  pending: boolean;
+  /** Unix time the wizard last finished. */
+  finished_at?: number;
+}
+
+/** A time zone from the router's zoneinfo table, e.g. { name: "Europe/Paris", tz: "CET-1CEST,M3.5.0,M10.5.0/3" }. */
+export interface TimeZone {
+  name: string;
+  tz: string;
+}
+
+/** `orbo.wizard restore`: a backup archive staged as one change set. */
+export interface WizardRestore {
+  /** Configs found in the archive and staged, e.g. ["network", "wireless"]. */
+  configs: string[];
+  /** Archive entries not restored (configs Orbo does not write), e.g. ["etc/config/luci"]. */
+  skipped: string[];
+  status: ApplyStatus;
+}
