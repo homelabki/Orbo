@@ -78,6 +78,8 @@ define Package/orbo/install
 	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
+	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 endef
 
 # apk runs these through its own hooks (include/package-pack.mk):
@@ -134,6 +136,8 @@ rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
 # events (#63): the RAM event log goes with the package.
 rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
 rmdir /tmp/orbo/events 2>/dev/null
+# speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
+rm -rf /tmp/orbo/speedtest
 exit 0
 endef
 
