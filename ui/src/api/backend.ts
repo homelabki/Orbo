@@ -6,14 +6,20 @@ import type {
   ApplyStatus,
   AssocStation,
   Feature,
+  MeshNetwork,
   NetworkInterface,
   PendingChange,
+  PortInfo,
+  PortRoles,
   Session,
+  TimeZone,
   UciConfig,
   UciSection,
   // wifi scan (#45)
   WifiAdvice,
   WifiRadioScan,
+  WizardPlan,
+  WwanScanResult,
 } from './types';
 
 const STORE_KEY = 'orbo.session';
@@ -153,6 +159,50 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         map(await call<{ features: Feature[] }>('orbo.packages', 'features'), (d) => d.features),
       install: (id) => call('orbo.packages', 'install', { feature: id }),
       job: (id) => call('orbo.packages', 'job', { id }),
+    },
+
+    // v0.2 First run ─────────────────────────────────────────────────────
+
+    wizard: {
+      status: () => call('orbo.wizard', 'status'),
+      defaults: async () => map(await call<{ plan: WizardPlan }>('orbo.wizard', 'defaults'), (d) => d.plan),
+      timezones: async () =>
+        map(await call<{ zones: TimeZone[] }>('orbo.wizard', 'timezones'), (d) => d.zones),
+      validate: (plan) => call('orbo.wizard', 'validate', { plan }),
+      stage: (plan) => call('orbo.wizard', 'stage', { plan }),
+      finish: () => call('orbo.wizard', 'finish'),
+      restore: (archive) => call('orbo.wizard', 'restore', { archive }, { timeoutMs: 60_000 }),
+    },
+
+    ports: {
+      list: async () => map(await call<{ ports: PortInfo[] }>('orbo.ports', 'list'), (d) => d.ports),
+      getRoles: () => call<{ roles: PortRoles; suggested: PortRoles }>('orbo.ports', 'getRoles'),
+      setRoles: (roles) => call('orbo.ports', 'setRoles', { roles }),
+    },
+
+    wan: {
+      status: () => call('orbo.wan', 'status'),
+      detect: (device) => call('orbo.wan', 'detect', { device }, { timeoutMs: 30_000 }),
+      wwanScan: async (radio) =>
+        map(
+          await call<{ results: WwanScanResult[] }>('orbo.wan', 'wwanScan', radio ? { radio } : {}, {
+            timeoutMs: 30_000,
+          }),
+          (d) => d.results,
+        ),
+    },
+
+    mesh: {
+      createPairing: () => call('orbo.mesh', 'createPairing'),
+      pairing: () => call('orbo.mesh', 'pairing'),
+      cancelPairing: async () => empty(await call('orbo.mesh', 'cancelPairing')),
+      scan: async () =>
+        map(
+          await call<{ results: MeshNetwork[] }>('orbo.mesh', 'scan', {}, { timeoutMs: 30_000 }),
+          (d) => d.results,
+        ),
+      join: (mesh_id, code, backhaul) =>
+        call('orbo.mesh', 'join', { mesh_id, code, backhaul }, { timeoutMs: 60_000 }),
     },
   };
 }
