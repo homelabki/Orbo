@@ -10,18 +10,72 @@ function open(path, mode, perm) {
 
 	return {
 		write: (s) => { buf += s; return length(s); },
-		close: () => { global.FAKE.files[path] = buf; global.FAKE.perms ??= {}; global.FAKE.perms[path] = perm; return true; },
+		close: () => { global.FAKE.mtimes ??= {}; global.FAKE.mtimes[path] = global.FAKE.wall; global.FAKE.files[path] = buf; global.FAKE.perms ??= {}; global.FAKE.perms[path] = perm; return true; },
 	};
 }
 
 function rename(from, to) {
 	global.FAKE.files[to] = global.FAKE.files[from];
 	delete global.FAKE.files[from];
+
+	if (global.FAKE.mtimes?.[from] != null)
+		global.FAKE.mtimes[to] = global.FAKE.mtimes[from];
+
 	return true;
 }
 
 function mkdir(path, mode) {
+	// traffic (#41): with FAKE.dirs set, directories exist and mkdir fails on an existing one.
+	if (global.FAKE.dirs == null)
+		return true;
+
+	if (global.FAKE.dirs[path])
+		return false;
+
+	global.FAKE.dirs[path] = global.FAKE.wall;
 	return true;
 }
 
-export { readfile, open, rename, mkdir };
+/* ── traffic (#41): directories, stat, access, popen ─────────────────── */
+
+function rmdir(path) {
+	if (!global.FAKE.dirs?.[path])
+		return false;
+
+	delete global.FAKE.dirs[path];
+	return true;
+}
+
+function unlink(path) {
+	if (global.FAKE.files[path] == null)
+		return false;
+
+	delete global.FAKE.files[path];
+	return true;
+}
+
+function stat(path) {
+	if (global.FAKE.dirs?.[path])
+		return { type: 'directory', mtime: global.FAKE.dirs[path] };
+
+	if (global.FAKE.files[path] == null)
+		return null;
+
+	return { type: 'file', size: length(global.FAKE.files[path]), mtime: global.FAKE.mtimes?.[path] ?? global.FAKE.wall };
+}
+
+function access(path, mode) {
+	return global.FAKE.files[path] != null || !!global.FAKE.dirs?.[path] || !!global.FAKE.exec?.[path];
+}
+
+/** Runs global.FAKE.popen(cmd) → { out, rc }; the command line is logged in FAKE.cmds. */
+function popen(cmd, mode) {
+	global.FAKE.cmds ??= [];
+	push(global.FAKE.cmds, cmd);
+
+	const r = global.FAKE.popen ? global.FAKE.popen(cmd) : { out: '', rc: 127 };
+
+	return { read: () => r.out, close: () => r.rc };
+}
+
+export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen };

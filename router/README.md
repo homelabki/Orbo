@@ -7,6 +7,7 @@ router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
   ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
+  libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
   hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
