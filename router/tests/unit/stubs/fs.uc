@@ -87,11 +87,14 @@ function popen(cmd, mode) {
 	};
 }
 
-/** clients (#40): directory listing from FAKE.dirs ({ path: [names] }), null when absent. */
+/**
+ * Directory listings: ports (#25) from global.FAKE.listings ({ path: [names] }); clients (#40)
+ * also from FAKE.dirs entries that are arrays. Null when absent.
+ */
 function lsdir(path) {
 	const d = global.FAKE.dirs?.[path];
 
-	return type(d) == 'array' ? d : null;
+	return global.FAKE.listings?.[path] ?? (type(d) == 'array' ? d : null);
 }
 
 // wizard (#35)

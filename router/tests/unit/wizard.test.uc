@@ -223,12 +223,12 @@ test('single WAN on a stock router', () => {
 	// ports: lan4 is IoT → VLAN-filtering bridge, lan on br-lan.1
 	eq(net.cfg030f15.ports, ['lan1', 'lan2', 'lan3', 'lan4'], 'bridge ports');
 	eq(net.lan.device, 'br-lan.1');
-	eq([net.br_lan_vlan1.vlan, net.br_lan_vlan1.ports], ['1', ['lan1:u*', 'lan2:u*', 'lan3:u*']]);
-	eq([net.br_lan_vlan30.vlan, net.br_lan_vlan30.ports], ['30', ['lan4:u*']]);
-	ok(net.br_lan_vlan40 == null, 'no guest port, no guest VLAN');
+	eq([net.orbo_vlan_lan.vlan, net.orbo_vlan_lan.ports], ['1', ['lan1:u*', 'lan2:u*', 'lan3:u*']]);
+	eq([net.orbo_vlan_iot.vlan, net.orbo_vlan_iot.ports], ['30', ['lan4:u*']]);
+	ok(net.orbo_vlan_guest == null, 'no guest port, no guest VLAN');
 	eq([net.iot.device, net.iot.ipaddr], ['br-lan.30', '192.168.30.1/24']);
-	eq([net.guest.device, net.guest.ipaddr, after.network.br_guest.bridge_empty], ['br-guest', '192.168.40.1/24', '1'], 'Wi-Fi-only guest network');
-	eq([after.dhcp.guest.interface, after.dhcp.iot.start], ['guest', '100']);
+	eq([net.guest.device, net.guest.ipaddr, after.network.orbo_br_guest.bridge_empty], ['br-guest', '192.168.40.1/24', '1'], 'Wi-Fi-only guest network');
+	eq([after.dhcp.orbo_guest.interface, after.dhcp.orbo_iot.start], ['guest', '100']);
 	eq([after.firewall.orbo_iot.name, after.firewall.orbo_iot.input, after.firewall.orbo_iot_wan.dest], ['iot', 'REJECT', 'wan']);
 	eq(after.firewall.orbo_guest_dns.dest_port, '53');
 
@@ -268,10 +268,10 @@ test('dual WAN: PPPoE VLAN, mwan3 failover, an off port, a guest port, new LAN',
 	const net = after.network;
 
 	eq(net.cfg030f15.ports, ['lan2', 'lan4'], 'uplink and off ports leave the bridge');
-	eq(net.br_lan_vlan40.ports, ['lan4:u*']);
+	eq(net.orbo_vlan_guest.ports, ['lan4:u*']);
 	eq(net.guest.device, 'br-lan.40', 'guest on its VLAN');
-	ok(after.network.br_guest == null, 'no empty guest bridge');
-	eq([net.port_lan3.name, net.port_lan3.enabled], ['lan3', '0']);
+	ok(after.network.orbo_br_guest == null, 'no empty guest bridge');
+	eq([net.orbo_port_lan3.name, net.orbo_port_lan3.enabled], ['lan3', '0']);
 	eq([net.wan2.device, net.wan2.proto, net.wan2.username, net.wan2.password, net.wan2.metric], ['lan1.835', 'pppoe', 'u@isp', 'secret', '20']);
 	eq(after.firewall.cfg03dc81.network, ['wan', 'wan6', 'wan2'], 'wan2 in the wan zone');
 	eq([net.lan.ipaddr, net.lan.netmask], ['10.0.0.1/24', null]);
@@ -361,7 +361,7 @@ test('board ports and roles', () => {
 	eq(P.board_ports(F.ROUTER_BOARD), F.ROUTER_PORTS);
 	eq(P.board_ports({ network: { lan: { device: 'eth0' }, wan: { device: 'eth1' } } }), F.QEMU_PORTS);
 	eq(P.suggested_of(F.ROUTER_PORTS), { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
-	eq(P.roles_of(F.stock_router(), F.ROUTER_PORTS), { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
+	eq(P.roles_of(F.ROUTER_PORTS, F.stock_router().network), { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
 
 	// setRoles round trip: roles → ops → roles
 	for (let roles in [
@@ -371,10 +371,10 @@ test('board ports and roles', () => {
 		const b = U.builder(F.stock_router());
 
 		P.port_ops(b, F.ROUTER_PORTS, roles, {});
-		eq(P.roles_of(F.apply_ops(F.stock_router(), b.ops()), F.ROUTER_PORTS), roles, sprintf('%J', roles));
+		eq(P.roles_of(F.ROUTER_PORTS, F.apply_ops(F.stock_router(), b.ops()).network), roles, sprintf('%J', roles));
 	}
 
-	eq(P.validate_roles(F.ROUTER_PORTS, { wan: 'wan' }, 'roles.', {}).errors[0], { field: 'roles.lan1', code: 'required' });
+	eq(P.check_roles(F.ROUTER_PORTS, { wan: 'wan' }, 'roles.', {}).errors[0], { field: 'roles.lan1', code: 'required' });
 });
 
 /* ── builder, changes, restore ───────────────────────────────────────── */
