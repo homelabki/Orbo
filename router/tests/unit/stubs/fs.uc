@@ -24,4 +24,9 @@ function mkdir(path, mode) {
 	return true;
 }
 
-export { readfile, open, rename, mkdir };
+/** Directory listing from global.FAKE.dirs ({ path: [names] }), null when absent. */
+function lsdir(path) {
+	return global.FAKE.dirs?.[path];
+}
+
+export { readfile, open, rename, mkdir, lsdir };
