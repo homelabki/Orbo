@@ -227,11 +227,17 @@ sleep 3
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$p_http/" || true)
 [ "$code" = 000 ] && pass "8888 closed after removal" || fail "8888 closed after removal (got $code)"
 expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_luci/"
+# traffic (#41): removal takes the sampler's cron line and nftables table with it.
+vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed" || pass "traffic cron line removed"
+vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
+vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
 
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
 expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
 expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
+# traffic (#41): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
 
 # The documented uninstall: back to stock wpad in one transaction.
 if vm "apk add wpad-basic-mbedtls '!orbo'" >"$logs/apk-uninstall.log" 2>&1; then
