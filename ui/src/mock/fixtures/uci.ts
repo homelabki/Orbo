@@ -1,5 +1,5 @@
 // /etc/config of the demo router, as `uci get` returns it. Matches the "Advanced details" blocks on
-// the Internet, LAN, Wi-Fi, Mesh, Firewall, Settings and Client boards.
+// the Internet, LAN, Wi-Fi, Firewall, Settings and Client boards.
 import type { UciConfig, UciSection, UciValue } from '../../api/types';
 import { hash } from '../clock';
 import { CLIENTS } from './clients';
@@ -43,7 +43,6 @@ const network: Def[] = [
   ['interface', 'wan6', { device: '@wan', proto: 'dhcpv6', reqaddress: 'try', reqprefix: 'auto' }],
 ];
 
-const roaming = { ieee80211k: '1', bss_transition: '1', ieee80211r: '1', mobility_domain: 'a3f0' };
 const wireless: Def[] = [
   [
     'wifi-device',
@@ -95,7 +94,6 @@ const wireless: Def[] = [
       network: 'lan',
       encryption: 'sae-mixed',
       key: WIFI_PASSWORD,
-      ...roaming,
     },
   ],
   [
@@ -108,7 +106,6 @@ const wireless: Def[] = [
       network: 'lan',
       encryption: 'sae-mixed',
       key: WIFI_PASSWORD,
-      ...roaming,
     },
   ],
   [
@@ -121,7 +118,6 @@ const wireless: Def[] = [
       network: 'lan',
       encryption: 'sae',
       key: WIFI_PASSWORD,
-      ...roaming,
     },
   ],
   [
@@ -161,18 +157,6 @@ const wireless: Def[] = [
       encryption: 'psk2',
       key: IOT_PASSWORD,
       isolate: '1',
-    },
-  ],
-  [
-    'wifi-iface',
-    'mesh0',
-    {
-      device: 'radio1',
-      mode: 'mesh',
-      mesh_id: 'orbo-mesh',
-      encryption: 'sae',
-      key: WIFI_PASSWORD,
-      network: 'lan',
     },
   ],
 ];

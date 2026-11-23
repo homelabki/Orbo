@@ -1,27 +1,25 @@
-// The setup wizard's draft: what the user has answered so far, the current step and the mode.
+// The setup wizard's draft: what the user has answered so far and the current step.
 // Nothing here touches the router; the review step turns the draft into one staged change set.
 // Persisted in sessionStorage so a reload keeps the progress (tab-scoped, gone when the tab closes).
-import { STEP_IDS, activeSteps, type StepId, type WizardMode } from './steps';
+import { STEP_IDS, STEPS, type StepId } from './steps';
 
 export const DRAFT_KEY = 'orbo.setup.draft';
 
 export interface Draft {
-  mode: WizardMode;
   current: StepId;
   /** One entry per step, owned by that step. Typed by each step (WizardPlan, #35). */
   sections: Partial<Record<StepId, unknown>>;
 }
 
-const fresh = (): Draft => ({ mode: 'router', current: 'welcome', sections: {} });
+const fresh = (): Draft => ({ current: 'welcome', sections: {} });
 
 function read(): Draft {
   try {
     const raw = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Partial<Draft> | null;
     if (!raw || typeof raw !== 'object') return fresh();
-    const mode: WizardMode = raw.mode === 'meshNode' ? 'meshNode' : 'router';
     const current = STEP_IDS.includes(raw.current as StepId) ? (raw.current as StepId) : 'welcome';
     const sections = raw.sections && typeof raw.sections === 'object' ? raw.sections : {};
-    return fixCurrent({ mode, current, sections });
+    return { current, sections };
   } catch {
     return fresh();
   }
@@ -35,28 +33,14 @@ function save(): void {
   }
 }
 
-/** A step that the mode skips is never current: move on to the next one that is shown. */
-function fixCurrent(d: Draft): Draft {
-  const shown = activeSteps(d.mode).map((s) => s.id);
-  if (shown.includes(d.current)) return d;
-  const after = STEP_IDS.slice(STEP_IDS.indexOf(d.current)).find((id) => shown.includes(id));
-  return { ...d, current: after ?? shown[shown.length - 1]! };
-}
-
 /** The draft. Reactive; change it only through the functions below so it is saved. */
 export const wizard: Draft = $state(read());
 
-/** Steps shown in the current mode, in order. */
-export const steps = () => activeSteps(wizard.mode);
+/** The wizard's steps, in order. */
+export const steps = () => STEPS;
 
 export function setSection(id: StepId, value: unknown): void {
   wizard.sections[id] = value;
-  save();
-}
-
-export function setMode(mode: WizardMode): void {
-  wizard.mode = mode;
-  wizard.current = fixCurrent({ ...wizard }).current;
   save();
 }
 

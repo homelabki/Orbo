@@ -218,7 +218,7 @@ test('firewall lines', () => {
 	eq(E.parse_line('kernel: something else SRC=nothing', NOW), null);
 });
 
-test('mwan3 and roaming lines', () => {
+test('mwan3 lines', () => {
 	eq(E.parse_line('mwan3track[2711]: Interface wan (eth1) is offline', NOW), {
 		ts: NOW, type: 'wan-failover', severity: 'warning', key: 'events.wan.offline',
 		params: { iface: 'wan', device: 'eth1' }, iface: 'wan',
@@ -226,17 +226,7 @@ test('mwan3 and roaming lines', () => {
 	eq(E.parse_line('mwan3track[2711]: Interface wan (eth1) is online', NOW).key, 'events.wan.online');
 	eq(E.parse_line('mwan3track[2711]: Check (ping) failed for target "1.1.1.1" on interface wan (eth1)', NOW), null);
 
-	eq(E.parse_line('usteer[2210]: 3c:22:fb:90:11:ae roamed to node Upstairs (5 GHz, -63 dBm)', NOW), {
-		ts: NOW, type: 'roam', severity: 'info', key: 'events.roam.moved',
-		params: { mac: '3c:22:fb:90:11:ae', node: 'Upstairs' }, mac: '3c:22:fb:90:11:ae',
-	});
-	eq(E.parse_line('usteer[2210]: kick 3C:22:FB:90:11:AE: signal too low', NOW).key, 'events.roam.steered');
-	eq(E.parse_line('hostapd: phy1-ap0: BSS-TM-RESP 3c:22:fb:90:11:ae dialog_token=3 status_code=0 bss_termination_delay=0 target_bssid=02:aa:bb:cc:dd:ee', NOW), {
-		ts: NOW, type: 'roam', severity: 'info', key: 'events.roam.transition',
-		params: { mac: '3c:22:fb:90:11:ae', bssid: '02:aa:bb:cc:dd:ee', ap: 'phy1-ap0' }, mac: '3c:22:fb:90:11:ae',
-	});
-	eq(E.parse_line('hostapd: phy1-ap0: BSS-TM-RESP 3c:22:fb:90:11:ae dialog_token=3 status_code=7', NOW), null, 'rejected transition');
-	eq(E.parse_line('hostapd: phy1-ap0: AP-STA-CONNECTED 3c:22:fb:90:11:ae auth_alg=sae', NOW), null, 'joins are not roams');
+	eq(E.parse_line('hostapd: phy1-ap0: AP-STA-CONNECTED 3c:22:fb:90:11:ae auth_alg=sae', NOW), null);
 	eq(E.parse_line('dnsmasq-dhcp[1873]: DHCPACK(br-lan) 192.168.1.61 d4:3a:2c:6e:55:18 Pixel-8', NOW), null);
 	eq(E.parse_line(null, NOW), null);
 });
@@ -267,8 +257,8 @@ test('parse_log: ids, order and grouped firewall blocks', () => {
 
 test('query validation', () => {
 	eq(E.query({}), { types: null, client: null, since: null, limit: E.DEFAULT_LIMIT });
-	eq(E.query({ type: ['dhcp', 'roam'], client: 'D4:3A:2C:6E:55:18', since: NOW, limit: 20 }),
-		{ types: ['dhcp', 'roam'], client: 'd4:3a:2c:6e:55:18', since: NOW, limit: 20 });
+	eq(E.query({ type: ['dhcp', 'update'], client: 'D4:3A:2C:6E:55:18', since: NOW, limit: 20 }),
+		{ types: ['dhcp', 'update'], client: 'd4:3a:2c:6e:55:18', since: NOW, limit: 20 });
 	eq(E.query({ type: 'apply' }).types, ['apply']);
 	eq(E.query({ type: [] }).types, null, 'empty list = all');
 	eq(E.query({ type: ['dhcp', 'nope'], client: 'x', since: -1, limit: 501 }), { fields: {
@@ -282,14 +272,14 @@ const SAMPLE = [
 	{ id: 'r00000001', ts: NOW - 90000, type: 'apply', severity: 'success', key: 'events.apply.kept', params: { changes: 1 } },
 	{ id: 'r00000002', ts: NOW - 300, type: 'wan-failover', severity: 'warning', key: 'events.wan.offline', params: { iface: 'wan' }, iface: 'wan' },
 	{ id: 'r00000003', ts: NOW - 200, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: 'd4:3a:2c:6e:55:18', ip: '192.168.1.61' }, mac: 'd4:3a:2c:6e:55:18' },
-	{ id: 'l42', ts: NOW - 200, type: 'roam', severity: 'info', key: 'events.roam.moved', params: { mac: '3c:22:fb:90:11:ae', node: 'Upstairs' }, mac: '3c:22:fb:90:11:ae' },
+	{ id: 'l42', ts: NOW - 200, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: '3c:22:fb:90:11:ae', ip: '192.168.1.62' }, mac: '3c:22:fb:90:11:ae' },
 	{ id: 'r00000004', ts: NOW - 100, type: 'update', severity: 'info', key: 'events.update.available', params: { version: '25.12.1' } },
 	{ id: 'r00000005', ts: NOW - 50, type: 'firewall-block', severity: 'warning', key: 'events.firewall.blocked', params: { src: '45.9.20.4', port: 23, count: 3 }, count: 3 },
 ];
 
 test('select: filters, newest first, limit', () => {
 	eq(map(E.select(SAMPLE, E.query({})).events, (e) => e.id), ['r00000005', 'r00000004', 'r00000003', 'l42', 'r00000002', 'r00000001']);
-	eq(map(E.select(SAMPLE, E.query({ type: ['dhcp', 'roam'] })).events, (e) => e.id), ['r00000003', 'l42']);
+	eq(map(E.select(SAMPLE, E.query({ type: ['dhcp', 'update'] })).events, (e) => e.id), ['r00000004', 'r00000003', 'l42']);
 	eq(map(E.select(SAMPLE, E.query({ client: '3C:22:FB:90:11:AE' })).events, (e) => e.id), ['l42']);
 	eq(map(E.select(SAMPLE, E.query({ since: NOW - 150 })).events, (e) => e.id), ['r00000005', 'r00000004']);
 
@@ -303,7 +293,7 @@ test('summary for the dashboard', () => {
 	const s = E.summary(SAMPLE, NOW - E.SUMMARY_WINDOW);
 
 	eq([s.since, s.total], [NOW - E.SUMMARY_WINDOW, 5]);
-	eq(s.by_type, { 'wan-failover': 1, dhcp: 1, roam: 1, update: 1, 'firewall-block': 1 });
+	eq(s.by_type, { 'wan-failover': 1, dhcp: 2, update: 1, 'firewall-block': 1 });
 	eq(s.by_severity, { warning: 2, info: 3 });
 	eq(map(s.alerts, (e) => e.id), ['r00000004', 'r00000002'], 'updates and warnings, not firewall blocks');
 	eq(E.summary([], NOW), { since: NOW, total: 0, by_type: {}, by_severity: {}, alerts: [] });

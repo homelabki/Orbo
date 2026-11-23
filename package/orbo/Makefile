@@ -32,8 +32,8 @@ define Package/orbo
   PKGARCH:=all
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
-	+ucode-mod-uci +ucode-mod-ubus \
-	+mwan3 +wpad-mesh-mbedtls +usteer +sqm-scripts +wireguard-tools \
+	+ucode-mod-uci +ucode-mod-ubus +uclient-fetch \
+	+mwan3 +sqm-scripts +wireguard-tools \
 	+pppoe-discovery
 endef
 
@@ -41,9 +41,9 @@ define Package/orbo/description
   Orbo is a static web UI served by its own uhttpd instance on port 8888
   (HTTP) and 8889 (HTTPS). It talks to OpenWrt through ubus and a few rpcd
   ucode plugins, applies every change with automatic rollback, and leaves
-  LuCI untouched. Dual WAN (mwan3), mesh Wi-Fi with roaming (wpad-mesh,
-  usteer), smart queue management (sqm-scripts) and WireGuard are always
-  installed.
+  LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts)
+  and WireGuard are always installed. It works with the Wi-Fi daemon the
+  image already has (e.g. wpad-basic-mbedtls).
 endef
 
 # /etc/orbo/ (the generated certificate) is not a package file; listing it

@@ -10,7 +10,7 @@
 //   2. ifdown/ifup wan → interface events (netifd → hotplug.d/iface → orbo-event)
 //   3. dhcp and net hotplug through procd's hotplug.<subsystem> objects
 //   4. an apply that is kept → apply events (orbo.apply → state transition hook)
-//   5. logd lines (firewall, mwan3, usteer) → events on demand, firewall blocks grouped
+//   5. logd lines (firewall, mwan3) → events on demand, firewall blocks grouped
 //   6. concurrent writers lose nothing; 3000 events later the buffer is still ≤ 2 × 32 KiB
 
 import * as ubus from 'ubus';
@@ -175,7 +175,6 @@ for (let i = 0; i < 3; i++)
 	sh("logger -p kern.warn -t kernel 'drop wan in: IN=eth1 OUT= SRC=203.0.113.9 DST=10.0.2.15 LEN=60 PROTO=TCP SPT=4812 DPT=23 WINDOW=64240'");
 
 sh("logger -p daemon.notice -t mwan3track 'Interface wan (eth1) is offline'");
-sh("logger -p daemon.notice -t usteer '3c:22:fb:90:11:ae roamed to node Upstairs (5 GHz, -63 dBm)'");
 sh("logger -p daemon.info -t dnsmasq-dhcp 'DHCPACK(br-lan) 192.168.1.61 d4:3a:2c:6e:55:18 Pixel-8'");
 
 const fw = find({ type: ['firewall-block'], since }, (e) => e.params?.src == '203.0.113.9');
@@ -183,9 +182,6 @@ check('3 firewall drops → one event with count 3', fw?.count == 3 && fw?.param
 
 const wan = find({ type: ['wan-failover'], since }, (e) => e.key == 'events.wan.offline');
 check('mwan3track offline → events.wan.offline', wan?.iface == 'wan' && wan?.severity == 'warning', wan);
-
-const roam = find({ client: '3C:22:FB:90:11:AE', since }, (e) => e.type == 'roam');
-check('usteer roam → events.roam.moved, found by client', roam?.params?.node == 'Upstairs', roam);
 
 check('logd events are not copied into the buffer', index(readfile(`${DIR}/log`) ?? '', '203.0.113.9') < 0);
 

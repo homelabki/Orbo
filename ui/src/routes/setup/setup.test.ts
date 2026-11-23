@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { route } from '$lib/router.svelte';
 import { backend, resetDemo } from '../../mock/backend';
-import { DRAFT_KEY, goTo, move, reloadDraft, resetDraft, setMode, setSection, wizard } from './draft.svelte';
-import { STEPS, activeSteps } from './steps';
+import { DRAFT_KEY, goTo, move, reloadDraft, resetDraft, setSection, wizard } from './draft.svelte';
+import { STEPS } from './steps';
 import * as status from './status';
 import Screen from './Screen.svelte';
 
@@ -25,20 +25,13 @@ afterEach(() => {
 });
 
 describe('step registry', () => {
-  it('has the eight steps in order and drops three in mesh node mode', () => {
+  it('has the eight steps in order', () => {
     expect(STEPS.map((s) => s.id)).toEqual([
       'welcome',
       'admin',
       'ports',
       'internet',
       'lan',
-      'wifi',
-      'system',
-      'review',
-    ]);
-    expect(activeSteps('meshNode').map((s) => s.id)).toEqual([
-      'welcome',
-      'admin',
       'wifi',
       'system',
       'review',
@@ -57,7 +50,6 @@ describe('draft', () => {
     move(1);
     expect(wizard.current).toBe('ports');
     expect(JSON.parse(sessionStorage.getItem(DRAFT_KEY)!)).toMatchObject({
-      mode: 'router',
       current: 'ports',
       sections: { admin: { password: 'x' } },
     });
@@ -67,23 +59,13 @@ describe('draft', () => {
     expect(wizard.sections.admin).toEqual({ password: 'x' });
   });
 
-  it('moves off a step that mesh node mode hides, and ignores hidden steps', () => {
-    goTo('internet');
-    setMode('meshNode');
-    expect(wizard.current).toBe('wifi');
-    goTo('lan');
-    expect(wizard.current).toBe('wifi');
-    move(-1);
-    expect(wizard.current).toBe('admin');
-  });
-
   it('survives a broken saved value', () => {
     sessionStorage.setItem(DRAFT_KEY, '{nope');
     reloadDraft();
-    expect(wizard).toMatchObject({ mode: 'router', current: 'welcome' });
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ mode: 'x', current: 'nowhere', sections: 3 }));
+    expect(wizard).toMatchObject({ current: 'welcome' });
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ current: 'nowhere', sections: 3 }));
     reloadDraft();
-    expect(wizard).toEqual({ mode: 'router', current: 'welcome', sections: {} });
+    expect(wizard).toEqual({ current: 'welcome', sections: {} });
   });
 });
 
@@ -141,16 +123,6 @@ describe('Screen', () => {
     // A done step in the stepper goes back to it.
     await fireEvent.click(screen.getByRole('button', { name: /Welcome/ }));
     await waitFor(() => expect(heading().textContent).toBe('Welcome to Orbo'));
-  });
-
-  it('mesh node mode skips Port roles, Internet and LAN and updates the count', async () => {
-    render(Screen);
-    await fireEvent.click(await screen.findByLabelText(/Mesh node/));
-    expect(wizard.mode).toBe('meshNode');
-    expect(screen.getByText('Step 1 of 5')).toBeTruthy();
-    expect(screen.queryByText('Port roles')).toBeNull();
-    goTo('admin');
-    await waitFor(() => expect(next().textContent).toContain('Next: Wi-Fi'));
   });
 
   it('keeps Next disabled until the step is valid, and Apply until the review step can apply', async () => {
