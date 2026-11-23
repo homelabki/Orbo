@@ -11,6 +11,8 @@
 
 'use strict';
 
+import * as U from 'orbo.uciops';
+
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
 
@@ -33,59 +35,7 @@ const DEVICE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,14}$/;
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 
-function opt(s, o) {
-	const v = s?.[o];
-
-	return type(v) == 'string' ? v : null;
-}
-
-function list(s, o) {
-	const v = s?.[o];
-
-	if (type(v) == 'array')
-		return v;
-
-	if (type(v) == 'string')
-		return filter(split(v, /[ \t]+/), (x) => length(x));
-
-	return [];
-}
-
-function sections(cfg, config, type_) {
-	const out = [];
-
-	for (let name, s in cfg?.[config] ?? {})
-		if (type(s) == 'object' && (type_ == null || s['.type'] == type_))
-			push(out, s);
-
-	return sort(out, (a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
-}
-
-function find(cfg, config, type_, o, v) {
-	for (let s in sections(cfg, config, type_))
-		if (s[o] == v)
-			return s;
-
-	return null;
-}
-
-function is_empty(v) {
-	return v == null || (type(v) == 'string' && !length(v)) || (type(v) == 'array' && !length(v));
-}
-
-function same_value(cur, v) {
-	if (type(v) == 'array')
-		return type(cur) == 'array' ? join('\x00', cur) == join('\x00', v) : (!length(v) && cur == null);
-
-	if (is_empty(v))
-		return cur == null;
-
-	return type(cur) == 'string' && cur == v;
-}
-
-function copy(v) {
-	return json(sprintf('%J', v ?? null));
-}
+const opt = U.opt, list = U.list, sections = U.sections;
 
 /** "a.b.c.d" → prefix length (255.255.255.0 → 24), null when not a contiguous mask. */
 function mask_bits(dotted) {
@@ -552,96 +502,8 @@ function merge_scan(per_radio) {
 
 /* ── change ops ──────────────────────────────────────────────────────── */
 
-/**
- * Op builder against a UCI snapshot ({ config: { section: { '.type', '.name', options… } } }), with
- * the same interface as the wizard's (`orbo.uciops` builder, #35): `cfg`, `section`, `has`, `set`,
- * `ensure`, `add`, `remove`, `ops`. Values already set are left out, a later `set` on the same
- * section merges into the earlier op, an empty string or list removes the option.
- */
-function builder(cfg) {
-	const out = [], pending = {}, deleted = {};
-	const b = { cfg };
-
-	b.section = (config, name) => {
-		const k = `${config}.${name}`;
-
-		if (deleted[k])
-			return null;
-
-		if (pending[k]?.op == 'add')
-			return { '.type': pending[k].type, '.name': name, ...pending[k].values };
-
-		return cfg?.[config]?.[name];
-	};
-
-	b.has = (config, name) => b.section(config, name) != null;
-
-	b.set = (config, name, values) => {
-		const k = `${config}.${name}`, base = cfg?.[config]?.[name];
-		let op = pending[k];
-
-		if (op == null) {
-			op = { op: 'set', config, section: name, values: {} };
-			push(out, op);
-			pending[k] = op;
-		}
-
-		for (let o, v in values) {
-			if (op.op == 'add') {
-				if (is_empty(v))
-					delete op.values[o];
-				else
-					op.values[o] = copy(v);
-			}
-			else if (same_value(base?.[o], v))
-				delete op.values[o];
-			else
-				op.values[o] = copy(v);
-		}
-	};
-
-	b.ensure = (config, type_, name, values) => {
-		if (b.has(config, name))
-			return b.set(config, name, values);
-
-		const v = {};
-
-		for (let o, x in values)
-			if (!is_empty(x))
-				v[o] = copy(x);
-
-		const op = { op: 'add', config, type: type_, name, values: v };
-
-		push(out, op);
-		pending[`${config}.${name}`] = op;
-		delete deleted[`${config}.${name}`];
-	};
-
-	b.add = (config, type_, values) => {
-		const v = {};
-
-		for (let o, x in values)
-			if (!is_empty(x))
-				v[o] = copy(x);
-
-		push(out, { op: 'add', config, type: type_, values: v });
-	};
-
-	b.remove = (config, name) => {
-		if (!b.has(config, name))
-			return;
-
-		const k = `${config}.${name}`;
-
-		push(out, { op: 'delete', config, section: name });
-		delete pending[k];
-		deleted[k] = true;
-	};
-
-	b.ops = () => filter(out, (op) => op.op != 'set' || length(op.values));
-
-	return b;
-}
+/** The op builder shared with the wizard (`orbo.uciops`). */
+const builder = U.builder;
 
 /** Zone section (by its `name` option) as the change set leaves it. */
 function zone_named(b, name) {
@@ -812,12 +674,33 @@ function mwan3_ops(b, d) {
 	disable_unused(b, used);
 }
 
+/** The default rule's policy has an enabled member on uplink `id`. */
+function policy_covers(b, id) {
+	const policy = opt(b.section('mwan3', 'default_rule_v4'), 'use_policy');
+
+	if (opt(b.section('mwan3', id), 'enabled') != '1')
+		return false;
+
+	for (let m in list(b.section('mwan3', policy), 'use_member'))
+		if (opt(b.section('mwan3', m), 'interface') == id)
+			return true;
+
+	return false;
+}
+
 /**
- * One uplink and mwan3 installed: policy `single` with that uplink only and `last_resort default`,
- * so the stock rules (which point at `balanced`, whose members may be gone) can never blackhole it.
+ * One uplink and mwan3 installed. When the default rule's policy already uses that uplink (the
+ * stock config with `wan`, or an earlier dual setup), mwan3 is left as it is apart from disabling
+ * the uplinks that are gone. Otherwise (WWAN only: the stock policies only know `wan`) policy
+ * `single` with that uplink and `last_resort default`, so traffic is never blackholed.
  */
 function single_ops(b, id) {
 	if (b.cfg?.mwan3 == null)
+		return;
+
+	disable_unused(b, [id]);
+
+	if (policy_covers(b, id))
 		return;
 
 	const m = { interface: id, metric: 1, weight: 1 };
@@ -830,7 +713,6 @@ function single_ops(b, id) {
 	b.ensure('mwan3', 'member', member_name(m), { interface: id, metric: '1', weight: '1' });
 	b.ensure('mwan3', 'policy', POLICY_SINGLE, { use_member: [member_name(m)], last_resort: 'default' });
 	rules_ops(b, POLICY_SINGLE);
-	disable_unused(b, [id]);
 }
 
 /**

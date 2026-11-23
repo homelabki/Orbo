@@ -199,13 +199,30 @@ test('mwan3 without its stock rules gets a default_rule_v4', () => {
 
 /* ── generators: single uplink, protos ───────────────────────────────── */
 
-test('single uplink: policy single with last_resort default, wan2 and its mwan3 interface off', () => {
+test('single uplink after dual: mwan3 kept (failover still uses wan), wan2 and its mwan3 interface off', () => {
 	const cfg = apply_ops(stock(), W.internet_plan_ops(stock(), DUAL, PORTS));
 	const ops = W.internet_plan_ops(cfg, { mode: 'single', uplinks: [{ interface: 'wan', name: 'Fiber', proto: 'dhcp' }] }, { wan: 'wan' });
 
 	stageable(cfg, ops);
-	eq(find_op(ops, 'network', 'wan2'), { op: 'set', config: 'network', section: 'wan2', values: { disabled: '1' } });
-	eq(find_op(ops, 'mwan3', 'wan2'), { op: 'set', config: 'mwan3', section: 'wan2', values: { enabled: '0' } });
+	eq(map(ops, (o) => `${o.op} ${o.config}.${o.section ?? o.name}`), ['set network.wan2', 'set mwan3.wan2']);
+	eq(find_op(ops, 'network', 'wan2').values, { disabled: '1' });
+	eq(find_op(ops, 'mwan3', 'wan2').values, { enabled: '0' });
+});
+
+test('single uplink on the stock config leaves mwan3 alone', () => {
+	eq(filter(W.internet_plan_ops(stock(), { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] }, { wan: 'wan' }), (o) => o.config == 'mwan3'), []);
+});
+
+test('single uplink the default policy does not use: policy single with last_resort default', () => {
+	const cfg = stock();
+
+	cfg.mwan3.default_rule_v4.use_policy = 'wanb_only';
+	cfg.mwan3.wanb_only = sec('policy', 'wanb_only', 9, { use_member: ['wanb_m1_w2'] });
+
+	const ops = W.internet_plan_ops(cfg, { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] }, { wan: 'wan' });
+
+	stageable(cfg, ops);
+	eq(find_op(ops, 'mwan3', 'wan')?.values, { reliability: '1' });
 	eq(find_op(ops, 'mwan3', 'wan_m1_w1')?.values, { interface: 'wan', metric: '1', weight: '1' });
 	eq(find_op(ops, 'mwan3', 'single'), { op: 'add', config: 'mwan3', type: 'policy', name: 'single', values: { use_member: ['wan_m1_w1'], last_resort: 'default' } });
 	eq(find_op(ops, 'mwan3', 'default_rule_v4')?.values, { use_policy: 'single' });

@@ -282,7 +282,7 @@ test('dual WAN: PPPoE VLAN, mwan3 failover, an off port, a guest port, new LAN',
 
 	eq([m.wan_m1_w3.metric, m.wan2_m2_w1.interface, m.wan2_m2_w1.weight], ['1', 'wan2', '1']);
 	eq([m.wan.track_ip, m.wan.interval, m.wan.down, m.wan2.enabled], [['1.1.1.1', '9.9.9.9'], '5', '3', '1']);
-	eq([m.failover.use_member, m.failover.last_resort, m.default_rule_v4.use_policy], [['wan_m1_w3', 'wan2_m2_w1'], 'unreachable', 'failover']);
+	eq([m.failover.use_member, m.failover.last_resort, m.default_rule_v4.use_policy], [['wan_m1_w3', 'wan2_m2_w1'], 'default', 'failover']);
 	eq([after.orbo.wan2.name, after.wireless.guest_5g.ssid], ['Cable', 'Orbo-Guest']);
 });
 

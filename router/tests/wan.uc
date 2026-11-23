@@ -93,7 +93,7 @@ function snapshot() {
 
 /** Builds the internet ops with the generators, overrides track_ip per uplink, stages, applies, keeps. */
 function configure(sid, inet, label) {
-	const b = W.builder(snapshot());
+	const b = W.builder(snapshot());	// = orbo.uciops builder, as the wizard uses
 
 	W.internet_ops(b, inet, { wan: 'eth1', wan2: 'eth2' });
 	b.set('mwan3', 'wan', { track_ip: ['10.0.2.2'] });
@@ -268,9 +268,13 @@ for (let c in CONFIGS)
 	if (saved[c] != null)
 		writefile(`/etc/config/${c}`, saved[c]);
 
-system('/etc/init.d/network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/mwan3 restart >/dev/null 2>&1');
+// netifd's reload only restarts the interfaces whose config changed, so lan (and the harness's
+// SSH session on it) stays up.
+system('ubus call network reload >/dev/null 2>&1; /etc/init.d/firewall reload >/dev/null 2>&1; /etc/init.d/mwan3 restart >/dev/null 2>&1');
 wait_until('wan up again after restoring the configs', () => iface('wan')?.up, 90);
 check('wan2 gone after restoring the configs', iface('wan2') == null);
+wait_until('lan up after restoring the configs', () => iface('lan')?.up, 30);
+sleep(10);
 
 printf('%d failure(s)\n', failures);
 exit(failures ? 1 : 0);

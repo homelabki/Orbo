@@ -14,6 +14,7 @@
 
 import * as U from 'orbo.uciops';
 import * as P from 'orbo.ports';
+import * as W from 'orbo.wan';
 
 const LABEL = 'Setup wizard';
 const RESTORE_LABEL = 'Restore from backup';
@@ -264,12 +265,6 @@ function uplink_of(cfg, id) {
 	return u;
 }
 
-function mwan3_policy(cfg) {
-	const p = U.opt(cfg?.mwan3?.default_rule_v4, 'use_policy');
-
-	return p == 'failover' ? 'failover' : p == 'balanced' ? 'balance' : null;
-}
-
 /**
  * A plan from the current config: what the wizard starts from. `ports` from orbo.ports.board_ports,
  * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent; `mesh.mode` is `router`.
@@ -292,7 +287,7 @@ function defaults_of(cfg, ports, ssh) {
 	const internet = { mode: length(ids) >= 2 ? 'dual' : length(ids) == 0 && ww ? 'wwan' : 'single', uplinks: map(ids, (id) => uplink_of(cfg, id)) };
 
 	if (length(ids) >= 2) {
-		const policy = mwan3_policy(cfg) ?? 'failover';
+		const policy = W.mwan3_policy(cfg) ?? 'failover';
 		const members = [];
 
 		for (let m in U.list(cfg?.mwan3?.[policy == 'failover' ? 'failover' : 'balanced'], 'use_member')) {
@@ -934,120 +929,17 @@ function reconnect_of(plan, warnings, ctx) {
 
 /* ── plan to change ops (`stage`) ────────────────────────────────────── */
 
-function uplink_ops(b, ports, roles, u) {
-	const id = u.interface;
-	const port = filter(P.devices_of(ports), (d) => roles[d] == id)[0];
-	const values = {
-		proto: u.proto == 'modem' ? 'modemmanager' : u.proto,
-		metric: UPLINK_METRIC[id],
-		username: '', password: '', ipaddr: '', netmask: '', gateway: '', dns: [],
-		apn: '', pincode: '',
-	};
-
-	if (u.proto == 'pppoe') {
-		values.username = u.pppoe.username;
-		values.password = u.pppoe.password;
-
-		if (port)
-			values.device = u.pppoe.vlan != null ? `${port}.${u.pppoe.vlan}` : port;
-	}
-	else if (u.proto == 'static') {
-		values.ipaddr = `${u.static.address}/${u.static.mask}`;
-		values.gateway = u.static.gateway;
-		values.dns = arr(u.static.dns);
-	}
-	else if (u.proto == 'modem') {
-		values.device = u.modem.device;
-		values.apn = u.modem.apn;
-		values.pincode = u.modem.pin ?? '';
-		values.username = u.modem.username ?? '';
-		values.password = u.modem.password ?? '';
-	}
-
-	if (u.proto != 'pppoe' && u.proto != 'modem' && port)
-		values.device = port;
-
-	b.ensure('network', 'interface', id, values);
-
-	if (u.name)
-		b.ensure('orbo', 'uplink', id, { name: u.name });
-	else if (b.has('orbo', id))
-		b.set('orbo', id, { name: '' });
-}
-
+/**
+ * The "Internet" step: the generators of 'orbo.wan' (#28) with the device of each uplink's port.
+ * They write the uplinks, mwan3 (failover / balance, `last_resort default`) and the wwan zone.
+ */
 function internet_ops(b, ports, roles, inet) {
-	const cfg = b.cfg;
+	const devices = {};
 
-	for (let u in inet.uplinks)
-		uplink_ops(b, ports, roles, u);
+	for (let id in ['wan', 'wan2'])
+		devices[id] = filter(P.devices_of(ports), (d) => roles[d] == id)[0];
 
-	const ww = inet.wwan;
-
-	if (ww) {
-		b.ensure('wireless', 'wifi-iface', 'wwan', {
-			device: ww.radio,
-			mode: 'sta',
-			network: 'wwan',
-			ssid: ww.ssid,
-			bssid: ww.bssid ?? '',
-			encryption: ww.encryption,
-			key: ww.encryption == 'none' ? '' : (ww.key ?? ''),
-			disabled: '',
-		});
-		b.set('wireless', ww.radio, { disabled: '' });
-		b.ensure('network', 'interface', 'wwan', { proto: 'dhcp', metric: UPLINK_METRIC.wwan });
-
-		const zone = U.find(cfg, 'firewall', 'zone', 'name', 'wwan');
-		const zv = { name: 'wwan', network: ['wwan'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', mtu_fix: '1' };
-
-		if (zone)
-			b.set('firewall', zone['.name'], zv);
-		else
-			b.ensure('firewall', 'zone', 'orbo_wwan', zv);
-
-		let fwd = false;
-
-		for (let s in U.sections(cfg, 'firewall', 'forwarding'))
-			if (U.opt(s, 'src') == 'lan' && U.opt(s, 'dest') == 'wwan')
-				fwd = true;
-
-		if (!fwd)
-			b.ensure('firewall', 'forwarding', 'orbo_lan_wwan', { src: 'lan', dest: 'wwan' });
-	}
-	else
-		b.remove('wireless', 'wwan');
-
-	const d = inet.dual;
-
-	if (inet.mode == 'dual' && d) {
-		const names = [];
-
-		for (let m in d.members) {
-			const name = `${m.interface}_m${m.metric}_w${m.weight}`;
-
-			b.ensure('mwan3', 'member', name, { interface: m.interface, metric: `${m.metric}`, weight: `${m.weight}` });
-			b.ensure('mwan3', 'interface', m.interface, {
-				enabled: '1',
-				track_ip: d.track_ip,
-				interval: `${d.interval}`,
-				down: `${d.down}`,
-				up: `${d.down}`,
-			});
-			push(names, name);
-		}
-
-		const policy = d.policy == 'failover' ? 'failover' : 'balanced';
-
-		b.ensure('mwan3', 'policy', policy, { use_member: names, last_resort: 'unreachable' });
-
-		if (b.has('mwan3', 'default_rule_v4'))
-			b.set('mwan3', 'default_rule_v4', { use_policy: policy });
-		else
-			b.ensure('mwan3', 'rule', 'default_rule_v4', { dest_ip: '0.0.0.0/0', family: 'ipv4', use_policy: policy });
-
-		if (b.has('mwan3', 'default_rule_v6'))
-			b.set('mwan3', 'default_rule_v6', { use_policy: policy });
-	}
+	W.internet_ops(b, inet, devices);
 }
 
 function subnet_value(b, id, sub) {
