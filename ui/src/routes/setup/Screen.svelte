@@ -7,7 +7,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
-  import { navigate } from '$lib/router.svelte';
+  import { navigate, route } from '$lib/router.svelte';
   import { shell } from '$lib/shell/state.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -15,7 +15,7 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stepper from '$lib/components/Stepper.svelte';
   import { goTo, move, resetDraft, setSection, steps, wizard } from './draft.svelte';
-  import { setupStatus } from './status';
+  import { onSetupFinished, setupStatus } from './status';
   import { loadStep, type StepDef, type StepId, type StepView } from './steps';
 
   const PHONE = '(max-width: 639.98px)';
@@ -43,15 +43,34 @@
   const last = $derived(!following);
   const canNext = $derived(!busy && valid[step.id] === true && (!last || hasNextHandler));
 
+  // Read the status on each entry to #/setup (the screen stays mounted across hash changes) and after
+  // the review step finishes the setup, so Skip shows right away (#133).
+  $effect(() => {
+    void route.path;
+    void route.query;
+    untrack(() => {
+      void setupStatus()
+        .then((s) => (configured = s.configured))
+        .catch(() => (configured = false));
+    });
+  });
+
   onMount(() => {
-    void setupStatus()
-      .then((s) => (configured = s.configured))
-      .catch(() => (configured = false));
-    if (typeof matchMedia !== 'function') return;
+    const stop = onSetupFinished((s) => (configured = s.configured));
+    if (typeof matchMedia !== 'function') return stop;
     const mq = matchMedia(PHONE);
     const onChange = () => (phone = mq.matches);
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    return () => {
+      stop();
+      mq.removeEventListener('change', onChange);
+    };
+  });
+
+  // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
+  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert.
+  $effect(() => {
+    if (apply.state === 'confirming' && !apply.foreign) untrack(() => goTo('review'));
   });
 
   // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):

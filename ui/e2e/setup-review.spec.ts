@@ -55,6 +55,21 @@ test('first run: review → apply → keep → finished', async ({ page }) => {
   await expect(page).toHaveURL(/#\/$/);
 });
 
+test('reopening the wizard right after finishing offers Skip (#133)', async ({ page }) => {
+  await openReview(page, answers);
+  await applyButton(page).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Your router is ready.')).toBeVisible();
+  const skip = page.getByRole('button', { name: 'Skip, keep current configuration' });
+  await expect(skip).toBeVisible();
+  // Open #/setup again from the dashboard, without a reload.
+  await page.getByRole('button', { name: 'Go to the dashboard' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Dashboard');
+  await page.evaluate(() => (location.hash = '#/setup'));
+  await expect(heading(page)).toHaveText('Welcome to Orbo');
+  await expect(skip).toBeVisible();
+});
+
 test('a revert goes back to the review with the answers kept', async ({ page }) => {
   await openReview(page, answers);
   await applyButton(page).click();
