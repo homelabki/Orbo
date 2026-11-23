@@ -22,6 +22,24 @@ export async function setupStatus(): Promise<SetupStatus> {
   return { configured: r.data.configured };
 }
 
+const finished = new Set<(status: SetupStatus) => void>();
+
+/**
+ * `orbo.wizard finish` (the review step, after Keep). On success, tells the open wizard that the router is
+ * now configured, so Skip shows when `#/setup` is opened again (#133).
+ */
+export async function finishSetup(): ReturnType<typeof backend.wizard.finish> {
+  const r = await backend.wizard.finish();
+  if (r.ok) for (const fn of finished) fn({ configured: r.data.configured });
+  return r;
+}
+
+/** Called after each successful `finishSetup()`. Returns a stop function. */
+export function onSetupFinished(fn: (status: SetupStatus) => void): () => void {
+  finished.add(fn);
+  return () => finished.delete(fn);
+}
+
 /** First access: after sign-in, send an unconfigured router to the wizard. Returns whether it redirected. */
 export async function redirectIfUnconfigured(
   status: () => Promise<SetupStatus> = setupStatus,
