@@ -20,7 +20,7 @@
         "orbo.mesh": ["pairing", "scan"],
         "orbo.traffic": ["series", "settings", "summary"]
       },
-      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
+      "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     },
     "write": {
       "ubus": {
@@ -32,7 +32,7 @@
         "orbo.mesh": ["cancelPairing", "createPairing", "join"],
         "orbo.traffic": ["configure"]
       },
-      "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
+      "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     }
   }
 }

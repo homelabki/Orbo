@@ -160,6 +160,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 188_416,
     version: '2025.07.14-r1',
   },
+  // internet (#42): Dynamic DNS is optional (not a dependency of orbo).
+  {
+    id: 'ddns',
+    installed: false,
+    packages: ['ddns-scripts'],
+    size: 31_000,
+    installed_size: 81_920,
+    version: '2.8.2-r67',
+  },
 ];
 
 export const FEATURE_IDS: FeatureId[] = FEATURES.map((f) => f.id);

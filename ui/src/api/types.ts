@@ -243,7 +243,8 @@ export type HostHints = Record<string, { name?: string; ipaddrs?: string[]; ip6a
 
 /* ── optional features and packages (orbo.packages) ──────────────────── */
 
-export type FeatureId = 'mwan3' | 'mesh' | 'usteer' | 'sqm' | 'wireguard' | 'nlbwmon';
+export type FeatureId =
+  'mwan3' | 'mesh' | 'usteer' | 'sqm' | 'wireguard' | 'nlbwmon' | /* internet (#42) */ 'ddns';
 
 export interface Feature {
   id: FeatureId;
