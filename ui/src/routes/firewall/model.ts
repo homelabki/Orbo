@@ -3,7 +3,8 @@
 //
 // Zones are matched by their `name` option, never by section name: OpenWrt's defaults are anonymous
 // sections, Orbo's own are `orbo_<role>` (router/lib/orbo/ports.uc). Known names get friendly labels:
-// wan → Internet, lan → Home, guest → Guest, iot → Smart home, wwan → Wi-Fi uplink.
+// wan → Internet, lan → Home, guest → Guest, iot → Smart home, wwan → Wi-Fi uplink, vpn → VPN (the WireGuard server),
+// vpnc → VPN client.
 import type { UciConfig, UciSection } from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
@@ -33,6 +34,9 @@ const KNOWN: Record<string, { label: string; role: Role; icon: IconName; order: 
   lan: { label: 'firewall.zone.lan', role: 'lan', icon: 'home', order: 2 },
   guest: { label: 'firewall.zone.guest', role: 'guest', icon: 'guest', order: 3 },
   iot: { label: 'firewall.zone.iot', role: 'iot', icon: 'smart-home', order: 4 },
+  // vpn (#54): the WireGuard server's zone and the VPN client tunnels' zone (router/lib/orbo/vpn.uc).
+  vpn: { label: 'firewall.zone.vpn', role: 'off', icon: 'vpn', order: 5 },
+  vpnc: { label: 'firewall.zone.vpnc', role: 'off', icon: 'vpn', order: 6 },
 };
 
 export interface Zone {
@@ -274,6 +278,9 @@ function describe(from: Zone, to: Zone, r: Reach): Flow {
       p,
     );
     if (!allowed) tone = 'neutral';
+  } else if (to.name === 'lan' && from.name === 'vpn' && allowed) {
+    // vpn (#54): the WireGuard server exists to let your own devices reach home from outside.
+    why = t('firewall.why.vpnLan', p);
   } else if (to.name === 'lan') {
     why = allowed
       ? t('firewall.why.toLan', p)
