@@ -39,7 +39,7 @@ const SSH_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 
-const STEP_OF = { admin: 'admin', ports: 'ports', internet: 'internet', mesh: 'internet', lan: 'lan', wifi: 'wifi', system: 'system' };
+const STEP_OF = { admin: 'admin', ports: 'ports', internet: 'internet', lan: 'lan', wifi: 'wifi', system: 'system' };
 
 function step_of(field) {
 	return STEP_OF[split(field, '.')[0]] ?? 'review';
@@ -273,7 +273,7 @@ function mwan3_policy(cfg) {
 
 /**
  * A plan from the current config: what the wizard starts from. `ports` from orbo.ports.board_ports,
- * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent; `mesh.mode` is `router`.
+ * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent.
  */
 function defaults_of(cfg, ports, ssh) {
 	const roles = P.roles_of(ports, cfg?.network);
@@ -426,7 +426,6 @@ function defaults_of(cfg, ports, ssh) {
 			update_check: U.opt(main, 'update_check') == '1',
 			theme: theme in ['system', 'light', 'dark'] ? theme : 'system',
 		},
-		mesh: { mode: 'router' },
 	};
 }
 
@@ -470,8 +469,7 @@ function wifi_qr(ssid, enc, key) {
 }
 
 /**
- * Checks a plan. `ctx`: { cfg, ports, password_set, zones, request_port?, modems?, doh?, ticket?, now }.
- * `ticket` is the pairing kept by `orbo.mesh join` ({ ticket, mesh_id, expires, mesh_key? }).
+ * Checks a plan. `ctx`: { cfg, ports, password_set, zones, request_port?, modems?, doh?, now }.
  * Returns { errors, warnings } (WizardIssue lists). Never throws on a malformed plan.
  */
 function validate_plan(plan, ctx) {
@@ -534,31 +532,6 @@ function validate_plan(plan, ctx) {
 		if (s.theme != null && !(s.theme in ['system', 'light', 'dark']))
 			e('system.theme', 'bad-value');
 	}
-
-	// mesh node: the main router's settings come with the ticket
-	const mesh = plan.mesh;
-
-	if (mesh?.mode == 'node') {
-		const t = ctx.ticket;
-
-		if (!is_str(mesh.mesh_id) || !length(mesh.mesh_id))
-			e('mesh.mesh_id', 'required');
-
-		if (!t || !is_str(mesh.ticket) || t.ticket != mesh.ticket || t.mesh_id != mesh.mesh_id)
-			e('mesh.ticket', 'rejected');
-		else if ((t.expires ?? 0) <= ctx.now)
-			e('mesh.ticket', 'expired');
-
-		if (!(mesh.backhaul in ['wireless', 'wired']))
-			e('mesh.backhaul', 'bad-value');
-		else if (mesh.backhaul == 'wireless' && !length(radios_of(cfg)))
-			e('mesh.backhaul', 'no-radio');
-
-		return { errors, warnings };
-	}
-
-	if (mesh?.mode != 'router')
-		e('mesh.mode', 'bad-value');
 
 	for (let k in ['ports', 'internet', 'lan', 'wifi'])
 		if (type(plan[k]) != 'object')
@@ -1170,42 +1143,6 @@ function system_ops(b, sys, zones) {
 	});
 }
 
-function mesh_node_ops(b, mesh, ticket) {
-	const cfg = b.cfg;
-	const per_band = radio_per_band(cfg);
-	const radio = per_band['5g'] ?? radios_of(cfg)[0]?.radio;
-	const wired = mesh.backhaul == 'wired';
-
-	if (radio) {
-		b.ensure('wireless', 'wifi-iface', 'mesh0', {
-			device: radio,
-			mode: 'mesh',
-			mesh_id: mesh.mesh_id,
-			encryption: ticket?.mesh_key ? 'sae' : 'none',
-			key: ticket?.mesh_key ?? '',
-			network: 'lan',
-			disabled: wired ? '1' : '',
-		});
-
-		if (!wired)
-			b.set('wireless', radio, { disabled: '' });
-	}
-
-	if (b.has('network', 'lan'))
-		b.set('network', 'lan', { proto: 'dhcp', ipaddr: '', netmask: '', gateway: '', dns: [] });
-
-	if (b.has('dhcp', 'lan'))
-		b.set('dhcp', 'lan', { ignore: '1' });
-
-	for (let wan in ['wan', 'wan2', 'wan6'])
-		if (b.has('network', wan))
-			b.set('network', wan, { disabled: '1' });
-
-	// The main router's Wi-Fi networks, when the ticket carries them.
-	if (type(ticket?.wifi?.networks) == 'array')
-		wifi_ops(b, ticket.wifi);
-}
-
 /** Networks a plan's Wi-Fi serves besides `lan` ({ guest: true }). */
 function wifi_used(wifi) {
 	const out = {};
@@ -1221,16 +1158,12 @@ function wifi_used(wifi) {
 function plan_ops(plan, ctx) {
 	const b = U.builder(ctx.cfg);
 
-	if (plan.mesh.mode == 'node')
-		mesh_node_ops(b, plan.mesh, ctx.ticket);
-	else {
-		const roles = plan.ports.roles;
+	const roles = plan.ports.roles;
 
-		P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
-		internet_ops(b, ctx.ports, roles, plan.internet);
-		lan_ops(b, plan.lan);
-		wifi_ops(b, plan.wifi);
-	}
+	P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
+	internet_ops(b, ctx.ports, roles, plan.internet);
+	lan_ops(b, plan.lan);
+	wifi_ops(b, plan.wifi);
 
 	system_ops(b, plan.system, ctx.zones);
 

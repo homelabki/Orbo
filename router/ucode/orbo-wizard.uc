@@ -27,8 +27,6 @@ import { ZONES } from 'orbo.zoneinfo';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
-/** Written by `orbo.mesh join` (#30): { mesh_id, ticket, expires, main, mesh_key?, wifi? }. */
-const TICKET_FILE = `${STATE_DIR}/mesh-join.json`;
 const RESTORE_DIR = `${STATE_DIR}/restore`;
 const ROOT = getenv('ORBO_ROOT') ?? '';
 
@@ -261,8 +259,6 @@ function plan_ctx() {
 		// 4G modems are detected by orbo.wan (#28); none until then.
 		modems: [],
 		doh: !!access(`${ROOT}/etc/init.d/https-dns-proxy`),
-		ticket: read_json(TICKET_FILE),
-		now: time(),
 		ui_port: ui_port(),
 	};
 }

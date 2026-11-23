@@ -8,7 +8,7 @@
 # Forwards: ssh 127.0.0.1:2222, LuCI :8080, Orbo :8888 and :8889.
 # Root has no password until you set one (`passwd`). To install a local build:
 #   ssh -p 2222 root@127.0.0.1 'cat > /tmp/orbo.apk' < build/apk/orbo-*.apk
-#   ssh -p 2222 root@127.0.0.1 "apk update && apk add --allow-untrusted /tmp/orbo.apk '!wpad-basic-mbedtls'"
+#   ssh -p 2222 root@127.0.0.1 "apk update && apk add --allow-untrusted /tmp/orbo.apk"
 set -eu
 
 [ $# -eq 1 ] || { echo "usage: $0 <openwrt-version>" >&2; exit 2; }

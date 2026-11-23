@@ -37,7 +37,6 @@ export const NAV: NavGroup[] = [
       { id: 'internet', icon: 'internet', label: 'nav.internet' },
       { id: 'lan', icon: 'lan', label: 'nav.lan' },
       { id: 'wifi', icon: 'wifi', label: 'nav.wifi' },
-      { id: 'mesh', icon: 'mesh', label: 'nav.mesh' },
     ],
   },
   {
