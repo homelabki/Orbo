@@ -204,6 +204,15 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       join: (mesh_id, code, backhaul) =>
         call('orbo.mesh', 'join', { mesh_id, code, backhaul }, { timeoutMs: 60_000 }),
     },
+
+    /* traffic (#41) */
+    traffic: {
+      summary: (opts) =>
+        call('orbo.traffic', 'summary', opts?.limit === undefined ? {} : { limit: opts.limit }),
+      series: (q = {}) => call('orbo.traffic', 'series', { ...q }),
+      settings: () => call('orbo.traffic', 'settings'),
+      configure: (s) => call('orbo.traffic', 'configure', { persist: s.persist }),
+    },
   };
 }
 

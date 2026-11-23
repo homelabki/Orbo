@@ -216,9 +216,45 @@ File `router/ucode/orbo-mesh.uc`. A pairing code is 6 random digits, valid 600 s
 | `scan` | | `{ results: MeshNetwork[] }`: Orbo meshes in range (mesh beacons with the Orbo vendor element), strongest first. |
 | `join` | `mesh_id`, `code`, `backhaul: "wireless" \| "wired"` | `MeshJoin`. Pairs with the main router of `mesh_id` and fetches its Wi-Fi networks and roaming settings into the ticket (valid 10 min). Stages nothing. `invalid` with `fields: { code: "rejected" }` (wrong code), `{ code: "expired" }`, `{ mesh_id: "not-found" }`; `timeout` when the main router does not answer. |
 
+## `orbo.traffic` (traffic counters, #41)
+
+File `router/ucode/orbo-traffic.uc`, sampler `router/libexec/orbo-traffic` (installed as `/usr/libexec/orbo-traffic`), pure logic in `router/lib/orbo/traffic.uc`. Types `TrafficSummary`, `TrafficSeries`, `TrafficQuery`, `TrafficSettings`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `summary` | `limit?: number` (top clients, default 10, 0 = all, at most 256) | `TrafficSummary`: WAN `rate` (bytes/s, last full minute), `day` (last 24 h, with `busiest_hour`), `month` (last 30 local days, with `days` and `busiest_day`, never today), every `interfaces` entry with its `role`, `day` and `month`, the busiest `clients` (`id` = MAC, or the IP address when no MAC is known), `clients_total`, `source` and `since`. |
+| `series` | `scope?: "total" \| "interface" \| "client"` (default `total`), `id` (interface name or client id, unless `total`), `range?: "1h" \| "24h" \| "30d"` (default `24h`), `step?` (seconds) | `TrafficSeries`: `start` (first bucket) and `down[]`/`up[]` bytes per bucket, oldest first; the last bucket is still running. |
+| `settings` | | `TrafficSettings`: `persist`, `save_interval`, `db`, `saved_at?`, `source`, `nlbwmon` (installed), `cron` (the sampler's cron line is there), `last_sample?`. |
+| `configure` | `persist: boolean` | Sets `orbo.traffic.persist` and commits `/etc/config/orbo`. On: writes the history to flash now unless it was written less than `save_interval` ago. Off: deletes the flash file. Returns `TrafficSettings`. |
+
+Steps per range (anything else is `invalid` with `fields: { step: "bad-value" }`):
+
+| Range | Total and interfaces | Clients | Default |
+| --- | --- | --- | --- |
+| 1 hour, `1h` | 60, 300 | 300 | 60 (clients 300) |
+| 24 hours, `24h` | 60, 300, 3600 | 300, 3600 | 3600 |
+| 30 days, `30d` | 3600, 86400 | 3600, 86400 | 86400 |
+
+With `step: 86400` the buckets are the router's local days (30, today last), `start` is local midnight of the first one. Unknown ids answer zeros, not an error (a client may have had no traffic yet). Other errors: `fields: { id: "required" }`, `{ scope | range: "bad-value" }`, `{ limit: "out-of-range" }`, `{ persist: "required" }`.
+
+Directions are from the home's point of view: `down` is towards the home, `up` away from it. For a WAN interface (one with a default route) `down` is what it received; for a LAN-side interface (`lan`, `guest`, `iot`, …) `down` is what the router sent into it. `total` is every WAN interface together; "router itself" on the Traffic board is `total` minus the LAN-side interfaces.
+
+### How the counters are sampled (no daemon)
+
+- `uci-defaults/90-orbo` adds `* * * * * /usr/libexec/orbo-traffic sample` to `/etc/crontabs/root` once (never twice) and restarts busybox crond; `apk del orbo` (postrm) removes the line, the nftables table and `/tmp/orbo/traffic`. The flash file, if any, stays like the certificate.
+- Each run reads `network.interface dump` (one ubus call) and `/sys/class/net/<device>/statistics/{rx,tx}_bytes` for every up interface (one per L3 device, loopback skipped), and `/proc/net/arp` to map client addresses to MACs (IPv6 neighbours through ucode's `rtnl` module when installed).
+- Per-client counters come from one process per run: `nlbw -c json -g mac` when nlbwmon is installed and running (it is never required), otherwise `nft -j list table inet orbo`. That table is Orbo's own: four dynamic sets (`up4`, `down4`, `up6`, `down6`, 4096 entries, 1 day idle timeout) filled by four rules in a `forward` hook at priority `filter + 10` (after fw4, so dropped packets do not count), keyed by the LAN-side address of packets that leave or enter through a WAN device (set `wan`, refreshed by the sampler when the WAN devices change). The sampler reloads the table when it is missing (boot, `nft flush ruleset`) and removes it while nlbwmon counts. Traffic that bypasses the forward hook (hardware flow offloading, software offloading after the first packets) is missing from the per-client counters; interface counters are unaffected.
+- Counter resets (reboot, reloaded table, a smaller value) count from zero; a sample more than 10 minutes after the previous one only re-bases (nothing is invented for the gap); a delta is spread over the minutes it covers.
+- Ring buffers in RAM, `/tmp/orbo/traffic` (mode 0700): `m1.json` 24 h at 1 minute (interfaces and total), `m5.json` 24 h at 5 minutes (clients and total), `h1.json` 30 days hourly (everything), and `state.json` (last counters, the buckets not closed yet). A ring is rewritten only when one of its buckets closes. At most 256 client series; a client without traffic for 30 days is dropped.
+- Persistence: `orbo.traffic.persist` (default `0`). When `1`, the hourly ring is written to `orbo.traffic.db` (default `/etc/orbo/traffic.json`, only file names under `/etc/orbo/` are accepted, mode 0600) when an hour closes, at most once per `orbo.traffic.save_interval` (default and minimum 3600 s). After a reboot the first run restores it into RAM.
+
+### CPU cost
+
+Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
+
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.traffic` (#41), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.speedtest` (#61), `orbo.events` (#63), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 
