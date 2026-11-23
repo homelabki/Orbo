@@ -67,12 +67,6 @@
   });
 
   // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
-  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert.
-  $effect(() => {
-    if (apply.state === 'confirming' && !apply.foreign) untrack(() => goTo('review'));
-  });
-
-  // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
   // the wizard has no app shell, so the review step shows the countdown and Keep / Revert. A backup restored
   // from the Welcome step keeps its countdown there.
   $effect(() => {
