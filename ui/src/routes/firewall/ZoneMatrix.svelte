@@ -52,6 +52,8 @@
 
 <style>
   .wrap {
+    /* Contains the cells' absolutely positioned sr-only text, which would otherwise widen the page. */
+    position: relative;
     min-width: 0;
     max-width: 100%;
     overflow-x: auto;

@@ -43,6 +43,15 @@ import type {
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
 import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
+// vpn (#54)
+import type {
+  VpnAccess,
+  VpnClientDeviceInput,
+  VpnClientImport,
+  VpnPeerCreated,
+  VpnServerSettings,
+  VpnStatus,
+} from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 
@@ -235,6 +244,33 @@ export interface Backend {
     setGroup(tag: string, lists: string[]): R<ApplyStatus>;
     /** Queues a download of every list in use for the next minute's run. */
     update(): R<{ queued: boolean }>;
+  };
+
+  /* vpn (#54) */
+  /**
+   * WireGuard server, peers and VPN clients (`orbo.vpn`). Every write stages into safe apply
+   * (labels "VPN server" / "VPN client"); keys are made on the router and private keys never come
+   * back, except a new peer's own config, once, from `addPeer`.
+   */
+  vpn: {
+    /** Server, peers and clients with live handshake and traffic data. Poll every few seconds. */
+    status(): R<VpnStatus>;
+    /** Create (first time, with a new key), turn on/off or change the home server. */
+    setServer(s: VpnServerSettings): R<ApplyStatus>;
+    /** New device: its config text (render the QR code from it) is returned only here. */
+    addPeer(p: { name: string; access?: VpnAccess }): R<VpnPeerCreated>;
+    updatePeer(p: { id: string; name?: string; access?: VpnAccess; enabled?: boolean }): R<ApplyStatus>;
+    removePeer(id: string): R<ApplyStatus>;
+    /** Import a provider's wg-quick file as a VPN client. */
+    importClient(c: { name: string; config: string; enabled?: boolean }): R<VpnClientImport>;
+    /** Rename, turn on/off, or set which devices use it (the whole list) and their kill switch. */
+    updateClient(c: {
+      id: string;
+      name?: string;
+      enabled?: boolean;
+      devices?: VpnClientDeviceInput[];
+    }): R<ApplyStatus>;
+    removeClient(id: string): R<ApplyStatus>;
   };
 
   /* speedtest (#61) */

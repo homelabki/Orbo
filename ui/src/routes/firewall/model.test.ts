@@ -35,6 +35,8 @@ describe('zones', () => {
       ['lan', 'Home', 'lan', false],
       ['guest', 'Guest', 'guest', false],
       ['iot', 'Smart home', 'iot', false],
+      ['vpn', 'VPN', 'off', false],
+      ['vpnc', 'VPN client', 'off', true],
     ]);
     expect(z.find((x) => x.name === 'lan')).toMatchObject({
       subnets: ['192.168.1.0/24'],
@@ -58,7 +60,7 @@ describe('zones', () => {
     expect(z.map((x) => [x.name, x.section, x.label, x.internet])).toEqual([
       ['lan', 'cfg02', 'Home', false],
       ['iot', 'orbo_iot', 'Smart home', false],
-      ['vpn', 'cfg03', 'vpn', true],
+      ['vpn', 'cfg03', 'VPN', true],
     ]);
     expect(z[1]).toMatchObject({ input: 'REJECT', forward: 'REJECT', subnets: ['192.168.30.0/24'] });
     expect(z[0]!.forward).toBe('REJECT');
@@ -79,8 +81,9 @@ describe('matrix and reachability', () => {
     const c = demo();
     const z = readZones(c);
     const m = matrix(c, z);
-    expect(m.rows.map((r) => r.name)).toEqual(['lan', 'guest', 'iot', 'wan']);
-    expect(m.cols.map((r) => r.name)).toEqual(['wan', 'lan', 'guest', 'iot']);
+    // vpn (#54): the demo's VPN server and VPN client zones come after the board's four.
+    expect(m.rows.map((r) => r.name)).toEqual(['lan', 'guest', 'iot', 'vpn', 'wan', 'vpnc']);
+    expect(m.cols.map((r) => r.name)).toEqual(['wan', 'vpnc', 'lan', 'guest', 'iot', 'vpn']);
     const s = (a: string, b: string) => cellState(m.get(a, b));
     expect([s('lan', 'wan'), s('lan', 'guest'), s('lan', 'iot')]).toEqual(['allowed', 'blocked', 'allowed']);
     expect([s('guest', 'wan'), s('guest', 'lan'), s('iot', 'lan')]).toEqual([
@@ -101,9 +104,10 @@ describe('matrix and reachability', () => {
       'Home → Smart home: allowed. You can control your smart devices.',
       'Guest → Home: blocked. Visitors get internet only.',
       'Smart home → Home: blocked. Gadgets cannot see your computers.',
+      'VPN → Home: allowed. Your devices on the VPN reach home as if they were here.',
       'Internet → Home: blocked. Only your 2 port forwards get in.',
     ]);
-    expect(f.map((x) => x.tone)).toEqual(['success', 'success', 'success', 'success', 'success']);
+    expect(f.map((x) => x.tone)).toEqual(['success', 'success', 'success', 'success', 'success', 'success']);
   });
 
   it('flags an open path from the internet and a wildcard forwarding', () => {
