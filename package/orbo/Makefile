@@ -95,6 +95,12 @@ define Package/orbo/postinst
 [ -f /etc/uci-defaults/90-orbo ] && ( . /etc/uci-defaults/90-orbo ) && rm -f /etc/uci-defaults/90-orbo
 /etc/init.d/rpcd reload
 /etc/init.d/uhttpd reload
+# vpn (#54): netifd loads protocol handlers only when it starts, so the wireguard handler that
+# came with wireguard-tools in this transaction is unknown until netifd restarts. Restart the
+# network once, only when the handler is missing (a few seconds without LAN, like LuCI asks for).
+if [ -x /lib/netifd/proto/wireguard.sh ] && ! ubus call network get_proto_handlers 2>/dev/null | grep -q '"wireguard"'; then
+	/etc/init.d/network restart
+fi
 # events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
 # started; a reload restarts it once with --dhcp-script (same config, leases kept).
 pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload

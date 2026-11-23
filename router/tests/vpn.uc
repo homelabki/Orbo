@@ -73,6 +73,8 @@ const sections_before = sort(keys(conn.call('uci', 'get', { config: 'network' })
 const fw_before = sort(keys(conn.call('uci', 'get', { config: 'firewall' })?.values ?? {}));
 
 check('wireguard-tools installed', index(sh('wg --version'), 'wireguard-tools') >= 0, sh('wg --version'));
+check('netifd knows the wireguard protocol (the package restarts netifd when it was missing)',
+	conn.call('network', 'get_proto_handlers')?.wireguard != null, keys(conn.call('network', 'get_proto_handlers') ?? {}));
 
 let st = vpn(A, 'status');
 
@@ -144,8 +146,9 @@ check('keep', r?.state == 'idle' && r?.last?.outcome == 'kept', r);
 
 const up = (i) => conn.call(`network.interface.${i}`, 'status')?.up;
 
-wait_until('wg0 up', () => up('wg0'), 30);
-wait_until('orbo_vpnc1 up', () => up('orbo_vpnc1'), 30);
+if (!wait_until('wg0 up', () => up('wg0'), 30) | !wait_until('orbo_vpnc1 up', () => up('orbo_vpnc1'), 30))
+	printf('diagnostics:\n%J\n%J\n%s\n', conn.call('network.interface.wg0', 'status'), conn.call('network.interface.orbo_vpnc1', 'status'),
+		sh("lsmod | grep -i wireguard; logread | grep -i -E 'wireguard|wg0|vpnc|netifd' | tail -n 30"));
 
 check('wg0 listens on 51820', trim(sh('wg show wg0 listen-port')) == '51820', sh('wg show wg0'));
 check('wg0 has both peers', length(filter(split(trim(sh('wg show wg0 peers')), '\n'), length)) == 2, sh('wg show wg0'));
