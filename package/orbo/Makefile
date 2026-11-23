@@ -33,7 +33,8 @@ define Package/orbo
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus +uclient-fetch \
-	+mwan3 +sqm-scripts +wireguard-tools
+	+mwan3 +sqm-scripts +wireguard-tools \
+	+pppoe-discovery
 endef
 
 define Package/orbo/description
@@ -78,6 +79,8 @@ define Package/orbo/install
 	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
+	# wan (#28): print-only udhcpc script for orbo.wan detect
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 endef

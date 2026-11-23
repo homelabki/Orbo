@@ -233,13 +233,33 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 
 ## `orbo.wan` (#28)
 
-File `router/ucode/orbo-wan.uc`. Read-only: uplinks are configured through `orbo.wizard stage` (and later screens).
+File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Read-only: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
+
+`status`:
+
+- An uplink is listed when `network.<id>` exists and is not `disabled 1`. `name` from `orbo.<id>.name`, `port` from `orbo.port_<device>.label` (else the device), `ipv6_prefix` from the DHCPv6 sibling (`wan6` or netifd's `wan_6`).
+- `mwan3` comes from mwan3track's `/var/run/mwan3track/<id>/STATUS` (`online`/`disconnecting` → `online`, `offline`/`connecting` → `offline`, `disabled`), only for uplinks with an mwan3 `interface`; netifd down always wins. An online member whose metric in the default rule's policy is higher than another online member's is `standby`.
+- `policy`: `default_rule_v4`'s `use_policy` — `failover` or `balanced` (`balance`), another policy by its member metrics, absent for `single` (one uplink).
+- `modems`: `mmcli -L -J` and `mmcli -m <path> -J` when ModemManager is installed (it has no ubus object), else `[]`.
+
+`detect` runs udhcpc in the foreground with a print-only script (`/usr/libexec/orbo-dhcp-probe`), so the lease is reported and never applied, and without releasing: a port that already is a DHCP WAN keeps its lease (the server answers the second request from the same MAC with the same address). `pppoe-discovery -t 3 -a 1` (package dependency) only sends PADI and waits for PADO; it never opens a session. Both run at once, about 7 s at most (this blocks rpcd meanwhile; only the wizard's Internet step calls it). A port that is administratively down (unconfigured) is brought up for the probe and down again. A port that is a bridge member (still a LAN port) cannot be probed without cutting what is plugged in there: the bridge takes every frame before the probes' packet sockets see it, so only `carrier` is reported. `invalid` with `fields: { device: "required" | "bad-value" }` for a missing or malformed name.
+
+`wwanScan` calls rpcd's `iwinfo scan` deferred, one radio after the other (rpcd serves `iwinfo` itself). One row per SSID (hidden networks: one per BSSID) with the bands it was heard on and the strongest BSSID's channel, signal, quality and radio. `not-found` with `fields: { radio: "not-found" }` for an unknown radio.
+
+Generators (`router/lib/orbo/wan.uc`, for `orbo.wizard stage`): `internet_ops(b, internet, ports)` adds the ops of a valid `WizardInternet` to an op builder `b` (`orbo.uciops` `builder(cfg)`, shared with the wizard, which calls this for its Internet step), with `ports` = the device of each uplink's port (`{ wan: "wan", wan2: "lan1" }`). `internet_plan_ops(cfg, internet, ports)` returns the ops directly. Values already set are left out, so building on the result gives no ops. Beyond the UCI mapping above:
+
+- `wan2` joins the stock `wan` firewall zone (masquerade, input REJECT).
+- mwan3 interfaces get `family ipv4`, `track_ip`, `interval`, `down`, `up` = `down` and `reliability 1` (one answering target is enough; the stock `wan` has 2, which never comes online with a single target).
+- Policies `failover` / `balanced` and `single` use `last_resort default`: with every member offline, traffic follows the main routing table (metrics 10/20/30) instead of being dropped. The stock rules `default_rule_v4`, `default_rule_v6` and `https` (sticky, normally on `balanced`) all point at Orbo's policy, so no rule still uses stock members of a removed uplink; IPv6 has no Orbo members and falls through to the main table.
+- One uplink: mwan3 is left alone when the default rule's policy already uses it (the stock config, or an earlier dual setup); otherwise (WWAN only: the stock policies only know `wan`) policy `single` holds that uplink. mwan3 interfaces of uplinks the plan no longer has get `enabled 0`; `network.wan2` / `network.wwan` get `disabled 1`, `wireless.wwan` is deleted.
+
+WWAN recovery (travelmate-like, without a daemon): the `sta` interface is a normal netifd/wpa_supplicant client, so when the upstream disappears wpa_supplicant keeps scanning and reassociates when it comes back, netifd re-runs DHCP, and mwan3 (when `wwan` is a member: the "third backup") moves traffic away from it and back. The access points on the same radio stay up meanwhile (hostapd follows the station's channel). What travelmate adds on top, rotating through several saved upstream networks and captive-portal checks, is not part of v0.2.
 
 ## `orbo.traffic` (traffic counters, #41)
 
