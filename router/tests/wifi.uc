@@ -52,8 +52,10 @@ function wireless() {
 
 /* ── the object ──────────────────────────────────────────────────────── */
 
-const sig = conn.list('orbo.wifi')?.['orbo.wifi'];
-check('orbo.wifi is registered with scan and advise', sig?.scan != null && sig?.advise != null, sig);
+// ucode's conn.list(path) answers { method: { arg: type } } (older builds: keyed by object name).
+const listed = conn.list('orbo.wifi');
+const sig = listed?.['orbo.wifi'] ?? listed;
+check('orbo.wifi is registered with scan and advise', sig?.scan != null && sig?.advise != null, listed ?? conn.error());
 
 /* ── no radio ────────────────────────────────────────────────────────── */
 
