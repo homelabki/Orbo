@@ -43,7 +43,7 @@ jobs:
       DRY_RUN: ${{ github.event_name != 'push' }}
       TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the tag, the changelog and the signing key
         if: env.DRY_RUN == 'false'
         env:
