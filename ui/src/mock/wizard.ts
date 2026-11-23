@@ -1,0 +1,805 @@
+// v0.2 First run: the setup wizard in the mock, as pure functions of the config. It mirrors what
+// docs/api.md says `orbo.wizard`, `orbo.ports` and `orbo.wan` do (the ucode plugins are the source of
+// truth): read a plan from the config, validate a plan, and turn it into change ops for safe apply.
+import type {
+  ChangeOp,
+  PortInfo,
+  PortRole,
+  PortRoles,
+  UciSection,
+  UciValue,
+  WanOverview,
+  WanStatus,
+  WifiBand,
+  WifiEncryption,
+  WizardIssue,
+  WizardPlan,
+  WizardStepId,
+  WizardUplink,
+  WizardValidation,
+  WizardWifiNetwork,
+} from '../api/types';
+import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS } from './fixtures';
+import type { Configs } from './uci';
+
+/** VLAN per bridged role (docs/api.md › UCI mapping). */
+const VLAN: Record<'lan' | 'iot' | 'guest', string> = { lan: '1', iot: '30', guest: '40' };
+const DEFAULT_SUBNET = {
+  guest: { address: '192.168.40.1', mask: 24 },
+  iot: { address: '192.168.30.1', mask: 24 },
+};
+const IFACE_PREFIX = { lan: 'home', guest: 'guest', iot: 'iot' } as const;
+const ENCRYPTED_DNS = ['127.0.0.1#5053', '127.0.0.1#5054'];
+export const WIZARD_LABEL = 'Setup wizard';
+export const PORTS_LABEL = 'Port roles';
+export const UI_PORT = 8888;
+
+/* ── config helpers ──────────────────────────────────────────────────── */
+
+const sections = (cfg: Configs, config: string, type?: string): UciSection[] =>
+  Object.values(cfg[config] ?? {})
+    .filter((s) => !type || s['.type'] === type)
+    .sort((a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
+const opt = (s: UciSection | undefined, o: string): string | undefined => {
+  const v = s?.[o];
+  return typeof v === 'string' ? v : undefined;
+};
+const list = (s: UciSection | undefined, o: string): string[] => {
+  const v = s?.[o];
+  return Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : [];
+};
+
+/* ── addresses ───────────────────────────────────────────────────────── */
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+export const isIpv4 = (s: unknown): s is string => typeof s === 'string' && IPV4.test(s);
+export const ipToInt = (s: string) => s.split('.').reduce((n, b) => n * 256 + +b, 0);
+export const intToIp = (n: number) => [24, 16, 8, 0].map((sh) => Math.floor(n / 2 ** sh) % 256).join('.');
+const maskBits = (mask: number) => 2 ** (32 - mask);
+/** First address of the subnet. */
+const netOf = (ip: string, mask: number) => ipToInt(ip) - (ipToInt(ip) % maskBits(mask));
+const overlaps = (a: { address: string; mask: number }, b: { address: string; mask: number }) => {
+  const m = Math.min(a.mask, b.mask);
+  return netOf(a.address, m) === netOf(b.address, m);
+};
+function parseCidr(v: string | undefined): { address: string; mask: number } | undefined {
+  const m = /^([\d.]+)\/(\d+)$/.exec(v ?? '');
+  return m && isIpv4(m[1]) ? { address: m[1]!, mask: +m[2]! } : undefined;
+}
+
+/* ── ports ───────────────────────────────────────────────────────────── */
+
+/** Current role of every port, read back from `network` (the inverse of `portOps`). */
+export function rolesOf(cfg: Configs): PortRoles {
+  const roles: PortRoles = Object.fromEntries(PORTS.map((p) => [p.device, 'off' as PortRole]));
+  for (const s of sections(cfg, 'network', 'bridge-vlan')) {
+    const role = (Object.keys(VLAN) as (keyof typeof VLAN)[]).find((r) => VLAN[r] === opt(s, 'vlan'));
+    if (!role) continue;
+    for (const p of list(s, 'ports')) {
+      const dev = p.split(':')[0]!;
+      if (dev in roles && roles[dev] === 'off') roles[dev] = role;
+    }
+  }
+  for (const wan of ['wan', 'wan2'] as const) {
+    const dev = opt(cfg.network?.[wan], 'device');
+    if (dev && dev in roles && opt(cfg.network?.[wan], 'disabled') !== '1') roles[dev] = wan;
+  }
+  return roles;
+}
+
+export function portList(cfg: Configs): PortInfo[] {
+  const roles = rolesOf(cfg);
+  return PORTS.map((p, index): PortInfo => {
+    const m = /^(\d+)([FH])$/.exec(p.speed);
+    const name = p.peer === 'Nothing plugged in' ? undefined : p.peer.replace(/\s*\(.*\)$/, '');
+    return {
+      device: p.device,
+      label: p.label,
+      index,
+      role: roles[p.device] ?? 'off',
+      suggested: SUGGESTED_ROLES[p.device] ?? 'lan',
+      ...(name ? { name } : {}),
+      carrier: !!m,
+      ...(m ? { speed: +m[1]!, duplex: m[2] === 'F' ? ('full' as const) : ('half' as const) } : {}),
+      devices: CLIENTS.filter((c) => c.link.kind === 'wired' && c.link.device === p.device).length,
+      is_request_port: !!p.here,
+    };
+  });
+}
+
+export const requestPort = () => PORTS.find((p) => p.here)?.device;
+
+/* ── uplinks ─────────────────────────────────────────────────────────── */
+
+function mwan3Policy(cfg: Configs): 'failover' | 'balance' | undefined {
+  const p = opt(cfg.mwan3?.default_rule_v4, 'use_policy');
+  return p === 'failover' ? 'failover' : p === 'balanced' ? 'balance' : undefined;
+}
+
+export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
+  const policy = mwan3Policy(cfg);
+  const uplinks: WanStatus[] = [];
+  (['wan', 'wan2', 'wwan'] as const).forEach((id, i) => {
+    const s = cfg.network?.[id];
+    if (!s || opt(s, 'disabled') === '1') return;
+    const device = opt(s, 'device');
+    const live = id === 'wwan' ? undefined : UPLINKS[id];
+    const proto = (opt(s, 'proto') ?? 'dhcp') as WanStatus['proto'];
+    const name = opt(cfg.orbo?.[id], 'name');
+    const port = PORTS.find((p) => p.device === device)?.label;
+    const st: WanStatus = {
+      interface: id,
+      ...(name ? { name } : {}),
+      ...(device ? { device } : {}),
+      ...(port ? { port } : {}),
+      proto,
+      up: !!live,
+      dns: live ? [...live.dns] : [],
+    };
+    if (live) {
+      st.uptime = live.uptime + uptimeExtra;
+      st.ipv4 = { address: live.ip, mask: live.mask, gateway: live.gateway };
+      if ('ip6prefix' in live) st.ipv6_prefix = { ...live.ip6prefix };
+      st.speed = { down: live.line[0] * 1e6, up: live.line[1] * 1e6 };
+    }
+    if (cfg.mwan3?.[id]) st.mwan3 = !live ? 'offline' : policy === 'failover' && i > 0 ? 'standby' : 'online';
+    uplinks.push(st);
+  });
+  return { uplinks, modems: [], ...(policy ? { policy } : {}) };
+}
+
+/* ── plan from config (`wizard defaults`) ────────────────────────────── */
+
+const BANDS: WifiBand[] = ['2g', '5g', '6g'];
+
+export function radiosOf(cfg: Configs): { radio: string; band: WifiBand }[] {
+  return sections(cfg, 'wireless', 'wifi-device')
+    .map((s) => ({ radio: s['.name'], band: opt(s, 'band') as WifiBand }))
+    .filter((r) => BANDS.includes(r.band));
+}
+
+function uplinkOf(cfg: Configs, id: 'wan' | 'wan2'): WizardUplink {
+  const s = cfg.network?.[id];
+  const name = opt(cfg.orbo?.[id], 'name');
+  const proto = (opt(s, 'proto') ?? 'dhcp') as WizardUplink['proto'];
+  const u: WizardUplink = { interface: id, ...(name ? { name } : {}), proto };
+  if (proto === 'pppoe') u.pppoe = { username: opt(s, 'username') ?? '', password: opt(s, 'password') ?? '' };
+  if (proto === 'static') {
+    const c = parseCidr(opt(s, 'ipaddr'));
+    u.static = {
+      address: c?.address ?? '',
+      mask: c?.mask ?? 24,
+      gateway: opt(s, 'gateway') ?? '',
+      dns: list(s, 'dns'),
+    };
+  }
+  return u;
+}
+
+export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[] }): WizardPlan {
+  const roles = rolesOf(cfg);
+  const has = (r: PortRole) => Object.values(roles).includes(r);
+  const ids = (['wan', 'wan2'] as const).filter((id) => has(id) && cfg.network?.[id]);
+  const policy = mwan3Policy(cfg) ?? 'failover';
+  const members = list(cfg.mwan3?.[policy === 'failover' ? 'failover' : 'balanced'], 'use_member')
+    .map((m) => cfg.mwan3?.[m])
+    .filter((m): m is UciSection => !!m)
+    .map((m) => ({
+      interface: opt(m, 'interface') as 'wan' | 'wan2' | 'wwan',
+      metric: +(opt(m, 'metric') ?? 1),
+      weight: +(opt(m, 'weight') ?? 1),
+    }));
+  const track = cfg.mwan3?.wan;
+
+  const lan = cfg.network?.lan;
+  const cidr = parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
+  const pool = cfg.dhcp?.lan;
+  const net = netOf(cidr.address, cidr.mask);
+  const start = net + +(opt(pool, 'start') ?? 100);
+  const dnsmasq = sections(cfg, 'dhcp', 'dnsmasq')[0];
+  const servers = list(dnsmasq, 'server');
+  const dns: NonNullable<WizardPlan['lan']>['dns'] =
+    opt(dnsmasq, 'noresolv') !== '1'
+      ? { mode: 'provider' }
+      : servers.every((s) => ENCRYPTED_DNS.includes(s))
+        ? { mode: 'encrypted' }
+        : { mode: 'custom', servers };
+  const sub = (id: 'guest' | 'iot') => parseCidr(opt(cfg.network?.[id], 'ipaddr'));
+  const guest = sub('guest');
+  const iot = sub('iot');
+
+  const radios = radiosOf(cfg);
+  const aps = sections(cfg, 'wireless', 'wifi-iface').filter((s) => opt(s, 'mode') === 'ap');
+  const networks: WizardWifiNetwork[] = [];
+  for (const network of ['lan', 'guest', 'iot'] as const) {
+    const mine = aps.filter((s) => opt(s, 'network') === network);
+    if (!mine.length) continue;
+    const bandOf = (s: UciSection) => radios.find((r) => r.radio === opt(s, 'device'))?.band;
+    const main = mine.find((s) => bandOf(s) !== '6g') ?? mine[0]!;
+    const ssid = opt(main, 'ssid') ?? '';
+    const band_ssids: Partial<Record<WifiBand, string>> = {};
+    for (const s of mine) if (opt(s, 'ssid') !== ssid) band_ssids[bandOf(s)!] = opt(s, 'ssid') ?? '';
+    const key = opt(main, 'key');
+    networks.push({
+      network,
+      enabled: mine.some((s) => opt(s, 'disabled') !== '1'),
+      ssid,
+      ...(key ? { key } : {}),
+      encryption: (opt(main, 'encryption') ?? 'none') as WifiEncryption,
+      bands: BANDS.filter((b) => mine.some((s) => bandOf(s) === b)),
+      ...(Object.keys(band_ssids).length ? { band_ssids } : {}),
+      ...(opt(main, 'hidden') === '1' ? { hidden: true } : {}),
+    });
+  }
+  const sys = sections(cfg, 'system', 'system')[0];
+  const main = cfg.orbo?.main;
+
+  return {
+    admin: { ssh: { key_only: ssh.key_only, keys: [...ssh.keys] } },
+    ports: { roles },
+    internet: {
+      mode: ids.length >= 2 ? 'dual' : 'single',
+      uplinks: ids.map((id) => uplinkOf(cfg, id)),
+      ...(ids.length >= 2
+        ? {
+            dual: {
+              policy,
+              members,
+              track_ip: list(track, 'track_ip'),
+              interval: +(opt(track, 'interval') ?? 5),
+              down: +(opt(track, 'down') ?? 3),
+            },
+          }
+        : {}),
+    },
+    lan: {
+      ...cidr,
+      dhcp: {
+        start: intToIp(start),
+        end: intToIp(start + +(opt(pool, 'limit') ?? 150) - 1),
+        leasetime: parseInt(opt(pool, 'leasetime') ?? '12', 10),
+      },
+      domain: opt(dnsmasq, 'domain') ?? 'lan',
+      dns,
+      ...(guest ? { guest } : {}),
+      ...(iot ? { iot } : {}),
+    },
+    wifi: { country: opt(sections(cfg, 'wireless', 'wifi-device')[0], 'country') ?? 'US', networks },
+    system: {
+      hostname: opt(sys, 'hostname') ?? 'OpenWrt',
+      zonename: opt(sys, 'zonename') ?? 'UTC',
+      update_check: opt(main, 'update_check') === '1',
+      theme: (opt(main, 'theme') ?? 'system') as 'system' | 'light' | 'dark',
+    },
+    mesh: { mode: 'router' },
+  };
+}
+
+/* ── validation (`wizard validate`) ──────────────────────────────────── */
+
+export interface PlanContext {
+  cfg: Configs;
+  passwordSet: boolean;
+  /** Valid mesh tickets: ticket → mesh id and expiry (ms). */
+  tickets: Record<string, { mesh_id: string; expires: number }>;
+  now: number;
+}
+
+const STEP_OF: Record<string, WizardStepId> = {
+  admin: 'admin',
+  ports: 'ports',
+  internet: 'internet',
+  mesh: 'internet',
+  lan: 'lan',
+  wifi: 'wifi',
+  system: 'system',
+};
+export const stepOf = (field: string): WizardStepId => STEP_OF[field.split('.')[0]!] ?? 'review';
+
+const SSH_KEY =
+  /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( .*)?$/;
+const HOSTNAME = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+const DOMAIN = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+const bytes = (s: string) => new TextEncoder().encode(s).length;
+const int = (v: unknown, min: number, max: number) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+function keyError(enc: WifiEncryption, key: string | undefined): string | undefined {
+  if (enc === 'none') return undefined;
+  if (!key) return 'required';
+  if (/^[0-9A-Fa-f]{64}$/.test(key)) return undefined;
+  return key.length < 8 ? 'too-short' : key.length > 63 ? 'too-long' : undefined;
+}
+const ssidError = (s: unknown) =>
+  typeof s !== 'string' || bytes(s) < 1 ? 'required' : bytes(s) > 32 ? 'too-long' : undefined;
+
+export function validatePlan(
+  plan: WizardPlan,
+  ctx: PlanContext,
+): { errors: WizardIssue[]; warnings: WizardIssue[] } {
+  const errors: WizardIssue[] = [];
+  const warnings: WizardIssue[] = [];
+  const e = (field: string, code: string, params?: WizardIssue['params']) =>
+    void errors.push({ step: stepOf(field), field, code, ...(params ? { params } : {}) });
+  const w = (field: string, code: string, params?: WizardIssue['params']) =>
+    void warnings.push({ step: stepOf(field), field, code, ...(params ? { params } : {}) });
+  const cfg = ctx.cfg;
+
+  // admin
+  const a = plan.admin;
+  if (!a) e('admin', 'required');
+  else {
+    if (a.password === undefined || a.password === '') {
+      if (!ctx.passwordSet) e('admin.password', 'required');
+    } else if (a.password.length < 10) e('admin.password', 'too-short', { min: 10 });
+    if (a.ssh?.key_only && !(a.ssh.keys ?? []).length) e('admin.ssh.keys', 'no-key');
+    (a.ssh?.keys ?? []).forEach((k, i) => SSH_KEY.test(k.trim()) || e(`admin.ssh.keys.${i}`, 'bad-key'));
+  }
+
+  // system
+  const s = plan.system;
+  if (!s) e('system', 'required');
+  else {
+    if (!HOSTNAME.test(s.hostname ?? '')) e('system.hostname', 'bad-value');
+    if (!TIMEZONES.some((z) => z.name === s.zonename)) e('system.zonename', 'not-found');
+  }
+
+  // mesh node: nothing else to check
+  if (plan.mesh?.mode === 'node') {
+    const t = ctx.tickets[plan.mesh.ticket];
+    if (!plan.mesh.mesh_id) e('mesh.mesh_id', 'required');
+    if (!t || t.mesh_id !== plan.mesh.mesh_id) e('mesh.ticket', 'rejected');
+    else if (t.expires <= ctx.now) e('mesh.ticket', 'expired');
+    if (!['wireless', 'wired'].includes(plan.mesh.backhaul)) e('mesh.backhaul', 'bad-value');
+    return { errors, warnings };
+  }
+  if (plan.mesh?.mode !== 'router') e('mesh.mode', 'bad-value');
+
+  for (const k of ['ports', 'internet', 'lan', 'wifi'] as const) if (!plan[k]) e(k, 'required');
+  const roles = plan.ports?.roles ?? {};
+  const mode = plan.internet?.mode;
+
+  // ports
+  if (plan.ports) {
+    const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+    for (const p of PORTS) {
+      const r = roles[p.device];
+      if (r === undefined) e(`ports.roles.${p.device}`, 'required');
+      else if (!valid.includes(r)) e(`ports.roles.${p.device}`, 'bad-value');
+    }
+    for (const dev of Object.keys(roles))
+      if (!PORTS.some((p) => p.device === dev)) e(`ports.roles.${dev}`, 'not-found');
+    for (const wan of ['wan', 'wan2'] as const) {
+      const devs = Object.keys(roles).filter((d) => roles[d] === wan);
+      devs.slice(1).forEach((d) => e(`ports.roles.${d}`, 'too-many'));
+    }
+    if (mode !== 'wwan' && !Object.values(roles).includes('wan')) e('ports.roles', 'no-wan');
+    const here = requestPort();
+    if (here && roles[here] && roles[here] !== 'lan')
+      (roles[here] === 'off' ? e : w)(`ports.roles.${here}`, 'request-port');
+  }
+
+  // internet
+  const inet = plan.internet;
+  if (inet) {
+    const n = { single: 1, dual: 2, wwan: 0 }[inet.mode];
+    if (n === undefined) e('internet.mode', 'bad-value');
+    else if ((inet.uplinks ?? []).length !== n)
+      e('internet.uplinks', n > (inet.uplinks ?? []).length ? 'required' : 'too-many');
+    (inet.uplinks ?? []).forEach((u, i) => {
+      const f = `internet.uplinks.${i}`;
+      if (u.interface !== 'wan' && u.interface !== 'wan2') e(`${f}.interface`, 'bad-value');
+      else if (u.proto !== 'modem' && !Object.values(roles).includes(u.interface))
+        e(`${f}.interface`, 'not-found');
+      if (u.name !== undefined && (u.name.length < 1 || u.name.length > 32)) e(`${f}.name`, 'too-long');
+      if (u.proto === 'pppoe') {
+        if (!u.pppoe?.username) e(`${f}.pppoe.username`, 'required');
+        if (!u.pppoe?.password) e(`${f}.pppoe.password`, 'required');
+        if (u.pppoe?.vlan !== undefined && !int(u.pppoe.vlan, 1, 4094)) e(`${f}.pppoe.vlan`, 'out-of-range');
+      } else if (u.proto === 'static') {
+        const st = u.static;
+        if (!isIpv4(st?.address)) e(`${f}.static.address`, 'bad-value');
+        if (!int(st?.mask, 1, 32)) e(`${f}.static.mask`, 'out-of-range');
+        if (!isIpv4(st?.gateway)) e(`${f}.static.gateway`, 'bad-value');
+        (st?.dns ?? []).forEach((d, j) => isIpv4(d) || e(`${f}.static.dns.${j}`, 'bad-value'));
+      } else if (u.proto === 'modem') e(`${f}.proto`, 'no-modem');
+      else if (u.proto !== 'dhcp') e(`${f}.proto`, 'bad-value');
+    });
+    if (inet.mode === 'dual') {
+      const d = inet.dual;
+      if (!d) e('internet.dual', 'required');
+      else {
+        if (d.policy !== 'failover' && d.policy !== 'balance') e('internet.dual.policy', 'bad-value');
+        const allowed = new Set<string>((inet.uplinks ?? []).map((u) => u.interface));
+        if (inet.wwan?.backup) allowed.add('wwan');
+        (d.members ?? []).forEach((m, i) => {
+          if (!allowed.has(m.interface)) e(`internet.dual.members.${i}.interface`, 'not-found');
+          if (!int(m.metric, 1, 256)) e(`internet.dual.members.${i}.metric`, 'out-of-range');
+          if (!int(m.weight, 1, 1000)) e(`internet.dual.members.${i}.weight`, 'out-of-range');
+        });
+        if ((d.members ?? []).length !== allowed.size) e('internet.dual.members', 'required');
+        if (!(d.track_ip ?? []).length) e('internet.dual.track_ip', 'required');
+        else if (d.track_ip.length > 4) e('internet.dual.track_ip', 'too-many');
+        (d.track_ip ?? []).forEach((ip, i) => isIpv4(ip) || e(`internet.dual.track_ip.${i}`, 'bad-value'));
+        if (!int(d.interval, 1, 60)) e('internet.dual.interval', 'out-of-range');
+        if (!int(d.down, 1, 10)) e('internet.dual.down', 'out-of-range');
+      }
+    }
+    if (inet.mode === 'wwan' && !inet.wwan) e('internet.wwan', 'required');
+    if (inet.wwan) {
+      const ww = inet.wwan;
+      if (!cfg.wireless?.[ww.radio] || cfg.wireless[ww.radio]!['.type'] !== 'wifi-device')
+        e('internet.wwan.radio', 'no-radio');
+      const se = ssidError(ww.ssid);
+      if (se) e('internet.wwan.ssid', se);
+      const ke = keyError(ww.encryption, ww.key);
+      if (ke) e('internet.wwan.key', ke);
+    }
+  }
+
+  // lan
+  const lan = plan.lan;
+  if (lan) {
+    const okAddr = isIpv4(lan.address) && int(lan.mask, 16, 30);
+    if (!isIpv4(lan.address)) e('lan.address', 'bad-value');
+    if (!int(lan.mask, 16, 30)) e('lan.mask', 'out-of-range');
+    if (okAddr) {
+      const net = netOf(lan.address, lan.mask);
+      const last = net + maskBits(lan.mask) - 1;
+      const inside = (ip: string) => ipToInt(ip) > net && ipToInt(ip) < last;
+      if (!inside(lan.address)) e('lan.address', 'bad-value');
+      const bad = (k: 'start' | 'end') => {
+        const ip = lan.dhcp?.[k];
+        if (!isIpv4(ip)) return e(`lan.dhcp.${k}`, 'bad-value');
+        if (!inside(ip))
+          return e(`lan.dhcp.${k}`, 'outside-subnet', { min: intToIp(net + 1), max: intToIp(last - 1) });
+        return undefined;
+      };
+      bad('start');
+      bad('end');
+      if (isIpv4(lan.dhcp?.start) && isIpv4(lan.dhcp?.end) && ipToInt(lan.dhcp.start) > ipToInt(lan.dhcp.end))
+        e('lan.dhcp.end', 'out-of-range', { min: lan.dhcp.start });
+      const router = ipToInt(lan.address);
+      if (isIpv4(lan.dhcp?.start) && isIpv4(lan.dhcp?.end))
+        if (router >= ipToInt(lan.dhcp.start) && router <= ipToInt(lan.dhcp.end))
+          e('lan.dhcp.start', 'overlap', { address: lan.address });
+      for (const id of ['guest', 'iot'] as const) {
+        const sub = lan[id];
+        if (!sub) continue;
+        if (!isIpv4(sub.address)) e(`lan.${id}.address`, 'bad-value');
+        else if (!int(sub.mask, 16, 30)) e(`lan.${id}.mask`, 'out-of-range');
+        else if (overlaps(sub, lan)) e(`lan.${id}.address`, 'overlap');
+      }
+      const was = parseCidr(opt(cfg.network?.lan, 'ipaddr'));
+      if (was && was.address !== lan.address) w('lan.address', 'reconnect', { url: uiUrl(lan.address) });
+    }
+    if (!int(lan.dhcp?.leasetime, 1, 168)) e('lan.dhcp.leasetime', 'out-of-range');
+    if (!DOMAIN.test(lan.domain ?? '')) e('lan.domain', 'bad-value');
+    if (lan.dns?.mode === 'custom') {
+      if (!(lan.dns.servers ?? []).length) e('lan.dns.servers', 'required');
+      else if (lan.dns.servers.length > 2) e('lan.dns.servers', 'too-many');
+      (lan.dns.servers ?? []).forEach((d, i) => isIpv4(d) || e(`lan.dns.servers.${i}`, 'bad-value'));
+    } else if (lan.dns?.mode !== 'encrypted' && lan.dns?.mode !== 'provider') e('lan.dns.mode', 'bad-value');
+  }
+
+  // wifi
+  const wifi = plan.wifi;
+  if (wifi) {
+    if (!/^[A-Z]{2}$/.test(wifi.country ?? '')) e('wifi.country', 'bad-value');
+    const radios = radiosOf(cfg).map((r) => r.band);
+    const seen = new Set<string>();
+    (wifi.networks ?? []).forEach((n, i) => {
+      const f = `wifi.networks.${i}`;
+      if (seen.has(n.network)) e(`${f}.network`, 'exists');
+      seen.add(n.network);
+      const se = ssidError(n.ssid);
+      if (se) e(`${f}.ssid`, se);
+      const ke = keyError(n.encryption, n.key);
+      if (ke) e(`${f}.key`, ke);
+      if (!(n.bands ?? []).length) e(`${f}.bands`, 'required');
+      (n.bands ?? []).forEach((b, j) => radios.includes(b) || e(`${f}.bands.${j}`, 'no-radio'));
+      for (const [b, ssid] of Object.entries(n.band_ssids ?? {})) {
+        const be = ssidError(ssid);
+        if (be) e(`${f}.band_ssids.${b}`, be);
+      }
+      const home =
+        n.network === 'lan'
+          ? sections(cfg, 'wireless', 'wifi-iface').find(
+              (x) => x['.name'] === 'home_2g' || x['.name'] === 'home_5g',
+            )
+          : undefined;
+      if (home && (opt(home, 'ssid') !== n.ssid || opt(home, 'key') !== n.key))
+        w(`${f}.ssid`, 'reconnect', { ssid: n.ssid });
+    });
+  }
+  return { errors, warnings };
+}
+
+export const uiUrl = (address: string) => `http://${address}:${UI_PORT}`;
+
+/** `WIFI:` QR payload (special characters escaped as the format asks). */
+export function wifiQr(ssid: string, enc: WifiEncryption, key?: string): string {
+  const esc = (s: string) => s.replace(/([\\;,:"])/g, '\\$1');
+  if (enc === 'none') return `WIFI:T:nopass;S:${esc(ssid)};;`;
+  return `WIFI:T:${enc === 'psk2' ? 'WPA' : 'SAE'};S:${esc(ssid)};P:${esc(key ?? '')};;`;
+}
+
+export function reconnectOf(plan: WizardPlan, warnings: WizardIssue[]): WizardValidation['reconnect'] {
+  const lanMoved = warnings.some((x) => x.field === 'lan.address' && x.code === 'reconnect');
+  const wifiIdx = warnings.find((x) => x.code === 'reconnect' && x.field.startsWith('wifi.'));
+  if (!lanMoved && !wifiIdx) return undefined;
+  const home = plan.wifi?.networks.find((n) => n.network === 'lan');
+  const address = plan.lan?.address ?? '192.168.1.1';
+  return {
+    url: uiUrl(address),
+    ...(wifiIdx && home ? { ssid: home.ssid, qr: wifiQr(home.ssid, home.encryption, home.key) } : {}),
+  };
+}
+
+/* ── plan to change ops (`wizard stage`, `ports setRoles`) ───────────── */
+
+type Values = Record<string, UciValue>;
+
+/** Builds ops against `cfg`, leaving out values that are already set. */
+class Ops {
+  readonly ops: ChangeOp[] = [];
+  constructor(private readonly cfg: Configs) {}
+  section(config: string, name: string) {
+    return this.cfg[config]?.[name];
+  }
+  set(config: string, section: string, values: Values) {
+    const s = this.section(config, section);
+    const changed: Values = {};
+    for (const [k, v] of Object.entries(values)) {
+      const cur = s?.[k];
+      const same = Array.isArray(v)
+        ? Array.isArray(cur)
+          ? cur.join('\0') === v.join('\0')
+          : v.length === 0 && cur === undefined
+        : v === ''
+          ? cur === undefined
+          : cur === v;
+      if (!same) changed[k] = v;
+    }
+    if (Object.keys(changed).length) this.ops.push({ op: 'set', config, section, values: changed });
+  }
+  /** Set on an existing section, or add it with this name. */
+  ensure(config: string, type: string, name: string, values: Values) {
+    if (this.section(config, name)) this.set(config, name, values);
+    else {
+      const v = Object.fromEntries(
+        Object.entries(values).filter(([, x]) => x !== '' && !(Array.isArray(x) && !x.length)),
+      );
+      this.ops.push({ op: 'add', config, type, name, values: v });
+    }
+  }
+  remove(config: string, section: string) {
+    if (this.section(config, section)) this.ops.push({ op: 'delete', config, section });
+  }
+}
+
+export function portOps(o: Ops, cfg: Configs, roles: PortRoles) {
+  const byRole = (r: PortRole) => PORTS.map((p) => p.device).filter((d) => roles[d] === r);
+  const bridged = PORTS.map((p) => p.device).filter((d) => ['lan', 'guest', 'iot'].includes(roles[d]!));
+  const br = sections(cfg, 'network', 'device').find((s) => opt(s, 'name') === 'br-lan');
+  if (br) o.set('network', br['.name'], { ports: bridged });
+  for (const role of ['lan', 'iot', 'guest'] as const) {
+    const ports = byRole(role).map((d) => `${d}:u*`);
+    const s = sections(cfg, 'network', 'bridge-vlan').find((x) => opt(x, 'vlan') === VLAN[role]);
+    if (s) o.set('network', s['.name'], { ports });
+    else if (ports.length)
+      o.ops.push({
+        op: 'add',
+        config: 'network',
+        type: 'bridge-vlan',
+        values: { device: 'br-lan', vlan: VLAN[role], ports },
+      });
+    if (role !== 'lan' && ports.length) {
+      const sub = DEFAULT_SUBNET[role];
+      o.ensure('network', 'interface', role, {
+        device: `br-lan.${VLAN[role]}`,
+        proto: 'static',
+        ...(o.section('network', role) ? {} : { ipaddr: `${sub.address}/${sub.mask}` }),
+      });
+    }
+  }
+  for (const wan of ['wan', 'wan2'] as const) {
+    const dev = byRole(wan)[0];
+    if (dev) o.ensure('network', 'interface', wan, { device: dev, disabled: '' });
+    else if (o.section('network', wan)) o.set('network', wan, { disabled: '1' });
+  }
+}
+
+function uplinkOps(o: Ops, u: WizardUplink, metric: number) {
+  const values: Values = {
+    proto: u.proto,
+    metric: String(metric),
+    username: '',
+    password: '',
+    ipaddr: '',
+    gateway: '',
+    dns: [],
+  };
+  if (u.proto === 'pppoe' && u.pppoe)
+    Object.assign(values, { username: u.pppoe.username, password: u.pppoe.password });
+  if (u.proto === 'static' && u.static)
+    Object.assign(values, {
+      ipaddr: `${u.static.address}/${u.static.mask}`,
+      gateway: u.static.gateway,
+      dns: u.static.dns,
+    });
+  o.set('network', u.interface, values);
+  if (u.name) o.ensure('orbo', 'uplink', u.interface, { name: u.name });
+}
+
+function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
+  const inet = plan.internet!;
+  inet.uplinks.forEach((u) => uplinkOps(o, u, u.interface === 'wan' ? 10 : 20));
+  const ww = inet.wwan;
+  if (ww) {
+    o.ensure('wireless', 'wifi-iface', 'wwan', {
+      device: ww.radio,
+      mode: 'sta',
+      ssid: ww.ssid,
+      bssid: ww.bssid ?? '',
+      encryption: ww.encryption,
+      key: ww.encryption === 'none' ? '' : (ww.key ?? ''),
+      network: 'wwan',
+    });
+    o.ensure('network', 'interface', 'wwan', { proto: 'dhcp', metric: '30' });
+    const zone = sections(cfg, 'firewall', 'zone').find((z) => opt(z, 'name') === 'wwan');
+    const zv = {
+      name: 'wwan',
+      network: ['wwan'],
+      input: 'REJECT',
+      output: 'ACCEPT',
+      forward: 'REJECT',
+      masq: '1',
+    };
+    if (zone) o.set('firewall', zone['.name'], zv);
+    else o.ops.push({ op: 'add', config: 'firewall', type: 'zone', values: zv });
+  } else {
+    o.remove('wireless', 'wwan');
+  }
+  const d = inet.dual;
+  if (inet.mode === 'dual' && d) {
+    const names = d.members.map((m) => {
+      const name = `${m.interface}_m${m.metric}_w${m.weight}`;
+      o.ensure('mwan3', 'member', name, {
+        interface: m.interface,
+        metric: String(m.metric),
+        weight: String(m.weight),
+      });
+      o.ensure('mwan3', 'interface', m.interface, {
+        enabled: '1',
+        track_ip: d.track_ip,
+        interval: String(d.interval),
+        down: String(d.down),
+      });
+      return name;
+    });
+    const policy = d.policy === 'failover' ? 'failover' : 'balanced';
+    o.ensure('mwan3', 'policy', policy, { use_member: names, last_resort: 'unreachable' });
+    if (o.section('mwan3', 'default_rule_v4')) o.set('mwan3', 'default_rule_v4', { use_policy: policy });
+  }
+}
+
+function lanOps(o: Ops, cfg: Configs, plan: WizardPlan) {
+  const lan = plan.lan!;
+  o.set('network', 'lan', { ipaddr: `${lan.address}/${lan.mask}` });
+  const net = netOf(lan.address, lan.mask);
+  const start = ipToInt(lan.dhcp.start);
+  o.set('dhcp', 'lan', {
+    start: String(start - net),
+    limit: String(ipToInt(lan.dhcp.end) - start + 1),
+    leasetime: `${lan.dhcp.leasetime}h`,
+  });
+  const dnsmasq = sections(cfg, 'dhcp', 'dnsmasq')[0];
+  if (dnsmasq) {
+    const dns = lan.dns;
+    o.set('dhcp', dnsmasq['.name'], {
+      domain: lan.domain,
+      local: `/${lan.domain}/`,
+      noresolv: dns.mode === 'provider' ? '' : '1',
+      server: dns.mode === 'encrypted' ? ENCRYPTED_DNS : dns.mode === 'custom' ? dns.servers : [],
+    });
+  }
+  for (const id of ['guest', 'iot'] as const) {
+    const sub = lan[id];
+    if (sub && o.section('network', id)) o.set('network', id, { ipaddr: `${sub.address}/${sub.mask}` });
+  }
+}
+
+function wifiOps(o: Ops, cfg: Configs, plan: WizardPlan) {
+  const wifi = plan.wifi!;
+  const radios = radiosOf(cfg);
+  for (const r of radios) o.set('wireless', r.radio, { country: wifi.country });
+  for (const network of ['lan', 'guest', 'iot'] as const) {
+    const n = wifi.networks.find((x) => x.network === network);
+    for (const r of radios) {
+      const name = `${IFACE_PREFIX[network]}_${r.band}`;
+      if (!n || !n.bands.includes(r.band)) {
+        o.remove('wireless', name);
+        continue;
+      }
+      const encryption = r.band === '6g' ? 'sae' : n.encryption;
+      o.ensure('wireless', 'wifi-iface', name, {
+        device: r.radio,
+        mode: 'ap',
+        network,
+        ssid: n.band_ssids?.[r.band] ?? n.ssid,
+        encryption,
+        key: n.encryption === 'none' ? '' : (n.key ?? ''),
+        disabled: n.enabled ? '' : '1',
+        hidden: n.hidden ? '1' : '',
+        ...(network === 'lan' ? {} : { isolate: '1' }),
+      });
+    }
+  }
+}
+
+function systemOps(o: Ops, cfg: Configs, plan: WizardPlan) {
+  const s = plan.system;
+  const sys = sections(cfg, 'system', 'system')[0];
+  const tz = TIMEZONES.find((z) => z.name === s.zonename)?.tz ?? 'UTC0';
+  if (sys) o.set('system', sys['.name'], { hostname: s.hostname, zonename: s.zonename, timezone: tz });
+  o.ensure('orbo', 'orbo', 'main', { update_check: s.update_check ? '1' : '0', theme: s.theme });
+}
+
+function meshNodeOps(o: Ops, plan: WizardPlan) {
+  if (plan.mesh.mode !== 'node') return;
+  o.ensure('wireless', 'wifi-iface', 'mesh0', {
+    device: 'radio1',
+    mode: 'mesh',
+    mesh_id: plan.mesh.mesh_id,
+    encryption: 'sae',
+    network: 'lan',
+    disabled: plan.mesh.backhaul === 'wired' ? '1' : '',
+  });
+  o.set('network', 'lan', { proto: 'dhcp', ipaddr: '' });
+  o.set('dhcp', 'lan', { ignore: '1' });
+  if (o.section('network', 'wan')) o.set('network', 'wan', { disabled: '1' });
+  if (o.section('network', 'wan2')) o.set('network', 'wan2', { disabled: '1' });
+}
+
+/** The ops `wizard stage` makes for a valid plan. */
+export function planOps(plan: WizardPlan, cfg: Configs): ChangeOp[] {
+  const o = new Ops(cfg);
+  if (plan.mesh.mode === 'node') meshNodeOps(o, plan);
+  else {
+    portOps(o, cfg, plan.ports!.roles);
+    internetOps(o, cfg, plan);
+    lanOps(o, cfg, plan);
+    wifiOps(o, cfg, plan);
+  }
+  systemOps(o, cfg, plan);
+  return o.ops;
+}
+
+/** The ops `ports setRoles` makes. */
+export function roleOps(roles: PortRoles, cfg: Configs): ChangeOp[] {
+  const o = new Ops(cfg);
+  portOps(o, cfg, roles);
+  return o.ops;
+}
+
+/** `invalid` fields from issues: plan path → code. */
+export const fieldsOf = (issues: WizardIssue[]) => Object.fromEntries(issues.map((i) => [i.field, i.code]));
+
+/** Fallback: a UCI key rejected by the staging engine, mapped to a step by its config. */
+export function uciIssue(key: string, code: string): WizardIssue {
+  const config = key.split('.')[0]!;
+  const step: WizardStepId =
+    config === 'wireless'
+      ? 'wifi'
+      : config === 'dhcp'
+        ? 'lan'
+        : config === 'mwan3'
+          ? 'internet'
+          : config === 'system' || config === 'orbo'
+            ? 'system'
+            : config === 'network'
+              ? 'lan'
+              : 'review';
+  return { step, field: key, code };
+}
