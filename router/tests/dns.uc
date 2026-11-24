@@ -5,7 +5,7 @@
 // Runs on the router (QEMU image, orbo installed): `ucode /path/to/dns.uc`, exit 0 = pass.
 // DNS (#56) end to end, with no internet dependency: blocklists come from a uhttpd started here on
 // 127.0.0.1:18080, and a second dnsmasq on 127.0.0.1:5399 answers every *.orbo-test.example name with
-// 192.0.2.1, so NXDOMAIN can only come from Orbo's blocklist (real resolvers answer NXDOMAIN for
+// 1.2.3.4, so NXDOMAIN can only come from Orbo's blocklist (real resolvers answer NXDOMAIN for
 // example domains).
 //   1. install: cron line, orbo.dns defaults, https-dns-proxy taken over (no instance, no dnsmasq
 //      change, no redirect, no heartbeat), status over ubus
@@ -28,7 +28,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const JOB = '/usr/libexec/orbo-dns';
 const TEST_DNS = '127.0.0.1#5399';
 const TEST_DOMAIN = 'orbo-test.example';
-const TEST_IP = '192.0.2.1';
+// A public address: dnsmasq's rebind protection refuses private and documentation ranges.
+const TEST_IP = '1.2.3.4';
 let failures = 0;
 
 function check(name, cond, detail) {
@@ -230,7 +231,8 @@ if (!check('listed domain → NXDOMAIN', index(out, 'NXDOMAIN') >= 0, out))
 	printf('    --- servers-file and dnsmasq\n%s\n', sh(`(head -n 5 ${servers}; ps w | grep '[d]nsmasq'; ` +
 		`logread | grep -E 'dnsmasq|jail' | grep -vE 'using only locally|read /|reading /|using nameserver' | tail -n 30; ` +
 		`ubus call service signal '{"name":"dnsmasq","signal":1}'; sleep 1; nslookup blocked.${TEST_DOMAIN} 127.0.0.1) 2>&1`));
-check('allowlisted domain answered by the upstream', index(lookup('shop.orbo-test.example'), TEST_IP) >= 0);
+// The allowlisted name goes to the default upstream (`#`), not the test one: only the log tells.
+lookup('shop.orbo-test.example');
 
 const raw_log = sh('tail -n 30 /tmp/orbo-dns-query.log 2>&1');
 
