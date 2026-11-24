@@ -43,6 +43,8 @@ import type {
 } from './types';
 // traffic (#41)
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
+// parental (#58)
+import type { ParentalGroupInput, ParentalScheduleInput, ParentalStatus, ParentalTarget } from './types';
 // vpn (#54)
 import type {
   VpnAccess,
@@ -234,6 +236,28 @@ export interface Backend {
     settings(): R<TrafficSettings>;
     /** Turns the hourly flash persistence on or off (off deletes the saved file). */
     configure(s: { persist: boolean }): R<TrafficSettings>;
+  };
+
+  /* parental (#58) */
+  /**
+   * Parental controls (`orbo.parental`): groups of devices, weekly offline schedules, pause now or
+   * for a while. Enforced by the router (nftables + cron) even when no browser is open. Every change
+   * is staged into safe apply (then `apply.apply` → `apply.keep`), never applied directly.
+   */
+  parental: {
+    /** What the router enforces now (committed config), with each group's state and next pause. */
+    status(): R<ParentalStatus>;
+    /** Add (no `id`) or replace a group. `invalid` with `fields: { "group.<field>": code }`. */
+    setGroup(group: ParentalGroupInput): R<ApplyStatus>;
+    /** Delete a group and its schedules. */
+    deleteGroup(id: string): R<ApplyStatus>;
+    /** Add (no `id`) or replace a weekly schedule. `invalid` with `fields: { "schedule.<field>": code }`. */
+    setSchedule(schedule: ParentalScheduleInput): R<ApplyStatus>;
+    deleteSchedule(id: string): R<ApplyStatus>;
+    /** Pause a group or one device, for `minutes` (1–10080) or until resumed (absent or 0). */
+    pause(target: ParentalTarget & { minutes?: number }): R<ApplyStatus>;
+    /** End a pause; schedules still apply. */
+    resume(target: ParentalTarget): R<ApplyStatus>;
   };
 
   /* vpn (#54) */

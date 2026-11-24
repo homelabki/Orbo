@@ -13,6 +13,10 @@ router/
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
   hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
   libexec/orbo-event     events (#63): one-shot ucode writer of the RAM event log (/usr/libexec/orbo-event)
+  libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
+  init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
+  nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
+  config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)

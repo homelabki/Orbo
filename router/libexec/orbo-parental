@@ -1,0 +1,186 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Parental controls (#58), installed as /usr/libexec/orbo-parental. Not a daemon: `sync` runs once
+// and exits. It is started by
+// - busybox crond, at every schedule transition and when a timed pause ends (lines it writes itself);
+// - procd, at boot and when /etc/config/orbo_parental or /etc/config/system changes
+//   (/etc/init.d/orbo-parental: safe apply, keep, rollback, time zone).
+//
+// One run: read UCI, evaluate what is blocked now in the configured time zone, write the blocked
+// MACs to /tmp/orbo/parental/blocked.nft and load the fw4 include with `nft -f` (one process),
+// rewrite Orbo's lines in /etc/crontabs/root only when they change, record pause/resume events.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, stat, popen } from 'fs';
+import { cursor } from 'uci';
+import * as fs from 'fs';
+import * as P from 'orbo.parental';
+import * as EL from 'orbo.eventlog';
+
+const DIR = getenv('ORBO_PARENTAL_DIR') ?? P.STATE_DIR;
+const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
+const INCLUDE = getenv('ORBO_PARENTAL_NFT') ?? P.NFT_INCLUDE;
+const NFT = '/usr/sbin/nft';
+const LOCK_STALE = 60;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** Writes through a temporary file (never named *.nft: the include picks those up). */
+function write(path, text, mode) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', mode ?? 0600);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function run(cmd) {
+	const p = popen(cmd, 'r');
+
+	if (!p)
+		return [null, -1];
+
+	const out = p.read('all');
+
+	return [out, p.close()];
+}
+
+function lock() {
+	for (let i = 0; i < 50; i++) {
+		if (mkdir(`${DIR}/lock`, 0700))
+			return true;
+
+		const s = stat(`${DIR}/lock`);
+
+		if (s && time() - s.mtime > LOCK_STALE)
+			rmdir(`${DIR}/lock`);
+		else
+			sleep(100);
+	}
+
+	return false;
+}
+
+function timezone(c) {
+	let tz = null;
+
+	c.foreach('system', 'system', (s) => {
+		tz ??= s.timezone;
+	});
+
+	return tz ?? 'UTC0';
+}
+
+function dirname(path) {
+	const m = match(path, /^(.*)\/[^\/]*$/);
+
+	return m ? m[1] : '.';
+}
+
+function cron(lines) {
+	const text = readfile(CRONTAB);
+	const next = P.crontab_merge(text, lines);
+
+	if (next == (text ?? ''))
+		return false;
+
+	mkdir('/etc/crontabs', 0755);
+	write(CRONTAB, next, 0600);
+
+	// busybox crond re-reads the crontabs listed in cron.update within a minute (what `crontab`
+	// does), so a run started by crond itself does not have to restart it.
+	const f = open(`${dirname(CRONTAB)}/cron.update`, 'a', 0600);
+
+	if (f) {
+		f.write('root\n');
+		f.close();
+	}
+
+	return true;
+}
+
+function sync() {
+	mkdir('/tmp/orbo', 0755);
+	mkdir(DIR, 0700);
+
+	if (!lock()) {
+		warn('orbo-parental: another sync is running\n');
+		return 1;
+	}
+
+	let rc = 0;
+
+	try {
+		const now = time();
+		const c = cursor();
+		const zone = timezone(c);
+		const tz = P.parse_tz(zone);
+		const cfg = P.config(c.get_all('orbo_parental') ?? {});
+		const ev = P.evaluate(cfg, now, tz);
+		const prev = load(`${DIR}/state.json`);
+		const st = { t: now, zone, macs: ev.macs, blocked: ev.blocked };
+
+		write(`${DIR}/blocked.nft`, P.nft_elements(ev.macs));
+
+		const r = run(`${NFT} -f ${INCLUDE} 2>&1`);
+
+		if (r[1] != 0) {
+			st.error = trim(r[0] ?? 'nft failed');
+			warn(`orbo-parental: cannot load ${INCLUDE}: ${st.error}\n`);
+			rc = 1;
+		}
+
+		cron(P.cron_lines(cfg, now, tz));
+
+		// crond keeps the time zone it started with: restart it when the zone changes (this runs
+		// from procd's reload trigger on /etc/config/system, not from crond).
+		if (prev && prev.zone != zone && stat('/etc/init.d/cron'))
+			system('/etc/init.d/cron restart >/dev/null 2>&1');
+
+		// The first run after boot only records the baseline.
+		if (prev) {
+			const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
+
+			for (let e in P.transitions(prev.blocked, ev.blocked, cfg))
+				log.record(e, now);
+		}
+
+		write(`${DIR}/state.json`, sprintf('%J', st));
+	}
+	catch (e) {
+		warn(`orbo-parental: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+		rc = 1;
+	}
+
+	rmdir(`${DIR}/lock`);
+
+	return rc;
+}
+
+// router/tests/unit/parental-sync.test.uc loads this file and calls sync() itself.
+if (global.ORBO_PARENTAL_TEST)
+	return { sync };
+
+switch (ARGV[0]) {
+case 'sync':
+	exit(sync());
+
+default:
+	warn('usage: orbo-parental sync\n');
+	exit(2);
+}

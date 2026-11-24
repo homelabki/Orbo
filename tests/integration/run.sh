@@ -283,6 +283,13 @@ expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_lu
 vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed" || pass "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
+# parental (#58): removal takes the table, the cron lines, the fw4 include and the boot link with it.
+vm "nft list table inet orbo_parental" >/dev/null 2>&1 && fail "nft table inet orbo_parental removed" || pass "nft table inet orbo_parental removed"
+vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines removed" || pass "parental cron lines removed"
+vm "[ ! -e /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft ]" && pass "parental fw4 include removed" || fail "parental fw4 include removed"
+vm "ls /etc/rc.d/*orbo-parental" >/dev/null 2>&1 && fail "parental boot link removed" || pass "parental boot link removed"
+vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
+vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.
 vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
 

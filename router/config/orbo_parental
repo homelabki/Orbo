@@ -1,0 +1,21 @@
+# Orbo parental controls (#58). Changed through the Orbo UI (safe apply) or by hand followed by
+# `/etc/init.d/orbo-parental reload`. See docs/api.md "orbo.parental".
+#
+# config group 'kids'
+#	option name 'Kids'
+#	list mac '3C:22:FB:90:11:AE'
+#	option enabled '1'
+#	option filter 'adult'          # off | adult: DNS filtering for the group (#56)
+#	option paused '0'              # 1: no internet now
+#	option pause_until '1795400000' # optional end of the pause (Unix seconds)
+#
+# config schedule 'kids_school'
+#	option group 'kids'
+#	option name 'School nights'
+#	list day 'sun'                 # sun mon tue wed thu fri sat
+#	option start '21:00'           # local time; a stop not after the start ends the next day
+#	option stop '07:00'
+#
+# config device 'dev_60d2627a13c4'
+#	option mac '60:D2:62:7A:13:C4'
+#	option paused '1'
