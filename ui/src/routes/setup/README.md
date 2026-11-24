@@ -26,6 +26,7 @@ renders only its body. Props (`StepProps<T>` from `steps.ts`, `T` is the type of
 | `onValid(valid)`        | `(valid: boolean) => void`                                 | Next stays disabled until the step reports `true`. Report from an `$effect` so it follows the answers; a remounted step reports again. |
 | `goTo(id)`              | `(id: StepId) => void`                                     | Jump to a shown step (the review step's Edit buttons).                                                                                 |
 | `registerNext(handler)` | `(h: (() => boolean \| Promise<boolean>) \| null) => void` | Run `h` when Next is pressed, before moving on; resolve `false` to stay (show errors). Cleared on every step change.                   |
+| `setView(view)`         | `(v: StepView \| null) => void`                            | Sub-pages: override the heading (`title`, `lead`), the name in "Next: …" (`next`) and Back (`back`). Cleared on every step change.     |
 
 ```svelte
 <script lang="ts">
@@ -46,6 +47,9 @@ renders only its body. Props (`StepProps<T>` from `steps.ts`, `T` is the type of
 - Keep `sections` JSON-serialisable. The draft lives in this tab's sessionStorage and is cleared on Skip,
   on finish and when setup is re-run.
 - Step strings go in `en.json` as `setup.<id>.*`.
+- A step with several pages (Internet › Dual WAN details) keeps the page in its own state: its Next handler
+  shows the next page and resolves `false`, and `setView({ title, lead, back })` makes the frame show that
+  page's heading and send Back to the previous page.
 
 ## First access, Skip and re-run
 

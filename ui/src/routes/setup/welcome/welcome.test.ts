@@ -35,6 +35,7 @@ describe('Welcome step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: () => {},
       registerNext: () => {},
+      setView: () => {},
     });
   }
 
