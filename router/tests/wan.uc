@@ -105,7 +105,7 @@ function configure(sid, inet, label) {
 	if (!check(`${label}: staged (${length(ops)} ops)`, s?.state == 'staged', { status: s, ops }))
 		return false;
 
-	s = conn.call('orbo.apply', 'apply', { timeout: 90, ubus_rpc_session: sid });
+	s = conn.call('orbo.apply', 'apply', { timeout: 300, ubus_rpc_session: sid });
 	check(`${label}: confirming`, s?.state == 'confirming', s);
 
 	s = wait_until(`${label}: checks settle`, () => {
@@ -130,7 +130,7 @@ function report_matches(what, re) {
 	return wait_until(what, () => {
 		const r = sh('mwan3 status 2>&1');
 		return match(r, re) ? r : null;
-	}, 45);
+	}, 90);
 }
 
 function rx_bytes(dev) {

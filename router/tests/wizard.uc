@@ -18,7 +18,7 @@ import * as ubus from 'ubus';
 import { cursor } from 'uci';
 import { readfile, writefile, popen, unlink } from 'fs';
 
-// Restoring the backup reloads mwan3, the firewall and netifd at once; on a TCG guest rpcd can take
+// Applying a plan reloads mwan3, the firewall and netifd at once; on a busy TCG guest rpcd can take
 // longer than ubus's default 30 s to answer meanwhile.
 const conn = ubus.connect(null, 120);
 let failures = 0;
@@ -99,7 +99,9 @@ function wait_until(what, fn, seconds) {
 
 /** apply → wait until no check is pending → the status. */
 function apply_and_settle(sid) {
-	const s = apply(sid, 'apply', { timeout: 90 });
+	// The longest rollback window: on a loaded runner the checks alone can take more than a minute,
+	// and a rollback before Keep/Revert would fail the test for the runner's speed.
+	const s = apply(sid, 'apply', { timeout: 300 });
 
 	check('confirming', s?.state == 'confirming', s);
 
@@ -110,7 +112,7 @@ function apply_and_settle(sid) {
 			return st;
 
 		return length(filter(st?.checks ?? [], (c) => c.status == 'pending')) == 0 ? st : null;
-	}, 60);
+	}, 150);
 }
 
 const sys = first_section('system', 'system');
@@ -250,7 +252,7 @@ st = apply_and_settle(A);
 check('second plan live while confirming', committed('system', sys, 'hostname') == 'orbo-revert');
 
 st = apply(A, 'revert');
-check('revert: staged again', st?.state == 'staged' && st?.last?.outcome == 'reverted', st);
+check('revert: staged again', st?.state == 'staged' && st?.last?.outcome == 'reverted', st ?? [conn.error(), apply(A, 'status')]);
 check('revert: config back as before', committed('system', sys, 'hostname') == 'orbo-ci' && committed('dhcp', 'lan', 'leasetime') == '6h');
 
 r = wizard(A, 'finish');
