@@ -88,6 +88,7 @@ describe('Internet step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: (id: string) => (went = id),
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     } as never);
   }
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;

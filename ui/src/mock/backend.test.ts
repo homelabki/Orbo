@@ -226,9 +226,9 @@ describe('fixtures', () => {
     expect(hints['3C:22:FB:90:11:AE']).toMatchObject({ name: 'Kids-iPad', ipaddrs: ['192.168.1.57'] });
   });
 
-  it('lists every feature installed except nlbwmon, and installs it', async () => {
+  it('lists every feature installed except nlbwmon and ddns, and installs it', async () => {
     const f = unwrap(await b.features.list());
-    expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual(['nlbwmon']);
+    expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual(['nlbwmon', 'ddns']);
     const job = unwrap(await b.features.install('nlbwmon'));
     expect(job.state).toBe('running');
     clock.advance(INSTALL_MS / 2);
@@ -237,7 +237,20 @@ describe('fixtures', () => {
     const done = unwrap(await b.features.job(job.id));
     expect(done.state).toBe('done');
     expect(done.log.at(-1)).toMatch(/^OK:/);
-    expect(unwrap(await b.features.list()).every((x) => x.installed)).toBe(true);
+    expect(
+      unwrap(await b.features.list())
+        .filter((x) => !x.installed)
+        .map((x) => x.id),
+    ).toEqual(['ddns']);
+  });
+
+  // internet (#42)
+  it('brings the ddns config along when ddns-scripts is installed', async () => {
+    expect((await b.uci.get('ddns')).ok).toBe(false);
+    const job = unwrap(await b.features.install('ddns'));
+    clock.advance(INSTALL_MS);
+    expect(unwrap(await b.features.job(job.id)).state).toBe('done');
+    expect(unwrap(await b.uci.get('ddns')).myddns_ipv4).toMatchObject({ '.type': 'service' });
   });
 });
 

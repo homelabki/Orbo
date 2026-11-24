@@ -113,6 +113,7 @@ describe('LAN step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     });
   }
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;

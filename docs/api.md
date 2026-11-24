@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `dhcp`, `firewall`, `mwan3`, `network`, `orbo`, `system`, `wireless`. A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `mwan3`, `network`, `orbo`, `system`, `wireless`. A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -87,7 +87,7 @@ File `router/ucode/orbo-packages.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, each with `installed`, `packages`, sizes when the index is cached. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, sizes when the index is cached. |
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
@@ -317,6 +317,10 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 ## `orbo.wan` (#28)
 
 File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Read-only: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
+
+<!-- internet (#42) -->
+The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplink, IPv6 and Dynamic DNS without a plugin method of its own: `ui/src/routes/internet/ops.ts` builds the UCI ops from the configs it read (`uci get`), with the same mapping as `orbo.wizard stage` (below), and stages them with `orbo.apply stage` as one labelled change set per edit. Dynamic DNS writes one `ddns` `service` section (`orbo`, or the first enabled one) and is offered only when ddns-scripts is installed (feature `ddns`); there is no live update status yet.
+<!-- /internet (#42) -->
 
 | Method | Arguments | Result |
 | --- | --- | --- |

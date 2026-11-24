@@ -1,0 +1,80 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Internet / WAN (#42) on the demo build: uplinks, dual-WAN policy through safe apply, Wi-Fi uplink, DDNS install.
+
+async function start(page: Page) {
+  await page.goto('./#/internet');
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Internet');
+}
+
+test('shows Fiber and Cable with the failover policy and history', async ({ page }) => {
+  await start(page);
+  await expect(
+    page.getByRole('heading', { name: 'Online on Fiber. Cable is ready as a backup.' }),
+  ).toBeVisible();
+  const fiber = page.getByRole('article', { name: 'Fiber' });
+  await expect(fiber).toContainText('Online');
+  await expect(fiber).toContainText('84.12.53.201');
+  await expect(page.getByRole('article', { name: 'Cable' })).toContainText('Standby');
+  await expect(page.getByText('Fiber went down. Switched to the backup connection.')).toBeVisible();
+  await page.getByText('Advanced details').click();
+  await expect(page.getByText("config policy 'failover'")).toBeVisible();
+});
+
+test('switch to load balancing → review → apply → keep', async ({ page }) => {
+  await start(page);
+  const failover = page.getByRole('radio', { name: 'Failover' });
+  await failover.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Load balancing' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByLabel('Fiber share').fill('3');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Online on Fiber and Cable.' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Load balancing' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('join a Wi-Fi network as a backup uplink', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await expect(page.getByRole('button', { name: /Join a Wi-Fi network/ })).toBeFocused();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('Neighbour-5G').click();
+  await dialog.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Wi-Fi uplink Neighbour-5G')).toBeVisible();
+});
+
+test('install ddns-scripts, then set up Dynamic DNS', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: /Install ddns-scripts/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+  await page.getByRole('button', { name: 'Set up Dynamic DNS' }).click({ timeout: 15_000 });
+  const dialog = page.getByRole('dialog', { name: 'Dynamic DNS' });
+  await dialog.getByLabel('Host name').fill('orbo-home.duckdns.org');
+  await dialog.getByLabel('Token or password').fill('3f9a-token-3f9a');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('orbo-home.duckdns.org')).toBeVisible();
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+});
+
+test('touch targets are at least 44 px on phones', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phones only');
+  await start(page);
+  for (const name of ['Failover', 'Load balancing']) {
+    const box = await page.getByRole('radio', { name }).boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  const edit = await page.getByRole('button', { name: 'Edit Fiber' }).boundingBox();
+  expect(edit!.height).toBeGreaterThanOrEqual(44);
+});
