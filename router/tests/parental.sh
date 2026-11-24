@@ -47,6 +47,14 @@ check "fw4 renders the include" sh -c "fw4 print | grep -q '$INC'"
 # --- pause a fake MAC ------------------------------------------------------------------
 
 now=$(date +%s)
+# The schedule must not be running now (it would block the MAC on its own): put its nights three
+# and four days from today, so neither tonight nor the night that ends this morning is one of them.
+DAYS='sun mon tue wed thu fri sat'
+dow=$(date +%w)
+d1=$(( (dow + 3) % 7 )); d2=$(( (dow + 4) % 7 )); e1=$(( (dow + 4) % 7 )); e2=$(( (dow + 5) % 7 ))
+day_name() { echo $DAYS | cut -d' ' -f$(($1 + 1)); }
+cron_days() { if [ "$1" -lt "$2" ]; then echo "$1,$2"; else echo "$2,$1"; fi; }
+start_days=$(cron_days $d1 $d2); stop_days=$(cron_days $e1 $e2)
 cat >/etc/config/orbo_parental <<EOF
 config group 'qemu'
 	option name 'QEMU kids'
@@ -57,8 +65,8 @@ config group 'qemu'
 config schedule 'qemu_nights'
 	option group 'qemu'
 	option name 'Nights'
-	list day 'sun'
-	list day 'mon'
+	list day '$(day_name $d1)'
+	list day '$(day_name $d2)'
 	option start '21:00'
 	option stop '07:30'
 
@@ -72,8 +80,8 @@ sleep 2
 check "the paused MAC is in the set" in_set "$MAC"
 check "the paused device is in the set" in_set "$MAC2"
 check "RAM elements file written" grep -qi "$MAC" /tmp/orbo/parental/blocked.nft
-check "schedule start line (21:00 Sun, Mon)" grep -qx '0 21 \* \* 0,1 /usr/libexec/orbo-parental sync' "$TAB"
-check "schedule end line (07:30 Mon, Tue)" grep -qx '30 7 \* \* 1,2 /usr/libexec/orbo-parental sync' "$TAB"
+check "schedule start line (21:00 days $start_days)" grep -qx "0 21 \\* \\* $start_days /usr/libexec/orbo-parental sync" "$TAB"
+check "schedule end line (07:30 days $stop_days)" grep -qx "30 7 \\* \\* $stop_days /usr/libexec/orbo-parental sync" "$TAB"
 check "a one-off line for the end of the pause" sh -c "grep '/usr/libexec/orbo-parental sync' '$TAB' | grep -q '^[0-9]* [0-9]* [0-9]* [0-9]* \* '"
 check "three parental cron lines" [ "$(cron_lines)" = 3 ]
 check "other cron lines kept" grep -q '/usr/libexec/orbo-traffic sample' "$TAB"
