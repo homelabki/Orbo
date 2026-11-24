@@ -242,6 +242,10 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   name=$(basename "$t")
   case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
   tlog="$logs/router-test-${name%.*}.log"
+  # procd counts a dnsmasq exit within an hour of its start as a crash and stops respawning it after
+  # five, and the tests restart dnsmasq dozens of times (every dhcp change, every interface event):
+  # give each test a fresh instance (counter at zero) so one test's restarts cannot kill DNS in the next.
+  vm '/etc/init.d/dnsmasq restart' >/dev/null 2>&1 || true
   t0=$(date +%s)
   if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
