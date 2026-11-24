@@ -12,7 +12,7 @@
 // parse `export function` declarations in modules.
 
 /** UCI configs the engine may stage. Keep equal to the `uci` write scope of router/acl/orbo.json. */
-const CONFIGS = ['ddns', 'dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'];
+const CONFIGS = ['ddns', 'dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless', 'orbo_parental'];	// orbo_parental: parental (#58)
 
 const CHECKS = ['wan', 'lan', 'ui', 'dns'];
 

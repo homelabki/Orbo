@@ -26,6 +26,7 @@ import type {
   WizardValidation,
 } from '../api/types';
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
+import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import * as machine from './apply';
 import * as clients from './clients';
@@ -49,6 +50,7 @@ import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 import * as wifi from './wifi';
 import * as wz from './wizard';
+import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
@@ -465,6 +467,33 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     const e = machine.stage(state.apply, { label, ops: r.ops });
     return e ? toError(e, name) : null;
   }
+
+  /* parental (#58): validate, build ops on the session view, stage as one labelled change set. */
+  function parentalStage(
+    name: string,
+    check: () => Record<string, string> | null,
+    build: (raw: UciConfig, t: number) => pc.Built,
+  ): R<ApplyStatus> {
+    return call<ApplyStatus>(name, (t) => {
+      const bad = check();
+      if (bad)
+        return err('invalid', 'Invalid parental change, nothing was staged', { call: name, fields: bad });
+      const [ops, label] = build(current()[pc.CONFIG] ?? {}, t);
+      if (!ops)
+        return err('invalid', 'Invalid parental change, nothing was staged', { call: name, fields: label });
+      if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+      if (ops.length) {
+        const e = stageSet(name, ops, label);
+        if (e) return e;
+      }
+      return status(t);
+    });
+  }
+  const parentalTarget = (t: Partial<ParentalTarget> | undefined, minutes?: number) => ({
+    ...(t?.group ? { group: t.group } : {}),
+    ...(t?.mac ? { mac: t.mac } : {}),
+    ...(minutes !== undefined && minutes !== 0 ? { minutes } : {}),
+  });
 
   function validation(plan: WizardPlan): WizardValidation {
     const { errors, warnings } = wz.validatePlan(plan, planCtx());
@@ -987,6 +1016,56 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           state.trafficPersist = s.persist;
           return ok(trafficSettings(t));
         }),
+    },
+
+    /* parental (#58): orbo.parental, enforced from the running config like the router's sync. */
+    parental: {
+      status: () =>
+        call('orbo.parental.status', (t) => {
+          const sys = Object.values(running().system ?? {}).find((x) => x['.type'] === 'system');
+          const tz = typeof sys?.timezone === 'string' ? sys.timezone : 'UTC0';
+          return ok(pc.status(running()[pc.CONFIG], Math.floor(t / 1000), tz));
+        }),
+      setGroup: (group) =>
+        parentalStage(
+          'orbo.parental.setGroup',
+          () => pc.checkGroup(group),
+          (raw) => pc.groupOps(raw, group),
+        ),
+      deleteGroup: (id) =>
+        parentalStage(
+          'orbo.parental.deleteGroup',
+          () => (id ? null : { id: 'required' }),
+          (raw) => pc.deleteGroupOps(raw, id),
+        ),
+      setSchedule: (schedule) =>
+        parentalStage(
+          'orbo.parental.setSchedule',
+          () => pc.checkSchedule(schedule),
+          (raw) => pc.scheduleOps(raw, schedule),
+        ),
+      deleteSchedule: (id) =>
+        parentalStage(
+          'orbo.parental.deleteSchedule',
+          () => (id ? null : { id: 'required' }),
+          (raw) => pc.deleteScheduleOps(raw, id),
+        ),
+      pause: (target) => {
+        const a = parentalTarget(target, target?.minutes);
+        return parentalStage(
+          'orbo.parental.pause',
+          () => pc.checkTarget(a, true),
+          (raw, t) => pc.pauseOps(raw, a, true, Math.floor(t / 1000)),
+        );
+      },
+      resume: (target) => {
+        const a = parentalTarget(target);
+        return parentalStage(
+          'orbo.parental.resume',
+          () => pc.checkTarget(a, false),
+          (raw, t) => pc.pauseOps(raw, a, false, Math.floor(t / 1000)),
+        );
+      },
     },
 
     /* vpn (#54): mirrors router/ucode/orbo-vpn.uc on the demo config (src/mock/vpn.ts). */

@@ -50,6 +50,7 @@ endef
 # here adds it to /lib/upgrade/keep.d so sysupgrade keeps it.
 define Package/orbo/conffiles
 /etc/config/orbo
+/etc/config/orbo_parental
 /etc/orbo/
 endef
 
@@ -79,6 +80,15 @@ define Package/orbo/install
 	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
+	# parental (#58): sync run by cron and procd (no daemon), its init script, the fw4 include
+	# and the config
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-parental $(1)/usr/libexec/orbo-parental
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-parental $(1)/etc/init.d/orbo-parental
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/nftables.d/ruleset-post/90-orbo-parental.nft \
+		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
+	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_parental $(1)/etc/config/orbo_parental
 	# wan (#28): print-only udhcpc script for orbo.wan detect
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
@@ -109,6 +119,9 @@ fi
 # events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
 # started; a reload restarts it once with --dhcp-script (same config, leases kept).
 pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
+# parental (#58): enable the procd service (boot sync, reload triggers) and sync once now.
+/etc/init.d/orbo-parental enable
+/etc/init.d/orbo-parental restart
 exit 0
 endef
 
@@ -117,6 +130,8 @@ define Package/orbo/prerm
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/uhttpd reload
+# parental (#58): no boot link left behind.
+/etc/init.d/orbo-parental disable 2>/dev/null
 exit 0
 endef
 
@@ -139,6 +154,16 @@ rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
 # events (#63): the RAM event log goes with the package.
 rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
 rmdir /tmp/orbo/events 2>/dev/null
+# parental (#58): the schedule and pause cron lines, the nftables table and the RAM state go
+# (the fw4 include in /usr/share/nftables.d is a package file, already removed).
+# /etc/config/orbo_parental stays, like /etc/config/orbo.
+if grep -qs '/usr/libexec/orbo-parental' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-parental/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+nft delete table inet orbo_parental 2>/dev/null
+rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
+rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 exit 0
