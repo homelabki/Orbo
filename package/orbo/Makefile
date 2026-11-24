@@ -96,6 +96,10 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# Whole-line comments are dropped from the installed ucode (about 100 KB of the 1 MB budget);
+	# router/tests/unit/run.sh compiles the stripped files.
+	$(ORBO_ROOT)/scripts/strip-ucode.sh $(1)/usr/share/rpcd/ucode/*.uc $(1)/usr/share/ucode/orbo/*.uc \
+		$(1)/usr/libexec/orbo-*
 endef
 
 # apk runs these through its own hooks (include/package-pack.mk):
