@@ -18,7 +18,9 @@ import * as ubus from 'ubus';
 import { cursor } from 'uci';
 import { readfile, writefile, popen, unlink } from 'fs';
 
-const conn = ubus.connect();
+// Restoring the backup reloads mwan3, the firewall and netifd at once; on a TCG guest rpcd can take
+// longer than ubus's default 30 s to answer meanwhile.
+const conn = ubus.connect(null, 120);
 let failures = 0;
 
 function check(name, cond, detail) {
@@ -272,7 +274,18 @@ check('restore is one change set', !length(filter(apply(A, 'diff')?.changes ?? [
 st = apply_and_settle(A);
 check('restore: no required check failed', !length(filter(st?.checks ?? [], (c) => c.status == 'fail')), st);
 st = apply(A, 'keep');
-check('restore: kept', st?.last?.outcome == 'kept', st);
+
+if (st == null) {
+	// No answer (ubus error or timeout): report why, then read where the change set ended up.
+	printf('note restore keep: %s\n', conn.error() ?? 'no reply');
+	st = wait_until('apply settles after keep', () => {
+		const s = apply(A, 'status');
+
+		return (s && s.state != 'confirming') ? s : null;
+	}, 60);
+}
+
+check('restore: kept', st?.last?.outcome == 'kept', st ?? conn.error());
 
 check('back to the original hostname and zone', committed('system', first_section('system', 'system'), 'hostname') == original.hostname &&
 	committed('system', first_section('system', 'system'), 'zonename') == original.zonename);
