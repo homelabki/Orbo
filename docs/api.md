@@ -29,7 +29,6 @@ Rules:
 | `wireless.status` | `network.wireless status` | | `WirelessStatus` |
 | `wireless.info` | `iwinfo info` | `device` | `IwinfoInfo` |
 | `wireless.stations` | `iwinfo assoclist` | `device` | `{ results: AssocStation[] }` |
-| `wireless.scan` | `iwinfo scan` | `device` | `{ results: ScanResult[] }` |
 | `hosts.leases` | `luci-rpc getDHCPLeases` | | `{ dhcp_leases, dhcp6_leases }` |
 | `hosts.hints` | `luci-rpc getHostHints` | | `HostHints` |
 
@@ -156,6 +155,25 @@ A device is **online** when it is associated, or in a bridge's forwarding databa
 
 The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices and the running config: 25 devices, 24 online (19 on Wi-Fi, 5 wired), Old tablet offline and blocked. Its fixed IP, block, unblock and limit calls stage the same ops and labels through the simulated safe apply; names persist with the rest of the demo state.
 <!-- /clients (#40) -->
+
+## `orbo.wifi` (Wi-Fi scan and channel advisor, #45)
+
+File `router/ucode/orbo-wifi.uc`, pure logic (spans, DFS guard, normalisation, cache decision, scoring) in `router/lib/orbo/wifi.uc` (installed as `/usr/share/ucode/orbo/wifi.uc`), unit-tested on the host against fixtures (`router/tests/unit/wifi.test.uc`, `orbo-wifi.test.uc`). Backend namespace `wifi`. Both methods take `radio?: string` (a `wifi-device` section, e.g. `radio1`; all radios when absent; `invalid` with `fields: { radio: "bad-name" }` or `not-found` with `fields: { radio: "not-found" }`) and `force?: boolean`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `scan` | `radio?`, `force?` | `{ radios: WifiRadioScan[] }`, one per radio in section order: operating `channel`, `width` (MHz), `country`, `cached`, `scanned_at`, `age`, `stale`, `skipped?` and the neighbours as `ScanResult[]` (strongest first, at most 256). |
+| `advise` | `radio?`, `force?` | `{ radios: WifiAdvice[] }`: the same view without `results`, plus `networks` (neighbours scored), `action` (`keep` / `switch`), `reason`, `recommended` and `channels: WifiChannelScore[]` (every allowed channel of the band). Scans first when the cache is old, like `scan`. |
+
+Behaviour:
+
+- Radios come from netifd (`network.wireless status`); the plugin asks rpcd's `iwinfo` object (`info`, `scan`, `freqlist`) about the radio's AP interface. Those calls are made from inside rpcd, so they are asynchronous and need no ACL entry for the UI.
+- **Never a scan that can drop clients.** A scan makes the radio leave its channel. A 5 GHz radio whose span touches a DFS channel (52–144; e.g. 36 at 160 MHz) is never scanned: the answer is `skipped: "dfs"` with the last cached results if any (`stale: true` once older than 5 minutes). Other skips: `down` (radio off or not up), `no-interface`, `no-info` (iwinfo cannot tell the channel, so the DFS guard cannot decide), `scan-failed` (previous results kept). `force` does not override any of them.
+- **Cache.** Results are kept per radio in `/var/run/orbo/wifi-scan.json` (mode 0600) and answered for 5 minutes (`cached: true`, `age` in seconds). `force: true` (the Rescan button) rescans only when the cache is at least 30 s old. Two requests for the same radio while a scan runs share it.
+- **Scoring** (`advise`). Load of a channel = Σ over neighbours overlapping it at the radio's width of `weight(signal) × factor`, with `weight` 1 at −50 dBm or stronger down to 0.1 at −91 dBm, factor 1 on the same primary channel, 1.2 for a partial overlap on 2.4 GHz (adjacent-channel interference), 0.5 for a different primary inside the span on 5/6 GHz; plus 1 for a DFS channel (radar check on every move) and 1.5 more for 5 GHz 120–128 (weather radar, 10-minute check in Europe). `score = round(100 / (1 + load))`. Candidates: 2.4 GHz 1, 6, 11; 5 GHz every channel whose whole block at this width is allowed; 6 GHz the preferred scanning channels (5, 21, 37, …). Allowed channels come from `iwinfo freqlist` (the regulatory domain, split by band on dual-band phys), or a conservative set for the country without it. A move is advised only when it lowers the load by at least 0.75 (about one strong network); `reason`: `least-crowded`, `within-margin` (keep), `less-crowded`, `not-recommended` (switch: the current channel is not a candidate, e.g. 2.4 GHz channel 3), `no-candidate`. A radio without results has no `action` and `channels: []`.
+- Applying a recommendation is an ordinary `orbo.apply stage` of `wireless.<radio>.channel`.
+
+Decision (#45): the existing `ScanResult` type is reused for the neighbours, extended with optional `mhz`, `width` and `sec` (the plugin normalizes rpcd's `ht_operation` / `vht_operation` into them). The raw `wireless.scan` (`iwinfo scan`) is removed from the contract and from the ACL: called directly it bypasses the DFS guard and the cache, so the UI can only scan through `orbo.wifi`.
 
 ## `orbo.events` (event recorder, #63)
 
@@ -362,6 +380,35 @@ Directions are from the home's point of view: `down` is towards the home, `up` a
 
 Bounded by construction: a run is one short-lived ucode process per minute, reads only sysfs/procfs files and small JSON files in tmpfs, starts at most one helper process (`nft` or `nlbw`, two when the nft table or its WAN set must be (re)loaded), never one per client or per interface, and does no work that grows with traffic volume. The rings it rewrites every minute are bounded (1440 slots × interfaces). busybox crond logs each run at its default log level; set `system.@system[0].cronloglevel='9'` to silence it. The measurement on the RBS350 (acceptance: under 1 %) is tracked in #69.
 
+## `orbo.vpn` (vpn (#54): WireGuard server, peers and VPN clients)
+
+File `router/ucode/orbo-vpn.uc`, pure logic in `router/lib/orbo/vpn.uc` (imported as `orbo.vpn`). Types `VpnStatus`, `VpnServer`, `VpnPeer`, `VpnPeerCreated`, `VpnClient`, `VpnClientDevice`, `VpnClientImport`. Every write is staged through `orbo.apply stage` (label `VPN server` or `VPN client`) and needs the caller's session; nothing changes before apply → keep. Writes answer `conflict` while another `orbo.vpn` write is being staged, and pass on `orbo.apply` errors (`conflict` while confirming) unchanged.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `VpnStatus`: `server` (null until set up; `public_key`, `subnet`, `address`, `port`, `enabled`, `up`, `endpoint?`, `wan_address?`), `peers` and `clients` with live data from `wg show all dump` (`connected` = handshake in the last 180 s, `last_handshake`, `rx_bytes`, `tx_bytes`, `remote` address while connected). Reflects the caller's staged changes. Never contains a private key. |
+| `setServer` | `enabled: boolean`, `port?: number` (1–65535, default 51820), `subnet?: string` (router address in CIDR form, `/16`–`/29`, default `10.8.0.1/24`; a network address means its first host), `endpoint?: string` (host name or address the peer configs dial; `""` clears it) | `ApplyStatus`. Creates `wg0` the first time with a key from `wg genkey`; an existing key is never replaced. `invalid` with `fields`: `enabled` `required`, `port` `out-of-range`, `subnet` `bad-value` / `not-allowed` (overlaps another interface, or peers exist and the subnet would change), `endpoint` `bad-value`, `interface` `exists` (a `wg0` that is not WireGuard). |
+| `addPeer` | `name: string` (1–64 characters), `access?: "full" \| "lan"` (default `full`) | `VpnPeerCreated`: `{ peer, config, status }`. Makes the device's key pair on the router, takes the lowest free address of the subnet, stages the peer (public key only) and returns the device's wg-quick `config` **once** (the UI renders the QR code and the download from it; Orbo keeps no copy of the device's private key). `full`: `AllowedIPs = 0.0.0.0/0, ::/0`; `lan` ("Home network only"): the VPN subnet and the `lan` subnet, and a firewall rule stops the peer's address from reaching `wan`. `Endpoint` is `endpoint`, else the WAN address. `invalid`: `server` `not-found` / `too-many` (subnet full), `name` `required` / `bad-value`, `access` `bad-value`, `endpoint` `required` (no endpoint set and no WAN address). |
+| `updatePeer` | `id`, `name?`, `access?`, `enabled?` | `ApplyStatus`. Rename (`description`), switch access (adds or removes the home-only rule), turn the peer off (`disabled 1`). The device's config is not re-issued. `id` `not-found`. |
+| `removePeer` | `id` | `ApplyStatus`. Removes the peer and its home-only rule. `not-found` for an unknown id. |
+| `importClient` | `name: string`, `config: string` (a wg-quick file, ≤ 16 KiB), `enabled?: boolean` (default true) | `VpnClientImport`: `{ client, ignored, status }`. Stages interface `orbo_vpnc<n>` (n = 1…8) from `[Interface]` (`PrivateKey`, `Address`, `MTU`, `ListenPort`) and one peer section per `[Peer]` (`PublicKey`, `PresharedKey`, `Endpoint`, `AllowedIPs`, `PersistentKeepalive`, default 25). `DNS` is read but not applied (devices keep the router's DNS). wg-quick-only keys (`PostUp`, `Table`, `SaveConfig`, …) are listed in `ignored`. `invalid` with `fields`: `name`, `config` (`required`, `bad-value`, `too-long`, `too-many` with 8 clients), `config.interface[.private_key \| .address \| .mtu \| .listen_port]`, `config.peer[.public_key \| .preshared_key \| .endpoint \| .allowed_ips \| .persistent_keepalive]` (`required` / `bad-value`). The private key is never echoed. |
+| `updateClient` | `id`, `name?`, `enabled?`, `devices?: { mac, ip?, kill_switch? }[]` (the whole list, at most 64) | `ApplyStatus`. Turning the client off (`enabled: false`) also removes its routing and kill-switch rules, so a device is never blocked by a VPN the user switched off. A device's address is `ip`, else its static lease, else its current DHCP lease; it is pinned with a static lease (`dhcp.orbo_pin_<mac>`) when it has none. `kill_switch` defaults to true. `invalid`: `id` `not-found`, `devices.<i>.mac` `bad-value` / `exists` (listed twice, or used by another client), `devices.<i>.ip` `required` / `bad-value`. |
+| `removeClient` | `id` | `ApplyStatus`. Removes the interface, its peers, route, rules, pins and, with the last client, the `vpnc` zone. |
+
+UCI written (sections Orbo creates are `orbo_`-prefixed, except the server interface `wg0`, which LuCI users know by that name and which Orbo adopts when it already is a WireGuard interface):
+
+| What | Sections |
+| --- | --- |
+| Server | `network.wg0` (`proto wireguard`, `private_key`, `listen_port`, `addresses`, `disabled`), peers `network.orbo_peer_<n>` (type `wireguard_wg0`: `description`, `public_key`, `allowed_ips <ip>/32`; peers made elsewhere are listed by their section name), `firewall.orbo_vpn` (zone `vpn` with `wg0`, input ACCEPT so peers reach DNS and the UI), forwardings `orbo_vpn_lan`, `orbo_vpn_wan`, rule `orbo_vpn_in` (UDP port from `wan`; `enabled 0` while the server is off), rule `orbo_lanonly_<peer>` (home only), `orbo.vpn_server.endpoint`. |
+| Client | `network.orbo_vpnc<n>` (`proto wireguard`, `nohostroute 1`), peers `network.orbo_vpnc<n>_peer<i>` (`route_allowed_ips 0`), `network.orbo_vpnc<n>_route` (`0.0.0.0/0` on the tunnel in table `1000 + n`), `firewall.orbo_vpnc` (zone `vpnc`, masq) and `orbo_vpnc_lan` (lan → vpnc), `orbo.orbo_vpnc<n>` (type `vpn_client`: `name`, list `device '<MAC>,<ip>,<kill 0\|1>'`). |
+| Per device, while the client is on | `network.orbo_vpnc<n>_s<mac>`: `rule` `src <ip>/32 lookup main suppress_prefixlength 0` priority 900 (local and LAN routes still win); `network.orbo_vpnc<n>_t<mac>`: `rule` `src <ip>/32 lookup 1000+n` priority 901; `firewall.orbo_vpnc<n>_k<mac>`: `src * src_mac <MAC> dest wan REJECT`, any family with the kill switch, IPv6 only without it (the tunnel carries the device's IPv4; its IPv6 may not go around it). |
+
+Keys and secrets: `wg genkey` / `wg pubkey` run as short processes from the plugin; a private key goes to `wg pubkey` on stdin, never on a command line or into a file. `orbo.apply diff` shows `network` options `private_key` and `preshared_key` as `(hidden)`. The server key lives in `/etc/config/network` like any OpenWrt WireGuard interface, so a root session can still read it with `uci get network` (the ACL cannot hide one option); no `orbo.vpn` reply contains it.
+
+netifd loads protocol handlers only when it starts, so the package's post-install restarts the network once when wireguard-tools arrived in the same transaction and netifd does not list `wireguard` in `network get_proto_handlers` yet.
+
+Policy routing, reboot and WAN failover: everything is UCI, so netifd (rules, the route in table `1000 + n`, the tunnel) and fw4 (zone, kill switch) rebuild it at boot with no Orbo code running. Only the selected devices' source addresses look up the VPN table; the router's own traffic, including the tunnel's encrypted UDP, uses the normal routing (`nohostroute 1`: no host route pins the endpoint to one uplink). With mwan3, its rules sit at priority 1001 and above, after Orbo's 900/901, so a VPN device's packets take the tunnel whatever mwan3 marks them with, while the tunnel itself follows mwan3's policy for router traffic: when the primary uplink fails, the next handshake leaves through the backup and WireGuard follows it (the provider sees a new source address and carries on). When the tunnel is down its route disappears from table `1000 + n`, the lookup falls through to the main table and the kill-switch rule rejects the device's packets towards `wan` (`wan2` is in the same zone), so nothing leaks while the tunnel reconnects. Orbo's mark-free rules leave mwan3's mark bits (`0x3F00`) alone.
+
 ## `orbo.speedtest` (speed test, #61)
 
 <!-- speedtest (#61) -->
@@ -426,7 +473,7 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.wireguard` (#54), `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.dns` (#56), `orbo.schedules` (#58), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 

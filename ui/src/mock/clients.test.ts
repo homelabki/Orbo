@@ -116,7 +116,7 @@ describe('clients changes go through safe apply', () => {
     expect(await fields('192.168.30.50')).toEqual({ ip: 'out-of-range' });
     expect(await fields('192.168.1.1')).toEqual({ ip: 'not-allowed' });
     expect(await fields('192.168.1.10')).toEqual({ ip: 'exists' });
-    expect(await fields('192.168.1.23')).toEqual({ ip: 'in-use' });
+    expect(await fields('192.168.1.61')).toEqual({ ip: 'in-use' });
   });
 
   it('block and unblock', async () => {
