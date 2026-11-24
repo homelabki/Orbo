@@ -29,7 +29,6 @@ Rules:
 | `wireless.status` | `network.wireless status` | | `WirelessStatus` |
 | `wireless.info` | `iwinfo info` | `device` | `IwinfoInfo` |
 | `wireless.stations` | `iwinfo assoclist` | `device` | `{ results: AssocStation[] }` |
-| `wireless.scan` | `iwinfo scan` | `device` | `{ results: ScanResult[] }` |
 | `hosts.leases` | `luci-rpc getDHCPLeases` | | `{ dhcp_leases, dhcp6_leases }` |
 | `hosts.hints` | `luci-rpc getHostHints` | | `HostHints` |
 
@@ -91,6 +90,25 @@ File `router/ucode/orbo-packages.uc`.
 | `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, each with `installed`, `packages`, sizes when the index is cached. |
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
+
+## `orbo.wifi` (Wi-Fi scan and channel advisor, #45)
+
+File `router/ucode/orbo-wifi.uc`, pure logic (spans, DFS guard, normalisation, cache decision, scoring) in `router/lib/orbo/wifi.uc` (installed as `/usr/share/ucode/orbo/wifi.uc`), unit-tested on the host against fixtures (`router/tests/unit/wifi.test.uc`, `orbo-wifi.test.uc`). Backend namespace `wifi`. Both methods take `radio?: string` (a `wifi-device` section, e.g. `radio1`; all radios when absent; `invalid` with `fields: { radio: "bad-name" }` or `not-found` with `fields: { radio: "not-found" }`) and `force?: boolean`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `scan` | `radio?`, `force?` | `{ radios: WifiRadioScan[] }`, one per radio in section order: operating `channel`, `width` (MHz), `country`, `cached`, `scanned_at`, `age`, `stale`, `skipped?` and the neighbours as `ScanResult[]` (strongest first, at most 256). |
+| `advise` | `radio?`, `force?` | `{ radios: WifiAdvice[] }`: the same view without `results`, plus `networks` (neighbours scored), `action` (`keep` / `switch`), `reason`, `recommended` and `channels: WifiChannelScore[]` (every allowed channel of the band). Scans first when the cache is old, like `scan`. |
+
+Behaviour:
+
+- Radios come from netifd (`network.wireless status`); the plugin asks rpcd's `iwinfo` object (`info`, `scan`, `freqlist`) about the radio's AP interface. Those calls are made from inside rpcd, so they are asynchronous and need no ACL entry for the UI.
+- **Never a scan that can drop clients.** A scan makes the radio leave its channel. A 5 GHz radio whose span touches a DFS channel (52–144; e.g. 36 at 160 MHz) is never scanned: the answer is `skipped: "dfs"` with the last cached results if any (`stale: true` once older than 5 minutes). Other skips: `down` (radio off or not up), `no-interface`, `no-info` (iwinfo cannot tell the channel, so the DFS guard cannot decide), `scan-failed` (previous results kept). `force` does not override any of them.
+- **Cache.** Results are kept per radio in `/var/run/orbo/wifi-scan.json` (mode 0600) and answered for 5 minutes (`cached: true`, `age` in seconds). `force: true` (the Rescan button) rescans only when the cache is at least 30 s old. Two requests for the same radio while a scan runs share it.
+- **Scoring** (`advise`). Load of a channel = Σ over neighbours overlapping it at the radio's width of `weight(signal) × factor`, with `weight` 1 at −50 dBm or stronger down to 0.1 at −91 dBm, factor 1 on the same primary channel, 1.2 for a partial overlap on 2.4 GHz (adjacent-channel interference), 0.5 for a different primary inside the span on 5/6 GHz; plus 1 for a DFS channel (radar check on every move) and 1.5 more for 5 GHz 120–128 (weather radar, 10-minute check in Europe). `score = round(100 / (1 + load))`. Candidates: 2.4 GHz 1, 6, 11; 5 GHz every channel whose whole block at this width is allowed; 6 GHz the preferred scanning channels (5, 21, 37, …). Allowed channels come from `iwinfo freqlist` (the regulatory domain, split by band on dual-band phys), or a conservative set for the country without it. A move is advised only when it lowers the load by at least 0.75 (about one strong network); `reason`: `least-crowded`, `within-margin` (keep), `less-crowded`, `not-recommended` (switch: the current channel is not a candidate, e.g. 2.4 GHz channel 3), `no-candidate`. A radio without results has no `action` and `channels: []`.
+- Applying a recommendation is an ordinary `orbo.apply stage` of `wireless.<radio>.channel`.
+
+Decision (#45): the existing `ScanResult` type is reused for the neighbours, extended with optional `mhz`, `width` and `sec` (the plugin normalizes rpcd's `ht_operation` / `vht_operation` into them). The raw `wireless.scan` (`iwinfo scan`) is removed from the contract and from the ACL: called directly it bypasses the DFS guard and the cache, so the UI can only scan through `orbo.wifi`.
 
 ## `orbo.events` (event recorder, #63)
 
@@ -444,7 +462,7 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.wifi` (#45), `orbo.schedules` (#58), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.schedules` (#58), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 
