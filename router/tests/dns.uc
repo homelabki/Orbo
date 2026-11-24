@@ -4,7 +4,9 @@
 //
 // Runs on the router (QEMU image, orbo installed): `ucode /path/to/dns.uc`, exit 0 = pass.
 // DNS (#56) end to end, with no internet dependency: blocklists come from a uhttpd started here on
-// 127.0.0.1:18080.
+// 127.0.0.1:18080, and a second dnsmasq on 127.0.0.1:5399 answers every *.orbo-test.example name with
+// 192.0.2.1, so NXDOMAIN can only come from Orbo's blocklist (real resolvers answer NXDOMAIN for
+// example domains).
 //   1. install: cron line, orbo.dns defaults, https-dns-proxy taken over (no instance, no dnsmasq
 //      change, no redirect, no heartbeat), status over ubus
 //   2. a list + filtering + allowlist + query log, staged through orbo.dns and applied with
@@ -24,6 +26,9 @@ const WWW = '/tmp/orbo-dns-www';
 const PORT = 18080;
 const BASE = `http://127.0.0.1:${PORT}`;
 const JOB = '/usr/libexec/orbo-dns';
+const TEST_DNS = '127.0.0.1#5399';
+const TEST_DOMAIN = 'orbo-test.example';
+const TEST_IP = '192.0.2.1';
 let failures = 0;
 
 function check(name, cond, detail) {
@@ -164,6 +169,13 @@ check('status: no list, nothing downloaded', length(st?.lists ?? [1]) == 0 && le
 
 /* 2. a list, filtering, allowlist, query log ──────────────────────────── */
 
+// The test upstream for *.orbo-test.example (removed at the end).
+sh(`dnsmasq -C /dev/null --port=5399 --listen-address=127.0.0.1 --bind-interfaces --no-resolv --no-hosts \
+	--address=/${TEST_DOMAIN}/${TEST_IP} --pid-file=/tmp/orbo-test-dns.pid --user=root --group=root 2>&1`);
+sh(`uci add_list dhcp.${sec}.server='/${TEST_DOMAIN}/${TEST_DNS}' && uci commit dhcp && /etc/init.d/dnsmasq reload 2>&1`);
+sleep(2000);
+check('test upstream answers through dnsmasq', index(lookup(`ads.${TEST_DOMAIN}`), TEST_IP) >= 0, lookup(`ads.${TEST_DOMAIN}`));
+
 mkdir(WWW, 0755);
 writefile(`${WWW}/list1.txt`, join('\n', [
 	'# Orbo test list (hosts format)',
@@ -214,8 +226,13 @@ sleep(1000);
 
 let out = lookup('blocked.orbo-test.example');
 
-check('listed domain → NXDOMAIN', index(out, 'NXDOMAIN') >= 0, out);
-lookup('shop.orbo-test.example');
+if (!check('listed domain → NXDOMAIN', index(out, 'NXDOMAIN') >= 0, out))
+	printf('    --- servers-file and dnsmasq\n%s\n', sh(`(head -n 5 ${servers}; ps w | grep '[d]nsmasq'; ` +
+		`logread | grep -E 'dnsmasq|jail' | grep -vE 'using only locally|read /|reading /|using nameserver' | tail -n 30; ` +
+		`ubus call service signal '{"name":"dnsmasq","signal":1}'; sleep 1; nslookup blocked.${TEST_DOMAIN} 127.0.0.1) 2>&1`));
+check('allowlisted domain answered by the upstream', index(lookup('shop.orbo-test.example'), TEST_IP) >= 0);
+
+const raw_log = sh('tail -n 30 /tmp/orbo-dns-query.log 2>&1');
 
 st = conn.call('orbo.dns', 'status', {});
 check('status: filtering on, domains compiled', st?.filtering === true && st?.domains == 2 && st?.query_log === true, st);
@@ -227,7 +244,7 @@ sh(`${JOB} tick 2>&1`);
 const log = dns(A, 'log', { limit: 50 });
 const entry = (d) => filter(log?.entries ?? [], (e) => e.domain == d)[0];
 
-check('log: blocked lookup', entry('blocked.orbo-test.example')?.result == 'blocked', log);
+check('log: blocked lookup', entry('blocked.orbo-test.example')?.result == 'blocked', { log, raw_log });
 check('log: allowlisted lookup not blocked', entry('shop.orbo-test.example') != null && entry('shop.orbo-test.example').result != 'blocked',
 	{ log, file: sh('tail -n 20 /tmp/orbo-dns-query.log') });
 check('log: top blocked', log?.top_blocked?.[0]?.domain == 'blocked.orbo-test.example', log?.top_blocked);
@@ -301,6 +318,8 @@ check('compiled file and downloaded lists dropped', !access(servers) && !access(
 commit_change(A, 'lists removed', 'setLists', { lists: [] });
 
 sh(`kill $(pgrep -f 'uhttpd -p 127.0.0.1:${PORT}') 2>/dev/null; rm -f ${WWW}/*; rmdir ${WWW}`);
+sh(`uci del_list dhcp.${sec}.server='/${TEST_DOMAIN}/${TEST_DNS}' && uci commit dhcp && /etc/init.d/dnsmasq reload; ` +
+	'kill $(cat /tmp/orbo-test-dns.pid) 2>/dev/null; rm -f /tmp/orbo-test-dns.pid');
 conn.call('session', 'destroy', { ubus_rpc_session: A });
 
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
