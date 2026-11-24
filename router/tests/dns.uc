@@ -101,8 +101,33 @@ function update() {
 	sh(`${JOB} update 2>&1`);
 }
 
+let dnsmasq_traced = false;
+
+/**
+ * nslookup through dnsmasq. dnsmasq restarts after each DNS change: wait (up to 20 s) until it
+ * answers; if it never does, print once what procd and dnsmasq logged, to tell a crash from a slow start.
+ */
 function lookup(name) {
-	return sh(`nslookup ${name} 127.0.0.1 2>&1`);
+	let out;
+
+	for (let i = 0; i < 20; i++) {
+		out = sh(`nslookup ${name} 127.0.0.1 2>&1`);
+
+		if (!match(out, /Connection refused|no servers could be reached/))
+			return out;
+
+		sleep(1000);
+	}
+
+	if (!dnsmasq_traced) {
+		dnsmasq_traced = true;
+		printf('    --- dnsmasq not answering: pidof [%s]\n%s\n', trim(sh('pidof dnsmasq')),
+			sh("(ubus call service list '{\"name\":\"dnsmasq\"}'; uci -q show dhcp | grep -E 'serversfile|logfacility|logqueries'; " +
+				"ls -la /tmp/dnsmasq.*.d/ /tmp/orbo-dns-query.log; " +
+				"logread | grep -E 'dnsmasq|jail|procd' | grep -vE 'using only locally|read /|reading /|using nameserver' | tail -n 50) 2>&1"));
+	}
+
+	return out;
 }
 
 function metas() {
