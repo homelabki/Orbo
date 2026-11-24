@@ -5,7 +5,7 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, speed test, health)
+  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
   libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
@@ -13,6 +13,7 @@ router/
   config/orbo            default /etc/config/orbo (kept across sysupgrade)
   hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
   libexec/orbo-event     events (#63): one-shot ucode writer of the RAM event log (/usr/libexec/orbo-event)
+  libexec/orbo-dns       dns (#56): blocklist downloads, DNS counters and query log, run by busybox crond once a minute
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental

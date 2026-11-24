@@ -93,10 +93,17 @@ function writefile(path, data) {
 	return length(`${data}`);
 }
 
+// dns (#56): modes are not modelled; record the last one set per path.
+function chmod(path, mode) {
+	global.FAKE.modes ??= {};
+	global.FAKE.modes[path] = mode;
+	return true;
+}
+
 /* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
 
 function lsdir(path) {
 	return global.FAKE.listings?.[path];
 }
 
-export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir };
+export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

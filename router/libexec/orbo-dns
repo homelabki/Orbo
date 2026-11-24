@@ -1,0 +1,429 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// DNS cron job (#56), installed as /usr/libexec/orbo-dns. Not a daemon: busybox crond runs
+// `orbo-dns tick` once a minute (the line is added by uci-defaults/90-orbo and removed when the
+// package is removed); it does one round and exits.
+//
+// A tick:
+// 1. counters: one ubus call (`dnsmasq metrics`) for the queries dnsmasq handled; while the query
+//    log is on, the new lines of dnsmasq's log file (/tmp/orbo-dns-query.log) for the blocked ones,
+//    the recent lookups and the top blocked domains; the file is then truncated (dnsmasq appends);
+// 2. blocklists: downloads the lists that are due (schedule, new or changed URL, missing after a
+//    reboot, "Update now", a failed one after an hour), at most orbo.dns.max_list_bytes each (a
+//    longer download is cut and refused), with `uclient-fetch`; a failed download keeps the
+//    previous list. Then compiles the lists dnsmasq uses (servers-file in its conf-dir, at most
+//    orbo.dns.max_domains domains) and those of each group, and sends dnsmasq SIGHUP through procd
+//    when one changed. Nothing is downloaded while filtering is off and no group uses a list.
+//
+// `orbo-dns update` does step 2 now, downloading every list in use (what "Update now" queues).
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, lsdir, chmod } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as D from 'orbo.dns';
+
+const DIR = getenv('ORBO_DNS_DIR') ?? D.DIR;
+const FETCH = '/bin/uclient-fetch';
+const LOCK_STALE = 300;
+const ULOCK_STALE = 1800;
+/** A query log bigger than this is read from its last READ_TAIL bytes only. */
+const READ_MAX = 2097152;
+const READ_TAIL = 1048576;
+const CHUNK = 2000;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function lock(name, stale) {
+	const path = `${DIR}/${name}`;
+
+	if (mkdir(path, 0700))
+		return true;
+
+	// A run that died (power cut, OOM kill) must not block the job forever.
+	const s = stat(path);
+
+	if (s && time() - s.mtime > stale) {
+		rmdir(path);
+		return !!mkdir(path, 0700);
+	}
+
+	return false;
+}
+
+function unlock(name) {
+	rmdir(`${DIR}/${name}`);
+}
+
+function config() {
+	const c = cursor();
+	const orbo = c.get_all('orbo') ?? {};
+	const dhcp = c.get_all('dhcp') ?? {};
+
+	return { orbo, sec: D.main_dnsmasq(dhcp), cfg: D.settings(orbo.dns) };
+}
+
+/* ── counters and the query log ──────────────────────────────────────── */
+
+/** New lines of dnsmasq's log file; the file is emptied (dnsmasq opened it O_APPEND). */
+function read_log() {
+	const s = stat(D.QUERY_LOG);
+
+	if (!s || !s.size)
+		return [];
+
+	const f = open(D.QUERY_LOG, 'r');
+
+	if (!f)
+		return [];
+
+	const lines = [];
+
+	if (s.size > READ_MAX) {
+		f.seek(s.size - READ_TAIL);
+		f.read('line');	// the rest of a cut line
+	}
+
+	for (let l = f.read('line'); l != null && length(l); l = f.read('line'))
+		push(lines, rtrim(l, '\n'));
+
+	f.close();
+
+	const t = open(D.QUERY_LOG, 'w');
+
+	if (t)
+		t.close();
+
+	return lines;
+}
+
+function counters(c, now) {
+	const conn = connect(null, 5);
+	const total = D.metrics_total(conn ? conn.call('dnsmasq', 'metrics') : null);
+	let blocked = null;
+
+	if (D.query_log_active(c.sec)) {
+		const st = D.log_state(load(`${DIR}/log.json`));
+
+		blocked = D.log_ingest(st, read_log(), now);
+		save(`${DIR}/log.json`, st);
+	}
+	else {
+		unlink(`${DIR}/log.json`);
+
+		// Turned off: dnsmasq logs to syslog again after its restart; drop what is left.
+		if (access(D.QUERY_LOG))
+			unlink(D.QUERY_LOG);
+	}
+
+	save(`${DIR}/stats.json`, D.stats_step(load(`${DIR}/stats.json`), total, blocked, now));
+}
+
+/* ── blocklists ──────────────────────────────────────────────────────── */
+
+function list_file(id) {
+	return `${DIR}/lists/${id}.txt`;
+}
+
+/** Writes `lines` (strings with their newline) through a buffer of CHUNK lines. */
+function writer(f) {
+	let buf = [];
+
+	return {
+		put: (s) => {
+			push(buf, s);
+
+			if (length(buf) >= CHUNK) {
+				f.write(join('', buf));
+				buf = [];
+			}
+		},
+		end: () => {
+			if (length(buf))
+				f.write(join('', buf));
+
+			f.close();
+		},
+	};
+}
+
+/** Downloads and normalises list `l` → its new meta. The previous file stays unless this one is good. */
+function fetch(l, cfg, old, now) {
+	const tmp = `${DIR}/download.tmp`, rcf = `${DIR}/download.rc`;
+	const meta = { ...(old ?? {}), url: l.url, checked_at: now };
+
+	if (old?.url != l.url) {
+		delete meta.updated_at;
+		delete meta.domains;
+		delete meta.bytes;
+		unlink(list_file(l.id));
+	}
+
+	unlink(tmp);
+	unlink(rcf);
+
+	const cmd = sprintf('( %s -q -T 30 -O - %s 2>/dev/null; echo $? > %s ) | head -c %d > %s',
+		FETCH, D.shell_quote(l.url), D.shell_quote(rcf), cfg.max_list_bytes + 1, D.shell_quote(tmp));
+
+	system(['/bin/sh', '-c', cmd], 300000);
+
+	const size = stat(tmp)?.size ?? 0;
+	const rc = trim(readfile(rcf) ?? '');
+
+	unlink(rcf);
+
+	if (size > cfg.max_list_bytes)
+		meta.error = 'too-large';
+	else if (rc != '0')
+		meta.error = 'download-failed';
+	else {
+		const c = D.collector(cfg.max_domains);
+		const f = open(tmp, 'r');
+		const out = open(`${list_file(l.id)}.new`, 'w', 0600);
+
+		if (!f || !out)
+			meta.error = 'no-space';
+		else {
+			const w = writer(out);
+
+			for (let line = f.read('line'); line != null && length(line); line = f.read('line'))
+				for (let d in D.parse_line(line))
+					if (!c.seen[d] && D.collect(c, d))
+						w.put(d + '\n');
+
+			f.close();
+			w.end();
+
+			if (!c.n) {
+				meta.error = 'empty';
+				unlink(`${list_file(l.id)}.new`);
+			}
+			else {
+				rename(`${list_file(l.id)}.new`, list_file(l.id));
+				meta.domains = c.n;
+				meta.bytes = size;
+				meta.updated_at = now;
+				meta.capped = c.capped;
+				delete meta.error;
+			}
+		}
+	}
+
+	unlink(tmp);
+	meta.status = meta.error ? 'error' : 'ok';
+
+	return meta;
+}
+
+/**
+ * Compiles the lists `ids` (+ allowlist) into the servers-file `path`, written in place: dnsmasq's
+ * jail bind-mounts the file, so it must keep its inode. → { domains, capped }
+ */
+function compile(ids, allow, max, path) {
+	const c = D.collector(max);
+
+	for (let id in ids) {
+		const f = open(list_file(id), 'r');
+
+		if (!f)
+			continue;
+
+		for (let d = f.read('line'); d != null && length(d); d = f.read('line'))
+			if (!D.collect(c, rtrim(d, '\n')))
+				break;
+
+		f.close();
+	}
+
+	const out = open(path, 'w', 0644);
+
+	if (!out)
+		return null;
+
+	// open() keeps the mode of an existing file: dnsmasq (user dnsmasq) must be able to read it.
+	chmod(path, 0644);
+
+	const w = writer(out);
+	const n = D.servers_each(c, allow, w.put);
+
+	w.end();
+
+	return { domains: n, capped: c.capped };
+}
+
+function update(force) {
+	if (!lock('ulock', ULOCK_STALE))
+		return 0;
+
+	try {
+		const now = time();
+		const c = config();
+		const lists = D.lists_of(c.orbo);
+		const groups = D.groups_of(c.orbo);
+		const main = c.cfg.filtering && D.filtering_active(c.sec);
+		const need = {};
+
+		force = force || access(`${DIR}/request`);
+		unlink(`${DIR}/request`);
+
+		for (let l in lists)
+			if (main && l.enabled)
+				need[l.id] = true;
+
+		for (let g in groups)
+			for (let id in g.lists)
+				need[id] = true;
+
+		mkdir(`${DIR}/lists`, 0700);
+
+		const metas = load(`${DIR}/lists.json`) ?? {};
+
+		for (let l in lists)
+			if (need[l.id] && D.list_due(l, metas[l.id], access(list_file(l.id)), c.cfg, now, force)) {
+				metas[l.id] = fetch(l, c.cfg, metas[l.id], now);
+				save(`${DIR}/lists.json`, metas);
+			}
+
+		for (let id in keys(metas))
+			if (!need[id]) {
+				delete metas[id];
+				unlink(list_file(id));
+			}
+
+		save(`${DIR}/lists.json`, metas);
+
+		const st = load(`${DIR}/state.json`) ?? {};
+		let hup = false;
+
+		// What dnsmasq itself filters.
+		const ids = filter(map(filter(lists, (l) => main && l.enabled), (l) => l.id), (id) => access(list_file(id)));
+		const path = c.sec ? D.servers_path(c.sec) : null;
+
+		if (main) {
+			const fp = D.fingerprint(ids, metas, c.cfg.allow, c.cfg.max_domains);
+
+			if (st.main?.fp != fp || st.main?.path != path || !access(path)) {
+				const r = compile(ids, c.cfg.allow, c.cfg.max_domains, path);
+
+				if (r) {
+					st.main = { ...r, fp, path, at: now };
+					hup = true;
+				}
+			}
+		}
+		else if (st.main) {
+			// Filtering went off: dnsmasq no longer reads the file (its restart dropped it).
+			if (st.main.path)
+				unlink(st.main.path);
+
+			delete st.main;
+		}
+
+		// Groups (#58 hooks a dnsmasq instance on each file).
+		mkdir(`${DIR}/groups`, 0700);
+		st.groups ??= {};
+
+		const tags = {};
+
+		for (let g in groups) {
+			const gids = filter(g.lists, (id) => access(list_file(id)));
+			const fp = D.fingerprint(gids, metas, c.cfg.allow, c.cfg.max_domains);
+			const gpath = D.group_path(g.tag);
+
+			tags[g.tag] = true;
+
+			if (st.groups[g.tag]?.fp != fp || !access(gpath)) {
+				const r = compile(gids, c.cfg.allow, c.cfg.max_domains, gpath);
+
+				if (r) {
+					st.groups[g.tag] = { ...r, fp, at: now };
+					hup = true;
+				}
+			}
+		}
+
+		for (let f in lsdir(`${DIR}/groups`) ?? []) {
+			const tag = replace(f, /\.servers$/, '');
+
+			if (!tags[tag]) {
+				unlink(`${DIR}/groups/${f}`);
+				delete st.groups[tag];
+			}
+		}
+
+		if (force)
+			st.updated_at = now;
+
+		save(`${DIR}/state.json`, st);
+
+		// SIGHUP: dnsmasq re-reads its servers-file (and clears its cache); no restart.
+		if (hup) {
+			const conn = connect(null, 5);
+
+			if (conn)
+				conn.call('service', 'signal', { name: 'dnsmasq', signal: 1 });
+		}
+	}
+	catch (e) {
+		warn(`orbo-dns: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	unlock('ulock');
+
+	return 0;
+}
+
+function tick() {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	if (lock('lock', LOCK_STALE)) {
+		try {
+			counters(config(), time());
+		}
+		catch (e) {
+			warn(`orbo-dns: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+		}
+
+		unlock('lock');
+	}
+
+	return update(false);
+}
+
+switch (ARGV[0]) {
+case 'tick':
+	exit(tick());
+
+case 'update':
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+	exit(update(true));
+
+default:
+	warn('usage: orbo-dns tick|update\n');
+	exit(2);
+}

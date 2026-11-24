@@ -120,8 +120,66 @@ orbo_traffic() {
 	fi
 }
 
+# dns (#56): the orbo.dns section (filtering off, no list: nothing is downloaded until the user
+# adds and enables a list), the cron line of /usr/libexec/orbo-dns (once a minute, never twice;
+# postrm removes it), and Orbo taking over https-dns-proxy. That package's defaults point dnsmasq at
+# it on install (dnsmasq_config_update '*'), redirect LAN DNS (force_dns) and resolve a heartbeat
+# domain; Orbo turns all three off, undoes the dnsmasq change, and keeps no proxy instance unless
+# dnsmasq already forwards to one (DoH chosen in the wizard or on the DNS page). So the proxy makes
+# no request until the user turns DNS-over-HTTPS on.
+ORBO_DNS_CRON='* * * * * /usr/libexec/orbo-dns tick'
+
+orbo_dns() {
+	if [ "$(uci -q get orbo.dns)" != dns ]; then
+		# Spread the daily list downloads over 03:11-05:59 so list hosts do not see every router at once.
+		local r
+		r=$(tr -dc 1-9 </dev/urandom 2>/dev/null | head -c 2)
+		r=${r:-12}
+		uci -q delete orbo.dns
+		uci set orbo.dns=dns
+		uci set orbo.dns.filtering='0'
+		uci set orbo.dns.schedule='daily'
+		uci set orbo.dns.update_at="$(printf '%02d:%02d' $((3 + r % 3)) $((r % 60)))"
+		uci set orbo.dns.max_domains='300000'
+		uci set orbo.dns.max_list_bytes='20971520'
+		uci commit orbo
+	fi
+
+	local tab=/etc/crontabs/root
+	if ! grep -qsF '/usr/libexec/orbo-dns' "$tab"; then
+		mkdir -p /etc/crontabs
+		[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+		echo "$ORBO_DNS_CRON" >> "$tab"
+		if [ -x /etc/init.d/cron ]; then
+			/etc/init.d/cron enable
+			/etc/init.d/cron restart
+		fi
+	fi
+
+	[ -f /etc/config/https-dns-proxy ] && [ -x /etc/init.d/https-dns-proxy ] || return 0
+
+	# Its own start saved dnsmasq's servers in doh_backup_*; its stop puts them back.
+	uci -q show dhcp | grep -q '\.doh_backup_' && /etc/init.d/https-dns-proxy stop >/dev/null 2>&1
+
+	[ "$(uci -q get https-dns-proxy.config)" = main ] || uci set https-dns-proxy.config=main
+	uci set https-dns-proxy.config.dnsmasq_config_update='-'
+	uci set https-dns-proxy.config.force_dns='0'
+	uci set https-dns-proxy.config.heartbeat_domain='-'
+	case " $(uci -q get dhcp.@dnsmasq[0].server) " in
+		*' 127.0.0.1#5053 '*|*' 127.0.0.1#5054 '*) ;;
+		*) while uci -q delete https-dns-proxy.@https-dns-proxy[0]; do :; done ;;
+	esac
+	uci commit https-dns-proxy
+	# Enabled even without instances, so procd keeps its config trigger: applying a DoH change
+	# (orbo.apply) then starts or stops the instances.
+	/etc/init.d/https-dns-proxy enable
+	/etc/init.d/https-dns-proxy restart >/dev/null 2>&1
+	return 0
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
+orbo_dns
 
 exit 0

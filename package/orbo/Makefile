@@ -34,16 +34,17 @@ define Package/orbo
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus +uclient-fetch \
 	+mwan3 +sqm-scripts +wireguard-tools \
-	+pppoe-discovery
+	+https-dns-proxy +pppoe-discovery
 endef
 
 define Package/orbo/description
   Orbo is a static web UI served by its own uhttpd instance on port 8888
   (HTTP) and 8889 (HTTPS). It talks to OpenWrt through ubus and a few rpcd
   ucode plugins, applies every change with automatic rollback, and leaves
-  LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts)
-  and WireGuard are always installed. It works with the Wi-Fi daemon the
-  image already has (e.g. wpad-basic-mbedtls).
+  LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts),
+  WireGuard and DNS-over-HTTPS (https-dns-proxy, off until turned on) are
+  always installed. It works with the Wi-Fi daemon the image already has
+  (e.g. wpad-basic-mbedtls).
 endef
 
 # /etc/orbo/ (the generated certificate) is not a package file; listing it
@@ -80,6 +81,8 @@ define Package/orbo/install
 	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
+	# dns (#56): blocklist downloads and DNS counters, run by busybox crond once a minute (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dns $(1)/usr/libexec/orbo-dns
 	# parental (#58): sync run by cron and procd (no daemon), its init script, the fw4 include
 	# and the config
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-parental $(1)/usr/libexec/orbo-parental
@@ -93,6 +96,10 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# Whole-line comments are dropped from the installed ucode (about 100 KB of the 1 MB budget);
+	# router/tests/unit/run.sh compiles the stripped files.
+	$(ORBO_ROOT)/scripts/strip-ucode.sh $(1)/usr/share/rpcd/ucode/*.uc $(1)/usr/share/ucode/orbo/*.uc \
+		$(1)/usr/libexec/orbo-*
 endef
 
 # apk runs these through its own hooks (include/package-pack.mk):
@@ -151,6 +158,29 @@ fi
 nft delete table inet orbo 2>/dev/null
 rm -f /tmp/orbo/traffic/*
 rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
+# dns (#56): the cron line, the RAM lists and logs, and Orbo's dnsmasq options. DoH goes back to
+# the ISP's DNS: apk removes https-dns-proxy with Orbo, so 127.0.0.1#5053/#5054 would not answer.
+if grep -qs '/usr/libexec/orbo-dns' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-dns/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+dns_cfg=$$(uci -q show dhcp | sed -n "s/^dhcp\.\([^.=]*\)=dnsmasq$$/\1/p" | head -n1)
+if [ -n "$$dns_cfg" ]; then
+	case "$$(uci -q get dhcp.$$dns_cfg.serversfile)" in */.orbo-blocklist.servers) uci -q delete dhcp.$$dns_cfg.serversfile ;; esac
+	if [ "$$(uci -q get dhcp.$$dns_cfg.logfacility)" = /tmp/orbo-dns-query.log ]; then
+		uci -q delete dhcp.$$dns_cfg.logfacility
+		uci -q delete dhcp.$$dns_cfg.logqueries
+	fi
+	if uci -q get dhcp.$$dns_cfg.server | grep -q '127\.0\.0\.1#505[34]'; then
+		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5053'
+		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5054'
+		[ -n "$$(uci -q get dhcp.$$dns_cfg.server)" ] || uci -q delete dhcp.$$dns_cfg.noresolv
+	fi
+	[ -n "$$(uci -q changes dhcp)" ] && uci commit dhcp && /etc/init.d/dnsmasq restart
+fi
+rm -f /tmp/orbo/dns/lists/* /tmp/orbo/dns/groups/* /tmp/orbo/dns/*.json /tmp/orbo/dns/request
+rmdir /tmp/orbo/dns/lists /tmp/orbo/dns/groups /tmp/orbo/dns/lock /tmp/orbo/dns/ulock /tmp/orbo/dns 2>/dev/null
+rm -f /tmp/orbo-dns-query.log /tmp/dnsmasq.*.d/.orbo-blocklist.servers
 # events (#63): the RAM event log goes with the package.
 rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
 rmdir /tmp/orbo/events 2>/dev/null

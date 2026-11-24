@@ -13,6 +13,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
 
@@ -954,6 +955,10 @@ function lan_ops(b, lan) {
 			noresolv: dns.mode == 'provider' ? '' : '1',
 			server: dns.mode == 'encrypted' ? ENCRYPTED_DNS : dns.mode == 'custom' ? dns.servers : [],
 		});
+
+		// dns (#56): 127.0.0.1#5053/#5054 answer only when the https-dns-proxy instances exist.
+		if (dns.mode == 'encrypted' && b.cfg?.['https-dns-proxy'] != null)
+			DNS.wizard_doh(b);
 	}
 
 	for (let id in ['guest', 'iot'])

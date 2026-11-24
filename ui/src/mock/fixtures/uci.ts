@@ -289,6 +289,10 @@ const dhcp: Def[] = [
       localservice: '1',
       noresolv: '1',
       server: ['127.0.0.1#5053', '127.0.0.1#5054'],
+      // dns (#56): blocklists and the query log (DNS board).
+      serversfile: `/tmp/dnsmasq.${anonName('dnsmasq', 0)}.d/.orbo-blocklist.servers`,
+      logqueries: '1',
+      logfacility: '/tmp/orbo-dns-query.log',
     },
   ],
   [
@@ -481,7 +485,59 @@ const orbo: Def[] = [
   ['orbo', 'main', { configured: '1', update_check: '0', theme: 'system' }],
   ['uplink', 'wan', { name: 'Fiber' }],
   ['uplink', 'wan2', { name: 'Cable' }],
+  // dns (#56): DNS board, filtering on with two lists and three allowed domains.
+  [
+    'dns',
+    'dns',
+    {
+      filtering: '1',
+      schedule: 'daily',
+      update_at: '00:12',
+      max_domains: '300000',
+      max_list_bytes: '20971520',
+      allow: ['links.newsletter-mail.com', 'cdn.shop-checkout.net', 'login.tv-streaming.example'],
+    },
+  ],
+  [
+    'dns_list',
+    'dnsl_oisd_basic',
+    { name: 'OISD basic', url: 'https://small.oisd.nl/domainswild', enabled: '1' },
+  ],
+  [
+    'dns_list',
+    'dnsl_smart_tv_trackers',
+    {
+      name: 'Smart TV trackers',
+      url: 'https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt',
+      enabled: '1',
+    },
+  ],
   ...VPN_ORBO,
+];
+
+// dns (#56): Orbo's DNS-over-HTTPS instances, Quad9 then Cloudflare (DNS board "Upstream DNS").
+const httpsDnsProxy: Def[] = [
+  ['main', 'config', { dnsmasq_config_update: '-', force_dns: '0', heartbeat_domain: '-' }],
+  [
+    'https-dns-proxy',
+    'orbo_doh1',
+    {
+      resolver_url: 'https://dns.quad9.net/dns-query',
+      bootstrap_dns: '9.9.9.9,149.112.112.112',
+      listen_addr: '127.0.0.1',
+      listen_port: '5053',
+    },
+  ],
+  [
+    'https-dns-proxy',
+    'orbo_doh2',
+    {
+      resolver_url: 'https://cloudflare-dns.com/dns-query',
+      bootstrap_dns: '1.1.1.1,1.0.0.1',
+      listen_addr: '127.0.0.1',
+      listen_port: '5054',
+    },
+  ],
 ];
 
 // parental (#58): the Parental board, "Pause kids: 2 devices · next pause 21:00". Old tablet is
@@ -540,6 +596,7 @@ export function initialConfigs(): Record<string, UciConfig> {
     system: config(system),
     mwan3: config(mwan3),
     orbo: config(orbo),
+    'https-dns-proxy': config(httpsDnsProxy), // dns (#56)
     orbo_parental: config(orbo_parental), // parental (#58)
   };
 }

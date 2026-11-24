@@ -52,7 +52,7 @@ test('field paths for every error', () => {
 	eq(L.validate_ops([
 		{ op: 'set', config: 'network', section: 'lan' },
 		{ op: 'set', config: 'rpcd', section: 'x', values: { a: '1' } },
-		{ op: 'set', config: 'net-work', section: 'lan', values: { a: '1' } },
+		{ op: 'set', config: 'net.work', section: 'lan', values: { a: '1' } },
 		{ op: 'set', config: 'network', section: '@interface[0]', values: { a: '1' } },
 		{ op: 'set', config: 'network', section: 'lan', values: { 'bad name': '1', n: 5, l: ['a', 1] } },
 		{ op: 'frob', config: 'network' },
@@ -84,7 +84,7 @@ test('field paths for every error', () => {
 });
 
 test('the writable configs match the ACL', () => {
-	eq(sort([...L.CONFIGS]), ['ddns', 'dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'orbo_parental', 'system', 'wireless']);
+	eq(sort([...L.CONFIGS]), ['ddns', 'dhcp', 'firewall', 'https-dns-proxy', 'mwan3', 'network', 'orbo', 'orbo_parental', 'system', 'wireless']);
 });
 
 /* ── validate_against ────────────────────────────────────────────────── */
