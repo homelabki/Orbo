@@ -39,6 +39,7 @@ import {
   TIMEZONES,
   UPLINKS,
   WWAN_SCAN,
+  ddnsConfig,
   initialConfigs,
   scanFixture,
 } from './fixtures';
@@ -333,7 +334,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       'OK: 143 MiB in 143 packages',
     ];
     const shown = p >= 1 ? lines.length : Math.max(1, Math.floor(p * (lines.length - 1)) + 1);
-    if (p >= 1) state.installed[j.feature] = true;
+    if (p >= 1) {
+      state.installed[j.feature] = true;
+      if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
+    }
     return {
       id,
       state: p >= 1 ? 'done' : 'running',

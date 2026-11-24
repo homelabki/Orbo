@@ -57,6 +57,7 @@ describe('Review step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: (id: StepId) => (went = id),
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     });
   }
 

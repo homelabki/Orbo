@@ -1,0 +1,238 @@
+<!--
+  @component
+  "Join a Wi-Fi network": scan for upstream Wi-Fi (`orbo.wan wwanScan`), pick one, type its password, and
+  stage it as an uplink (the last backup when dual WAN is set up).
+-->
+<script lang="ts">
+  import { backend, type WwanScanResult } from '$api';
+  import { t } from '$i18n';
+  import Badge from '$lib/components/Badge.svelte';
+  import Banner from '$lib/components/Banner.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import Skeleton from '$lib/components/Skeleton.svelte';
+  import TextField from '$lib/components/TextField.svelte';
+  import ErrorBanner from '$lib/states/ErrorBanner.svelte';
+  import { resource } from '$lib/states/resource.svelte';
+  import {
+    build,
+    withUplink,
+    wwanErrors,
+    wwanOps,
+    type Configs,
+    type DualSettings,
+    type WwanSettings,
+  } from './ops';
+  import SecretField from './SecretField.svelte';
+  import { fieldError, stage } from './stage';
+
+  interface Props {
+    cfg: Configs;
+    dual: DualSettings | null;
+    onclose: () => void;
+  }
+
+  let { cfg, dual, onclose }: Props = $props();
+
+  const scan = resource(() => backend.wan.wwanScan(), { connection: null });
+  let picked = $state<string | null>(null);
+  let key = $state('');
+  let name = $state('');
+  let errors = $state<Record<string, string>>({});
+  let failure = $state<string | null>(null);
+  let busy = $state(false);
+
+  const supported = (n: WwanScanResult) => ['sae-mixed', 'sae', 'psk2', 'none'].includes(n.encryption);
+  const rowId = (n: WwanScanResult) => n.ssid ?? n.bssid;
+  const networks = $derived(scan.data ?? []);
+  const choice = $derived(networks.find((n) => rowId(n) === picked));
+  const signal = (q: number) =>
+    t(q >= 60 ? 'internet.wwan.strong' : q >= 35 ? 'internet.wwan.fair' : 'internet.wwan.weak');
+  const bands = (n: WwanScanResult) =>
+    n.bands.map((b) => ({ '2g': '2.4', '5g': '5', '6g': '6' })[b]).join(' + ') + ' GHz';
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    if (!choice) {
+      errors = { ssid: 'pick' };
+      return;
+    }
+    const w: WwanSettings = {
+      radio: choice.radio,
+      ssid: choice.ssid ?? '',
+      encryption: choice.encryption as WwanSettings['encryption'],
+      key: choice.encryption === 'none' ? undefined : key,
+      name: name.trim(),
+    };
+    if (!choice.ssid) w.bssid = choice.bssid;
+    errors = wwanErrors(w);
+    if (Object.keys(errors).length) return;
+    const ops = build(cfg, (o) => wwanOps(o, w, withUplink(cfg, dual, 'wwan')));
+    busy = true;
+    failure = await stage(ops, t('internet.label.wwan', { ssid: w.ssid || w.bssid || '' }));
+    busy = false;
+    if (!failure) onclose();
+  }
+</script>
+
+<Modal
+  open
+  title={t('internet.add.wwan')}
+  description={t('internet.wwan.lead')}
+  onClose={onclose}
+  {busy}
+  width={560}
+>
+  <form id="wwan-form" class="form" onsubmit={save} novalidate>
+    <fieldset>
+      <legend class="legend">
+        <span>{t('internet.wwan.networks')}</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="refresh"
+          onclick={() => scan.reload()}
+          disabled={scan.refreshing}
+        >
+          {t('internet.wwan.rescan')}
+        </Button>
+      </legend>
+      {#if scan.status === 'loading' || (scan.refreshing && !networks.length)}
+        <div class="list" aria-busy="true">
+          <Skeleton height="56px" lines={3} announce />
+        </div>
+      {:else if scan.status === 'error' && scan.error}
+        <ErrorBanner error={scan.error} what={t('internet.wwan.what')} onRetry={scan.reload} />
+      {:else if !networks.length}
+        <p class="muted">{t('internet.wwan.none')}</p>
+      {:else}
+        <div class="list">
+          {#each networks as n (rowId(n))}
+            {@const ok = supported(n)}
+            <label class={['net', !ok && 'off', picked === rowId(n) && 'on']}>
+              <input type="radio" name="wwan" value={rowId(n)} bind:group={picked} disabled={!ok} />
+              <span class="text">
+                <strong>{n.ssid ?? t('internet.wwan.hidden', { bssid: n.bssid })}</strong>
+                <span class="muted small">
+                  {ok
+                    ? `${t(`internet.wwan.enc.${n.encryption}`)} · ${bands(n)}`
+                    : t('internet.wwan.unsupported')}
+                </span>
+              </span>
+              <Badge tone={n.quality >= 60 ? 'success' : n.quality >= 35 ? 'neutral' : 'warning'}>
+                {signal(n.quality)}
+              </Badge>
+            </label>
+          {/each}
+        </div>
+      {/if}
+      {#if errors.ssid}<span class="error" role="alert">{t('internet.wwan.pick')}</span>{/if}
+    </fieldset>
+
+    {#if choice}
+      {#if choice.encryption !== 'none'}
+        <SecretField
+          label={t('internet.wwan.key', { ssid: choice.ssid ?? choice.bssid })}
+          bind:value={key}
+          error={fieldError(errors.key)}
+        />
+      {:else}
+        <Banner tone="warning" flat>{t('internet.wwan.open')}</Banner>
+      {/if}
+      <TextField
+        label={t('internet.form.name')}
+        bind:value={name}
+        hint={t('internet.form.nameHint')}
+        error={fieldError(errors.name)}
+        maxlength={32}
+        placeholder={t('internet.uplink.wwan')}
+      />
+      <p class="muted small">
+        {t(dual || withUplink(cfg, null, 'wwan') ? 'internet.wwan.backup' : 'internet.wwan.only')}
+      </p>
+    {/if}
+    {#if failure}<Banner tone="danger" flat>{failure}</Banner>{/if}
+  </form>
+  {#snippet footer()}
+    <Button onclick={onclose} disabled={busy}>{t('common.cancel')}</Button>
+    <Button variant="primary" type="submit" form="wwan-form" disabled={busy}>{t('internet.stage')}</Button>
+  {/snippet}
+</Modal>
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .net:hover {
+    background: var(--surface-sunken);
+  }
+  .net.on {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .net.off {
+    cursor: not-allowed;
+    color: var(--ink-muted);
+  }
+  .net input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .muted {
+    color: var(--ink-muted);
+    margin: 0;
+  }
+  .small {
+    font-size: 12px;
+  }
+  .error {
+    color: var(--danger);
+    font-size: 12px;
+  }
+</style>

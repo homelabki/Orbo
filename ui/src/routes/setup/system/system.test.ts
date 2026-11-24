@@ -47,6 +47,7 @@ describe('System step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     });
   }
   const zone = () => screen.getByRole('combobox', { name: 'Time zone' });

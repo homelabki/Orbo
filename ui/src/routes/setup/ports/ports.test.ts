@@ -82,6 +82,7 @@ describe('Port roles step', () => {
       onValid: (v: boolean) => (valid = v),
       goTo: () => {},
       registerNext: (h: (() => boolean | Promise<boolean>) | null) => (next = h),
+      setView: () => {},
     });
   }
   const portButton = (label: string) => screen.getByRole('button', { name: new RegExp(`^Port ${label},`) });

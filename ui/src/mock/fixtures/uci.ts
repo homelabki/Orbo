@@ -508,6 +508,28 @@ const orbo_parental: Def[] = [
   ['device', 'dev_60d2627a13c4', { mac: '60:D2:62:7A:13:C4', name: 'Old tablet', paused: '1' }],
 ];
 
+// internet (#42): /etc/config/ddns as ddns-scripts installs it (a disabled sample service).
+const ddns: Def[] = [
+  ['ddns', 'global', { ddns_dateformat: '%F %R', ddns_loglines: '250', upd_privateip: '0' }],
+  [
+    'service',
+    'myddns_ipv4',
+    {
+      service_name: 'dyn.com',
+      lookup_host: 'yourhost.example.com',
+      domain: 'yourhost.example.com',
+      username: 'your_username',
+      password: 'your_password',
+      interface: 'wan',
+      ip_source: 'network',
+      ip_network: 'wan',
+    },
+  ],
+];
+
+/** The `ddns` config ddns-scripts brings along, added when the demo installs it. */
+export const ddnsConfig = (): UciConfig => config(ddns);
+
 /** Every config the demo knows. `uci get` on anything else is `not-found`. */
 export function initialConfigs(): Record<string, UciConfig> {
   return {
