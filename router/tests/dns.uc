@@ -170,8 +170,8 @@ check('status: no list, nothing downloaded', length(st?.lists ?? [1]) == 0 && le
 /* 2. a list, filtering, allowlist, query log ──────────────────────────── */
 
 // The test upstream for *.orbo-test.example (removed at the end).
-sh(`dnsmasq -C /dev/null --port=5399 --listen-address=127.0.0.1 --bind-interfaces --no-resolv --no-hosts \
-	--address=/${TEST_DOMAIN}/${TEST_IP} --pid-file=/tmp/orbo-test-dns.pid --user=root --group=root 2>&1`);
+sh('dnsmasq -C /dev/null --port=5399 --listen-address=127.0.0.1 --bind-interfaces --no-resolv --no-hosts ' +
+	`--address=/${TEST_DOMAIN}/${TEST_IP} --pid-file=/tmp/orbo-test-dns.pid --user=root --group=root 2>&1`);
 sh(`uci add_list dhcp.${sec}.server='/${TEST_DOMAIN}/${TEST_DNS}' && uci commit dhcp && /etc/init.d/dnsmasq reload 2>&1`);
 sleep(2000);
 check('test upstream answers through dnsmasq', index(lookup(`ads.${TEST_DOMAIN}`), TEST_IP) >= 0, lookup(`ads.${TEST_DOMAIN}`));

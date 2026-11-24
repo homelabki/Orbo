@@ -14,7 +14,7 @@
 
 'use strict';
 
-import { readfile, writefile, mkdir, access, stat } from 'fs';
+import { readfile, writefile, mkdir, access, stat, chmod } from 'fs';
 import { connect } from 'ubus';
 import * as D from 'orbo.dns';
 import * as U from 'orbo.uciops';
@@ -317,8 +317,9 @@ function m_set_filtering(ctx, args) {
 		if (!r[1] && req.enabled === true && sec) {
 			const path = D.servers_path(sec);
 
-			if (access(D.confdir_of(sec)) && !access(path))
-				writefile(path, '');
+			// dnsmasq reads it as user dnsmasq: world-readable whatever rpcd's umask (it holds no secret).
+			if (access(D.confdir_of(sec)) && !access(path) && writefile(path, '') != null)
+				chmod(path, 0644);
 		}
 
 		return r;

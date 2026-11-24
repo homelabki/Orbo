@@ -21,7 +21,7 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, lsdir } from 'fs';
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, lsdir, chmod } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as D from 'orbo.dns';
@@ -262,6 +262,9 @@ function compile(ids, allow, max, path) {
 
 	if (!out)
 		return null;
+
+	// open() keeps the mode of an existing file: dnsmasq (user dnsmasq) must be able to read it.
+	chmod(path, 0644);
 
 	const w = writer(out);
 	const n = D.servers_each(c, allow, w.put);
