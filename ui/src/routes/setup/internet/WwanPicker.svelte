@@ -1,32 +1,52 @@
 <!--
   Pick an upstream Wi-Fi to use as the uplink (`wan.wwanScan`, W4 "Join a Wi-Fi network"; W4b reuses it as
   the "Backup over Wi-Fi" in dual mode, #27): networks in range with their signal, then the password.
-  Enterprise and WEP networks are listed but cannot be joined.
+  Enterprise and WEP networks are listed but cannot be joined. "Other network" joins a hidden one by name.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { backend, type WifiBand, type WizardWwan, type WwanScanResult } from '$api';
+  import { onMount, type Snippet } from 'svelte';
+  import { backend, type WifiBand, type WifiEncryption, type WizardWwan, type WwanScanResult } from '$api';
   import { t } from '$i18n';
+  import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Meter from '$lib/components/Meter.svelte';
+  import Select from '$lib/components/Select.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import TextField from '$lib/components/TextField.svelte';
 
   interface Props {
     value: WizardWwan | undefined;
-    /** Dual mode (#27): join only when every wired uplink is down. */
+    /** Dual mode (#27): "Backup over Wi-Fi", joined only when every wired uplink is down. */
     backup?: boolean;
     err: (field: string) => string | undefined;
     fieldId: (field: string) => string;
     onChange: (w: WizardWwan) => void;
+    /** Under the password (the "Use as third backup" switch). */
+    footer?: Snippet;
   }
 
-  let { value, backup = false, err, fieldId, onChange }: Props = $props();
+  let { value, backup = false, err, fieldId, onChange, footer }: Props = $props();
 
   const uid = $props.id();
   let results: WwanScanResult[] | undefined = $state();
   let failed = $state(false);
   let scanning = $state(false);
+  let radios: { radio: string; band: WifiBand }[] = $state([]);
+  /** "Other network" is picked: the name is typed in (hidden network). */
+  let other = $state(false);
+  $effect.pre(() => {
+    if (value?.hidden) other = true;
+  });
+
+  const ENCRYPTIONS: WifiEncryption[] = ['psk2', 'sae-mixed', 'sae', 'none'];
+  /** A hidden network is joined on the 2.4 GHz radio (the longest reach), else the first one. */
+  const hiddenRadio = $derived(
+    radios.find((r) => r.band === '2g')?.radio ??
+      radios[0]?.radio ??
+      results?.find((n) => n.bands.includes('2g'))?.radio ??
+      results?.[0]?.radio ??
+      'radio0',
+  );
 
   const joinable = (n: WwanScanResult) => ['none', 'psk2', 'sae', 'sae-mixed'].includes(n.encryption);
   const BAND: Record<WifiBand, string> = { '2g': '2.4', '5g': '5', '6g': '6' };
@@ -39,11 +59,17 @@
     if (r.ok) results = r.data;
     else failed = true;
   }
-  onMount(() => void scan());
+  onMount(() => {
+    void scan();
+    void backend.wizard.status().then((r) => {
+      if (r.ok) radios = r.data.radios;
+    });
+  });
 
   function pick(n: WwanScanResult) {
     if (!joinable(n) || !n.ssid) return;
-    const same = value?.ssid === n.ssid;
+    other = false;
+    const same = value?.ssid === n.ssid && !value.hidden;
     onChange({
       radio: n.radio,
       ssid: n.ssid,
@@ -53,6 +79,13 @@
       backup,
     });
   }
+
+  function pickOther() {
+    other = true;
+    if (value?.hidden) return;
+    onChange({ radio: hiddenRadio, ssid: '', hidden: true, encryption: 'psk2', backup });
+  }
+  const hiddenValue = $derived(value?.hidden ? value : undefined);
 
   function sub(n: WwanScanResult): string {
     const sec = t(`setup.internet.wwan.enc.${n.encryption}`);
@@ -66,8 +99,16 @@
 <section class="wwan" aria-labelledby="{uid}-h">
   <div class="head">
     <div class="txt">
-      <h2 class="text-heading" id="{uid}-h">{t('setup.internet.wwan.title')}</h2>
-      <p class="muted">{t('setup.internet.wwan.lead')}</p>
+      {#if backup}
+        <div class="row">
+          <h2 class="text-heading" id="{uid}-h">{t('setup.internet.wwan.backupTitle')}</h2>
+          <Badge tone="neutral" dot={false}>{t('setup.internet.wwan.optional')}</Badge>
+        </div>
+        <p class="muted">{t('setup.internet.wwan.backupLead')}</p>
+      {:else}
+        <h2 class="text-heading" id="{uid}-h">{t('setup.internet.wwan.title')}</h2>
+        <p class="muted">{t('setup.internet.wwan.lead')}</p>
+      {/if}
     </div>
     <Button variant="ghost" size="sm" icon="refresh" disabled={scanning} onclick={() => void scan()}>
       {t('setup.internet.wwan.rescan')}
@@ -77,17 +118,16 @@
     <p class="error">{t('setup.internet.wwan.failed')}</p>
   {:else if !results}
     <Skeleton lines={3} announce />
-  {:else if !results.length}
-    <p class="muted">{t('setup.internet.wwan.none')}</p>
   {:else}
+    {#if !results.length}<p class="muted">{t('setup.internet.wwan.none')}</p>{/if}
     <div
       class="list"
       role="radiogroup"
       aria-label={t('setup.internet.wwan.list')}
-      id={fieldId('internet.wwan.ssid')}
+      id={other ? undefined : fieldId('internet.wwan.ssid')}
     >
       {#each results as n (n.bssid)}
-        {@const on = !!n.ssid && value?.ssid === n.ssid}
+        {@const on = !other && !!n.ssid && value?.ssid === n.ssid}
         <label class={['net', on && 'on', !joinable(n) && 'off']}>
           <input
             type="radio"
@@ -110,10 +150,51 @@
           </span>
         </label>
       {/each}
+      <label class={['net', other && 'on']}>
+        <input type="radio" name="{uid}-wwan" checked={other} onchange={pickOther} />
+        <span class="name">
+          <strong>{t('setup.internet.wwan.other')}</strong>
+          <span class="muted small">{t('setup.internet.wwan.otherText')}</span>
+        </span>
+      </label>
     </div>
   {/if}
-  {#if err('internet.wwan.ssid') && !value?.ssid}<p class="error">{err('internet.wwan.ssid')}</p>{/if}
-  {#if value?.ssid && value.encryption !== 'none'}
+  {#if err('internet.wwan.ssid') && !value?.ssid && !other}<p class="error">
+      {err('internet.wwan.ssid')}
+    </p>{/if}
+  {#if other && hiddenValue}
+    <div class="hidden">
+      <TextField
+        label={t('setup.internet.wwan.ssid')}
+        id={fieldId('internet.wwan.ssid')}
+        autocomplete="off"
+        spellcheck="false"
+        maxlength={32}
+        value={hiddenValue.ssid}
+        error={err('internet.wwan.ssid')}
+        oninput={(e) => onChange({ ...hiddenValue, ssid: e.currentTarget.value })}
+      />
+      <Select
+        label={t('setup.internet.wwan.security')}
+        id={fieldId('internet.wwan.encryption')}
+        options={ENCRYPTIONS.map((v) => ({ value: v, label: t(`setup.internet.wwan.enc.${v}`) }))}
+        value={hiddenValue.encryption}
+        onchange={(e) => onChange({ ...hiddenValue, encryption: e.currentTarget.value as WifiEncryption })}
+      />
+    </div>
+    {#if hiddenValue.encryption !== 'none'}
+      <TextField
+        label={t('setup.internet.wwan.hiddenKey')}
+        id={fieldId('internet.wwan.key')}
+        type="password"
+        autocomplete="off"
+        value={hiddenValue.key ?? ''}
+        hint={t('setup.internet.wwan.keyHint')}
+        error={err('internet.wwan.key')}
+        oninput={(e) => onChange({ ...hiddenValue, key: e.currentTarget.value })}
+      />
+    {/if}
+  {:else if value?.ssid && value.encryption !== 'none'}
     <TextField
       label={t('setup.internet.wwan.key', { ssid: value.ssid })}
       id={fieldId('internet.wwan.key')}
@@ -125,6 +206,7 @@
       oninput={(e) => onChange({ ...value, key: e.currentTarget.value })}
     />
   {/if}
+  {@render footer?.()}
 </section>
 
 <style>
@@ -153,6 +235,17 @@
   h2,
   p {
     margin: 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .hidden {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 12px;
   }
   .muted {
     color: var(--ink-muted);
@@ -224,6 +317,9 @@
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 639.98px) {
+    .hidden {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .sig {
       width: 64px;
     }

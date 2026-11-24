@@ -1,0 +1,315 @@
+<!--
+  @component
+  Internet / WAN (#42): the uplinks, dual-WAN policy with health checks and failover history, adding an
+  uplink (Wi-Fi, 4G, PPPoE), Dynamic DNS and IPv6. Every edit is staged into safe apply (pending banner,
+  apply with rollback, Keep / Revert); the shell does the rest.
+-->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { backend, ok, type Result, type UplinkId } from '$api';
+  import { t } from '$i18n';
+  import { apply } from '$lib/apply/apply.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import ErrorBanner from '$lib/states/ErrorBanner.svelte';
+  import FeatureGate from '$lib/states/FeatureGate.svelte';
+  import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
+  import { resource } from '$lib/states/resource.svelte';
+  import { toast } from '$lib/toast.svelte';
+  import AddUplinkCard from './AddUplinkCard.svelte';
+  import DdnsCard from './DdnsCard.svelte';
+  import { activeUplink, headline, ordered, uplinkName } from './format';
+  import Ipv6Card from './Ipv6Card.svelte';
+  import { build, readDual, removeWwanOps, uciText, WIRED, type Configs } from './ops';
+  import PolicyCard from './PolicyCard.svelte';
+  import { stage } from './stage';
+  import UplinkCard from './UplinkCard.svelte';
+  import UplinkModal from './UplinkModal.svelte';
+  import WwanModal from './WwanModal.svelte';
+
+  /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
+  const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless'];
+
+  async function loadConfigs(): Promise<Result<Configs>> {
+    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
+    const out: Configs = {};
+    for (const [i, r] of rs.entries()) {
+      if (r.ok) out[CONFIGS[i]!] = r.data;
+      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'network') return r;
+    }
+    return ok(out);
+  }
+
+  const wan = resource(() => backend.wan.status(), { poll: 10_000 });
+  const cfg = resource(loadConfigs);
+  const events = resource(() => backend.events.list({ type: 'wan-failover', limit: 20 }), { poll: 60_000 });
+
+  // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
+  let version = $state(0);
+  let seen: string | null = null;
+  $effect(() => {
+    const s = apply.status;
+    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    untrack(() => {
+      if (seen !== null && k !== seen) {
+        void cfg.reload();
+        void wan.reload();
+        void events.reload();
+        version++;
+      }
+      seen = k;
+    });
+  });
+
+  const dual = $derived(cfg.data ? readDual(cfg.data) : null);
+  const head = $derived(wan.data && cfg.data ? headline(wan.data, dual, cfg.data) : null);
+  const uplinks = $derived(wan.data ? ordered(wan.data, dual) : []);
+  const active = $derived(wan.data ? activeUplink(wan.data, dual) : undefined);
+
+  type Dialog = { kind: 'edit'; id: UplinkId } | { kind: 'pppoe' } | { kind: 'modem' } | { kind: 'wwan' };
+  let dialog = $state<Dialog | null>(null);
+
+  async function removeWwan() {
+    if (!cfg.data) return;
+    const name = uplinkName('wwan', cfg.data, wan.data);
+    const failure = await stage(
+      build(cfg.data, (o) => removeWwanOps(o, dual)),
+      t('internet.label.removeWwan', { name }),
+    );
+    if (failure) toast({ tone: 'danger', title: t('internet.removeFailed', { name }), body: failure });
+  }
+
+  function toAdd() {
+    const el = document.getElementById('add-uplink');
+    el?.scrollIntoView({ block: 'center' });
+    el?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  }
+
+  const advanced = $derived.by(() => {
+    const c = cfg.data;
+    if (!c) return null;
+    const net = (['wan', 'wan2', 'wwan', 'wan6'] as const).map((id) => c.network?.[id]);
+    const mwan3 = Object.values(c.mwan3 ?? {})
+      .filter((s) => ['interface', 'member', 'policy', 'rule'].includes(s['.type']))
+      .sort((a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
+    return { network: uciText(net), mwan3: uciText(mwan3) };
+  });
+</script>
+
+{#if (wan.status === 'loading' || cfg.status === 'loading') && !(wan.data && cfg.data)}
+  <LoadingSkeleton shape="grid" count={2} what={t('internet.what')} />
+{:else if !wan.data || !cfg.data}
+  {@const error = wan.error ?? cfg.error}
+  {#if error}
+    <ErrorBanner
+      {error}
+      what={t('internet.what')}
+      reassure
+      at={wan.failedAt ?? cfg.failedAt}
+      retrying={wan.refreshing || cfg.refreshing}
+      onRetry={() => Promise.all([wan.reload(), cfg.reload()])}
+    />
+  {/if}
+{:else}
+  {@const c = cfg.data}
+  {@const ov = wan.data}
+  <div class="head">
+    <div class="head-text">
+      <h2 class="title">{head?.title}</h2>
+      <p class="lead">{head?.body}</p>
+    </div>
+    <Button variant="primary" icon="plus" onclick={toAdd}>{t('internet.add.title')}</Button>
+  </div>
+
+  {#if wan.error}
+    <ErrorBanner error={wan.error} what={t('internet.what')} onRetry={wan.reload} retrying={wan.refreshing} />
+  {/if}
+
+  <div class="grid">
+    {#if !uplinks.length}
+      <p class="muted">{t('internet.none')}</p>
+    {/if}
+    {#each uplinks as u (u.interface)}
+      <div class="half">
+        <UplinkCard
+          uplink={u}
+          overview={ov}
+          cfg={c}
+          {dual}
+          active={active?.interface === u.interface}
+          onedit={() =>
+            (dialog = u.interface === 'wwan' ? { kind: 'wwan' } : { kind: 'edit', id: u.interface })}
+          onremove={u.interface === 'wwan' ? removeWwan : undefined}
+        />
+      </div>
+    {/each}
+
+    <div class="wide">
+      <FeatureGate feature="mwan3">
+        <PolicyCard cfg={c} overview={ov} {dual} events={events.data} />
+      </FeatureGate>
+    </div>
+    <div class="narrow">
+      <AddUplinkCard
+        overview={ov}
+        hasWwan={!!c.network?.wwan}
+        hasWired={WIRED.some((id) => !!c.network?.[id])}
+        onpick={(kind) => (dialog = { kind })}
+      />
+    </div>
+
+    <div class="half">
+      <FeatureGate feature="ddns" learnMore="https://openwrt.org/docs/guide-user/services/ddns/client">
+        <DdnsCard cfg={c} overview={ov} {version} />
+      </FeatureGate>
+    </div>
+    <div class="half">
+      <Ipv6Card cfg={c} overview={ov} />
+    </div>
+  </div>
+
+  {#if advanced}
+    <details class="advanced">
+      <summary>
+        <strong>{t('internet.advanced.title')}</strong>
+        <span class="muted small">{t('internet.advanced.text')}</span>
+      </summary>
+      <div class="files">
+        <div class="file">
+          <span class="path">/etc/config/network</span>
+          <pre>{advanced.network}</pre>
+        </div>
+        {#if advanced.mwan3}
+          <div class="file">
+            <span class="path">/etc/config/mwan3</span>
+            <pre>{advanced.mwan3}</pre>
+          </div>
+        {/if}
+      </div>
+    </details>
+  {/if}
+
+  {#if dialog?.kind === 'wwan'}
+    <WwanModal cfg={c} {dual} onclose={() => (dialog = null)} />
+  {:else if dialog}
+    <UplinkModal
+      mode={dialog.kind}
+      target={dialog.kind === 'edit' ? dialog.id : undefined}
+      cfg={c}
+      overview={ov}
+      {dual}
+      onclose={() => (dialog = null)}
+    />
+  {/if}
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+  }
+  .head-text {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+  }
+  .lead {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .muted {
+    color: var(--ink-muted);
+    margin: 0;
+  }
+  .small {
+    font-size: 13px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .grid > * {
+    grid-column: span 12;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grid > * > :global(*) {
+    flex: 1;
+  }
+  @media (min-width: 1180px) {
+    .grid {
+      align-items: stretch;
+    }
+    .half {
+      grid-column: span 6;
+    }
+    .wide {
+      grid-column: span 7;
+    }
+    .narrow {
+      grid-column: span 5;
+    }
+  }
+  .advanced {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+    padding: 16px 20px;
+  }
+  summary {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    min-height: 24px;
+  }
+  .files {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .file {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .path {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  pre {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink);
+    white-space: pre;
+    overflow-x: auto;
+  }
+  @media (pointer: coarse) {
+    summary {
+      min-height: var(--touch-target);
+    }
+  }
+</style>
