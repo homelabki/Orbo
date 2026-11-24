@@ -9,7 +9,7 @@
         "network.interface": ["dump"],
         "network.device": ["status"],
         "network.wireless": ["status"],
-        "iwinfo": ["assoclist", "info", "scan"],
+        "iwinfo": ["assoclist", "info"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
         "orbo.packages": ["features", "job"],
@@ -19,7 +19,8 @@
         "orbo.wan": ["detect", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
         "orbo.vpn": ["status"],
-        "orbo.speedtest": ["history", "settings", "status"]
+        "orbo.speedtest": ["history", "settings", "status"],
+        "orbo.wifi": ["advise", "scan"]
       },
       "uci": ["dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless"]
     },

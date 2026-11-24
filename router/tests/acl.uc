@@ -72,6 +72,7 @@ if (sid) {
 		['ubus', 'luci', 'setPassword'],
 		['ubus', 'rc', 'init'],
 		['ubus', 'system', 'sysupgrade'],
+		['ubus', 'iwinfo', 'scan'], // wifi scan (#45): only through orbo.wifi (DFS guard, cache)
 		['ubus', 'session', 'list'],
 		['uci', 'rpcd', 'read'],
 		['uci', 'luci', 'write'],
