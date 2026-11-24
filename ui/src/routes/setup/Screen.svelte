@@ -17,6 +17,7 @@
   import { goTo, move, resetDraft, setSection, steps, wizard } from './draft.svelte';
   import { onSetupFinished, setupStatus } from './status';
   import { loadStep, type StepDef, type StepId } from './steps';
+  import { isRestoring } from './welcome/restore';
 
   const PHONE = '(max-width: 639.98px)';
 
@@ -66,15 +67,11 @@
   });
 
   // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
-  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert.
+  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert. A backup restored
+  // from the Welcome step keeps its countdown there.
   $effect(() => {
-    if (apply.state === 'confirming' && !apply.foreign) untrack(() => goTo('review'));
-  });
-
-  // Changes wait for Keep (a reload during the countdown, or this page opened on the router's new address):
-  // the wizard has no app shell, so the review step shows the countdown and Keep / Revert.
-  $effect(() => {
-    if (apply.state === 'confirming' && !apply.foreign) untrack(() => goTo('review'));
+    if (apply.state === 'confirming' && !apply.foreign && !isRestoring(wizard.sections.welcome))
+      untrack(() => goTo('review'));
   });
 
   $effect(() => {

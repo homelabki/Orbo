@@ -215,6 +215,10 @@ export interface AssocStation {
   tx: { rate: number; packets: number; bytes?: number };
 }
 
+/**
+ * One neighbouring network. The shape of rpcd's `iwinfo scan` results, also used (normalized) by
+ * `orbo.wifi scan`: the plugin adds `mhz`, `width` and `sec` and drops the raw ht/vht operation blocks.
+ */
 export interface ScanResult {
   ssid?: string;
   bssid: string;
@@ -225,6 +229,76 @@ export interface ScanResult {
   quality_max?: number;
   band?: number;
   encryption?: { enabled: boolean; wpa?: number[]; authentication?: string[]; ciphers?: string[] };
+  /** wifi scan (#45): frequency of the primary channel, MHz. */
+  mhz?: number;
+  /** wifi scan (#45): channel width the network announces, MHz (20, 40, 80, 160). */
+  width?: number;
+  /** wifi scan (#45): 40 MHz secondary channel above (1) or below (-1) the primary. */
+  sec?: 1 | -1;
+}
+
+/* ── wifi scan (#45): scan and channel advisor (orbo.wifi) ───────────── */
+
+/**
+ * Why a radio was not scanned: `dfs` (a 5 GHz radio on a radar channel: scanning could drop every
+ * client), `down` (radio off or not up), `no-interface` (no Wi-Fi network on it), `no-info`
+ * (iwinfo could not tell its channel), `scan-failed` (the driver refused or timed out).
+ */
+export type WifiScanSkip = 'dfs' | 'down' | 'no-interface' | 'no-info' | 'scan-failed';
+
+/** One radio in `orbo.wifi scan`. `results` come from the cache when `cached` is true. */
+export interface WifiRadioScan {
+  /** UCI section of the radio, e.g. "radio1". */
+  radio: string;
+  band?: '2g' | '5g' | '6g' | '60g';
+  /** Operating channel and width (MHz) right now. Absent when the radio is down. */
+  channel?: number;
+  width?: number;
+  country?: string;
+  cached: boolean;
+  skipped?: WifiScanSkip;
+  /** Unix time of the scan the results come from. Absent when there has never been one. */
+  scanned_at?: number;
+  /** Seconds since that scan. */
+  age?: number;
+  /** Older than the 5-minute cache (only possible with `skipped`). */
+  stale?: boolean;
+  results: ScanResult[];
+}
+
+/** One channel in the advisor. Lower `load` is better; `score` is 100 for an empty channel. */
+export interface WifiChannelScore {
+  channel: number;
+  /** Networks whose primary channel is this one (the bar chart). */
+  networks: number;
+  /** Networks overlapping this channel at the radio's width. */
+  overlapping: number;
+  load: number;
+  score: number;
+  dfs: boolean;
+  /** May be recommended (2.4 GHz: 1, 6, 11; 6 GHz: preferred scanning channels; block allowed at this width). */
+  candidate: boolean;
+  current?: true;
+  recommended?: true;
+}
+
+export type WifiAdviceReason =
+  | 'least-crowded' // keep: the current channel is the best
+  | 'within-margin' // keep: another is slightly better, not worth a reconnect
+  | 'less-crowded' // switch: `recommended` is clearly better
+  | 'not-recommended' // switch: the current channel overlaps others (e.g. 2.4 GHz channel 3)
+  | 'no-candidate'; // keep: nothing allowed at this width
+
+/** One radio in `orbo.wifi advise`: the scan view without `results`, plus the scores. */
+export interface WifiAdvice extends Omit<WifiRadioScan, 'results'> {
+  /** Neighbours the advice is based on. */
+  networks: number;
+  /** Absent when there are no results to score (skipped and never scanned). */
+  action?: 'keep' | 'switch';
+  reason?: WifiAdviceReason;
+  recommended?: number;
+  /** Every allowed channel of the band, in order. Empty without results. */
+  channels: WifiChannelScore[];
 }
 
 /* ── hosts (luci-rpc) ────────────────────────────────────────────────── */
@@ -766,6 +840,111 @@ export interface TrafficSettings {
   cron: boolean;
   /** Last sample (Unix seconds). */
   last_sample?: number;
+}
+
+/* ── vpn (#54): WireGuard server, peers and VPN clients (orbo.vpn) ──────── */
+
+/** What a server peer may reach: everything through home, or the home network only. */
+export type VpnAccess = 'full' | 'lan';
+
+/** Live tunnel data from `wg show`. `connected` = a handshake in the last 180 s. */
+export interface VpnLive {
+  connected: boolean;
+  /** Unix seconds; absent when the peer never connected. */
+  last_handshake?: number;
+  rx_bytes: number;
+  tx_bytes: number;
+  /** Where the other side is seen from, while connected ("203.0.113.9:4500"). */
+  remote?: string;
+}
+
+/** The home WireGuard server (`wg0`). Never carries its private key. */
+export interface VpnServer {
+  interface: string;
+  enabled: boolean;
+  /** netifd has the interface up. */
+  up: boolean;
+  port: number;
+  /** The router's address in the VPN network ("10.8.0.1"). */
+  address: string;
+  /** "10.8.0.0/24". */
+  subnet: string;
+  /** Host name peer configs dial (DDNS), when set. */
+  endpoint?: string;
+  /** Current WAN address, used when no endpoint is set. */
+  wan_address?: string;
+  public_key?: string;
+}
+
+/** A device allowed to connect to the server. `id` is its UCI section. */
+export interface VpnPeer extends VpnLive {
+  id: string;
+  name: string;
+  /** Its VPN address ("10.8.0.2"). */
+  address: string;
+  access: VpnAccess;
+  enabled: boolean;
+  public_key: string;
+}
+
+/** `orbo.vpn addPeer`: the device's wg-quick config, shown ONCE (QR code and download). */
+export interface VpnPeerCreated {
+  peer: VpnPeer;
+  config: string;
+  status: ApplyStatus;
+}
+
+/** A home device routed through a VPN client. */
+export interface VpnClientDevice {
+  /** Upper case. */
+  mac: string;
+  /** Its (pinned) IPv4 address, which the policy rules match. */
+  ip: string;
+  /** Block its internet when the tunnel is down (only while the client is on). */
+  kill_switch: boolean;
+}
+
+/** A VPN provider connection imported from a wg-quick file (`orbo_vpnc<n>`). */
+export interface VpnClient extends VpnLive {
+  id: string;
+  name: string;
+  enabled: boolean;
+  up: boolean;
+  /** "vpn.office.example:51820". */
+  endpoint: string | null;
+  /** Tunnel addresses from the file. */
+  addresses: string[];
+  devices: VpnClientDevice[];
+}
+
+export interface VpnClientImport {
+  client: VpnClient;
+  /** wg-quick-only keys that were ignored (PostUp, Table, …). */
+  ignored: string[];
+  status: ApplyStatus;
+}
+
+export interface VpnStatus {
+  /** Null until the server is set up. */
+  server: VpnServer | null;
+  peers: VpnPeer[];
+  clients: VpnClient[];
+}
+
+export interface VpnServerSettings {
+  enabled: boolean;
+  port?: number;
+  /** Router address in CIDR form ("10.8.0.1/24"). */
+  subnet?: string;
+  /** DDNS name or address; "" clears it. */
+  endpoint?: string;
+}
+
+/** `updateClient` device entry; `ip` defaults to the static or current DHCP lease. */
+export interface VpnClientDeviceInput {
+  mac: string;
+  ip?: string;
+  kill_switch?: boolean;
 }
 
 /* speedtest (#61) */

@@ -24,7 +24,6 @@ import type {
   PendingChange,
   PortInfo,
   PortRoles,
-  ScanResult,
   Session,
   SystemInfo,
   TimeZone,
@@ -33,6 +32,9 @@ import type {
   WanDetect,
   WanOverview,
   WirelessStatus,
+  // wifi scan (#45)
+  WifiAdvice,
+  WifiRadioScan,
   WizardPlan,
   WizardRestore,
   WizardStatus,
@@ -41,6 +43,15 @@ import type {
 } from './types';
 // traffic (#41)
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
+// vpn (#54)
+import type {
+  VpnAccess,
+  VpnClientDeviceInput,
+  VpnClientImport,
+  VpnPeerCreated,
+  VpnServerSettings,
+  VpnStatus,
+} from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 
@@ -108,8 +119,18 @@ export interface Backend {
     info(device: string): R<IwinfoInfo>;
     /** `iwinfo assoclist`. */
     stations(device: string): R<AssocStation[]>;
-    /** `iwinfo scan` (takes a few seconds). */
-    scan(device: string): R<ScanResult[]>;
+  };
+
+  /**
+   * wifi scan (#45): neighbouring networks and the channel advisor (`orbo.wifi`). Replaces the raw
+   * `iwinfo scan`, which could drop clients on a DFS channel; results are cached 5 minutes per radio.
+   * `radio` limits the call to one radio (UCI section name); `force` rescans once the cache is 30 s old.
+   */
+  wifi: {
+    /** Scans every radio (or `radio`) that can be scanned safely. Takes a few seconds per radio. */
+    scan(radio?: string, opts?: { force?: boolean }): R<WifiRadioScan[]>;
+    /** Scores each allowed channel and recommends one per radio (scans first when the cache is old). */
+    advise(radio?: string, opts?: { force?: boolean }): R<WifiAdvice[]>;
   };
 
   hosts: {
@@ -213,6 +234,33 @@ export interface Backend {
     settings(): R<TrafficSettings>;
     /** Turns the hourly flash persistence on or off (off deletes the saved file). */
     configure(s: { persist: boolean }): R<TrafficSettings>;
+  };
+
+  /* vpn (#54) */
+  /**
+   * WireGuard server, peers and VPN clients (`orbo.vpn`). Every write stages into safe apply
+   * (labels "VPN server" / "VPN client"); keys are made on the router and private keys never come
+   * back, except a new peer's own config, once, from `addPeer`.
+   */
+  vpn: {
+    /** Server, peers and clients with live handshake and traffic data. Poll every few seconds. */
+    status(): R<VpnStatus>;
+    /** Create (first time, with a new key), turn on/off or change the home server. */
+    setServer(s: VpnServerSettings): R<ApplyStatus>;
+    /** New device: its config text (render the QR code from it) is returned only here. */
+    addPeer(p: { name: string; access?: VpnAccess }): R<VpnPeerCreated>;
+    updatePeer(p: { id: string; name?: string; access?: VpnAccess; enabled?: boolean }): R<ApplyStatus>;
+    removePeer(id: string): R<ApplyStatus>;
+    /** Import a provider's wg-quick file as a VPN client. */
+    importClient(c: { name: string; config: string; enabled?: boolean }): R<VpnClientImport>;
+    /** Rename, turn on/off, or set which devices use it (the whole list) and their kill switch. */
+    updateClient(c: {
+      id: string;
+      name?: string;
+      enabled?: boolean;
+      devices?: VpnClientDeviceInput[];
+    }): R<ApplyStatus>;
+    removeClient(id: string): R<ApplyStatus>;
   };
 
   /* speedtest (#61) */
