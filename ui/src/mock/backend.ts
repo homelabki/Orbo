@@ -46,6 +46,7 @@ import * as rt from './runtime';
 import * as traffic from './traffic-history';
 import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
+import * as wifi from './wifi';
 import * as wz from './wizard';
 import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
@@ -95,6 +96,8 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  /** wifi scan (#45): last scan per radio (clock ms), for the 5-minute cache. */
+  wifiScans?: Record<string, number>;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
@@ -130,7 +133,7 @@ export interface MockOptions {
   storageKey?: string;
   /** Simulated round trip per call, ms. Default 0. */
   latency?: number;
-  /** Extra time `wireless.scan` takes, ms. Default 0. */
+  /** Extra time a `wifi.scan` / `wifi.advise` that really scans takes, ms. Default 0. */
   scanLatency?: number;
 }
 
@@ -337,6 +340,39 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       progress: Math.round(p * 100) / 100,
       log: lines.slice(0, shown),
     };
+  }
+
+  /* wifi scan (#45) */
+  const wifiAll = () =>
+    wifi.radios(rt.wirelessStatus(ctx()), (ifname) => rt.iwinfo(ctx(), ifname)?.channel ?? null);
+  function wifiRadios(name: string, radio?: string): Result<wifi.MockRadio[]> {
+    if (radio && !/^[A-Za-z0-9_]{1,32}$/.test(radio))
+      return err('invalid', 'radio must be a radio section name', {
+        call: name,
+        fields: { radio: 'bad-name' },
+      });
+    const all = wifiAll();
+    if (!radio) return ok(all);
+    const one = all.filter((r) => r.name === radio);
+    return one.length
+      ? ok(one)
+      : err('not-found', `radio ${radio} not found`, { call: name, code: 4, fields: { radio: 'not-found' } });
+  }
+  const wifiScan = (r: wifi.MockRadio, t: number, force: boolean) =>
+    wifi.scanRadio(r, (state.wifiScans ??= {}), t, force, scanFixture);
+  /** The simulated scan time, only when some radio would really be scanned. */
+  function wifiDelay(radio: string | undefined, force: boolean): number {
+    const base = opts.latency ?? 0;
+    if (!opts.scanLatency) return base;
+    const t = now();
+    const scans = { ...(state.wifiScans ?? {}) };
+    const any = wifiAll()
+      .filter((r) => !radio || r.name === radio)
+      .some((r) => {
+        const v = wifi.scanRadio(r, scans, t, force, () => []);
+        return !v.cached && !v.skipped;
+      });
+    return base + (any ? opts.scanLatency : 0);
   }
 
   /* traffic (#41) */
@@ -620,16 +656,27 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('iwinfo.assoclist', () =>
           found('iwinfo.assoclist', rt.stations(ctx(), device), `Device "${device}"`),
         ),
-      scan: (device) =>
+    },
+
+    // wifi scan (#45): like router/ucode/orbo-wifi.uc, see ./wifi.ts.
+    wifi: {
+      scan: (radio, o) =>
         call(
-          'iwinfo.scan',
-          () => {
-            const band = rt.scanBand(ctx(), device);
-            return band
-              ? ok(scanFixture(band))
-              : err('not-found', `Device "${device}" not found`, { call: 'iwinfo.scan' });
+          'orbo.wifi.scan',
+          (t) => {
+            const r = wifiRadios('orbo.wifi.scan', radio);
+            return r.ok ? ok(r.data.map((x) => wifiScan(x, t, !!o?.force))) : r;
           },
-          { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
+          { delay: wifiDelay(radio, !!o?.force) },
+        ),
+      advise: (radio, o) =>
+        call(
+          'orbo.wifi.advise',
+          (t) => {
+            const r = wifiRadios('orbo.wifi.advise', radio);
+            return r.ok ? ok(r.data.map((x) => wifi.advise(x, wifiScan(x, t, !!o?.force)))) : r;
+          },
+          { delay: wifiDelay(radio, !!o?.force) },
         ),
     },
 
