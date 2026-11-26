@@ -54,8 +54,14 @@ test('unknown addresses show a 404 with a way home', async ({ page }) => {
 test('an expired session returns to login, then to the same screen', async ({ page, isMobile }) => {
   await page.goto('./#/clients');
   await signIn(page);
-  // The shell reads the apply status on entry; expire only after that call answered.
+  // The shell reads the apply status on entry and the screen loads its data; expire only after those
+  // calls answered, so it is the navigation that finds the session expired (the list polls every 5 s).
   await expect(page.locator('[data-apply-state]')).toHaveAttribute('data-apply-state', 'idle');
+  await expect(page.getByRole('heading', { name: /devices connected/ })).toBeVisible();
+  await expect(page.getByText(/Port \S+ · \d/).first()).toBeVisible();
+  await expect(
+    page.getByText('NAS', { exact: true }).locator('xpath=ancestor::*[self::tr or self::a][1]'),
+  ).toContainText(/GB/);
   await page.evaluate(() =>
     (window as unknown as { __orboDemo: { expireSession(): void } }).__orboDemo.expireSession(),
   );
