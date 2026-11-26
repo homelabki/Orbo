@@ -30,6 +30,7 @@ import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
+import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import * as machine from './apply';
 import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
@@ -43,6 +44,8 @@ import {
   UPLINKS,
   WWAN_SCAN,
   ddnsConfig,
+  UPNP_MAPPINGS, // upnp (#51)
+  upnpdConfig, // upnp (#51)
   initialConfigs,
   scanFixture,
 } from './fixtures';
@@ -114,6 +117,8 @@ export interface MockState {
   trafficPersist?: boolean;
   /** dns (#56): last "Update now" (ms). */
   dnsUpdatedAt?: number;
+  /** upnp (#51): "Clear mappings" was used; devices have not opened their ports again. */
+  upnpCleared?: boolean;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
@@ -315,6 +320,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
   }
+  /* upnp (#51) */
+  function upnpStatus(): UpnpStatus {
+    if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
+    const cfg = running().upnpd ?? {};
+    const section = Object.values(cfg).find((s) => s['.type'] === 'upnpd');
+    const enabled = section?.enabled === '1';
+    return {
+      installed: true,
+      enabled,
+      running: enabled,
+      mappings: enabled && !state.upnpCleared ? UPNP_MAPPINGS.map((m) => ({ ...m })) : [],
+    };
+  }
+
   /* speedtest (#61): a finished demo run lands in the history and the event log. */
   function speedtest(t: number): sp.MockSpeedtest {
     const st = (state.speedtest ??= { runs: [] });
@@ -422,6 +441,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       j.applied = true;
       state.installed[j.feature] = true;
       if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
+      if (j.feature === 'upnp') state.committed.upnpd ??= upnpdConfig(); // upnp (#51)
     }
     return {
       id,
@@ -1476,6 +1496,23 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (s.persist) st.savedAt = Math.floor(t / 1000);
           else delete st.savedAt;
           return ok(sp.settings(st, !!state.installed.mwan3));
+        }),
+    },
+
+    /* upnp (#51): miniupnpd runs while it is installed and enabled in the running config. */
+    upnp: {
+      status: () => call('orbo.upnp.status', () => ok(upnpStatus())),
+      clear: () =>
+        call('orbo.upnp.clear', () => {
+          if (!state.installed.upnp)
+            return err('not-found', 'miniupnpd is not installed', {
+              call: 'orbo.upnp.clear',
+              code: 4,
+              fields: { package: 'not-found' },
+            });
+          const cleared = upnpStatus().mappings.length;
+          state.upnpCleared = true;
+          return ok({ ...upnpStatus(), cleared });
         }),
     },
 

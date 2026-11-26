@@ -21,12 +21,14 @@
     conflictText,
     draftOf,
     editOps,
+    readForwards,
     removeOps,
     validate,
     type Device,
     type Draft,
     type Forward,
   } from './forwards';
+  import { orderBeforeDmz } from './dmz'; // upnp (#51)
   import type { Configs, Zone } from './model';
   import { stage } from './stage';
 
@@ -95,7 +97,21 @@
         )
       : null,
   );
-  const ops = $derived(forward ? editOps(cfg, zones, forward, d) : addOps(cfg, zones, d));
+  const ops = $derived.by(() => {
+    if (forward) return editOps(cfg, zones, forward, d);
+    const add = addOps(cfg, zones, d);
+    // upnp (#51): a new forward goes before the DMZ, or the DMZ would take its port.
+    const name = add[0]?.op === 'add' ? add[0].name : undefined;
+    const order = name
+      ? orderBeforeDmz(
+          cfg,
+          zones,
+          readForwards(cfg, zones).map((f) => f.section),
+          name,
+        )
+      : null;
+    return order ? [...add, order] : add;
+  });
 
   async function save() {
     tried = true;

@@ -3,7 +3,7 @@
   Firewall (#49): the zones (Internet, Home, Guest, Smart home) with plain-language reachability, the
   From × To matrix, zone policies and the traffic rules LuCI manages (read-only). Zone edits are staged into
   safe apply (pending banner, apply with rollback, Keep / Revert); the shell does the rest.
-  Port forwarding (#50) has its own card (ForwardsCard); UPnP and DMZ (#51) get theirs.
+  Port forwarding (#50) has its own card (ForwardsCard); UPnP and DMZ (#51) theirs (UpnpCard, DmzCard).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -21,6 +21,8 @@
   import { resource } from '$lib/states/resource.svelte';
   import ForwardsCard from './ForwardsCard.svelte'; // port forwarding (#50)
   import { readDevices } from './forwards'; // port forwarding (#50)
+  import DmzCard from './DmzCard.svelte'; // upnp (#51)
+  import UpnpCard from './UpnpCard.svelte'; // upnp (#51)
   import {
     browserZone,
     flows,
@@ -40,7 +42,8 @@
   import ZonesModal from './ZonesModal.svelte';
 
   // dhcp: fixed addresses name the devices a port forward goes to (#50).
-  const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp'];
+  // upnpd: UPnP on/off (#51), absent while miniupnpd is not installed.
+  const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd'];
 
   async function loadConfigs(): Promise<Result<Configs>> {
     const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
@@ -227,6 +230,14 @@
     <!-- port forwarding (#50) -->
     <div class="full">
       <ForwardsCard cfg={c} {zones} devices={targets} />
+    </div>
+
+    <!-- upnp (#51) -->
+    <div class="wide">
+      <UpnpCard cfg={c} devices={targets} />
+    </div>
+    <div class="narrow">
+      <DmzCard cfg={c} {zones} devices={targets} />
     </div>
 
     <div class="wide top">

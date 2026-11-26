@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -88,7 +88,7 @@ File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
 | `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
 | `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
 | `list` | `filter?: "installed" \| "upgradable" \| "available"` (default installed), `query?`, `offset?`, `limit?` (1–200, default 50) | `{ total, packages: PackageInfo[] }` sorted by name. `query` matches the name or description (installed) or the name (`available`, which needs at least 2 characters, `apk list -v --available '*query*'`). A `PackageInfo` has `name`, `version`, `installed`, `description`, `installed_size`, `new_version` (upgrade available), `user`, and `blocked` when it cannot be removed: `in-use` (orbo), `required` (essential to OpenWrt, or another installed package depends on it), `dependency` (not asked for: apk removes it with what needs it). |
@@ -596,6 +596,27 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 
 The DNS & filtering screen (`#/dns`) is built on `orbo.dns` (`status` every 15 s, `log` with `limit: 8` every 10 s) plus `uci get` of `dhcp`, `orbo` and `https-dns-proxy` (Advanced details) and `luci-rpc getDHCPLeases` (device names: static lease `dhcp.host.name`, else the lease host name, else the address). Every toggle and form calls one `orbo.dns set*` method (label `DNS`), then reads `orbo.apply status` so the pending banner shows; "Update now" calls `update`. The local domain is not part of `orbo.dns`: it is staged with `orbo.apply stage` as `dhcp.<first dnsmasq>.domain`, plus `local '/<domain>/'` when `local` was unset or matched the old domain (label `Local domain`). Blocked counts, top blocked domains and recent lookups need the query log; the screen offers to turn it on with a privacy note. The router has no lookup-latency counter, so the fourth counter is the next list update.
 <!-- /dns-ui (#55) -->
+
+<!-- port forwarding (#50) -->
+Port forwarding (#50) is UCI only too (`ui/src/routes/firewall/forwards.ts`): a port forward is a `redirect` from an internet zone with target DNAT and a `src_dport`. New ones are `orbo_pf_<name>` (`src wan`, `target DNAT`, `dest` = the zone of `dest_ip`, `proto` a list for TCP+UDP); edits set only the changed options among name, proto, src_dport, dest, dest_ip, dest_port; off = `enabled '0'`, on = delete `enabled`; label `Port forward: <name>`. Conflicts (same zone, shared protocol, overlapping external port with another enabled forward, or with an enabled IPv4 ACCEPT `rule` from that zone without `dest`) are refused in the UI.
+<!-- /port forwarding (#50) -->
+
+<!-- upnp (#51) -->
+DMZ (#51, `ui/src/routes/firewall/dmz.ts`): a DNAT `redirect` from an internet zone with `proto all`, a `dest_ip` and no `src_dport` (LuCI-compatible). Orbo's is `orbo_dmz` (one made in LuCI is edited in place: `dest_ip`, `dest`, `enabled`); off = `enabled '0'` (the device is remembered); label `DMZ`. fw4 applies redirects in section order, so a port forward added while a DMZ exists comes with an `order` op that lists the port forwards first. UPnP on/off is `upnpd.<first upnpd section>.enabled` (`1`/`0`), label `UPnP`, staged like any change.
+<!-- /upnp (#51) -->
+
+## `orbo.upnp` (UPnP mappings, #51)
+
+<!-- upnp (#51) -->
+
+File `router/ucode/orbo-upnp.uc`, pure logic in `router/lib/orbo/upnp.uc`. Types `UpnpStatus`, `UpnpMapping`. miniupnpd (package `miniupnpd-nftables`, optional, feature `upnp`) does the work; the plugin reads it and clears its mappings. On/off is UCI (see the Firewall screen above).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `UpnpStatus`: `installed` (`/etc/init.d/miniupnpd` exists), `enabled` (committed `upnpd` `enabled '1'`), `running` (`pidof miniupnpd`), `mappings` from miniupnpd's lease file (`upnp_lease_file`, default `/var/run/miniupnpd.leases`; lines `PROTO:EXT_PORT:ADDR:PORT:EXPIRES:DESC`, the pre-2.0 form without `EXPIRES` too), TCP/UDP and IPv4 only, expired ones left out, at most 256; empty while miniupnpd is not running. |
+| `clear` | | `UpnpStatus` with `cleared` (how many). Stops miniupnpd, empties the lease file, flushes `inet fw4` chains `upnp_forward`, `upnp_prerouting`, `upnp_postrouting`, starts it again when enabled. Not staged: it only closes ports, devices open them again when needed. `not-found` with `fields: { package: "not-found" }` without miniupnpd. |
+
+<!-- /upnp (#51) -->
 
 ## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
 

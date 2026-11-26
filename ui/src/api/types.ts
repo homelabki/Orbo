@@ -317,7 +317,13 @@ export type HostHints = Record<string, { name?: string; ipaddrs?: string[]; ip6a
 /* ── optional features and packages (orbo.packages) ──────────────────── */
 
 export type FeatureId =
-  'mwan3' | 'sqm' | 'wireguard' | 'nlbwmon' | /* internet (#42) */ 'ddns' | /* vpn clients (#53) */ 'openvpn';
+  | 'mwan3'
+  | 'sqm'
+  | 'wireguard'
+  | 'nlbwmon'
+  | /* internet (#42) */ 'ddns'
+  | /* vpn clients (#53) */ 'openvpn'
+  | /* upnp (#51) */ 'upnp';
 
 export interface Feature {
   id: FeatureId;
@@ -1408,6 +1414,34 @@ export interface SpeedtestSettings {
   limit_mb: number;
   lines: SpeedtestLine[];
   mwan3: boolean;
+}
+
+/* ── upnp (#51): UPnP / NAT-PMP mappings (orbo.upnp) ─────────────────── */
+
+/** A port a device opened through UPnP or NAT-PMP (a line of miniupnpd's lease file). */
+export interface UpnpMapping {
+  proto: 'TCP' | 'UDP';
+  /** Port on the internet side. */
+  ext_port: number;
+  /** The device's address and port. */
+  ip: string;
+  port: number;
+  /** What the device called it, e.g. "Xbox". */
+  description: string;
+  /** Unix seconds; absent when it does not expire. */
+  expires?: number;
+}
+
+export interface UpnpStatus {
+  /** miniupnpd (package miniupnpd-nftables) is installed. */
+  installed: boolean;
+  /** `upnpd` is enabled in the committed config. */
+  enabled: boolean;
+  running: boolean;
+  /** Mappings in force (empty while miniupnpd is not running). */
+  mappings: UpnpMapping[];
+  /** `clear` only: how many mappings it removed. */
+  cleared?: number;
 }
 
 /* ── system (#66): backup, uploads, sysupgrade, scheduled reboot (orbo.system) ── */
