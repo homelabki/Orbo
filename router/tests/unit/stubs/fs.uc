@@ -88,6 +88,33 @@ function popen(cmd, mode) {
 	};
 }
 
+/**
+ * Directory listings: ports (#25) from global.FAKE.listings ({ path: [names] }); clients (#40)
+ * also from FAKE.dirs entries that are arrays. Null when absent.
+ */
+function lsdir(path) {
+	const d = global.FAKE.dirs?.[path];
+
+	if (global.FAKE.listings?.[path] != null)
+		return global.FAKE.listings[path];
+
+	if (type(d) == 'array')
+		return d;
+
+	// packages (#68): with FAKE.lsdirs, directories made with mkdir are listed too.
+	if (global.FAKE.lsdirs && d) {
+		const out = [];
+
+		for (let k in keys(global.FAKE.dirs))
+			if (index(k, `${path}/`) == 0 && index(substr(k, length(path) + 1), '/') < 0)
+				push(out, substr(k, length(path) + 1));
+
+		return out;
+	}
+
+	return null;
+}
+
 // wizard (#35)
 function writefile(path, data) {
 	global.FAKE.files[path] = `${data}`;
@@ -99,12 +126,6 @@ function chmod(path, mode) {
 	global.FAKE.modes ??= {};
 	global.FAKE.modes[path] = mode;
 	return true;
-}
-
-/* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
-
-function lsdir(path) {
-	return global.FAKE.listings?.[path];
 }
 
 export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

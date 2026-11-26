@@ -5,7 +5,9 @@ import { NULL_SESSION, Rpc } from './rpc';
 import type {
   ApplyStatus,
   AssocStation,
+  Client,
   EventFilter,
+  LogEntry, // logs (#62)
   Feature,
   NetworkInterface,
   PendingChange,
@@ -160,6 +162,19 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         ),
     },
 
+    /* logs (#62) */
+    logs: {
+      read: async (lines) =>
+        map(
+          await call<{ log?: LogEntry[] }>('log', 'read', {
+            ...(lines ? { lines } : {}),
+            stream: false,
+            oneshot: true,
+          }),
+          (d) => d.log ?? [],
+        ),
+    },
+
     /* settings (#64) */
     admin: {
       status: () => call('orbo.admin', 'status'),
@@ -176,6 +191,36 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       list: async () =>
         map(await call<{ features: Feature[] }>('orbo.packages', 'features'), (d) => d.features),
       install: (id) => call('orbo.packages', 'install', { feature: id }),
+      job: (id) => call('orbo.packages', 'job', { id }),
+    },
+
+    // clients (#40)
+    clients: {
+      list: async () => map(await call<{ clients: Client[] }>('orbo.clients', 'list'), (d) => d.clients),
+      get: (mac) => call('orbo.clients', 'get', { mac }),
+      rename: (mac, name) => call('orbo.clients', 'rename', { mac, name }),
+      setFixedIp: (mac, ip, label) =>
+        call('orbo.clients', 'setFixedIp', { mac, ip: ip ?? '', ...(label ? { label } : {}) }),
+      block: (mac, label) => call('orbo.clients', 'block', { mac, ...(label ? { label } : {}) }),
+      unblock: (mac, label) => call('orbo.clients', 'unblock', { mac, ...(label ? { label } : {}) }),
+      setLimits: (mac, { down = 0, up = 0 }, label) =>
+        call('orbo.clients', 'setLimits', {
+          mac,
+          down: Math.round(down),
+          up: Math.round(up),
+          ...(label ? { label } : {}),
+        }),
+      wake: (mac) => call('orbo.clients', 'wake', { mac }),
+    },
+    // /clients (#40)
+    /* packages (#68) */
+    packages: {
+      status: () => call('orbo.packages', 'status', {}, { timeoutMs: 30_000 }),
+      list: (o) => call('orbo.packages', 'list', { ...o }, { timeoutMs: 30_000 }),
+      add: (names) => call('orbo.packages', 'add', { packages: names }, { timeoutMs: 30_000 }),
+      remove: (names) => call('orbo.packages', 'remove', { packages: names }),
+      upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
+      update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
     },
 
@@ -255,6 +300,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.vpn', 'status'),
       setServer: (s) => call('orbo.vpn', 'setServer', { ...s }),
       addPeer: (p) => call('orbo.vpn', 'addPeer', { ...p }),
+      renewPeer: (id) => call('orbo.vpn', 'renewPeer', { id }), // vpn screen (#52)
       updatePeer: (p) => call('orbo.vpn', 'updatePeer', { ...p }),
       removePeer: (id) => call('orbo.vpn', 'removePeer', { id }),
       importClient: (c) => call('orbo.vpn', 'importClient', { ...c }),
@@ -278,6 +324,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         ),
       settings: () => call('orbo.speedtest', 'settings'),
       configure: (s) => call('orbo.speedtest', 'configure', { persist: s.persist }),
+    },
+
+    /* upnp (#51) */
+    upnp: {
+      status: () => call('orbo.upnp', 'status'),
+      clear: () => call('orbo.upnp', 'clear'),
     },
 
     /* system (#66) */

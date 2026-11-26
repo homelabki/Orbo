@@ -542,6 +542,50 @@ const httpsDnsProxy: Def[] = [
 
 // parental (#58): the Parental board, "Pause kids: 2 devices · next pause 21:00". Old tablet is
 // paused on its own (Devices table, "Paused").
+// upnp (#51): /etc/config/upnpd as miniupnpd-nftables ships it, turned on (Firewall board).
+const upnpd: Def[] = [
+  [
+    'upnpd',
+    'config',
+    {
+      enabled: '1',
+      enable_natpmp: '1',
+      enable_upnp: '1',
+      secure_mode: '1',
+      log_output: '0',
+      download: '1024',
+      upload: '512',
+      internal_iface: 'lan',
+      port: '5000',
+      upnp_lease_file: '/var/run/miniupnpd.leases',
+      igdv1: '1',
+    },
+  ],
+  [
+    'perm_rule',
+    null,
+    {
+      action: 'allow',
+      ext_ports: '1024-65535',
+      int_addr: '0.0.0.0/0',
+      int_ports: '1024-65535',
+      comment: 'Allow high ports',
+    },
+  ],
+  [
+    'perm_rule',
+    null,
+    {
+      action: 'deny',
+      ext_ports: '0-65535',
+      int_addr: '0.0.0.0/0',
+      int_ports: '0-65535',
+      comment: 'Default deny',
+    },
+  ],
+];
+export const upnpdConfig = (): UciConfig => config(upnpd);
+
 const orbo_parental: Def[] = [
   ['group', 'kids', { name: 'Kids', mac: kids, enabled: '1', filter: 'adult', paused: '0' }],
   [
@@ -583,6 +627,19 @@ const ddns: Def[] = [
   ],
 ];
 
+// qos (#60): /etc/config/sqm, one queue per line (QoS board: Fiber 900/300, Cable 285/28).
+const sqmQueue = {
+  qdisc: 'cake',
+  script: 'piece_of_cake.qos',
+  linklayer: 'ethernet',
+  overhead: '44',
+  verbosity: '5',
+};
+const sqm: Def[] = [
+  ['queue', 'wan', { enabled: '1', interface: 'wan', download: '900000', upload: '300000', ...sqmQueue }],
+  ['queue', 'wan2', { enabled: '1', interface: 'lan1', download: '285000', upload: '28000', ...sqmQueue }],
+];
+
 /** The `ddns` config ddns-scripts brings along, added when the demo installs it. */
 export const ddnsConfig = (): UciConfig => config(ddns);
 
@@ -598,5 +655,7 @@ export function initialConfigs(): Record<string, UciConfig> {
     orbo: config(orbo),
     'https-dns-proxy': config(httpsDnsProxy), // dns (#56)
     orbo_parental: config(orbo_parental), // parental (#58)
+    sqm: config(sqm), // qos (#60)
+    upnpd: config(upnpd), // upnp (#51)
   };
 }

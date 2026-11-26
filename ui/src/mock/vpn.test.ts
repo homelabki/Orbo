@@ -88,6 +88,26 @@ describe('orbo.vpn (mock)', () => {
     expect(!bad.ok && bad.error.fields).toEqual({ name: 'bad-value' });
   });
 
+  // vpn screen (#52)
+  it('renews a peer key: a new config once, same address and access', async () => {
+    const before = unwrap(await b.vpn.status()).peers[1]!;
+    const r = unwrap(await b.vpn.renewPeer('orbo_peer_2'));
+    expect(r.peer).toMatchObject({
+      id: 'orbo_peer_2',
+      name: 'Travel laptop',
+      address: '10.8.0.3',
+      access: 'lan',
+    });
+    expect(r.peer.public_key).not.toBe(before.public_key);
+    expect(r.config).toContain('Address = 10.8.0.3/32');
+    expect(r.config).toContain('AllowedIPs = 10.8.0.0/24, 192.168.1.0/24');
+    const priv = /PrivateKey = (\S+)/.exec(r.config)![1]!;
+    expect(JSON.stringify(unwrap(await b.apply.diff()))).not.toContain(priv);
+    expect(unwrap(await b.vpn.status()).peers[1]!.public_key).toBe(r.peer.public_key);
+    const bad = await b.vpn.renewPeer('nope');
+    expect(!bad.ok && bad.error.kind).toBe('not-found');
+  });
+
   it('renames, switches access and removes peers', async () => {
     unwrap(await b.vpn.updatePeer({ id: 'orbo_peer_2', name: 'Work laptop', access: 'full' }));
     let s = unwrap(await b.vpn.status());

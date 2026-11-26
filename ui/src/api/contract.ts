@@ -10,6 +10,8 @@ import type {
   AssocStation,
   BoardInfo,
   ChangeOp,
+  Client,
+  ClientDetail,
   DeviceStatus,
   DhcpLease,
   EventFilter,
@@ -29,6 +31,7 @@ import type {
   TimeZone,
   UciConfig,
   UciSection,
+  WakeResult,
   WanDetect,
   WanOverview,
   WirelessStatus,
@@ -58,8 +61,14 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+// upnp (#51)
+import type { UpnpStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
+// packages (#68)
+import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// logs (#62)
+import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
 
@@ -154,6 +163,55 @@ export interface Backend {
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  // clients (#40)
+  /**
+   * Client inventory (`orbo.clients`): leases, neighbours, Wi-Fi stations, static leases and
+   * vendors merged into one list. `hosts` above stays the raw luci-rpc view.
+   * Fixed IP, block and limits stage through safe apply and resolve to its status.
+   */
+  clients: {
+    list(): R<Client[]>;
+    /** `not-found` for an unknown MAC. */
+    get(mac: string): R<ClientDetail>;
+    /** Takes effect at once (no safe apply). Empty name clears it. */
+    rename(mac: string, name: string): R<Client>;
+    /** `null` or '' removes the fixed address. */
+    setFixedIp(mac: string, ip: string | null, label?: string): R<ApplyStatus>;
+    block(mac: string, label?: string): R<ApplyStatus>;
+    unblock(mac: string, label?: string): R<ApplyStatus>;
+    /** kbit/s, 0 = no limit. */
+    setLimits(mac: string, limits: { down?: number; up?: number }, label?: string): R<ApplyStatus>;
+    /** Wake-on-LAN magic packet to the device's network. */
+    wake(mac: string): R<WakeResult>;
+  };
+  // /clients (#40)
+  /* packages (#68) */
+  /**
+   * apk package management (`orbo.packages`). Changes run as one background job at a time
+   * (`conflict` while one runs); poll `job()`. `add` and `upgrade` are refused with
+   * `fields.packages: "no-space"` when the flash cannot take them, `"not-found"` when apk refuses.
+   */
+  packages: {
+    status(): R<PackagesStatus>;
+    /** `available` needs a query of at least 2 characters. */
+    list(opts?: { filter?: PackageFilter; query?: string; offset?: number; limit?: number }): R<PackageList>;
+    add(names: string[]): R<PackageJob>;
+    /** `packages.<i>: "not-allowed"` for a package with `blocked`. */
+    remove(names: string[]): R<PackageJob>;
+    /** Upgrades `names`, or everything upgradable. */
+    upgrade(names?: string[]): R<PackageJob>;
+    /** Fetches the package lists (`apk update`). */
+    update(): R<PackageJob>;
+    job(id: string): R<PackageJob>;
+  };
+
+  /* logs (#62) */
+  /** The system log (logd, in RAM, cleared on reboot). */
+  logs: {
+    /** `log read`: the last `lines` lines (default: all logd holds), oldest first. */
+    read(lines?: number): R<LogEntry[]>;
   };
 
   /* settings (#64) */
@@ -311,6 +369,8 @@ export interface Backend {
     setServer(s: VpnServerSettings): R<ApplyStatus>;
     /** New device: its config text (render the QR code from it) is returned only here. */
     addPeer(p: { name: string; access?: VpnAccess }): R<VpnPeerCreated>;
+    /** vpn screen (#52): a new key pair for a peer; its config comes back once more, the old one stops working. */
+    renewPeer(id: string): R<VpnPeerCreated>;
     updatePeer(p: { id: string; name?: string; access?: VpnAccess; enabled?: boolean }): R<ApplyStatus>;
     removePeer(id: string): R<ApplyStatus>;
     /** Import a provider's wg-quick file as a VPN client. */
@@ -346,6 +406,18 @@ export interface Backend {
     settings(): R<SpeedtestSettings>;
     /** Keeps results on flash (or deletes the flash copy). */
     configure(s: { persist: boolean }): R<SpeedtestSettings>;
+  };
+
+  /* upnp (#51) */
+  /**
+   * UPnP / NAT-PMP (`orbo.upnp`), miniupnpd's mappings. On/off is the UCI option
+   * `upnpd.<section>.enabled`, staged through `apply.stage` like any other change.
+   */
+  upnp: {
+    /** Installed, enabled, running and the ports devices opened. Poll every few seconds. */
+    status(): R<UpnpStatus>;
+    /** Remove every mapping (devices open them again when needed). `not-found` without miniupnpd. */
+    clear(): R<UpnpStatus>;
   };
 
   /* system (#66) */

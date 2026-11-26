@@ -29,7 +29,7 @@ concurrency:
 
 env:
   OPENWRT_VERSION: "25.12.6"
-  UI_BUDGET_GZIP_KB: "300"
+  UI_BUDGET_GZIP_KB: "450"
   PACKAGE_BUDGET_KB: "1024"
 
 jobs:

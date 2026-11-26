@@ -5,7 +5,7 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, system, health)
+  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, UPnP, system, packages, clients, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
   libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
@@ -90,4 +90,8 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 
 ## VPN (`orbo.vpn`, #54)
 
-`ucode/orbo-vpn.uc` runs `wg genkey` / `wg pubkey` (wireguard-tools) and `wg show all dump`; `lib/orbo/vpn.uc` maps the server (`wg0`), its peers and imported VPN clients to `network`, `firewall`, `dhcp` and `orbo`, and parses wg-quick files. Every write only stages, through `orbo.apply stage` (labels `VPN server`, `VPN client`). The mapping, policy routing (per-device `ip rule`s into table `1000 + n`), the kill switch and how it coexists with mwan3 are in [docs/api.md › orbo.vpn](../docs/api.md). Unit tests: `tests/unit/vpn.test.uc` (mapping) and `tests/unit/orbo-vpn.test.uc` (plugin, fake `wg`); in the VM `tests/vpn.uc` applies a server, two peers and a loopback client tunnel to the server, checks the interfaces, `ip rule`, table 1001 and the fw4 kill-switch rule, and removes it all again.
+`ucode/orbo-vpn.uc` runs `wg genkey` / `wg pubkey` (wireguard-tools) and `wg show all dump`; `lib/orbo/vpn.uc` maps the server (`wg0`), its peers and imported VPN clients to `network`, `firewall`, `dhcp` and `orbo`, and parses wg-quick files. Every write only stages, through `orbo.apply stage` (labels `VPN server`, `VPN client`). `renewPeer` (#52) gives an existing peer a new key pair and returns its config once more. The mapping, policy routing (per-device `ip rule`s into table `1000 + n`), the kill switch and how it coexists with mwan3 are in [docs/api.md › orbo.vpn](../docs/api.md). Unit tests: `tests/unit/vpn.test.uc` (mapping) and `tests/unit/orbo-vpn.test.uc` (plugin, fake `wg`); in the VM `tests/vpn.uc` applies a server, two peers and a loopback client tunnel to the server, checks the interfaces, `ip rule`, table 1001 and the fw4 kill-switch rule, takes the tunnel down and checks that a test device (network namespace on `br-lan`, `ip-full` + `kmod-veth` installed on the fly) with the routed MAC has no internet while one that is not on the VPN has (#53), and removes it all again.
+
+## UPnP (#51)
+
+`ucode/orbo-upnp.uc` (pure parsing in `lib/orbo/upnp.uc`) reads miniupnpd's lease file and clears it (stop, empty, flush its `inet fw4` chains, start). miniupnpd itself is the optional package `miniupnpd-nftables` (feature `upnp`); Orbo starts nothing of its own. On/off is `upnpd.<section>.enabled`, staged through `orbo.apply` (`upnpd` is one of its configs). Unit tests: `tests/unit/upnp.test.uc`, `tests/unit/orbo-upnp.test.uc`; in the VM `tests/upnp.uc` installs miniupnpd, turns it on and off through safe apply, reads and clears mappings, applies a DMZ redirect and removes it all again.

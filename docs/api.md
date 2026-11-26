@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -31,6 +31,7 @@ Rules:
 | `wireless.stations` | `iwinfo assoclist` | `device` | `{ results: AssocStation[] }` |
 | `hosts.leases` | `luci-rpc getDHCPLeases` | | `{ dhcp_leases, dhcp6_leases }` |
 | `hosts.hints` | `luci-rpc getHostHints` | | `HostHints` |
+| `logs.read` | `log read` | `lines?` (default: all), `stream: false`, `oneshot: true` | `{ log: LogEntry[] }` (logs, #62) |
 
 Staging is not done with raw `uci set`: it goes through `orbo.apply stage` so every change carries a label and lands in one change set.
 
@@ -81,15 +82,86 @@ The state lives in `/var/run/orbo/apply.json` (mode 0600; it holds the owner's s
 }
 ```
 
-## `orbo.packages` (optional features, #20, #48; extended by #68)
+## `orbo.packages` (optional features and apk package management, #20, #48, #68)
 
-File `router/ucode/orbo-packages.uc`.
+File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc`. Reads apk's installed database (`/lib/apk/db/installed`), `/etc/apk/world` (and `/rom/etc/apk/world` for "added by you"), the feed lists (`/etc/apk/repositories`, `/etc/apk/repositories.d/*.list`) and `df -k /overlay`. Changes run as **jobs**: one `apk` command started detached (no daemon), writing its log, `--progress-fd` progress and exit code to `/tmp/orbo/packages/jobs/<id>` (the last 5 are kept). One job at a time: starting another while one runs is `conflict`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, sizes when the index is cached. |
-| `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
-| `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
+| `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
+| `list` | `filter?: "installed" \| "upgradable" \| "available"` (default installed), `query?`, `offset?`, `limit?` (1–200, default 50) | `{ total, packages: PackageInfo[] }` sorted by name. `query` matches the name or description (installed) or the name (`available`, which needs at least 2 characters, `apk list -v --available '*query*'`). A `PackageInfo` has `name`, `version`, `installed`, `description`, `installed_size`, `new_version` (upgrade available), `user`, and `blocked` when it cannot be removed: `in-use` (orbo), `required` (essential to OpenWrt, or another installed package depends on it), `dependency` (not asked for: apk removes it with what needs it). |
+| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
+| `remove` | `packages: string[]` | `PackageJob` (`apk del`). `invalid` with `packages.<i>`: `not-found` (not installed) or `not-allowed` (`blocked`). |
+| `upgrade` | `packages?: string[]` (empty: everything upgradable) | `PackageJob` (`apk upgrade`), after the same simulated space check. |
+| `update` | | `PackageJob` (`apk update`: fetch the package lists). |
+| `job` | `id` | `PackageJob`: `id`, `action`, `packages`, `started`, `state` (`running`, `done`, `failed`), `progress` (0–1), `log` (last 20 lines), `error` (apk's last error line, or `interrupted` when the process vanished). `not-found` for an unknown id. |
+
+<!-- clients (#40) -->
+## `orbo.clients` (client inventory, #40)
+
+File `router/ucode/orbo-clients.uc`, pure logic in `router/lib/orbo/clients.uc`, vendor table `router/lib/orbo/oui.uc` (generated, see below). Backend namespace `clients`. The older `hosts` namespace stays as the raw `luci-rpc` passthrough; screens that show devices use `clients`, which merges it with everything else.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | | `{ clients: Client[] }`, online first, then by name. |
+| `get` | `mac` | `Client` plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
+| `rename` | `mac`, `name` (at most 64 characters, no control characters; empty clears it) | `Client`. Stored in `/etc/orbo/clients.json` and effective at once: a name changes nothing on the network, so it does not go through safe apply. A named device stays in the list while offline. |
+| `setFixedIp` | `mac`, `ip` (empty removes it), `label?` | `ApplyStatus`. Stages a dhcp `host` (named `orbo_<mac>`, with `mac`, `ip` and a DNS-safe `name`) or sets `ip` on the host section that already has this MAC; removal deletes Orbo's own section and only the `ip` option of anyone else's. Fields: `ip` = `bad-value`, `out-of-range` (not in a LAN-side subnet, or not the device's current one), `not-allowed` (network, broadcast or router address), `exists` (another host has it), `in-use` (another device holds a lease on it), `none` (nothing to remove). |
+| `block` | `mac`, `label?` | `ApplyStatus`. Stages firewall rule `orbo_block_<mac>`: `src '*'`, `dest` the zone holding `wan` (or `*`), `src_mac`, `proto all`, `target REJECT`. New connections to the internet are refused; flows already open end when they close (fw4 accepts established flows first). `mac: exists` when already blocked. |
+| `unblock` | `mac`, `label?` | `ApplyStatus`. Removes every unconditional block of this MAC: rules that only name this device are deleted, shared rules lose this MAC from `src_mac`. Scheduled rules (parental controls) are left alone. `mac: none` when nothing blocks it. |
+| `setLimits` | `mac`, `down`, `up` (kbit/s, integers, 0 = no limit, at most 10,000,000), `label?` | `ApplyStatus`. Writes `/etc/orbo/limits/<mac>-<ip hex>-<down>-<up>.nft` and stages fw4 include `orbo_limit_<mac>` (`type nftables`, `position chain-prepend`, `chain forward`, `path`). The download limit matches the device's IPv4 address (its fixed IP, else its current one: `mac: no-address` without one), the upload limit its MAC; both are nftables policers (`limit rate over … drop`) ahead of the established-flows rule, so they apply at once. Each file is named after its values, so a rollback to the previous `path` always finds its file. Both 0 removes the include (`mac: none` if there is none). IPv4 only; flows that hardware or software flow offloading takes over are not limited. |
+| `wake` | `mac` | `{ sent: true, mac, network, address, port: 9 }`. Sends a Wake-on-LAN magic packet (UDP, `SO_BROADCAST`) to the broadcast address of the device's network (the LAN for an unknown device). Needs `ucode-mod-socket` (a package dependency). Mostly useful for wired devices. |
+
+Every argument is strictly typed (rpcd checks the blobmsg type): `mac`, `ip`, `name`, `label` are strings, `down` and `up` integers. `mac` accepts any common spelling (`aa-bb-…`, `aabb.ccdd.eeff`, lower case) and is returned as `AA:BB:CC:DD:EE:FF`. Mutating methods need the caller's `ubus_rpc_session`; `setFixedIp`, `block`, `unblock` and `setLimits` stage through `orbo.apply stage` with that session, so the change shows in the pending banner with its label (the router writes an English label unless the call passes `label`) and goes live only after `apply` and `keep`. Until then `list` shows the committed state. Errors from `orbo.apply` (for example `conflict` while a change set is waiting for confirmation) come back unchanged.
+
+Sources, all read on each call (no daemon, no cache besides the decoded vendor table):
+
+| What | From |
+| --- | --- |
+| DHCPv4/v6 leases, host hints (names, IPv6 addresses) | `luci-rpc getDHCPLeases`, `getHostHints` (falls back to `/tmp/dhcp.leases`) |
+| IPv4 neighbours | `/proc/net/arp` (complete entries on LAN-side static interfaces) |
+| Presence and port | `/sys/class/net/<bridge>/brforward` (bridge forwarding database, kept about 5 minutes) and `brif/*/port_no` |
+| Wi-Fi on this router | `iwinfo assoclist` on every AP interface of `network.wireless status` |
+| Fixed IPs, blocks, limits | UCI `dhcp` (`host`), `firewall` (`rule`, `include`) |
+| Names, first seen | `/etc/orbo/clients.json` (0600, at most 1,000 devices; first seen is recorded the first time a device is online) |
+| Vendor | `router/lib/orbo/oui.uc` |
+
+A device is **online** when it is associated, or in a bridge's forwarding database, or has a complete ARP entry on an interface that is not a bridge. On a bridge an ARP entry alone is not enough: Linux keeps stale entries for a long time. Devices listed while offline: unexpired leases, static leases, blocked or limited devices, named devices. The router's own MACs are left out. Traffic counters are not part of this plugin (`orbo.traffic`, #41); nlbwmon is not needed.
+
+`Client`:
+
+```json
+{
+  "mac": "3C:22:FB:90:11:AE",
+  "name": "Kids iPad",
+  "custom_name": "Kids iPad",
+  "hostname": "Kids-iPad",
+  "vendor": "Apple",
+  "random_mac": false,
+  "ipv4": "192.168.1.57",
+  "ipv6": ["fd00::57"],
+  "network": "lan",
+  "online": true,
+  "connection": { "type": "wifi", "band": "5g", "ifname": "phy1-ap0", "ssid": "Home", "signal": -63, "rx_rate": 433300, "tx_rate": 390000, "connected_time": 600 },
+  "lease_expires": 40000,
+  "fixed_ip": "192.168.1.57",
+  "blocked": false,
+  "limits": { "down": 20000, "up": 5000 },
+  "first_seen": 1786694400,
+  "sources": ["dhcp", "neigh", "wifi", "static"]
+}
+```
+
+`name` is the first of: the Orbo name, the static lease name, the DHCP host name, the host hint, the vendor, the MAC. `connection` is `{ type: "wifi", band?, ifname?, ssid?, signal?, rx_rate?, tx_rate? (kbit/s), rx_bytes?, tx_bytes?, connected_time? }`, `{ type: "wired", device }` (the bridge port, e.g. `lan2`) or `{ type: "unknown" }`. `lease_expires` is seconds left, `-1` for an infinite lease. `random_mac` marks locally administered ("private") addresses, which never have a vendor.
+
+### OUI vendor table
+
+`scripts/gen-oui.py <oui.csv>` writes `router/lib/orbo/oui.uc` from the IEEE MA-L registry (`https://standards-oui.ieee.org/oui/oui.csv`; Debian's `ieee-data` package ships the same file). It keeps the makers seen on home networks (about 13,000 prefixes of 115 vendors, listed in the script) under short names, delta-encoded per vendor in a base-32 varint alphabet: 41 KB, under the 60 KB budget that CI checks (`scripts/check-size.sh oui`). Run it by hand to refresh and commit the result; nothing is downloaded at build time or on the router. MA-M and MA-S blocks are not included.
+
+The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices and the running config: 25 devices, 24 online (19 on Wi-Fi, 5 wired), Old tablet offline and blocked. Its fixed IP, block, unblock and limit calls stage the same ops and labels through the simulated safe apply; names persist with the rest of the demo state.
+<!-- /clients (#40) -->
 
 ## `orbo.wifi` (Wi-Fi scan and channel advisor, #45)
 
@@ -371,7 +443,7 @@ config dns_group 'dnsg_kids'
 
 ### Groups (parental controls, #58)
 
-dnsmasq cannot filter per client or per DHCP tag: `dhcp-option` tags only change DHCP answers. A group is a set of extra lists for the devices that parental controls tag `<tag>`. The job compiles each group's lists (downloaded even when disabled globally) with the allowlist into `/tmp/orbo/dns/groups/<tag>.servers` (same format, same caps) and sends SIGHUP to every dnsmasq instance when one changes. To apply it, #58 runs a second dnsmasq instance for the tag, `dhcp.orbo_<tag>` with `serversfile '/tmp/orbo/dns/groups/<tag>.servers'`, `noresolv '1'`, `server '127.0.0.1#53'` (so the main instance's filtering and upstream still apply), its own `port`, and no DHCP (the `dhcp` sections need `instance` set to the main one); the tagged devices' DNS is steered to it (a firewall `redirect` of port 53 by `src_mac` to that port). `setGroup` and `group_path(tag)` / `groups_of()` in `orbo.dns` are the hook; the instance and redirect belong to #58.
+dnsmasq cannot filter per client or per DHCP tag: `dhcp-option` tags only change DHCP answers. A group is a set of extra lists for the devices that parental controls tag `<tag>`. The job compiles each group's lists (downloaded even when disabled globally) with the allowlist into `/tmp/orbo/dns/groups/<tag>.servers` (same format, same caps; the file 0644 and `/tmp/orbo`, `/tmp/orbo/dns` and `groups` 0755, so an instance running as user `dnsmasq` can read it, #142) and sends SIGHUP to every dnsmasq instance when one changes. To apply it, #58 runs a second dnsmasq instance for the tag, `dhcp.orbo_<tag>` with `serversfile '/tmp/orbo/dns/groups/<tag>.servers'`, `noresolv '1'`, `server '127.0.0.1#53'` (so the main instance's filtering and upstream still apply), its own `port`, and no DHCP (the `dhcp` sections need `instance` set to the main one); the tagged devices' DNS is steered to it (a firewall `redirect` of port 53 by `src_mac` to that port). `setGroup` and `group_path(tag)` / `groups_of()` in `orbo.dns` are the hook; the instance and redirect belong to #58.
 
 ## `orbo.parental` (parental controls, #58)
 
@@ -411,6 +483,14 @@ A MAC has no internet when an enabled group it is in is paused or inside one of 
 
 Per-group DNS filtering is configured here (`group.filter`) and enforced by the DNS plugin (#56), which owns dnsmasq. `status.dns` (and `dns_hook()` in `parental.uc`, for the #56 plugin to import) lists every enabled group with filtering on: `{ group, tag, filter, macs }`. `tag` is `orbo_parental_<group>`: #56 gives those MACs that dnsmasq tag (`dhcp` `host`/`tag` sections) and maps the tag to its filtering upstream or blocklist for `filter` (`adult`: adult content blocked, safe search forced). This plugin writes nothing to dnsmasq.
 
+<!-- parental screen (#57) -->
+**Not enforced yet (as of #57).** Nothing on the router applies `group.filter` today: `orbo.dns` compiles each `dnsg_<tag>` group's lists (see "Groups" above), but no `dnsg_` section is created for a parental group, and neither plugin runs the second dnsmasq instance or the port-53 redirect for the tagged MACs. Doing that safely needs a named main `dnsmasq` section and `instance` set on every `dhcp` section (otherwise the second instance would also serve DHCP), an adult-content list, and the redirect in `inet orbo_parental`; it is left to a follow-up. The Parental screen saves the setting and says it is not enforced yet.
+
+### Parental screen (#57)
+
+The Parental controls screen (`#/parental`) reads the caller's view of `orbo_parental` with `uci get` (staged changes included) for the groups, schedules and paused devices, and `orbo.parental status` (polled every 30 s and after every safe-apply step) for what is enforced now (`state`, `next_pause`, `blocked`). Device names and addresses come from `luci-rpc getDHCPLeases` / `getHostHints`; times are shown in the router's zone (`system.@system[0].zonename`, through `Intl`). Every action calls an `orbo.parental` method, which stages through `orbo.apply` (pending banner, apply with rollback, Keep / Revert); Pause and Resume open the review dialog right away, since they are meant to take effect now. Schedules and timed pauses are enforced by cron and procd on the router, with no browser open.
+<!-- /parental screen (#57) -->
+
 ## `orbo.vpn` (vpn (#54): WireGuard server, peers and VPN clients)
 
 File `router/ucode/orbo-vpn.uc`, pure logic in `router/lib/orbo/vpn.uc` (imported as `orbo.vpn`). Types `VpnStatus`, `VpnServer`, `VpnPeer`, `VpnPeerCreated`, `VpnClient`, `VpnClientDevice`, `VpnClientImport`. Every write is staged through `orbo.apply stage` (label `VPN server` or `VPN client`) and needs the caller's session; nothing changes before apply → keep. Writes answer `conflict` while another `orbo.vpn` write is being staged, and pass on `orbo.apply` errors (`conflict` while confirming) unchanged.
@@ -420,6 +500,7 @@ File `router/ucode/orbo-vpn.uc`, pure logic in `router/lib/orbo/vpn.uc` (importe
 | `status` | | `VpnStatus`: `server` (null until set up; `public_key`, `subnet`, `address`, `port`, `enabled`, `up`, `endpoint?`, `wan_address?`), `peers` and `clients` with live data from `wg show all dump` (`connected` = handshake in the last 180 s, `last_handshake`, `rx_bytes`, `tx_bytes`, `remote` address while connected). Reflects the caller's staged changes. Never contains a private key. |
 | `setServer` | `enabled: boolean`, `port?: number` (1–65535, default 51820), `subnet?: string` (router address in CIDR form, `/16`–`/29`, default `10.8.0.1/24`; a network address means its first host), `endpoint?: string` (host name or address the peer configs dial; `""` clears it) | `ApplyStatus`. Creates `wg0` the first time with a key from `wg genkey`; an existing key is never replaced. `invalid` with `fields`: `enabled` `required`, `port` `out-of-range`, `subnet` `bad-value` / `not-allowed` (overlaps another interface, or peers exist and the subnet would change), `endpoint` `bad-value`, `interface` `exists` (a `wg0` that is not WireGuard). |
 | `addPeer` | `name: string` (1–64 characters), `access?: "full" \| "lan"` (default `full`) | `VpnPeerCreated`: `{ peer, config, status }`. Makes the device's key pair on the router, takes the lowest free address of the subnet, stages the peer (public key only) and returns the device's wg-quick `config` **once** (the UI renders the QR code and the download from it; Orbo keeps no copy of the device's private key). `full`: `AllowedIPs = 0.0.0.0/0, ::/0`; `lan` ("Home network only"): the VPN subnet and the `lan` subnet, and a firewall rule stops the peer's address from reaching `wan`. `Endpoint` is `endpoint`, else the WAN address. `invalid`: `server` `not-found` / `too-many` (subnet full), `name` `required` / `bad-value`, `access` `bad-value`, `endpoint` `required` (no endpoint set and no WAN address). |
+| `renewPeer` | `id` | `VpnPeerCreated` (#52, the VPN screen's "QR code" button). A new key pair for an existing peer: stages its new public key and returns its config **once** more (same address, access and endpoint rules as `addPeer`); the old config stops working after apply → keep. `invalid`: `server` `not-found`, `endpoint` `required`; `not-found`: `id`. |
 | `updatePeer` | `id`, `name?`, `access?`, `enabled?` | `ApplyStatus`. Rename (`description`), switch access (adds or removes the home-only rule), turn the peer off (`disabled 1`). The device's config is not re-issued. `id` `not-found`. |
 | `removePeer` | `id` | `ApplyStatus`. Removes the peer and its home-only rule. `not-found` for an unknown id. |
 | `importClient` | `name: string`, `config: string` (a wg-quick file, ≤ 16 KiB), `enabled?: boolean` (default true) | `VpnClientImport`: `{ client, ignored, status }`. Stages interface `orbo_vpnc<n>` (n = 1…8) from `[Interface]` (`PrivateKey`, `Address`, `MTU`, `ListenPort`) and one peer section per `[Peer]` (`PublicKey`, `PresharedKey`, `Endpoint`, `AllowedIPs`, `PersistentKeepalive`, default 25). `DNS` is read but not applied (devices keep the router's DNS). wg-quick-only keys (`PostUp`, `Table`, `SaveConfig`, …) are listed in `ignored`. `invalid` with `fields`: `name`, `config` (`required`, `bad-value`, `too-long`, `too-many` with 8 clients), `config.interface[.private_key \| .address \| .mtu \| .listen_port]`, `config.peer[.public_key \| .preshared_key \| .endpoint \| .allowed_ips \| .persistent_keepalive]` (`required` / `bad-value`). The private key is never echoed. |
@@ -439,6 +520,15 @@ Keys and secrets: `wg genkey` / `wg pubkey` run as short processes from the plug
 netifd loads protocol handlers only when it starts, so the package's post-install restarts the network once when wireguard-tools arrived in the same transaction and netifd does not list `wireguard` in `network get_proto_handlers` yet.
 
 Policy routing, reboot and WAN failover: everything is UCI, so netifd (rules, the route in table `1000 + n`, the tunnel) and fw4 (zone, kill switch) rebuild it at boot with no Orbo code running. Only the selected devices' source addresses look up the VPN table; the router's own traffic, including the tunnel's encrypted UDP, uses the normal routing (`nohostroute 1`: no host route pins the endpoint to one uplink). With mwan3, its rules sit at priority 1001 and above, after Orbo's 900/901, so a VPN device's packets take the tunnel whatever mwan3 marks them with, while the tunnel itself follows mwan3's policy for router traffic: when the primary uplink fails, the next handshake leaves through the backup and WireGuard follows it (the provider sees a new source address and carries on). When the tunnel is down its route disappears from table `1000 + n`, the lookup falls through to the main table and the kill-switch rule rejects the device's packets towards `wan` (`wan2` is in the same zone), so nothing leaks while the tunnel reconnects. Orbo's mark-free rules leave mwan3's mark bits (`0x3F00`) alone.
+
+<!-- vpn screen (#52) -->
+### VPN screen (#52)
+
+The VPN screen (`#/vpn`) uses only `orbo.vpn`: `status` every 5 s, and every write through `apply.stageVia` (the plugin stages into safe apply itself; the shell shows the pending banner, apply with rollback and Keep / Revert). A device's config from `addPeer` / `renewPeer` is kept in the page's memory only (never in browser storage) until "Done" or leaving the screen; the QR code is drawn in the browser (`ui/src/lib/qr.ts`, byte mode, level M, SVG) and the download is a `blob:` file named for the WireGuard apps (`[A-Za-z0-9_=+.-]{1,15}.conf`). The on-screen preview hides the private key. The "QR code" button of an existing device calls `renewPeer` after a confirmation, because Orbo cannot show an old key again. "Advanced details" is rebuilt from `status` (no `uci get network`, so the server key is never fetched by this screen).
+<!-- /vpn screen (#52) -->
+<!-- vpn clients (#53) -->
+VPN clients on the same screen (#53): "Import config" sends the provider's wg-quick text once to `importClient` (imported **off**, so nothing changes routing before the user picked devices and turned it on; the form is cleared afterwards) and lists `ignored` keys in a toast. "Which devices use it" edits the whole `devices` list with `updateClient` (add from the DHCP leases, remove, kill switch per device); device names come from static leases (`dhcp` host `name`), then host hints. The OpenVPN client is an install card for feature `openvpn` (`openvpn-mbedtls`, optional); once installed the card links to LuCI's OpenVPN page, Orbo does not import `.ovpn` files yet. The QEMU test `router/tests/vpn.uc` proves the kill switch with a real packet path: a network namespace on `br-lan` with the routed MAC and address cannot resolve a name through the WAN DNS server while the tunnel is down, and a device that is not on the VPN can.
+<!-- /vpn clients (#53) -->
 
 ## `orbo.speedtest` (speed test, #61)
 
@@ -501,6 +591,32 @@ Cloudflare's speed endpoints are public, need no account and serve any size; any
 
 The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
 <!-- /firewall (#49) -->
+<!-- dns-ui (#55) -->
+### DNS screen (#55)
+
+The DNS & filtering screen (`#/dns`) is built on `orbo.dns` (`status` every 15 s, `log` with `limit: 8` every 10 s) plus `uci get` of `dhcp`, `orbo` and `https-dns-proxy` (Advanced details) and `luci-rpc getDHCPLeases` (device names: static lease `dhcp.host.name`, else the lease host name, else the address). Every toggle and form calls one `orbo.dns set*` method (label `DNS`), then reads `orbo.apply status` so the pending banner shows; "Update now" calls `update`. The local domain is not part of `orbo.dns`: it is staged with `orbo.apply stage` as `dhcp.<first dnsmasq>.domain`, plus `local '/<domain>/'` when `local` was unset or matched the old domain (label `Local domain`). Blocked counts, top blocked domains and recent lookups need the query log; the screen offers to turn it on with a privacy note. The router has no lookup-latency counter, so the fourth counter is the next list update.
+<!-- /dns-ui (#55) -->
+
+<!-- port forwarding (#50) -->
+Port forwarding (#50) is UCI only too (`ui/src/routes/firewall/forwards.ts`): a port forward is a `redirect` from an internet zone with target DNAT and a `src_dport`. New ones are `orbo_pf_<name>` (`src wan`, `target DNAT`, `dest` = the zone of `dest_ip`, `proto` a list for TCP+UDP); edits set only the changed options among name, proto, src_dport, dest, dest_ip, dest_port; off = `enabled '0'`, on = delete `enabled`; label `Port forward: <name>`. Conflicts (same zone, shared protocol, overlapping external port with another enabled forward, or with an enabled IPv4 ACCEPT `rule` from that zone without `dest`) are refused in the UI.
+<!-- /port forwarding (#50) -->
+
+<!-- upnp (#51) -->
+DMZ (#51, `ui/src/routes/firewall/dmz.ts`): a DNAT `redirect` from an internet zone with `proto all`, a `dest_ip` and no `src_dport` (LuCI-compatible). Orbo's is `orbo_dmz` (one made in LuCI is edited in place: `dest_ip`, `dest`, `enabled`); off = `enabled '0'` (the device is remembered); label `DMZ`. fw4 applies redirects in section order, so a port forward added while a DMZ exists comes with an `order` op that lists the port forwards first. UPnP on/off is `upnpd.<first upnpd section>.enabled` (`1`/`0`), label `UPnP`, staged like any change.
+<!-- /upnp (#51) -->
+
+## `orbo.upnp` (UPnP mappings, #51)
+
+<!-- upnp (#51) -->
+
+File `router/ucode/orbo-upnp.uc`, pure logic in `router/lib/orbo/upnp.uc`. Types `UpnpStatus`, `UpnpMapping`. miniupnpd (package `miniupnpd-nftables`, optional, feature `upnp`) does the work; the plugin reads it and clears its mappings. On/off is UCI (see the Firewall screen above).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `UpnpStatus`: `installed` (`/etc/init.d/miniupnpd` exists), `enabled` (committed `upnpd` `enabled '1'`), `running` (`pidof miniupnpd`), `mappings` from miniupnpd's lease file (`upnp_lease_file`, default `/var/run/miniupnpd.leases`; lines `PROTO:EXT_PORT:ADDR:PORT:EXPIRES:DESC`, the pre-2.0 form without `EXPIRES` too), TCP/UDP and IPv4 only, expired ones left out, at most 256; empty while miniupnpd is not running. |
+| `clear` | | `UpnpStatus` with `cleared` (how many). Stops miniupnpd, empties the lease file, flushes `inet fw4` chains `upnp_forward`, `upnp_prerouting`, `upnp_postrouting`, starts it again when enabled. Not staged: it only closes ports, devices open them again when needed. `not-found` with `fields: { package: "not-found" }` without miniupnpd. |
+
+<!-- /upnp (#51) -->
 
 ## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
 
@@ -522,6 +638,7 @@ File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. N
 Restoring a backup is staged, not flashed: upload it with `uploadStart`/`uploadChunk` (`kind: "backup"`), then `orbo.wizard restore` with `upload: true` stages its writable configs as one change set (`Restore from backup`) that goes through safe apply like any other change. This also lifts the ~48 KiB limit of the inline `archive` argument.
 
 Kept across sysupgrade (keep settings): `/etc/config/orbo`, `/etc/config/orbo_parental`, `/etc/orbo/` (package conffiles) and `/etc/crontabs/root` (`/lib/upgrade/keep.d/orbo-crontab`). The `orbo` package itself is only there after the upgrade if the new image includes it; otherwise `apk add orbo` brings it back with its settings.
+
 ## `orbo.admin` (root password and SSH sign-in, #64)
 
 File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `finish` (not network-affecting UCI, no safe apply).
@@ -536,7 +653,7 @@ Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` l
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40) and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts.
 
 ## Mock backend (demo build, e2e)
 

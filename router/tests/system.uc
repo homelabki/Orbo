@@ -98,7 +98,8 @@ check('setSchedule off removes the line', index(readfile('/etc/crontabs/root') ?
 
 /* ── uploads ─────────────────────────────────────────────────────────── */
 
-res = api('uploadStart', { kind: 'firmware', size: max + 1 }); rc = res[0]; st = res[1];
+// Well above `max`: free RAM moves between the status call and this one (page cache, other tests).
+res = api('uploadStart', { kind: 'firmware', size: max + 256 * 1024 * 1024 }); rc = res[0]; st = res[1];
 check('an upload larger than free RAM is refused', rc == 2, [rc, st]);
 
 const s = conn.call('session', 'create', { timeout: 300 });

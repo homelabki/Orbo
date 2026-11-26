@@ -3,7 +3,7 @@
   Firewall (#49): the zones (Internet, Home, Guest, Smart home) with plain-language reachability, the
   From × To matrix, zone policies and the traffic rules LuCI manages (read-only). Zone edits are staged into
   safe apply (pending banner, apply with rollback, Keep / Revert); the shell does the rest.
-  Port forwarding (#50), UPnP and DMZ (#51) get their own cards.
+  Port forwarding (#50) has its own card (ForwardsCard); UPnP and DMZ (#51) theirs (UpnpCard, DmzCard).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -19,6 +19,10 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import ForwardsCard from './ForwardsCard.svelte'; // port forwarding (#50)
+  import { readDevices } from './forwards'; // port forwarding (#50)
+  import DmzCard from './DmzCard.svelte'; // upnp (#51)
+  import UpnpCard from './UpnpCard.svelte'; // upnp (#51)
   import {
     browserZone,
     flows,
@@ -37,7 +41,9 @@
   import ZoneMatrix from './ZoneMatrix.svelte';
   import ZonesModal from './ZonesModal.svelte';
 
-  const CONFIGS = ['firewall', 'network', 'orbo'];
+  // dhcp: fixed addresses name the devices a port forward goes to (#50).
+  // upnpd: UPnP on/off (#51), absent while miniupnpd is not installed.
+  const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd'];
 
   async function loadConfigs(): Promise<Result<Configs>> {
     const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
@@ -51,6 +57,8 @@
 
   const cfg = resource(loadConfigs);
   const leases = resource(() => backend.hosts.leases(), { poll: 60_000 });
+  // port forwarding (#50): devices the forward dialog offers.
+  const hints = resource(() => backend.hosts.hints(), { poll: 60_000 });
   const blocked = resource(
     () => backend.events.list({ type: 'firewall-block', since: Math.floor(Date.now() / 1000) - 86_400 }),
     { poll: 60_000 },
@@ -77,6 +85,10 @@
     return o.nat + o.ipsets + o.includes;
   });
   const browser = $derived(browserZone(zones, location.hostname));
+  // port forwarding (#50)
+  const targets = $derived(
+    cfg.data ? readDevices(cfg.data, zones, leases.data?.dhcp_leases, hints.data) : [],
+  );
 
   /** Exposed: the router or a local zone is open to the internet. */
   const open = $derived(
@@ -124,6 +136,7 @@
       ...sectionsOf(c.firewall, 'defaults'),
       ...sectionsOf(c.firewall, 'zone'),
       ...sectionsOf(c.firewall, 'forwarding'),
+      ...sectionsOf(c.firewall, 'redirect'), // port forwarding (#50)
     ]);
   });
 </script>
@@ -170,7 +183,7 @@
   </div>
 
   <div class="grid">
-    <div class="wide">
+    <div class="wide" id="firewall-reach">
       <Card title={t('firewall.reach.title')} meta={t('firewall.reach.meta', { count: zones.length })}>
         <ul class="tiles" aria-label={t('firewall.reach.tiles')}>
           {#each zones as z (z.name)}
@@ -202,7 +215,7 @@
       </Card>
     </div>
 
-    <div class="narrow">
+    <div class="narrow" id="firewall-matrix">
       <Card title={t('firewall.matrix.title')} meta={t('firewall.matrix.meta')}>
         {#if m}<ZoneMatrix matrix={m} />{/if}
         <p class="muted tiny">{t('firewall.matrix.note')}</p>
@@ -214,7 +227,20 @@
       </Card>
     </div>
 
-    <div class="wide top">
+    <!-- port forwarding (#50) -->
+    <div class="full">
+      <ForwardsCard cfg={c} {zones} devices={targets} />
+    </div>
+
+    <!-- upnp (#51) -->
+    <div class="wide">
+      <UpnpCard cfg={c} devices={targets} />
+    </div>
+    <div class="narrow">
+      <DmzCard cfg={c} {zones} devices={targets} />
+    </div>
+
+    <div class="wide top" id="firewall-zones">
       <Card title={t('firewall.policy.title')} meta={t('firewall.policy.meta')}>
         <table class="policies">
           <thead>
@@ -261,7 +287,7 @@
       </Card>
     </div>
 
-    <div class="narrow">
+    <div class="narrow" id="firewall-rules">
       <RulesCard {rules} {extra} />
     </div>
   </div>

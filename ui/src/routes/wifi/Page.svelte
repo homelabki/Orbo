@@ -1,0 +1,404 @@
+<!--
+  @component
+  Wi-Fi (#44): the Wi-Fi networks (Home, Guest, IoT…) with on/off, QR codes to join and Share, adding and
+  editing a network, the radios (channel, width) and the channel advisor from the router's scan
+  (`wifi.advise`). Every change is staged into safe apply. Mesh, roaming (802.11k/r/v) and band steering are
+  not part of Orbo (#138).
+-->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { backend, ok, type Result } from '$api';
+  import { t } from '$i18n';
+  import { apply } from '$lib/apply/apply.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import Modal from '$lib/components/Modal.svelte';
+  import ErrorBanner from '$lib/states/ErrorBanner.svelte';
+  import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
+  import { resource } from '$lib/states/resource.svelte';
+  import { navigate } from '$lib/router.svelte';
+  import { toast } from '$lib/toast.svelte';
+  import type { PageProps } from '../index';
+  import { stage } from '../internet/stage';
+  import AdvisorCard from './AdvisorCard.svelte';
+  import { tn } from './format';
+  import {
+    advancedSections,
+    readNets,
+    readRadios,
+    toggleOps,
+    uciText,
+    type Configs,
+    type WifiNet,
+  } from './model';
+  import NetCard from './NetCard.svelte';
+  import NetModal from './NetModal.svelte';
+  import RadiosCard from './RadiosCard.svelte';
+  import ShareModal from './ShareModal.svelte';
+
+  let { query }: PageProps = $props();
+
+  const CONFIGS = ['wireless', 'network'];
+
+  async function loadConfigs(): Promise<Result<Configs>> {
+    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
+    const out: Configs = {};
+    for (const [i, r] of rs.entries()) {
+      if (r.ok) out[CONFIGS[i]!] = r.data;
+      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'wireless') return r;
+    }
+    return ok(out);
+  }
+
+  /** Associated stations per access point section and per radio. */
+  async function loadStations(): Promise<
+    Result<{
+      ap: Record<string, number>;
+      radio: Record<string, number>;
+      live: Record<string, number | undefined>;
+    }>
+  > {
+    const st = await backend.wireless.status();
+    if (!st.ok) return st;
+    const ap: Record<string, number> = {};
+    const radio: Record<string, number> = {};
+    const live: Record<string, number | undefined> = {};
+    await Promise.all(
+      Object.entries(st.data).map(async ([name, r]) => {
+        const ch = Number(r.config.channel);
+        live[name] = Number.isFinite(ch) && ch > 0 ? ch : undefined;
+        radio[name] = 0;
+        for (const i of r.interfaces) {
+          if (i.config.mode !== 'ap' || !i.ifname) continue;
+          const s = await backend.wireless.stations(i.ifname);
+          const n = s.ok ? s.data.length : 0;
+          ap[i.section] = n;
+          radio[name] += n;
+          if (!live[name]) {
+            const info = await backend.wireless.info(i.ifname);
+            if (info.ok) live[name] = info.data.channel;
+          }
+        }
+      }),
+    );
+    return ok({ ap, radio, live });
+  }
+
+  const cfg = resource(loadConfigs);
+  const stations = resource(loadStations, { poll: 30_000 });
+  const advice = resource(() => backend.wifi.advise());
+  let rescanning = $state(false);
+
+  let version = $state(0);
+  let seen: string | null = null;
+  $effect(() => {
+    const s = apply.status;
+    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    untrack(() => {
+      if (seen !== null && k !== seen) {
+        void cfg.reload();
+        void stations.reload();
+        version++;
+      }
+      seen = k;
+    });
+  });
+
+  const nets = $derived(cfg.data ? readNets(cfg.data) : []);
+  const radios = $derived(cfg.data ? readRadios(cfg.data) : []);
+  const on = $derived(nets.filter((n) => n.enabled));
+  const devicesOf = (n: WifiNet) => n.ifaces.reduce((s, i) => s + (stations.data?.ap[i.section] ?? 0), 0);
+  const total = $derived(nets.reduce((s, n) => s + devicesOf(n), 0));
+  const home = $derived(nets.find((n) => n.network === 'lan' && n.enabled));
+  const lead = $derived(
+    home && home.bands.length > 1
+      ? t('wifi.leadSame', { ssid: home.ssid, count: home.bands.length })
+      : t('wifi.lead'),
+  );
+  const localNets = $derived(
+    Object.values(cfg.data?.network ?? {})
+      .filter(
+        (s) => s['.type'] === 'interface' && s.proto === 'static' && String(s.device ?? '').startsWith('br-'),
+      )
+      .map((s) => s['.name']),
+  );
+
+  type Dialog =
+    { kind: 'share'; net: WifiNet } | { kind: 'edit'; net?: WifiNet } | { kind: 'off'; net: WifiNet };
+  let dialog = $state<Dialog | null>(null);
+  let toggling = $state<string | null>(null);
+
+  // Links from the search: `?share=<network>` (QR code), `?edit=<network>` (name, password), `?add=1`.
+  $effect(() => {
+    const share = query.get('share');
+    const edit = query.get('edit');
+    const add = query.get('add');
+    if (!share && !edit && !add) return;
+    if (!cfg.data) return;
+    untrack(() => {
+      const pickNet = (id: string) => nets.find((x) => x.network === id) ?? nets.find((x) => x.ssid === id);
+      const n = share ? pickNet(share) : edit ? pickNet(edit) : undefined;
+      if (share && n) dialog = { kind: 'share', net: n };
+      else if (edit && n) dialog = { kind: 'edit', net: n };
+      else if (add) dialog = { kind: 'edit' };
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a copy to build the URL
+      const rest = new URLSearchParams(query);
+      for (const k of ['share', 'edit', 'add']) rest.delete(k);
+      const q = rest.toString();
+      navigate(q ? `/wifi?${q}` : '/wifi', { replace: true });
+    });
+  });
+
+  async function toggle(n: WifiNet, want: boolean) {
+    if (!want && n.network === 'lan' && dialog?.kind !== 'off') {
+      dialog = { kind: 'off', net: n };
+      return;
+    }
+    dialog = null;
+    if (!cfg.data) return;
+    toggling = n.key;
+    const failure = await stage(
+      toggleOps(cfg.data, n, want),
+      t(want ? 'wifi.label.on' : 'wifi.label.off', { ssid: n.ssid }),
+    );
+    toggling = null;
+    if (failure) toast({ tone: 'danger', title: t('wifi.toggleFailed', { ssid: n.ssid }), body: failure });
+  }
+
+  async function rescan() {
+    rescanning = true;
+    const r = await backend.wifi.advise(undefined, { force: true });
+    rescanning = false;
+    if (r.ok) advice.data = r.data;
+    else toast({ tone: 'danger', title: t('wifi.advice.failed'), body: t(`error.${r.error.kind}`) });
+  }
+
+  const advanced = $derived.by(() => {
+    if (!cfg.data) return null;
+    const a = advancedSections(cfg.data);
+    return { radios: uciText(a.radios), ifaces: uciText(a.ifaces) };
+  });
+</script>
+
+{#if cfg.status === 'loading' && !cfg.data}
+  <LoadingSkeleton shape="grid" count={3} what={t('wifi.what')} />
+{:else if !cfg.data}
+  {#if cfg.error}
+    <ErrorBanner
+      error={cfg.error}
+      what={t('wifi.what')}
+      reassure
+      at={cfg.failedAt}
+      retrying={cfg.refreshing}
+      onRetry={cfg.reload}
+    />
+  {/if}
+{:else}
+  {@const c = cfg.data}
+  <div class="head">
+    <div class="head-text">
+      <h2 class="title">
+        {tn('wifi.head', on.length)}
+        {tn('wifi.headDevices', total)}
+      </h2>
+      <p class="lead">{lead}</p>
+    </div>
+    <Button variant="primary" icon="plus" onclick={() => (dialog = { kind: 'edit' })}>{t('wifi.add')}</Button>
+  </div>
+
+  <div class="grid">
+    {#if !nets.length}
+      <p class="muted">{t('wifi.none')}</p>
+    {/if}
+    {#each nets as n, i (n.key)}
+      <div
+        class="third"
+        id={nets.findIndex((x) => x.network === n.network) === i ? `wifi-net-${n.network}` : undefined}
+      >
+        <NetCard
+          net={n}
+          devices={devicesOf(n)}
+          busy={toggling === n.key}
+          ontoggle={(want) => toggle(n, want)}
+          onshare={() => (dialog = { kind: 'share', net: n })}
+          onedit={() => (dialog = { kind: 'edit', net: n })}
+        />
+      </div>
+    {/each}
+
+    <div class="wide">
+      {#key version}
+        <RadiosCard
+          cfg={c}
+          {radios}
+          advice={advice.data ?? []}
+          live={stations.data?.live ?? {}}
+          devices={stations.data?.radio ?? {}}
+        />
+      {/key}
+    </div>
+    <div class="narrow" id="wifi-advisor">
+      <AdvisorCard
+        cfg={c}
+        {radios}
+        advice={advice.data}
+        loading={rescanning || advice.status === 'loading'}
+        onrescan={rescan}
+      />
+    </div>
+  </div>
+
+  {#if advanced}
+    <details class="advanced">
+      <summary>
+        <strong>{t('wifi.advanced.title')}</strong>
+        <span class="muted small">{t('wifi.advanced.text')}</span>
+      </summary>
+      <div class="files">
+        <div class="file">
+          <span class="path">/etc/config/wireless · {t('wifi.advanced.radios')}</span>
+          <pre>{advanced.radios}</pre>
+        </div>
+        <div class="file">
+          <span class="path">/etc/config/wireless · {t('wifi.advanced.ifaces')}</span>
+          <pre>{advanced.ifaces}</pre>
+        </div>
+      </div>
+    </details>
+  {/if}
+
+  {#if dialog?.kind === 'share'}
+    <ShareModal net={dialog.net} onclose={() => (dialog = null)} />
+  {:else if dialog?.kind === 'edit'}
+    <NetModal cfg={c} net={dialog.net} networks={localNets} onclose={() => (dialog = null)} />
+  {:else if dialog?.kind === 'off'}
+    {@const n = dialog.net}
+    <Modal
+      open
+      icon="alert"
+      title={t('wifi.offConfirm.title', { ssid: n.ssid })}
+      description={tn('wifi.offConfirm.body', devicesOf(n))}
+      onClose={() => (dialog = null)}
+    >
+      {#snippet footer()}
+        <Button onclick={() => (dialog = null)}>{t('wifi.offConfirm.keep')}</Button>
+        <Button variant="danger" onclick={() => toggle(n, false)}>{t('wifi.offConfirm.go')}</Button>
+      {/snippet}
+    </Modal>
+  {/if}
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+  }
+  .head-text {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+  }
+  .lead {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .muted {
+    color: var(--ink-muted);
+    margin: 0;
+  }
+  .small {
+    font-size: 13px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .grid > * {
+    grid-column: span 12;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grid > * > :global(*) {
+    flex: 1;
+  }
+  @media (min-width: 900px) {
+    .third {
+      grid-column: span 6;
+      align-self: stretch;
+    }
+  }
+  @media (min-width: 1180px) {
+    .third {
+      grid-column: span 4;
+    }
+    .wide {
+      grid-column: span 7;
+    }
+    .narrow {
+      grid-column: span 5;
+    }
+  }
+  .advanced {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+    padding: 16px 20px;
+  }
+  summary {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    min-height: 24px;
+  }
+  .files {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .file {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .path {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  pre {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink);
+    white-space: pre;
+    overflow-x: auto;
+    max-height: 480px;
+  }
+  @media (pointer: coarse) {
+    summary {
+      min-height: var(--touch-target);
+    }
+  }
+</style>

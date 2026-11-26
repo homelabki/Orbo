@@ -399,6 +399,27 @@ function lanonly(b: ReturnType<typeof ops>, id: string, name: string, address: s
   else b.remove('firewall', lanonlyRule(id));
 }
 
+/** The device's wg-quick file, as peer_config in router/lib/orbo/vpn.uc. */
+function peerConfig(cfg: Configs, address: string, access: VpnAccess, priv: string, endpoint: string) {
+  const srv = serverOf(cfg)!;
+  const lanNet = cidr(opt(cfg.network?.lan, 'ipaddr'));
+  const allowed =
+    access === 'lan' ? [srv.subnet, ...(lanNet ? [cidrStr(lanNet)] : [])].join(', ') : '0.0.0.0/0, ::/0';
+  return [
+    '[Interface]',
+    `PrivateKey = ${priv}`,
+    `Address = ${address}/32`,
+    `DNS = ${srv.address}`,
+    '',
+    '[Peer]',
+    `PublicKey = ${DEMO_SERVER_PUBLIC}`,
+    `Endpoint = ${bracket(srv.endpoint ?? endpoint)}:${srv.port}`,
+    `AllowedIPs = ${allowed}`,
+    'PersistentKeepalive = 25',
+    '',
+  ].join('\n');
+}
+
 export function addPeer(cfg: Configs, name: string, access: VpnAccess, endpoint: string, seq: number) {
   const b = ops(cfg);
   let n = 1;
@@ -413,23 +434,7 @@ export function addPeer(cfg: Configs, name: string, access: VpnAccess, endpoint:
     allowed_ips: [`${address}/32`],
   });
   lanonly(b, id, name.trim(), address, access === 'lan');
-  const srv = serverOf(cfg)!;
-  const lanNet = cidr(opt(cfg.network?.lan, 'ipaddr'));
-  const allowed =
-    access === 'lan' ? [srv.subnet, ...(lanNet ? [cidrStr(lanNet)] : [])].join(', ') : '0.0.0.0/0, ::/0';
-  const config = [
-    '[Interface]',
-    `PrivateKey = ${priv}`,
-    `Address = ${address}/32`,
-    `DNS = ${srv.address}`,
-    '',
-    '[Peer]',
-    `PublicKey = ${DEMO_SERVER_PUBLIC}`,
-    `Endpoint = ${bracket(srv.endpoint ?? endpoint)}:${srv.port}`,
-    `AllowedIPs = ${allowed}`,
-    'PersistentKeepalive = 25',
-    '',
-  ].join('\n');
+  const config = peerConfig(cfg, address, access, priv, endpoint);
   const peer: VpnPeer = {
     id,
     name: name.trim(),
@@ -442,6 +447,17 @@ export function addPeer(cfg: Configs, name: string, access: VpnAccess, endpoint:
     tx_bytes: 0,
   };
   return { peer, config, ops: b.out };
+}
+
+/** vpn screen (#52): `renewPeer`, a new key pair for an existing peer (as m_renew_peer in orbo-vpn.uc). */
+export function renewPeer(cfg: Configs, id: string, endpoint: string, seq: number) {
+  const b = ops(cfg);
+  const p = peersOf(cfg).find((x) => x.id === id)!;
+  const priv = fakeKey(`peer:${seq}:private`);
+  const pub = fakeKey(`peer:${seq}:public`);
+  b.ensure('network', PEER_TYPE, id, { public_key: pub });
+  const peer: VpnPeer = { ...p, public_key: pub, connected: false, rx_bytes: 0, tx_bytes: 0 };
+  return { peer, config: peerConfig(cfg, p.address, p.access, priv, endpoint), ops: b.out };
 }
 
 export function updatePeerOps(

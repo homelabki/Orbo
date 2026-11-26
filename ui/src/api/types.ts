@@ -316,7 +316,14 @@ export type HostHints = Record<string, { name?: string; ipaddrs?: string[]; ip6a
 
 /* ── optional features and packages (orbo.packages) ──────────────────── */
 
-export type FeatureId = 'mwan3' | 'sqm' | 'wireguard' | 'nlbwmon' | /* internet (#42) */ 'ddns';
+export type FeatureId =
+  | 'mwan3'
+  | 'sqm'
+  | 'wireguard'
+  | 'nlbwmon'
+  | /* internet (#42) */ 'ddns'
+  | /* vpn clients (#53) */ 'openvpn'
+  | /* upnp (#51) */ 'upnp';
 
 export interface Feature {
   id: FeatureId;
@@ -337,6 +344,121 @@ export interface PackageJob {
   /** Last lines of apk output. */
   log: string[];
   error?: string;
+  /* packages (#68) */
+  action?: PackageAction;
+  /** Packages named in the job (empty for `update` and "upgrade everything"). */
+  packages?: string[];
+  /** Unix seconds. */
+  started?: number;
+}
+
+/* ── packages (#68): apk package management (orbo.packages) ───────────── */
+
+export type PackageAction = 'install' | 'add' | 'remove' | 'upgrade' | 'update';
+export type PackageFilter = 'installed' | 'upgradable' | 'available';
+
+export interface PackageFeed {
+  /** `core` (target feed), `base`, `packages`, `luci`, …, or `orbo`. */
+  name: string;
+  url: string;
+  orbo: boolean;
+}
+
+export interface PackagesStatus {
+  installed: number;
+  /** Added after flashing (absent on images without /rom). */
+  user?: number;
+  upgradable: number;
+  flash: { total: number; used: number; free: number } | null;
+  feeds: PackageFeed[];
+  orbo_feed: boolean;
+  /** When the package lists were fetched (Unix seconds). */
+  lists_at?: number;
+  /** The running or last job. */
+  job?: PackageJob;
+}
+
+export interface PackageInfo {
+  name: string;
+  version: string;
+  installed: boolean;
+  description?: string;
+  installed_size?: number;
+  /** Set when an upgrade is available. */
+  new_version?: string;
+  /** Added by the user after flashing. */
+  user?: boolean;
+  /** Why it cannot be removed. */
+  blocked?: 'in-use' | 'required' | 'dependency';
+}
+
+export interface PackageList {
+  total: number;
+  packages: PackageInfo[];
+}
+
+/* ── clients (#40): client inventory (orbo.clients) ──────────────────── */
+
+export type ClientConnection =
+  | {
+      type: 'wifi';
+      band?: WifiBand;
+      ifname?: string;
+      ssid?: string;
+      /** dBm */
+      signal?: number;
+      /** Link rates, kbit/s. */
+      rx_rate?: number;
+      tx_rate?: number;
+      rx_bytes?: number;
+      tx_bytes?: number;
+      /** Seconds. */
+      connected_time?: number;
+    }
+  | { type: 'wired'; /** Bridge port, e.g. "lan2". */ device: string }
+  | { type: 'unknown' };
+
+export type ClientSource = 'dhcp' | 'neigh' | 'hints' | 'wifi' | 'static';
+
+export interface Client {
+  /** "AA:BB:CC:DD:EE:FF" */
+  mac: string;
+  /** Orbo name, else static lease name, DHCP host name, host hint, vendor, MAC. */
+  name: string;
+  custom_name?: string;
+  hostname?: string;
+  vendor?: string;
+  /** Locally administered ("private") address: never has a vendor. */
+  random_mac: boolean;
+  ipv4?: string;
+  ipv6: string[];
+  /** netifd interface, e.g. "lan", "guest", "iot". */
+  network?: string;
+  online: boolean;
+  connection: ClientConnection;
+  /** DHCP lease, seconds left; -1 = infinite. */
+  lease_expires?: number;
+  fixed_ip?: string;
+  blocked: boolean;
+  /** Speed limits, kbit/s. */
+  limits?: { down?: number; up?: number };
+  /** Unix time. */
+  first_seen?: number;
+  sources: ClientSource[];
+}
+
+/** `orbo.clients get`: the client and the UCI sections behind it. */
+export interface ClientDetail extends Client {
+  sections: { host?: string; block?: string[]; limit?: string };
+}
+
+export interface WakeResult {
+  sent: true;
+  mac: string;
+  network: string;
+  /** Broadcast address the magic packet went to. */
+  address: string;
+  port: number;
 }
 
 /* ── events (#63): the event recorder (orbo.events) ───────────────────── */
@@ -1294,6 +1416,34 @@ export interface SpeedtestSettings {
   mwan3: boolean;
 }
 
+/* ── upnp (#51): UPnP / NAT-PMP mappings (orbo.upnp) ─────────────────── */
+
+/** A port a device opened through UPnP or NAT-PMP (a line of miniupnpd's lease file). */
+export interface UpnpMapping {
+  proto: 'TCP' | 'UDP';
+  /** Port on the internet side. */
+  ext_port: number;
+  /** The device's address and port. */
+  ip: string;
+  port: number;
+  /** What the device called it, e.g. "Xbox". */
+  description: string;
+  /** Unix seconds; absent when it does not expire. */
+  expires?: number;
+}
+
+export interface UpnpStatus {
+  /** miniupnpd (package miniupnpd-nftables) is installed. */
+  installed: boolean;
+  /** `upnpd` is enabled in the committed config. */
+  enabled: boolean;
+  running: boolean;
+  /** Mappings in force (empty while miniupnpd is not running). */
+  mappings: UpnpMapping[];
+  /** `clear` only: how many mappings it removed. */
+  cleared?: number;
+}
+
 /* ── system (#66): backup, uploads, sysupgrade, scheduled reboot (orbo.system) ── */
 
 export type RebootDay = 'daily' | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
@@ -1341,6 +1491,21 @@ export interface SystemBackup {
   size: number;
   /** The .tar.gz, base64. */
   data: string;
+}
+
+/* ── logs (#62): the system log (logd `log read`) ──────────────────────── */
+
+/** One logd line. */
+export interface LogEntry {
+  /** logd's sequence number (restarts with the router). */
+  id: number;
+  /** Milliseconds since the epoch. */
+  time: number;
+  /** syslog priority: facility * 8 + level (0 emerg … 7 debug). */
+  priority: number;
+  /** `kernel`, `syslog`, `klog`, … */
+  source: string;
+  msg: string;
 }
 
 /* ── settings (#64): orbo.admin ───────────────────────────────────────── */

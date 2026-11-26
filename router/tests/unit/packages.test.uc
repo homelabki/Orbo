@@ -1,0 +1,307 @@
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// orbo.packages (#68): the pure logic (router/lib/orbo/packages.uc) and the rpcd plugin
+// (router/ucode/orbo-packages.uc) against a fake apk: the installed database, world files, feed
+// lists, `apk list` and `apk add --simulate -v` output, df; which packages may be removed; jobs
+// started detached, one at a time; installs refused when the flash is too small.
+
+'use strict';
+
+import { test, eq, ok, done } from 't';
+import * as P from 'orbo.packages';
+
+for (let k, v in {
+	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_ARGUMENT: 2, UBUS_STATUS_NOT_FOUND: 4,
+	UBUS_STATUS_PERMISSION_DENIED: 6, UBUS_STATUS_UNKNOWN_ERROR: 9,
+})
+	global[k] = v;
+
+const T0 = 1795350000;
+const JOBS = '/tmp/orbo/packages/jobs';
+
+const INSTALLED = `P:base-files
+V:1680-r29456
+T:Base files and scripts of OpenWrt
+I:63488
+D:libc netifd
+
+P:libc
+V:1.2.5-r4
+T:C library
+I:600000
+
+P:netifd
+V:2025.10.01-r1
+T:Network interface daemon
+I:200000
+D:libc
+
+P:orbo
+V:0.5.0-r1
+T:Orbo web interface
+I:742000
+D:uhttpd mwan3 sqm-scripts wireguard-tools
+
+P:uhttpd
+V:2025.07.06-r1
+I:80000
+
+P:mwan3
+V:2.11.18-r1
+T:Dual WAN failover and load balancing
+I:64512
+
+P:sqm-scripts
+V:1.6.0-r3
+I:34816
+
+P:wireguard-tools
+V:1.0.20250521-r1
+I:47104
+
+P:luci
+V:25.282.41922
+T:LuCI web interface (collection)
+I:12288
+
+P:htop
+V:3.4.1-r1
+T:Interactive process viewer
+I:180000
+p:cmd:htop
+`;
+
+const SIM_NLB = `(1/1) Installing nlbwmon (2025.07.14-r1)
+After this operation, 184 KiB of additional disk space will be used.
+OK: 22 MiB in 143 packages
+`;
+
+global.FAKE = {
+	wall: T0,
+	dirs: {},
+	lsdirs: true,
+	files: {
+		'/lib/apk/db/installed': INSTALLED,
+		'/etc/apk/world': 'base-files\nluci\norbo\nhtop\nmwan3>=2\n',
+		'/rom/etc/apk/world': 'base-files\nluci\n',
+		'/etc/apk/repositories.d/distfeeds.list':
+			'https://downloads.openwrt.org/releases/25.12.0/targets/armsr/armv8/packages/packages.adb\n' +
+			'https://downloads.openwrt.org/releases/25.12.0/packages/aarch64_generic/base/packages.adb\n' +
+			'# https://example.org/off/packages.adb\n',
+		'/etc/apk/repositories.d/customfeeds.list': 'https://homelabki.github.io/Orbo/feed/packages.adb\n',
+	},
+	listings: { '/etc/apk/repositories.d': ['distfeeds.list', 'customfeeds.list'] },
+	free_kb: 10000,
+	sim: { 'nlbwmon': SIM_NLB },
+	system: [],
+};
+global.FAKE.popen = (cmd) => {
+	const F = global.FAKE;
+
+	if (index(cmd, 'df -k /overlay') == 0)
+		return { out: `Filesystem 1K-blocks Used Available Use% Mounted on\noverlayfs:/overlay 32768 ${32768 - F.free_kb} ${F.free_kb} 69% /overlay\n`, rc: 0 };
+
+	if (index(cmd, '/usr/bin/apk list --upgradable --manifest') == 0)
+		return { out: 'mwan3 2.11.19-r1\nhtop 3.4.1-r1\n', rc: 0 };
+
+	if (index(cmd, '/usr/bin/apk list -v --available') == 0)
+		return { out: "nlbwmon-2025.07.14-r1 aarch64_generic {nlbwmon} (ISC)\n  Lightweight NetLink bandwidth monitor\nhtop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\n", rc: 0 };
+
+	let m = match(cmd, /^\/usr\/bin\/apk (add|upgrade) --simulate -v ?(.*) 2>/);
+
+	if (m) {
+		const name = replace(m[2], /'/g, '');
+
+		if (m[1] == 'upgrade')
+			return { out: '(1/1) Upgrading mwan3 (2.11.18-r1 -> 2.11.19-r1)\nAfter this operation, 2 KiB of additional disk space will be used.\n', rc: 0 };
+
+		if (F.sim[name])
+			return { out: F.sim[name], rc: 0 };
+
+		return { out: `ERROR: unable to select packages:\n  ${name} (no such package):\n    required by: world[${name}]\n`, rc: 1 };
+	}
+
+	return null;
+};
+global.time = () => global.FAKE.wall;
+global.system = (cmd) => { push(global.FAKE.system, cmd); return 0; };
+
+const here = sourcepath(0, true);
+const api = loadfile(here + '/../../ucode/orbo-packages.uc')()['orbo.packages'];
+
+function call(method, args) {
+	const replies = [];
+	const req = { args: { ...(args ?? {}) }, reply: (data, code) => push(replies, { code: code ?? 0, data }) };
+	const ret = api[method].call(req);
+
+	if (type(ret) == 'object')
+		push(replies, { code: 0, data: ret });
+
+	if (length(replies) != 1)
+		die(`${method}: expected exactly one reply, got ${length(replies)}`);
+
+	return replies[0];
+}
+
+/* ── parsers ─────────────────────────────────────────────────────────── */
+
+test('installed database, world, names', () => {
+	const d = P.parse_installed(INSTALLED);
+
+	eq(length(keys(d)), 10);
+	eq(d.orbo.depends, ['uhttpd', 'mwan3', 'sqm-scripts', 'wireguard-tools']);
+	eq([d.htop.installed_size, d.htop.provides], [180000, ['cmd:htop']]);
+	eq(P.parse_world('a\nb>=2 c=1.0\n d@testing\n'), ['a', 'b', 'c', 'd']);
+	eq(P.split_namever('wpad-basic-mbedtls-2025.08.26-r2'), ['wpad-basic-mbedtls', '2025.08.26-r2']);
+	eq(P.split_namever('luci-25.282.41922'), ['luci', '25.282.41922']);
+	eq(P.names_issues(['ok-1', 'bad name']), { 'packages.1': 'bad-name' });
+	eq(P.names_issues([]), { packages: 'required' });
+	eq(P.names_issues([], true), {});
+});
+
+test('apk list, simulate, df, feeds', () => {
+	eq(P.parse_list('htop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\nnano-8.0-r1 aarch64_generic {nano} (GPL-3.0)\n'),
+		[{ name: 'htop', version: '3.4.1-r1', installed: true, description: 'Interactive process viewer' }, { name: 'nano', version: '8.0-r1', installed: false }]);
+	eq(P.parse_simulate(SIM_NLB), { delta: 184 * 1024, install: ['nlbwmon'], upgrade: [], remove: [] });
+	eq(P.parse_simulate('(1/1) Purging htop (3.4.1-r1)\nAfter this operation, 176 KiB of disk space will be freed.\n').remove, ['htop']);
+	eq(P.parse_simulate('OK\n').delta, null);
+	ok(P.no_space(1000, 1050), 'needs 10% more than it adds');
+	ok(!P.no_space(1000, 1200));
+	ok(!P.no_space(null, 10), 'unknown size is not refused');
+	eq(P.parse_df('Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/root\n 32768 22000 10768 67% /\n'), { total: 32768 * 1024, used: 22000 * 1024, free: 10768 * 1024 });
+	eq(map(P.parse_feeds([global.FAKE.files['/etc/apk/repositories.d/distfeeds.list'], 'https://homelabki.github.io/Orbo/feed/packages.adb']), (f) => [f.name, f.orbo]),
+		[['core', false], ['base', false], ['orbo', true]]);
+});
+
+test('removal rules', () => {
+	const d = P.parse_installed(INSTALLED), w = P.parse_world(global.FAKE.files['/etc/apk/world']);
+
+	eq(P.removal_block('orbo', d, w), 'in-use');
+	eq(P.removal_block('base-files', d, w), 'required', 'essential');
+	eq(P.removal_block('mwan3', d, w), 'required', 'orbo depends on it');
+	eq(P.removal_block('htop', d, w), null);
+	eq(P.removal_block('luci', d, w), null);
+	eq(P.removal_block('uhttpd', d, w), 'required');
+	eq(P.removal_block('sqm-scripts', { ...d, orbo: { ...d.orbo, depends: [] } }, w), 'dependency', 'pulled in, not asked for');
+});
+
+test('job views', () => {
+	const meta = { id: 'j1', action: 'add', packages: ['htop'], started: T0 };
+
+	eq(P.job_view(meta, null, true, 'fetch x\n(1/1) Installing htop\n', '1/4\n2/4\n'),
+		{ id: 'j1', action: 'add', packages: ['htop'], started: T0, state: 'running', progress: 0.5, log: ['fetch x', '(1/1) Installing htop'] });
+	eq(P.job_view(meta, 0, false, 'OK: 1 MiB\n', '').state, 'done');
+	eq(P.job_view(meta, 1, false, 'ERROR: unable to select packages\n', '').error, 'ERROR: unable to select packages');
+	eq(P.job_view(meta, null, false, '', '').error, 'interrupted');
+});
+
+/* ── plugin ──────────────────────────────────────────────────────────── */
+
+test('status: counts, flash, feeds including Orbo', () => {
+	const s = call('status').data;
+
+	eq([s.installed, s.user, s.upgradable, s.orbo_feed], [10, 3, 1, true]);
+	eq(s.flash, { total: 32768 * 1024, used: (32768 - 10000) * 1024, free: 10000 * 1024 });
+	eq(map(s.feeds, (f) => f.name), ['orbo', 'core', 'base'], 'customfeeds.list sorts first');
+	eq(s.job, null);
+});
+
+test('features: installed ones with sizes, missing ones sized by a simulated install', () => {
+	const f = call('features').data.features;
+
+	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
+		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
+			['openvpn', false, null], ['upnp', false, null]]);
+});
+
+test('list: installed, upgradable, search', () => {
+	const all = call('list', {}).data;
+
+	eq(all.total, 10);
+	eq(map(all.packages, (p) => p.name)[0], 'base-files');
+
+	const mw = filter(all.packages, (p) => p.name == 'mwan3')[0];
+
+	eq([mw.new_version, mw.blocked, mw.user], ['2.11.19-r1', 'required', true]);
+
+	const htop = filter(all.packages, (p) => p.name == 'htop')[0];
+
+	eq([htop.blocked, htop.user, htop.description], [null, true, 'Interactive process viewer']);
+	eq(map(call('list', { filter: 'upgradable' }).data.packages, (p) => p.name), ['mwan3']);
+	eq(call('list', { query: 'lucI' }).data.total, 1);
+	eq(call('list', { filter: 'available', query: 'n' }).data.error.fields, { query: 'required' });
+
+	const av = call('list', { filter: 'available', query: 'nlb' }).data.packages;
+
+	eq(av[0], { name: 'nlbwmon', version: '2025.07.14-r1', installed: false, description: 'Lightweight NetLink bandwidth monitor' });
+	eq(av[1].installed, true);
+	eq(call('list', { filter: 'other' }).data.error.fields, { filter: 'bad-value' });
+	eq(call('list', { limit: 1000 }).data.error.fields, { limit: 'out-of-range' });
+});
+
+test('install: one detached job, refused while one runs, refused without space', () => {
+	global.FAKE.free_kb = 150;
+
+	const tight = call('install', { feature: 'nlbwmon' });
+
+	eq([tight.code, tight.data.error.fields], [2, { feature: 'no-space' }]);
+	eq(length(global.FAKE.system), 0, 'nothing started');
+
+	global.FAKE.free_kb = 10000;
+
+	const j = call('install', { feature: 'nlbwmon' }).data;
+
+	eq([j.id, j.action, j.packages, j.state], [`j${T0}`, 'install', ['nlbwmon'], 'running']);
+	ok(index(global.FAKE.system[0], "/usr/bin/apk --progress-fd 3 add '\\''nlbwmon'\\''") > 0, global.FAKE.system[0]);
+	ok(match(global.FAKE.system[0], /^sh -c '.*' '\/tmp\/orbo\/packages\/jobs\/j[0-9]+' <\/dev\/null >\/dev\/null 2>&1 &$/), 'detached');
+
+	const again = call('add', { packages: ['nlbwmon'] });
+
+	eq([again.code, again.data.error.kind], [9, 'conflict']);
+
+	// The process writes its pid, progress and exit code.
+	const dir = `${JOBS}/j${T0}`;
+
+	global.FAKE.files[`${dir}/pid`] = '4242\n';
+	global.FAKE.files['/proc/4242/cmdline'] = 'sh\0-c\0... apk ...';
+	global.FAKE.files[`${dir}/progress`] = '3/6\n';
+	global.FAKE.files[`${dir}/log`] = '(1/1) Installing nlbwmon (2025.07.14-r1)\n';
+	eq(call('job', { id: `j${T0}` }).data.progress, 0.5);
+
+	global.FAKE.files[`${dir}/rc`] = '0\n';
+	delete global.FAKE.files['/proc/4242/cmdline'];
+	eq(call('job', { id: `j${T0}` }).data.state, 'done');
+	eq(call('status').data.job.state, 'done', 'status shows the last job');
+	eq(call('job', { id: 'j1' }).code, 4);
+	eq(call('job', { id: '../x' }).data.error.fields, { id: 'bad-value' });
+	eq(call('install', { feature: 'nope' }).data.error.fields, { feature: 'unknown' });
+});
+
+test('add, remove, upgrade, update', () => {
+	global.FAKE.wall = T0 + 100;
+	global.FAKE.system = [];
+
+	eq(call('add', { packages: ['nosuch'] }).data.error.fields, { packages: 'not-found' });
+	eq(call('add', { packages: ['bad name'] }).data.error.fields, { 'packages.0': 'bad-name' });
+
+	eq(call('remove', { packages: ['orbo'] }).data.error.fields, { 'packages.0': 'not-allowed' });
+	eq(call('remove', { packages: ['mwan3'] }).data.error.fields, { 'packages.0': 'not-allowed' });
+	eq(call('remove', { packages: ['nano'] }).data.error.fields, { 'packages.0': 'not-found' });
+
+	const r = call('remove', { packages: ['htop'] }).data;
+
+	eq([r.action, r.state], ['remove', 'running']);
+	ok(index(global.FAKE.system[0], "apk --progress-fd 3 del '\\''htop'\\''") > 0, global.FAKE.system[0]);
+
+	global.FAKE.files[`${JOBS}/j${T0 + 100}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 200;
+
+	const u = call('upgrade', {}).data;
+
+	eq([u.action, u.packages], ['upgrade', []]);
+	global.FAKE.files[`${JOBS}/j${T0 + 200}/rc`] = '0\n';
+	eq(call('update').data.action, 'update');
+});
+
+done();

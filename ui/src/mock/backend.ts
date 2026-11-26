@@ -30,7 +30,9 @@ import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
+import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import * as machine from './apply';
+import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
 import {
   BOOT_UPTIME,
@@ -42,6 +44,8 @@ import {
   UPLINKS,
   WWAN_SCAN,
   ddnsConfig,
+  UPNP_MAPPINGS, // upnp (#51)
+  upnpdConfig, // upnp (#51)
   initialConfigs,
   scanFixture,
 } from './fixtures';
@@ -56,6 +60,8 @@ import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
+import * as pk from './packages'; // packages (#68)
+import * as logsMock from './logs'; // logs (#62)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -79,6 +85,8 @@ interface Job {
   startedAt: number;
   /** Already installed when asked. */
   noop?: boolean;
+  /** packages (#68): its effect was applied. */
+  applied?: boolean;
 }
 
 /** Everything that survives a page reload. Times are clock milliseconds. */
@@ -100,16 +108,23 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  // clients (#40)
+  /** Names set with `clients.rename` (/etc/orbo/clients.json on the router). */
+  clientNames?: clients.ClientNames;
   /** wifi scan (#45): last scan per radio (clock ms), for the 5-minute cache. */
   wifiScans?: Record<string, number>;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
   /** dns (#56): last "Update now" (ms). */
   dnsUpdatedAt?: number;
+  /** upnp (#51): "Clear mappings" was used; devices have not opened their ports again. */
+  upnpCleared?: boolean;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
   system?: sysm.MockSystem;
+  /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
+  packages?: pk.MockPackages;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -305,6 +320,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
   }
+  /* upnp (#51) */
+  function upnpStatus(): UpnpStatus {
+    if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
+    const cfg = running().upnpd ?? {};
+    const section = Object.values(cfg).find((s) => s['.type'] === 'upnpd');
+    const enabled = section?.enabled === '1';
+    return {
+      installed: true,
+      enabled,
+      running: enabled,
+      mappings: enabled && !state.upnpCleared ? UPNP_MAPPINGS.map((m) => ({ ...m })) : [],
+    };
+  }
+
   /* speedtest (#61): a finished demo run lands in the history and the event log. */
   function speedtest(t: number): sp.MockSpeedtest {
     const st = (state.speedtest ??= { runs: [] });
@@ -357,6 +386,42 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return e ? toError(e, name) : status(t);
     });
 
+  /* packages (#68) */
+  const pkSt = (): pk.MockPackages => (state.packages ??= pk.fresh());
+  function anyJob(id: string, t: number): PackageJob | null {
+    const j = pkSt().jobs.find((x) => x.id === id);
+    return j ? pk.jobView(pkSt(), j, t, state.installed) : jobView(id, t);
+  }
+  function pkStart(
+    name: string,
+    t: number,
+    action: pk.MockPkgJob['action'],
+    names: string[],
+    check: () => Pick<ApiError, 'kind' | 'message' | 'fields'> | null,
+    allowEmpty = false,
+  ): Result<PackageJob> {
+    const bad = pk.namesIssue(names, allowEmpty) ?? check();
+    if (bad)
+      return err(bad.kind, bad.message, {
+        call: name,
+        code: 2,
+        ...(bad.fields ? { fields: bad.fields } : {}),
+      });
+    const st = pkSt();
+    const busy =
+      st.jobs.some((j) => pk.jobView(st, j, t, state.installed).state === 'running') ||
+      Object.keys(state.jobs).some((id) => jobView(id, t)?.state === 'running');
+    if (busy) return err('conflict', 'a package job is running', { call: name, code: 9 });
+    const job: pk.MockPkgJob = {
+      id: `j${Math.floor(t / 1000)}${++st.seq}`,
+      action,
+      names: [...names],
+      startedAt: t,
+    };
+    st.jobs.push(job);
+    if (st.jobs.length > 5) st.jobs.splice(0, st.jobs.length - 5);
+    return ok(pk.jobView(st, job, t, state.installed));
+  }
   function jobView(id: string, t: number): PackageJob | null {
     const j = state.jobs[id];
     if (!j) return null;
@@ -371,9 +436,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       'OK: 143 MiB in 143 packages',
     ];
     const shown = p >= 1 ? lines.length : Math.max(1, Math.floor(p * (lines.length - 1)) + 1);
-    if (p >= 1) {
+    // packages (#68): applied once, so removing the package later is not undone by a re-read.
+    if (p >= 1 && !j.applied) {
+      j.applied = true;
       state.installed[j.feature] = true;
       if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
+      if (j.feature === 'upnp') state.committed.upnpd ??= upnpdConfig(); // upnp (#51)
     }
     return {
       id,
@@ -745,6 +813,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ),
     },
 
+    /* logs (#62) */
+    logs: {
+      read: (lines) => call('log.read', (t) => ok(logsMock.read(t, state.seed, lines))),
+    },
+
     /* settings (#64): the root password and SSH live in the wizard's state (orbo.wizard finish). */
     admin: {
       status: () => call('orbo.admin.status', () => ok(adminStatus())),
@@ -779,6 +852,85 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       hints: () => call('luci-rpc.getHostHints', () => ok(rt.hints(ctx()))),
     },
 
+    // clients (#40)
+    clients: (() => {
+      const names = () => (state.clientNames ??= {});
+      const badMac = (name: string, mac: unknown) =>
+        err('invalid', 'mac must be a MAC address', {
+          call: name,
+          fields: { mac: mac === undefined || mac === null || mac === '' ? 'required' : 'bad-value' },
+        });
+      /** Stage a plan like `orbo.clients` does: through safe apply, same ops and labels. */
+      const stagePlan = (
+        name: string,
+        rawMac: unknown,
+        plan: (mac: string) => clients.Plan,
+        label?: string,
+      ) =>
+        call<ApplyStatus>(name, (t) => {
+          const mac = clients.normMac(rawMac);
+          if (!mac) return badMac(name, rawMac);
+          const p = plan(mac);
+          if ('fields' in p) return err('invalid', 'invalid request', { call: name, fields: p.fields });
+          if (state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back')
+            return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const cur = current();
+          const r = stageOps(cur, p.ops, (config, type) =>
+            freshAnonName(cur[config], type, state.anonCounter++),
+          );
+          if (!r.ok)
+            return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
+          const e = machine.stage(state.apply, { label: label || p.label, ops: r.ops });
+          return e ? toError(e, name) : status(t);
+        });
+      return {
+        list: () => call('orbo.clients.list', () => ok(clients.list(ctx(), names()))),
+        get: (rawMac) =>
+          call('orbo.clients.get', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.get', rawMac);
+            return found('orbo.clients.get', clients.detail(ctx(), names(), mac), `Client ${mac}`);
+          }),
+        rename: (rawMac, name) =>
+          call('orbo.clients.rename', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.rename', rawMac);
+            const bad = clients.checkName(name);
+            if (bad)
+              return err('invalid', 'invalid name', { call: 'orbo.clients.rename', fields: { name: bad } });
+            names()[mac] = name.trim() || null;
+            const c = clients.list(ctx(), names()).find((x) => x.mac === mac);
+            return found('orbo.clients.rename', c, `Client ${mac}`);
+          }),
+        setFixedIp: (mac, ip, label) =>
+          stagePlan('orbo.clients.setFixedIp', mac, (m) => clients.fixedIpPlan(ctx(), names(), m, ip), label),
+        block: (mac, label) =>
+          stagePlan('orbo.clients.block', mac, (m) => clients.blockPlan(ctx(), names(), m), label),
+        unblock: (mac, label) =>
+          stagePlan('orbo.clients.unblock', mac, (m) => clients.unblockPlan(ctx(), names(), m), label),
+        setLimits: (mac, { down = 0, up = 0 }, label) =>
+          stagePlan(
+            'orbo.clients.setLimits',
+            mac,
+            (m) => clients.limitPlan(ctx(), names(), m, Math.round(down), Math.round(up)),
+            label,
+          ),
+        wake: (rawMac) =>
+          call('orbo.clients.wake', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.wake', rawMac);
+            const w = clients.wakeTarget(ctx(), names(), mac);
+            if (!w)
+              return err('invalid', 'no network to send the packet on', {
+                call: 'orbo.clients.wake',
+                fields: { mac: 'no-network' },
+              });
+            return ok({ sent: true as const, mac, ...w, port: 9 });
+          }),
+      };
+    })(),
+    // /clients (#40)
+
     features: {
       list: () =>
         call('orbo.packages.features', (t) => {
@@ -801,8 +953,66 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           state.jobs[jid] = { feature: id, startedAt: t, ...(state.installed[id] ? { noop: true } : {}) };
           return ok(jobView(jid, t)!);
         }),
-      job: (id) =>
-        call('orbo.packages.job', (t) => found('orbo.packages.job', jobView(id, t), `Job "${id}"`)),
+      job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
+    },
+
+    /* packages (#68) */
+    packages: {
+      status: () =>
+        call('orbo.packages.status', (t) => {
+          const st = pkSt();
+          const last = st.jobs[st.jobs.length - 1];
+          return ok(
+            pk.status(st, state.installed, state.start, last && pk.jobView(st, last, t, state.installed)),
+          );
+        }),
+      list: (o) =>
+        call('orbo.packages.list', () => {
+          const name = 'orbo.packages.list';
+          const filter = o?.filter ?? 'installed';
+          const q = (o?.query ?? '').trim().toLowerCase();
+          const offset = o?.offset ?? 0;
+          const limit = o?.limit ?? 50;
+          if (!['installed', 'upgradable', 'available'].includes(filter))
+            return err('invalid', 'bad filter', { call: name, code: 2, fields: { filter: 'bad-value' } });
+          if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+            return err('invalid', 'bad limit', { call: name, code: 2, fields: { limit: 'out-of-range' } });
+          let list;
+          if (filter === 'available') {
+            if (q.length < 2)
+              return err('invalid', 'search needs at least 2 characters', {
+                call: name,
+                code: 2,
+                fields: { query: 'required' },
+              });
+            list = pk.search(pkSt(), state.installed, q);
+          } else {
+            list = pk
+              .installedInfos(pkSt(), state.installed)
+              .filter((x) => filter === 'installed' || x.new_version)
+              .filter((x) => !q || x.name.includes(q) || (x.description ?? '').toLowerCase().includes(q));
+          }
+          return ok({ total: list.length, packages: list.slice(offset, offset + limit) });
+        }),
+      add: (names) =>
+        call('orbo.packages.add', (t) =>
+          pkStart('orbo.packages.add', t, 'add', names, () => pk.addIssue(pkSt(), state.installed, names)),
+        ),
+      remove: (names) =>
+        call('orbo.packages.remove', (t) =>
+          pkStart('orbo.packages.remove', t, 'remove', names, () =>
+            pk.removeIssue(pkSt(), state.installed, names),
+          ),
+        ),
+      upgrade: (names) =>
+        call('orbo.packages.upgrade', (t) =>
+          pkStart('orbo.packages.upgrade', t, 'upgrade', names ?? [], () => null, true),
+        ),
+      update: () =>
+        call('orbo.packages.update', (t) =>
+          pkStart('orbo.packages.update', t, 'update', [], () => null, true),
+        ),
+      job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
     },
 
     // events (#63)
@@ -1142,6 +1352,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const st = vpnStage(name, vpn.SERVER_LABEL, r.ops, t);
           return st.ok ? ok({ peer: r.peer, config: r.config, status: st.data }) : st;
         }),
+      // vpn screen (#52)
+      renewPeer: (id) =>
+        call<VpnPeerCreated>('orbo.vpn.renewPeer', (t) => {
+          const name = 'orbo.vpn.renewPeer';
+          if (!vpn.serverOf(current()))
+            return err('invalid', 'no VPN server', { call: name, fields: { server: 'not-found' } });
+          if (vpn.validatePeer(current(), { id }, false))
+            return err('not-found', 'no such VPN peer', { call: name, code: 4, fields: { id: 'not-found' } });
+          const r = vpn.renewPeer(current(), id, UPLINKS.wan.ip, (state.vpnSeq = (state.vpnSeq ?? 0) + 1));
+          const st = vpnStage(name, vpn.SERVER_LABEL, r.ops, t);
+          return st.ok ? ok({ peer: r.peer, config: r.config, status: st.data }) : st;
+        }),
       updatePeer: (a) =>
         call<ApplyStatus>('orbo.vpn.updatePeer', (t) => {
           const name = 'orbo.vpn.updatePeer';
@@ -1274,6 +1496,23 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (s.persist) st.savedAt = Math.floor(t / 1000);
           else delete st.savedAt;
           return ok(sp.settings(st, !!state.installed.mwan3));
+        }),
+    },
+
+    /* upnp (#51): miniupnpd runs while it is installed and enabled in the running config. */
+    upnp: {
+      status: () => call('orbo.upnp.status', () => ok(upnpStatus())),
+      clear: () =>
+        call('orbo.upnp.clear', () => {
+          if (!state.installed.upnp)
+            return err('not-found', 'miniupnpd is not installed', {
+              call: 'orbo.upnp.clear',
+              code: 4,
+              fields: { package: 'not-found' },
+            });
+          const cleared = upnpStatus().mappings.length;
+          state.upnpCleared = true;
+          return ok({ ...upnpStatus(), cleared });
         }),
     },
 

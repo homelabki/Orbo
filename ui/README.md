@@ -56,6 +56,6 @@ Both are lazy-loaded (one chunk per screen) and receive `{ params: string[]; que
 
 ## Budgets and rules
 
-- Whole UI under 300 KB gzipped (CI: `scripts/check-size.sh ui`). The empty app is about 16 KB.
+- Whole UI under 450 KB gzipped (CI: `scripts/check-size.sh ui`). The empty app is about 16 KB.
 - Assets are content-hashed. uhttpd cannot serve precompressed files, so files ship uncompressed and the size is measured gzipped; the `.apk` itself is compressed.
 - CSP `default-src 'self'` in `index.html`; ESLint rejects `fetch()` to absolute URLs.

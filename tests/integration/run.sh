@@ -270,6 +270,7 @@ feed_check() {
   fi
 }
 
+vm '/etc/init.d/dnsmasq restart' >/dev/null 2>&1 || true
 feed_check "before removal"
 cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
 luci_before=$(vm 'uci show uhttpd.main')
