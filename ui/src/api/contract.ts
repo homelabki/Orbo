@@ -61,6 +61,8 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+// settings (#64)
+import type { AdminStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -177,6 +179,16 @@ export interface Backend {
     wake(mac: string): R<WakeResult>;
   };
   // /clients (#40)
+  /* settings (#64) */
+  /** Root password and SSH sign-in (`orbo.admin`). Written directly, not through safe apply. */
+  admin: {
+    status(): R<AdminStatus>;
+    /** 10–256 characters; `invalid` with `fields.password` otherwise. */
+    setPassword(password: string): R<AdminStatus>;
+    /** `invalid` with `fields.key_only: "no-key"` without an authorized SSH key. */
+    setSsh(keyOnly: boolean): R<AdminStatus>;
+  };
+
   // events (#63)
   /** The event recorder (`orbo.events`): hotplug, safe apply and logd, newest first. */
   events: {

@@ -1,0 +1,106 @@
+// Settings (#64): ops for safe apply (hostname/time zone, Force HTTPS on Orbo's instance only, quick
+// toggles), the sign-out preference, the admin mock, and the page staging Force HTTPS.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { unwrap } from '$api';
+import { apply } from '$lib/apply/apply.svelte';
+import { loginTimeout, setSignOutAfter } from '$lib/signout';
+import { backend, resetDemo } from '../../mock/backend';
+import { hostnameError, httpsOps, quickOf, quickOps, routerOps, toggleQuick } from './model';
+
+const cfg = {
+  system: { cfg01: { '.type': 'system', '.name': 'cfg01', hostname: 'orbo-home', zonename: 'Europe/Paris' } },
+  orbo: { main: { '.type': 'orbo', '.name': 'main' } },
+} as never;
+
+describe('settings model', () => {
+  it('stages only what changed on the system section', () => {
+    expect(routerOps(cfg, 'orbo-home', 'Europe/Paris', 'CET')).toEqual([]);
+    expect(routerOps(cfg, 'gateway', 'UTC', 'UTC0')).toEqual([
+      {
+        op: 'set',
+        config: 'system',
+        section: 'cfg01',
+        values: { hostname: 'gateway', zonename: 'UTC', timezone: 'UTC0' },
+      },
+    ]);
+    expect(hostnameError('bad name')).toBe('bad-value');
+    expect(hostnameError('')).toBe('required');
+  });
+
+  it('Force HTTPS is orbo.main.force_https only, never uhttpd', () => {
+    expect(httpsOps(true)).toEqual([
+      { op: 'set', config: 'orbo', section: 'main', values: { force_https: '1' } },
+    ]);
+  });
+
+  it('quick toggles: four at most, board order', () => {
+    expect(quickOf(cfg)).toEqual(['guest-wifi', 'pause-kids', 'ad-blocking', 'vpn-server']);
+    expect(toggleQuick(quickOf(cfg), 'wifi')).toHaveLength(4);
+    const three = toggleQuick(quickOf(cfg), 'pause-kids');
+    expect(toggleQuick(three, 'smart-queue')).toEqual([
+      'guest-wifi',
+      'ad-blocking',
+      'vpn-server',
+      'smart-queue',
+    ]);
+    expect(quickOps(cfg, quickOf(cfg))).toEqual([]);
+    expect(quickOps(cfg, three)[0]).toMatchObject({
+      config: 'orbo',
+      section: 'main',
+      values: { quick: three },
+    });
+  });
+
+  it('sign out after', () => {
+    localStorage.clear();
+    expect([loginTimeout(false), loginTimeout(true)]).toEqual([1800, 43200]);
+    setSignOutAfter(3600);
+    expect([loginTimeout(false), loginTimeout(true)]).toEqual([3600, 43200]);
+    setSignOutAfter(604800);
+    expect(loginTimeout(true)).toBe(604800);
+    localStorage.clear();
+  });
+});
+
+describe('admin (mock)', () => {
+  beforeEach(async () => {
+    resetDemo();
+    await backend.session.login('root', 'demo');
+  });
+
+  it('changes the password and refuses key-only without a key', async () => {
+    expect(unwrap(await backend.admin.status()).password_set).toBe(true);
+    const short = await backend.admin.setPassword('short');
+    expect(!short.ok && short.error.fields).toEqual({ password: 'too-short' });
+    expect(
+      unwrap(await backend.admin.setPassword('copper-lantern-river-42')).password_changed,
+    ).toBeGreaterThan(0);
+    const ssh = await backend.admin.setSsh(true);
+    expect(!ssh.ok && ssh.error.fields).toEqual({ key_only: 'no-key' });
+  });
+});
+
+describe('Settings page', () => {
+  beforeEach(async () => {
+    resetDemo();
+    await backend.session.login('root', 'demo');
+    await apply.refresh();
+  });
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = '';
+  });
+
+  it('stages Force HTTPS through safe apply', async () => {
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    const sw = await screen.findByRole('switch', { name: /Force HTTPS/ });
+    await fireEvent.click(sw);
+    await waitFor(async () => {
+      const d = unwrap(await backend.apply.diff());
+      expect(d.some((c) => c.config === 'orbo' && c.option === 'force_https' && c.value === '1')).toBe(true);
+      expect(d.some((c) => c.config === 'uhttpd')).toBe(false);
+    });
+  });
+});
