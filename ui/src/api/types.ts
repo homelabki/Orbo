@@ -1341,6 +1341,8 @@ export interface SystemBackup {
   size: number;
   /** The .tar.gz, base64. */
   data: string;
+}
+
 /* ── settings (#64): orbo.admin ───────────────────────────────────────── */
 
 export interface AdminStatus {
