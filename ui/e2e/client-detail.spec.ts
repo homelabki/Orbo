@@ -1,0 +1,44 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Client detail (#39) on the demo build: fixed IP and block through safe apply, rename, Wake-on-LAN.
+
+async function start(page: Page, mac = '3C:22:FB:90:11:AE') {
+  await page.goto(`./#/clients/${mac}`);
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('textbox', { name: 'Device name' })).toBeVisible();
+}
+
+test('fixed IP → review → apply → keep', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Fixed IP' });
+  await card.getByLabel('IP address').fill('192.168.1.59');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Not applied yet')).toBeVisible();
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(card.getByText('Not applied yet')).toBeHidden();
+  await expect(card.getByLabel('IP address')).toHaveValue('192.168.1.59');
+});
+
+test('block, rename, and Wake-on-LAN is off for Wi-Fi', async ({ page }) => {
+  await start(page);
+  await expect(page.getByRole('button', { name: 'Wake this device' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Block this device' }).click();
+  await expect(page.getByRole('region', { name: 'Access' }).getByText('Not applied yet')).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Device name' }).fill('Tablet');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await expect(page.getByText('Renamed to Tablet')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Clients' }).click();
+  await expect(page.getByRole('link', { name: /Tablet/ }).first()).toBeVisible();
+});
+
+test('wake a wired device', async ({ page }) => {
+  await start(page, '00:11:32:8E:4F:02');
+  await page.getByRole('button', { name: 'Wake this device' }).click();
+  await expect(page.getByText('Wake-up packet sent to NAS')).toBeVisible();
+});
