@@ -103,20 +103,19 @@ check('fw4 matches the port', index(ruleset(), 'tcp dport 25565') >= 0);
 
 /* 2. a LuCI redirect keeps the options Orbo does not edit ────────────── */
 
-let c = cursor();
-const luci = c.add('firewall', 'redirect');
-c.set('firewall', luci, 'name', 'Camera');
-c.set('firewall', luci, 'src', 'wan');
-c.set('firewall', luci, 'src_dport', '8443');
-c.set('firewall', luci, 'dest_ip', '192.168.1.90');
-c.set('firewall', luci, 'reflection', '0');
-c.set('firewall', luci, 'proto', ['tcp', 'udp']);
-c.commit('firewall');
+// Written with the uci CLI, the way LuCI's rpcd uci calls end up on flash (an anonymous section).
+const luci = trim(sh('uci add firewall redirect'));
+sh(`uci set firewall.${luci}.name=Camera; uci set firewall.${luci}.src=wan; ` +
+	`uci set firewall.${luci}.src_dport=8443; uci set firewall.${luci}.dest_ip=192.168.1.90; ` +
+	`uci set firewall.${luci}.reflection=0; uci add_list firewall.${luci}.proto=tcp; ` +
+	`uci add_list firewall.${luci}.proto=udp; uci commit firewall`);
+check('LuCI redirect committed', match(luci, /^cfg[0-9a-f]+$/) != null && cursor().get('firewall', luci, 'src_dport') == '8443',
+	{ luci, section: cursor().get_all('firewall', luci) });
 sh('/etc/init.d/firewall reload');
 dnat('192.168.1.90', '8443');
 
 apply_keep('Camera', [{ op: 'set', config: 'firewall', section: luci, values: { dest_ip: '192.168.1.91' } }]);
-c = cursor();
+let c = cursor();
 check('LuCI options kept', c.get('firewall', luci, 'reflection') == '0' && length(c.get('firewall', luci, 'proto')) == 2,
 	c.get_all('firewall', luci));
 dnat('192.168.1.91', '8443');

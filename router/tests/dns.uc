@@ -253,7 +253,9 @@ check('log: top blocked', log?.top_blocked?.[0]?.domain == 'blocked.orbo-test.ex
 check('query log file truncated after reading', (stat('/tmp/orbo-dns-query.log')?.size ?? 0) < 4096);
 
 st = conn.call('orbo.dns', 'status', {});
-check('counters: queries and blocked today', st?.stats?.queries >= 2 && st?.stats?.blocked >= 1, st?.stats);
+check('counters: queries and blocked today', st?.stats?.queries >= 2 && st?.stats?.blocked >= 1,
+	{ stats: st?.stats, metrics: conn.call('dnsmasq', 'metrics'), state: readfile(`${DIR}/stats.json`),
+	  files: sh(`ls -la ${DIR} 2>&1`), dnsmasq: sh("ps w | grep '[d]nsmasq'") });
 
 /* 3. failures keep the previous list ──────────────────────────────────── */
 
