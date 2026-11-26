@@ -233,30 +233,27 @@
       <div class="group">
         <h2 class="text-heading">{t('setup.internet.dual.checkTitle')}</h2>
         <span class="text-label" id="{uid}-targets">{t('setup.internet.dual.targets')}</span>
-        <div
-          class="chips"
-          role="list"
-          aria-labelledby="{uid}-targets"
-          id={fieldId('internet.dual.track_ip')}
-          tabindex="-1"
-        >
-          {#each dual.track_ip as ip, i (ip)}
-            {@const known = KNOWN_TARGETS[ip]}
-            <span role="listitem" class={['chip', err(`internet.dual.track_ip.${i}`) && 'bad']}>
-              <span class="mono">{ip}</span>
-              {#if known}<span class="muted">{t(`setup.internet.dual.target.${known}`)}</span>{/if}
-              <button
-                type="button"
-                class="rm"
-                id="{uid}-rm-{i}"
-                aria-label={t('setup.internet.dual.target.remove', { ip })}
-                disabled={dual.track_ip.length <= 1}
-                onclick={() => removeTarget(i)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </span>
-          {/each}
+        <div class="chips" id={fieldId('internet.dual.track_ip')} tabindex="-1">
+          <!-- The list holds only the targets; the Add button sits next to it (#71). -->
+          <div class="items" role="list" aria-labelledby="{uid}-targets">
+            {#each dual.track_ip as ip, i (ip)}
+              {@const known = KNOWN_TARGETS[ip]}
+              <span role="listitem" class={['chip', err(`internet.dual.track_ip.${i}`) && 'bad']}>
+                <span class="mono">{ip}</span>
+                {#if known}<span class="muted">{t(`setup.internet.dual.target.${known}`)}</span>{/if}
+                <button
+                  type="button"
+                  class="rm"
+                  id="{uid}-rm-{i}"
+                  aria-label={t('setup.internet.dual.target.remove', { ip })}
+                  disabled={dual.track_ip.length <= 1}
+                  onclick={() => removeTarget(i)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </span>
+            {/each}
+          </div>
           {#if !adding}
             <Button
               variant="ghost"
@@ -338,6 +335,9 @@
 </div>
 
 <style>
+  .items {
+    display: contents;
+  }
   .dual {
     display: flex;
     flex-direction: column;

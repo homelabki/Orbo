@@ -15,12 +15,15 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest",
     "e2e": "playwright test",
-    "tokens": "node scripts/gen-tokens.js"
+    "tokens": "node scripts/gen-tokens.js",
+    "perf": "node scripts/measure-load.mjs",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

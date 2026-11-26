@@ -2824,7 +2824,6 @@
   "settings.theme.dark": "Dark",
   "settings.lang.label": "Language",
   "settings.lang.text": "The language of every screen in Orbo.",
-  "settings.lang.hint": "More languages arrive in a later version",
   "settings.dash.title": "Dashboard",
   "settings.quick.label": "Quick toggles",
   "settings.quick.text": "Choose the {max} big switches at the top of the dashboard.",

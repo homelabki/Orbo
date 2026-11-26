@@ -1,0 +1,59 @@
+# Troubleshooting
+
+## I changed something and lost the connection
+
+Wait. If you did not press **Keep changes**, the router goes back to the old settings 60 seconds after
+**Apply** (sooner if its health check fails). Reconnect to the old Wi-Fi network or address and open
+Orbo again. This is the normal safe-apply rollback ([user-guide.md](user-guide.md#safe-apply-you-cannot-lock-yourself-out)).
+
+If you changed the router's address or Wi-Fi name on purpose, Orbo shows the new address to open
+during the countdown: open it and press Keep there.
+
+## I pressed Keep and now I cannot reach the router
+
+Orbo never changes LuCI, so try, in order:
+
+1. LuCI: `http://<router-ip>/` (port 80).
+2. SSH: `ssh root@<router-ip>`, then look at what changed: `uci changes`, `logread | grep orbo`.
+3. Restore the backup you made in Maintenance (`sysupgrade -r backup.tar.gz` over SSH, or LuCI ›
+   System › Backup).
+4. OpenWrt's failsafe mode (press the reset button briefly while the router boots), then
+   `firstboot && reboot` for a factory reset. See the OpenWrt documentation for your device.
+
+## Orbo does not open on port 8888 or 8889
+
+- Orbo answers on the **home network only** (`rfc1918_filter`, and the Internet zone rejects the
+  ports). Connect to the router's LAN or Wi-Fi.
+- Check the instance over SSH: `uci show uhttpd.orbo` and `/etc/init.d/uhttpd restart`.
+- With **Force HTTPS** on, 8888 redirects to 8889. To turn it off from SSH:
+  `uci set orbo.main.force_https=0 && uci set uhttpd.orbo.redirect_https=0 && uci commit && /etc/init.d/uhttpd restart`.
+- A certificate warning on 8889 is expected (the router signs its own certificate). If the
+  certificate is broken, delete `/etc/orbo/orbo.crt` and `/etc/orbo/orbo.key` and reinstall Orbo
+  (`apk fix orbo`) to make new ones.
+
+## Sign-in fails
+
+Orbo uses the router's `root` password (the same as LuCI and SSH). Change it over SSH with `passwd`.
+After installing Orbo, sessions opened before the install need a new sign-in.
+
+## A screen says a package is missing
+
+Press **Install** on the screen (or in Packages). The router needs Internet access and free flash.
+Over SSH: `apk update && apk add <package>`.
+
+## Something else
+
+Logs › System log, or `logread` over SSH. Open an issue with what you did, what you expected and the
+log lines around it; never paste passwords or private keys.
+
+## Uninstall
+
+```sh
+apk del orbo
+```
+
+This removes the UI, the plugins, Orbo's uhttpd instance and its cron lines; LuCI keeps working.
+Settings Orbo made in the router's normal configuration (Wi-Fi, ports, firewall…) stay, like any
+change made in LuCI. `/etc/config/orbo`, `/etc/config/orbo_parental` and `/etc/orbo/` (certificate,
+optional saved history) stay too; delete them by hand if you want a clean slate. If DNS-over-HTTPS
+was on, DNS goes back to your provider's servers.

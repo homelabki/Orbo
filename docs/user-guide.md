@@ -1,0 +1,72 @@
+# User guide
+
+Orbo is a web interface for OpenWrt routers. It runs next to LuCI and changes the same settings, so you
+can use either one (or both).
+
+## First run
+
+1. Install Orbo ([install.md](install.md)) and open `http://<router-ip>:8888` from a device on your
+   home network. `https://<router-ip>:8889` works too; the browser warns once because the certificate
+   is made by the router itself (accept it, or keep using 8888 on a trusted network).
+2. Sign in with the router's `root` password (the same as SSH and LuCI). A fresh OpenWrt has none
+   yet: set one first with `passwd` over SSH or in LuCI. The wizard's Password step lets you change
+   it again.
+3. The **setup wizard** opens on a router that has not been set up with Orbo. Eight short steps:
+   Welcome, Password, Ports (what each Ethernet port is for: Internet, home, guest, smart home or
+   off), Internet (DHCP, PPPoE, static, a second uplink for dual WAN, or Wi-Fi as the uplink), Local
+   network, Wi-Fi, Time zone and name, Review. Nothing changes until you press **Apply** on Review,
+   and even then the change is safe-applied (below). You can leave and come back: your answers stay
+   until you finish. Settings › Setup wizard runs it again later.
+
+## Safe apply: you cannot lock yourself out
+
+Every change that touches the network is **staged** first: a banner says how many changes are
+pending, and **Review** lists them in plain words. **Apply** sends them to the router, which keeps the
+old settings for 60 seconds:
+
+- The router checks itself (Internet up, home network up, Orbo reachable, DNS answering). If a check
+  that worked before fails, it **rolls back by itself** right away.
+- Orbo shows a countdown with **Keep changes** and **Revert now**. Press Keep once you see that
+  everything still works.
+- If nobody presses Keep (you lost the connection, closed the tab, changed the router's address),
+  the router goes back to the old settings when the 60 seconds are over.
+
+Reloading the page during the countdown is fine: Orbo reads the countdown back from the router.
+
+## The screens
+
+Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
+
+| Screen | What it is for |
+| --- | --- |
+| **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
+| **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, and every device behind them. Map or list view. |
+| **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), Dynamic DNS and IPv6. |
+| **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
+| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, the radios and a channel advisor that scans the neighbourhood. |
+| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
+| **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
+| **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. |
+| **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |
+| **Traffic** | Usage over the last 24 hours or 30 days, per network and per device. |
+| **QoS & speed test** | Smart queue management (SQM) against lag when the line is busy, the bufferbloat grade, and a speed test. |
+| **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
+| **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, quick toggles, setup wizard, About. |
+| **Maintenance** | Backup and restore, firmware upgrade, scheduled restart, restart, factory reset. |
+| **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |
+
+If a feature's package is missing (removed by hand, or optional like per-device traffic history),
+its screen shows what the package does, its size and an **Install** button instead of an error.
+
+## Themes and language
+
+Orbo follows the light or dark setting of your device; Settings › Appearance can force one. The
+language is English by default; Settings › Appearance › Language switches to French (Français).
+
+## Try it without a router
+
+The demo (`npm run dev:demo` in `ui/`, or the published demo site) is the same UI with a simulated
+router. The password is `demo`. Nothing you do there leaves the browser.
+
+See also [troubleshooting.md](troubleshooting.md).

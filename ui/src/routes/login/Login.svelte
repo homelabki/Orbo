@@ -240,9 +240,6 @@
     flex-direction: column;
     gap: 16px;
   }
-  .user {
-    opacity: 0.85;
-  }
   .reveal {
     display: inline-flex;
     align-items: center;

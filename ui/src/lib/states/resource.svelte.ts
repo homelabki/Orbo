@@ -34,6 +34,8 @@ export class Resource<T> {
   #seq = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running = false;
+  /** A poll came due while the tab was hidden. */
+  #paused = false;
 
   constructor(load: () => Promise<Result<T>>, opts: ResourceOptions = {}) {
     this.#load = load;
@@ -80,10 +82,19 @@ export class Resource<T> {
     const off = this.#connection?.onRestored(() => {
       if (this.status === 'error') void this.reload();
     });
+    // Polling pauses while the tab is hidden (#72) and catches up as soon as it is shown again.
+    const onVisible = () => {
+      if (this.#paused && !document.hidden) {
+        this.#paused = false;
+        void this.reload();
+      }
+    };
+    if (this.#opts.poll) document.addEventListener('visibilitychange', onVisible);
     void this.reload();
     return () => {
       this.#running = false;
       off?.();
+      document.removeEventListener('visibilitychange', onVisible);
       clearTimeout(this.#timer);
       this.#seq++;
     };
@@ -91,7 +102,11 @@ export class Resource<T> {
 
   #schedule() {
     const { poll } = this.#opts;
-    if (this.#running && poll && poll > 0) this.#timer = setTimeout(() => void this.reload(), poll);
+    if (this.#running && poll && poll > 0)
+      this.#timer = setTimeout(() => {
+        if (document.hidden) this.#paused = true;
+        else void this.reload();
+      }, poll);
   }
 }
 

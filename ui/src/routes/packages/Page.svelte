@@ -6,7 +6,14 @@
   time; the job panel follows it. The router refuses installs that would fill the flash.
 -->
 <script lang="ts">
-  import { backend, type FeatureId, type PackageFilter, type PackageInfo, type PackageJob } from '$api';
+  import {
+    backend,
+    type Feature,
+    type FeatureId,
+    type PackageFilter,
+    type PackageInfo,
+    type PackageJob,
+  } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -122,6 +129,28 @@
       return;
     }
     void follow(r.data);
+  }
+
+  // Feature installs ask first and say what they download and how much flash they take (#48).
+  let installing = $state.raw<Feature | null>(null);
+  const installSize = $derived(installing?.installed_size ?? installing?.size);
+  async function confirmInstall() {
+    const f = installing;
+    installing = null;
+    if (!f) return;
+    const r = await features.install(f.id);
+    if (r.phase === 'done')
+      toast({
+        tone: 'success',
+        title: t('install.done', { package: f.packages[0] ?? f.id }),
+        body: t('install.doneBody', { feature: t(`feature.${f.id}.name`) }),
+      });
+    else if (r.phase === 'failed')
+      toast({
+        tone: 'danger',
+        title: t('install.failed', { package: f.packages[0] ?? f.id }),
+        body: r.error ? describeError(r.error).reason : (r.job?.error ?? t('install.failedFix')),
+      });
   }
 
   let removing = $state<PackageInfo | null>(null);
@@ -260,7 +289,7 @@
               {t('pkg.installing', { pct: Math.round((inst.job.progress ?? 0) * 100) })}
             </span>
           {:else}
-            <Button size="sm" icon="plus" disabled={running} onclick={() => features.install(f.id)}>
+            <Button size="sm" icon="plus" disabled={running} onclick={() => (installing = f)}>
               {f.installed_size ? t('pkg.installSize', { size: MB(f.installed_size) }) : t('pkg.install')}
             </Button>
           {/if}
@@ -368,6 +397,22 @@
     </details>
   </Card>
 {/if}
+
+<Modal
+  open={!!installing}
+  onClose={() => (installing = null)}
+  icon="packages"
+  title={t('install.confirmTitle', { package: installing?.packages[0] ?? '' })}
+  description={installSize
+    ? t('install.confirmBody', { packages: installing?.packages.join(', ') ?? '', size: MB(installSize) })
+    : t('install.confirmBodyNoSize', { packages: installing?.packages.join(', ') ?? '' })}
+>
+  <p class="small">{t('install.confirmNeedsInternet')}</p>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (installing = null)}>{t('install.cancel')}</Button>
+    <Button variant="primary" icon="arrow-down" onclick={confirmInstall}>{t('install.confirm')}</Button>
+  {/snippet}
+</Modal>
 
 <Modal
   open={!!removing}

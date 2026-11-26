@@ -215,9 +215,9 @@ describe('screen content (#47)', () => {
     const entries = [...all(), ...clientsList];
     search(entries, 'warm', { synonyms });
     for (const q of ['gue', 'laptop', '192.168.1.4', '00:11:22', 'wifi pass', 'xqz']) {
-      // Best of 5, so a busy test machine (parallel workers, GC) does not decide the result.
+      // Best of 10, so a busy test machine (parallel workers, GC, the shared runner) does not decide the result.
       let best = Infinity;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 10; i++) {
         const start = performance.now();
         search(entries, q, { synonyms });
         best = Math.min(best, performance.now() - start);

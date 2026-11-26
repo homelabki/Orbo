@@ -49,3 +49,20 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('installing an optional feature asks first and shows its size (#48)', async ({ page }) => {
+  await start(page);
+  const row = page.getByRole('listitem').filter({ hasText: 'Traffic per device' });
+  await row.getByRole('button', { name: /Install, / }).click();
+  const dialog = page.getByRole('dialog', { name: 'Install nlbwmon?' });
+  await expect(dialog).toContainText('184 KB');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await row.getByRole('button', { name: /Install, / }).click();
+  await page
+    .getByRole('dialog', { name: 'Install nlbwmon?' })
+    .getByRole('button', { name: 'Install' })
+    .click();
+  await expect(page.getByText('nlbwmon installed')).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByRole('link', { name: 'Open Traffic per device' })).toBeVisible();
+});
