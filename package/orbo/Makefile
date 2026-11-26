@@ -196,6 +196,13 @@ rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orb
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
+# procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
+for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
+	uci -q delete system.$$s.respawn_retry
+	uci -q delete system.$$s.orbo_respawn_retry
+	[ "$$s" = orbo_respawn ] && uci -q delete system.$$s
+	uci commit system
+done
 exit 0
 endef
 
