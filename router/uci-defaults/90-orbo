@@ -177,9 +177,32 @@ orbo_dns() {
 	return 0
 }
 
+# procd (#141): procd stops respawning an instance for good after respawn_retry (default 5)
+# "crashes", and it never resets that count while the instance keeps being restarted. dnsmasq's
+# reload (run by procd on every dhcp change, so by every orbo.apply touching dhcp) restarts the
+# instance and then sends it SIGHUP; when the signal reaches the new ujail before it is up, the jail
+# dies ("jail: Connection to ubus failed") and procd counts a crash. After five such races the
+# router has no DNS and no DHCP until reboot. Retry 0 makes procd always respawn (after
+# respawn_timeout, 5 s). It is procd's default for every service started with a plain
+# `procd_set_param respawn`; a value the user set is kept. The marker option lets postrm undo
+# only what Orbo set.
+orbo_respawn() {
+	local s
+	s=$(uci -q show system | sed -n 's/^system\.\([^.=]*\)=service$/\1/p' | head -n1)
+	if [ -z "$s" ]; then
+		s=orbo_respawn
+		uci set system.$s=service
+	fi
+	[ -n "$(uci -q get system.$s.respawn_retry)" ] && return 0
+	uci set system.$s.respawn_retry='0'
+	uci set system.$s.orbo_respawn_retry='1'
+	uci commit system
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
 orbo_dns
+orbo_respawn
 
 exit 0

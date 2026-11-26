@@ -507,6 +507,18 @@ The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `fi
 The DNS & filtering screen (`#/dns`) is built on `orbo.dns` (`status` every 15 s, `log` with `limit: 8` every 10 s) plus `uci get` of `dhcp`, `orbo` and `https-dns-proxy` (Advanced details) and `luci-rpc getDHCPLeases` (device names: static lease `dhcp.host.name`, else the lease host name, else the address). Every toggle and form calls one `orbo.dns set*` method (label `DNS`), then reads `orbo.apply status` so the pending banner shows; "Update now" calls `update`. The local domain is not part of `orbo.dns`: it is staged with `orbo.apply stage` as `dhcp.<first dnsmasq>.domain`, plus `local '/<domain>/'` when `local` was unset or matched the old domain (label `Local domain`). Blocked counts, top blocked domains and recent lookups need the query log; the screen offers to turn it on with a privacy note. The router has no lookup-latency counter, so the fourth counter is the next list update.
 <!-- /dns-ui (#55) -->
 
+## `orbo.admin` (root password and SSH sign-in, #64)
+
+File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `finish` (not network-affecting UCI, no safe apply).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `AdminStatus`: `password_set`, `password_changed` (Unix seconds, from the `/etc/shadow` last-change day), `ssh: { keys, key_only }` (`authorized_keys` lines, dropbear `PasswordAuth` off). |
+| `setPassword` | `password` (10–256 characters, no line break) | `AdminStatus`. Runs `passwd root` like the wizard. `invalid` with `password`: `required`, `too-short`, `too-long`, `bad-value`. |
+| `setSsh` | `key_only: boolean` | `AdminStatus`. Sets dropbear `PasswordAuth` and `RootPasswordAuth` (`off` for key-only) and restarts dropbear when they change. `invalid` with `key_only: "no-key"` without an authorized key. |
+
+Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
