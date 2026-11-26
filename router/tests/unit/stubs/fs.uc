@@ -103,6 +103,17 @@ function chmod(path, mode) {
 /* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
 
 function lsdir(path) {
+	// packages (#68): with FAKE.lsdirs, directories made with mkdir are listed too.
+	if (global.FAKE.listings?.[path] == null && global.FAKE.lsdirs && global.FAKE.dirs?.[path]) {
+		const out = [];
+
+		for (let d in keys(global.FAKE.dirs))
+			if (index(d, `${path}/`) == 0 && index(substr(d, length(path) + 1), '/') < 0)
+				push(out, substr(d, length(path) + 1));
+
+		return out;
+	}
+
 	return global.FAKE.listings?.[path];
 }
 

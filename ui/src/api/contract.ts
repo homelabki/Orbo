@@ -58,6 +58,8 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+// packages (#68)
+import type { PackageFilter, PackageList, PackagesStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -149,6 +151,26 @@ export interface Backend {
     list(): R<Feature[]>;
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
+    job(id: string): R<PackageJob>;
+  };
+
+  /* packages (#68) */
+  /**
+   * apk package management (`orbo.packages`). Changes run as one background job at a time
+   * (`conflict` while one runs); poll `job()`. `add` and `upgrade` are refused with
+   * `fields.packages: "no-space"` when the flash cannot take them, `"not-found"` when apk refuses.
+   */
+  packages: {
+    status(): R<PackagesStatus>;
+    /** `available` needs a query of at least 2 characters. */
+    list(opts?: { filter?: PackageFilter; query?: string; offset?: number; limit?: number }): R<PackageList>;
+    add(names: string[]): R<PackageJob>;
+    /** `packages.<i>: "not-allowed"` for a package with `blocked`. */
+    remove(names: string[]): R<PackageJob>;
+    /** Upgrades `names`, or everything upgradable. */
+    upgrade(names?: string[]): R<PackageJob>;
+    /** Fetches the package lists (`apk update`). */
+    update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
   };
 

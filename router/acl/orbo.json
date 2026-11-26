@@ -12,7 +12,7 @@
         "iwinfo": ["assoclist", "info"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
         "orbo.apply": ["diff", "status"],
-        "orbo.packages": ["features", "job"],
+        "orbo.packages": ["features", "job", "list", "status"],
         "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
@@ -30,7 +30,7 @@
       "ubus": {
         "system": ["reboot"],
         "orbo.apply": ["apply", "discard", "keep", "revert", "stage"],
-        "orbo.packages": ["install"],
+        "orbo.packages": ["add", "install", "remove", "update", "upgrade"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
         "orbo.traffic": ["configure"],

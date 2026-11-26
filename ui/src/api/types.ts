@@ -337,6 +337,57 @@ export interface PackageJob {
   /** Last lines of apk output. */
   log: string[];
   error?: string;
+  /* packages (#68) */
+  action?: PackageAction;
+  /** Packages named in the job (empty for `update` and "upgrade everything"). */
+  packages?: string[];
+  /** Unix seconds. */
+  started?: number;
+}
+
+/* ── packages (#68): apk package management (orbo.packages) ───────────── */
+
+export type PackageAction = 'install' | 'add' | 'remove' | 'upgrade' | 'update';
+export type PackageFilter = 'installed' | 'upgradable' | 'available';
+
+export interface PackageFeed {
+  /** `core` (target feed), `base`, `packages`, `luci`, …, or `orbo`. */
+  name: string;
+  url: string;
+  orbo: boolean;
+}
+
+export interface PackagesStatus {
+  installed: number;
+  /** Added after flashing (absent on images without /rom). */
+  user?: number;
+  upgradable: number;
+  flash: { total: number; used: number; free: number } | null;
+  feeds: PackageFeed[];
+  orbo_feed: boolean;
+  /** When the package lists were fetched (Unix seconds). */
+  lists_at?: number;
+  /** The running or last job. */
+  job?: PackageJob;
+}
+
+export interface PackageInfo {
+  name: string;
+  version: string;
+  installed: boolean;
+  description?: string;
+  installed_size?: number;
+  /** Set when an upgrade is available. */
+  new_version?: string;
+  /** Added by the user after flashing. */
+  user?: boolean;
+  /** Why it cannot be removed. */
+  blocked?: 'in-use' | 'required' | 'dependency';
+}
+
+export interface PackageList {
+  total: number;
+  packages: PackageInfo[];
 }
 
 /* ── events (#63): the event recorder (orbo.events) ───────────────────── */

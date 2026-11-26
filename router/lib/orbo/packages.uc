@@ -1,0 +1,375 @@
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Pure logic for `orbo.packages` (apk package management, #20, #48, #68): parsers for apk's
+// installed database, world file, `apk list` and `apk add --simulate -v` output, `df`, the feed
+// lists; which packages may be removed; the optional features; job views. No file or process
+// access here; router/ucode/orbo-packages.uc does that.
+
+'use strict';
+
+const DIR = '/tmp/orbo/packages';
+
+/** Optional features Orbo can add (Packages board, docs/api.md). */
+const FEATURES = [
+	{ id: 'mwan3', packages: ['mwan3'] },
+	{ id: 'sqm', packages: ['sqm-scripts'] },
+	{ id: 'wireguard', packages: ['wireguard-tools'] },
+	{ id: 'nlbwmon', packages: ['nlbwmon'] },
+	{ id: 'ddns', packages: ['ddns-scripts'] },
+];
+
+/** Never offered for removal: the system would not boot or Orbo would go away. */
+const ESSENTIAL = [
+	'apk-mbedtls', 'apk-openssl', 'base-files', 'busybox', 'ca-bundle', 'dropbear', 'firewall4',
+	'fstools', 'kernel', 'libc', 'logd', 'mtd', 'netifd', 'orbo', 'procd', 'procd-ujail', 'rpcd',
+	'ubox', 'ubus', 'ubusd', 'uci', 'uhttpd', 'uhttpd-mod-ubus', 'urandom-seed', 'urngd',
+];
+
+/** Free flash must exceed what an install adds by this factor. */
+const SPACE_MARGIN = 1.1;
+const MAX_NAMES = 20;
+const LIST_MAX = 200;
+const LOG_LINES = 20;
+
+/** A package name as apk accepts it. */
+function valid_name(n) {
+	return type(n) == 'string' && !!match(n, /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/);
+}
+
+/** Problems with a `packages` argument: { packages: code } or {}. */
+function names_issues(list, allow_empty) {
+	if (type(list) != 'array' || (!allow_empty && !length(list)))
+		return { packages: 'required' };
+
+	if (length(list) > MAX_NAMES)
+		return { packages: 'too-many' };
+
+	for (let i, n in list)
+		if (!valid_name(n))
+			return { [`packages.${i}`]: 'bad-name' };
+
+	return {};
+}
+
+/** The name in a dependency or world entry: `name>=1.2`, `name=1`, `name@tag`, `so:libc.so`. */
+function dep_name(d) {
+	d = ltrim(d, '!');
+
+	return split(d, /[<>=~@]/)[0];
+}
+
+/**
+ * /lib/apk/db/installed (apk's text database) → { name: { version, description, size,
+ * installed_size, depends: [names], provides: [names] } }.
+ */
+function parse_installed(text) {
+	const out = {};
+	let cur = null;
+
+	const flush = () => {
+		if (cur?.name)
+			out[cur.name] = cur;
+
+		cur = null;
+	};
+
+	for (let l in split(text ?? '', '\n')) {
+		if (l == '') {
+			flush();
+			continue;
+		}
+
+		const k = substr(l, 0, 2), v = substr(l, 2);
+
+		cur ??= { depends: [], provides: [] };
+
+		switch (k) {
+		case 'P:': cur.name = v; break;
+		case 'V:': cur.version = v; break;
+		case 'T:': cur.description = v; break;
+		case 'S:': cur.size = +v; break;
+		case 'I:': cur.installed_size = +v; break;
+		case 'D:': cur.depends = map(filter(split(v, ' '), (x) => x != ''), dep_name); break;
+		case 'p:': cur.provides = map(filter(split(v, ' '), (x) => x != ''), dep_name); break;
+		}
+	}
+
+	flush();
+
+	return out;
+}
+
+/** /etc/apk/world → [names] (what was asked for, without version constraints). */
+function parse_world(text) {
+	const out = [];
+
+	for (let w in split(trim(text ?? ''), /[ \t\n]+/))
+		if (w != '')
+			push(out, dep_name(w));
+
+	return out;
+}
+
+/** `name-1.2.3-r1` → [name, version]; OpenWrt versions end in -r<N>. */
+function split_namever(s) {
+	const m = match(s, /^(.+)-([^-]+-r[0-9]+)$/) ?? match(s, /^(.+)-([0-9][^-]*)$/);
+
+	return m ? [m[1], m[2]] : [s, ''];
+}
+
+/** `apk list --manifest` → { name: version }. */
+function parse_manifest(text) {
+	const out = {};
+
+	for (let l in split(text ?? '', '\n')) {
+		const m = match(trim(l), /^([^ ]+) ([^ ]+)$/);
+
+		if (m)
+			out[m[1]] = m[2];
+	}
+
+	return out;
+}
+
+/**
+ * `apk list -v …` → [{ name, version, description, installed }]: one line
+ * `name-ver arch {origin} (license) [status]`, the description indented on the next line.
+ */
+function parse_list(text) {
+	const out = [];
+
+	for (let l in split(text ?? '', '\n')) {
+		if (match(l, /^[ \t]+/)) {
+			if (length(out) && out[-1].description == null)
+				out[-1].description = trim(l);
+
+			continue;
+		}
+
+		const m = match(l, /^([^ ]+) [^ ]+ \{[^}]*\} \([^)]*\)( \[([^\]]*)\])?/);
+
+		if (!m)
+			continue;
+
+		const nv = split_namever(m[1]);
+
+		push(out, { name: nv[0], version: nv[1], installed: m[3] == 'installed' });
+	}
+
+	return out;
+}
+
+const UNITS = { 'B': 1, 'KiB': 1024, 'MiB': 1048576, 'GiB': 1073741824 };
+
+/**
+ * `apk add --simulate -v …` → { delta (bytes, negative when freed), install: [names],
+ * upgrade: [names], remove: [names] }; delta is null when apk printed no size line.
+ */
+function parse_simulate(text) {
+	const out = { delta: null, install: [], upgrade: [], remove: [] };
+
+	for (let l in split(text ?? '', '\n')) {
+		let m = match(l, /After this operation, ([0-9.]+) (B|KiB|MiB|GiB) of additional disk space will be (used|freed)/);
+
+		if (m) {
+			out.delta = int(+m[1] * UNITS[m[2]]) * (m[3] == 'freed' ? -1 : 1);
+			continue;
+		}
+
+		m = match(l, /^\([0-9]+\/[0-9]+\) (Installing|Upgrading|Purging|Removing|Downgrading|Replacing) ([^ ]+)/);
+
+		if (m)
+			push(m[1] == 'Installing' ? out.install : (m[1] == 'Purging' || m[1] == 'Removing') ? out.remove : out.upgrade, m[2]);
+	}
+
+	return out;
+}
+
+/** True when the flash cannot take an install of `delta` bytes. */
+function no_space(delta, free) {
+	return delta != null && delta > 0 && free != null && delta * SPACE_MARGIN > free;
+}
+
+/** `df -k <dir>` → { total, used, free } in bytes, or null. */
+function parse_df(text) {
+	const lines = filter(split(text ?? '', '\n'), (l) => l != '');
+	// busybox may wrap a long device name onto its own line: take the last numbers.
+	const m = match(join(' ', slice(lines, 1)), /([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+[0-9]+%/);
+
+	return m ? { total: +m[1] * 1024, used: +m[2] * 1024, free: +m[3] * 1024 } : null;
+}
+
+/** Feed lines (repositories files) → [{ name, url, orbo }]. */
+function parse_feeds(texts) {
+	const out = [];
+
+	for (let text in texts)
+		for (let l in split(text ?? '', '\n')) {
+			l = trim(l);
+
+			if (l == '' || substr(l, 0, 1) == '#' || !match(l, /^(https?|file):\/\//) && substr(l, 0, 1) != '/')
+				continue;
+
+			const url = split(l, /[ \t]/)[0];
+			const orbo = index(url, '/Orbo/feed/') >= 0 || index(url, '/orbo/feed/') >= 0;
+			let name;
+
+			if (orbo)
+				name = 'orbo';
+			else if (index(url, '/targets/') >= 0)
+				name = 'core';
+			else
+				name = match(url, /\/([^\/]+)\/packages\.adb$/)?.[1] ?? url;
+
+			push(out, { name, url, orbo });
+		}
+
+	return out;
+}
+
+/**
+ * Why a package cannot be removed: 'in-use' (Orbo itself), 'required' (essential, or another
+ * installed package depends on it), 'dependency' (not asked for, apk removes it with what needs
+ * it), or null when `apk del` would remove it.
+ */
+function removal_block(name, db, world) {
+	if (name == 'orbo')
+		return 'in-use';
+
+	if (index(ESSENTIAL, name) >= 0 || match(name, /^kmod-/) || match(name, /^kernel/))
+		return 'required';
+
+	const pkg = db[name];
+	const names = [name, ...(pkg?.provides ?? [])];
+
+	for (let other, p in db)
+		if (other != name)
+			for (let d in p.depends)
+				if (index(names, d) >= 0)
+					return 'required';
+
+	if (index(world, name) < 0)
+		return 'dependency';
+
+	return null;
+}
+
+/** One package for the UI. */
+function view_package(name, db, world, rom_world, upgradable) {
+	const p = db[name];
+	const out = { name, version: p.version ?? '', installed: true };
+
+	if (p.description)
+		out.description = p.description;
+
+	if (p.installed_size)
+		out.installed_size = p.installed_size;
+
+	if (upgradable[name] && upgradable[name] != p.version)
+		out.new_version = upgradable[name];
+
+	out.user = index(world, name) >= 0 && rom_world != null && index(rom_world, name) < 0;
+
+	const why = removal_block(name, db, world);
+
+	if (why)
+		out.blocked = why;
+
+	return out;
+}
+
+/** The feature list: installed or not, with packages and sizes when known. */
+function features(db, sizes) {
+	return map(FEATURES, (f) => {
+		const out = { id: f.id, installed: !!length(f.packages) && length(filter(f.packages, (p) => db[p] == null)) == 0, packages: [...f.packages] };
+
+		if (out.installed) {
+			let total = 0;
+
+			for (let p in f.packages)
+				total += db[p].installed_size ?? 0;
+
+			if (total)
+				out.installed_size = total;
+		}
+		else if (sizes?.[f.id] != null) {
+			out.installed_size = sizes[f.id];
+		}
+
+		return out;
+	});
+}
+
+function feature(id) {
+	for (let f in FEATURES)
+		if (f.id == id)
+			return f;
+
+	return null;
+}
+
+/** Last `n` non-empty lines of a log. */
+function tail(text, n) {
+	const lines = filter(split(text ?? '', '\n'), (l) => trim(l) != '');
+
+	return slice(lines, length(lines) > n ? length(lines) - n : 0);
+}
+
+/** `--progress-fd` output ("done/total" lines) → 0..1, or null. */
+function progress(text) {
+	const lines = filter(split(text ?? '', '\n'), (l) => match(l, /^[0-9]+\/[0-9]+/));
+	const m = length(lines) ? match(lines[-1], /^([0-9]+)\/([0-9]+)/) : null;
+
+	if (!m || +m[2] == 0)
+		return null;
+
+	const p = +m[1] * 1.0 / +m[2];
+
+	return p > 1 ? 1 : p;
+}
+
+/**
+ * A job's view from its files: meta { id, action, packages, started }, the exit code (null while
+ * running), whether the process is alive, the log and progress text.
+ */
+function job_view(meta, rc, alive, log, prog) {
+	const out = { id: meta.id, action: meta.action, packages: meta.packages, started: meta.started };
+	const lines = tail(log, LOG_LINES);
+
+	if (rc == null && alive) {
+		out.state = 'running';
+
+		const p = progress(prog);
+
+		if (p != null)
+			out.progress = p;
+	}
+	else if (rc == 0) {
+		out.state = 'done';
+		out.progress = 1;
+	}
+	else {
+		out.state = 'failed';
+
+		const err = filter(lines, (l) => match(l, /^(ERROR|WARNING)|error|unable|failed/i));
+
+		out.error = rc == null ? 'interrupted' : (length(err) ? err[-1] : `apk exited with ${rc}`);
+	}
+
+	out.log = lines;
+
+	return out;
+}
+
+/** Shell-quotes a string. */
+function sh_quote(s) {
+	return "'" + replace(`${s}`, "'", "'\\''") + "'";
+}
+
+export {
+	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
+	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
+	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
+	features, feature, tail, progress, job_view, sh_quote
+};

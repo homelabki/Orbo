@@ -54,6 +54,7 @@ import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
+import * as pk from './packages'; // packages (#68)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -77,6 +78,8 @@ interface Job {
   startedAt: number;
   /** Already installed when asked. */
   noop?: boolean;
+  /** packages (#68): its effect was applied. */
+  applied?: boolean;
 }
 
 /** Everything that survives a page reload. Times are clock milliseconds. */
@@ -106,6 +109,8 @@ export interface MockState {
   dnsUpdatedAt?: number;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
   speedtest?: sp.MockSpeedtest;
+  /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
+  packages?: pk.MockPackages;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -323,6 +328,42 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return e ? toError(e, name) : status(t);
     });
 
+  /* packages (#68) */
+  const pkSt = (): pk.MockPackages => (state.packages ??= pk.fresh());
+  function anyJob(id: string, t: number): PackageJob | null {
+    const j = pkSt().jobs.find((x) => x.id === id);
+    return j ? pk.jobView(pkSt(), j, t, state.installed) : jobView(id, t);
+  }
+  function pkStart(
+    name: string,
+    t: number,
+    action: pk.MockPkgJob['action'],
+    names: string[],
+    check: () => Pick<ApiError, 'kind' | 'message' | 'fields'> | null,
+    allowEmpty = false,
+  ): Result<PackageJob> {
+    const bad = pk.namesIssue(names, allowEmpty) ?? check();
+    if (bad)
+      return err(bad.kind, bad.message, {
+        call: name,
+        code: 2,
+        ...(bad.fields ? { fields: bad.fields } : {}),
+      });
+    const st = pkSt();
+    const busy =
+      st.jobs.some((j) => pk.jobView(st, j, t, state.installed).state === 'running') ||
+      Object.keys(state.jobs).some((id) => jobView(id, t)?.state === 'running');
+    if (busy) return err('conflict', 'a package job is running', { call: name, code: 9 });
+    const job: pk.MockPkgJob = {
+      id: `j${Math.floor(t / 1000)}${++st.seq}`,
+      action,
+      names: [...names],
+      startedAt: t,
+    };
+    st.jobs.push(job);
+    if (st.jobs.length > 5) st.jobs.splice(0, st.jobs.length - 5);
+    return ok(pk.jobView(st, job, t, state.installed));
+  }
   function jobView(id: string, t: number): PackageJob | null {
     const j = state.jobs[id];
     if (!j) return null;
@@ -337,7 +378,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       'OK: 143 MiB in 143 packages',
     ];
     const shown = p >= 1 ? lines.length : Math.max(1, Math.floor(p * (lines.length - 1)) + 1);
-    if (p >= 1) {
+    // packages (#68): applied once, so removing the package later is not undone by a re-read.
+    if (p >= 1 && !j.applied) {
+      j.applied = true;
       state.installed[j.feature] = true;
       if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
     }
@@ -738,8 +781,66 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           state.jobs[jid] = { feature: id, startedAt: t, ...(state.installed[id] ? { noop: true } : {}) };
           return ok(jobView(jid, t)!);
         }),
-      job: (id) =>
-        call('orbo.packages.job', (t) => found('orbo.packages.job', jobView(id, t), `Job "${id}"`)),
+      job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
+    },
+
+    /* packages (#68) */
+    packages: {
+      status: () =>
+        call('orbo.packages.status', (t) => {
+          const st = pkSt();
+          const last = st.jobs[st.jobs.length - 1];
+          return ok(
+            pk.status(st, state.installed, state.start, last && pk.jobView(st, last, t, state.installed)),
+          );
+        }),
+      list: (o) =>
+        call('orbo.packages.list', () => {
+          const name = 'orbo.packages.list';
+          const filter = o?.filter ?? 'installed';
+          const q = (o?.query ?? '').trim().toLowerCase();
+          const offset = o?.offset ?? 0;
+          const limit = o?.limit ?? 50;
+          if (!['installed', 'upgradable', 'available'].includes(filter))
+            return err('invalid', 'bad filter', { call: name, code: 2, fields: { filter: 'bad-value' } });
+          if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+            return err('invalid', 'bad limit', { call: name, code: 2, fields: { limit: 'out-of-range' } });
+          let list;
+          if (filter === 'available') {
+            if (q.length < 2)
+              return err('invalid', 'search needs at least 2 characters', {
+                call: name,
+                code: 2,
+                fields: { query: 'required' },
+              });
+            list = pk.search(pkSt(), state.installed, q);
+          } else {
+            list = pk
+              .installedInfos(pkSt(), state.installed)
+              .filter((x) => filter === 'installed' || x.new_version)
+              .filter((x) => !q || x.name.includes(q) || (x.description ?? '').toLowerCase().includes(q));
+          }
+          return ok({ total: list.length, packages: list.slice(offset, offset + limit) });
+        }),
+      add: (names) =>
+        call('orbo.packages.add', (t) =>
+          pkStart('orbo.packages.add', t, 'add', names, () => pk.addIssue(pkSt(), state.installed, names)),
+        ),
+      remove: (names) =>
+        call('orbo.packages.remove', (t) =>
+          pkStart('orbo.packages.remove', t, 'remove', names, () =>
+            pk.removeIssue(pkSt(), state.installed, names),
+          ),
+        ),
+      upgrade: (names) =>
+        call('orbo.packages.upgrade', (t) =>
+          pkStart('orbo.packages.upgrade', t, 'upgrade', names ?? [], () => null, true),
+        ),
+      update: () =>
+        call('orbo.packages.update', (t) =>
+          pkStart('orbo.packages.update', t, 'update', [], () => null, true),
+        ),
+      job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
     },
 
     // events (#63)
