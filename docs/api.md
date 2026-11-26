@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 

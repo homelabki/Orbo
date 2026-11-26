@@ -583,6 +583,19 @@ const ddns: Def[] = [
   ],
 ];
 
+// qos (#60): /etc/config/sqm, one queue per line (QoS board: Fiber 900/300, Cable 285/28).
+const sqmQueue = {
+  qdisc: 'cake',
+  script: 'piece_of_cake.qos',
+  linklayer: 'ethernet',
+  overhead: '44',
+  verbosity: '5',
+};
+const sqm: Def[] = [
+  ['queue', 'wan', { enabled: '1', interface: 'wan', download: '900000', upload: '300000', ...sqmQueue }],
+  ['queue', 'wan2', { enabled: '1', interface: 'lan1', download: '285000', upload: '28000', ...sqmQueue }],
+];
+
 /** The `ddns` config ddns-scripts brings along, added when the demo installs it. */
 export const ddnsConfig = (): UciConfig => config(ddns);
 
@@ -598,5 +611,6 @@ export function initialConfigs(): Record<string, UciConfig> {
     orbo: config(orbo),
     'https-dns-proxy': config(httpsDnsProxy), // dns (#56)
     orbo_parental: config(orbo_parental), // parental (#58)
+    sqm: config(sqm), // qos (#60)
   };
 }

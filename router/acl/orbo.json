@@ -27,7 +27,7 @@
         "orbo.admin": ["status"],
         "orbo.system": ["status"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm"]
     },
     "write": {
       "ubus": {
@@ -45,7 +45,7 @@
         "orbo.admin": ["setPassword", "setSsh"],
         "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm"]
     }
   }
 }
