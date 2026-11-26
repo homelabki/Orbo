@@ -129,7 +129,7 @@
       <p class="muted">{t('internet.none')}</p>
     {/if}
     {#each uplinks as u (u.interface)}
-      <div class="half">
+      <div class="half" id="uplink-{u.interface}">
         <UplinkCard
           uplink={u}
           overview={ov}
@@ -157,12 +157,12 @@
       />
     </div>
 
-    <div class="half">
+    <div class="half" id="ddns">
       <FeatureGate feature="ddns" learnMore="https://openwrt.org/docs/guide-user/services/ddns/client">
         <DdnsCard cfg={c} overview={ov} {version} />
       </FeatureGate>
     </div>
-    <div class="half">
+    <div class="half" id="ipv6">
       <Ipv6Card cfg={c} overview={ov} />
     </div>
   </div>

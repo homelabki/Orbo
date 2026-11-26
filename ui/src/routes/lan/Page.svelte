@@ -84,6 +84,11 @@
   // svelte-ignore state_referenced_locally
   let selected = $state(query.get('network') ?? 'lan');
   const current = $derived(nets.find((n) => n.id === selected) ?? nets[0]);
+  // `?network=<id>` (from the search) picks the network to edit.
+  $effect(() => {
+    const id = query.get('network');
+    if (id) untrack(() => (selected = id));
+  });
 
   type Dialog = { kind: 'lease'; lease?: Lease } | { kind: 'vlan'; vlan?: Vlan };
   let dialog = $state<Dialog | null>(null);

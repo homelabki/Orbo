@@ -48,7 +48,11 @@ test('clients and Wi-Fi networks are searchable; nothing found says so', async (
   await field(page).fill('ssid');
   await expect(palette(page).getByRole('option', { name: /Wi-Fi name/ })).toBeVisible();
   await field(page).fill('guest');
-  await expect(palette(page).getByRole('option', { name: /Orbo-Guest/ })).toBeVisible();
+  await expect(
+    palette(page)
+      .getByRole('group', { name: 'Wi-Fi networks' })
+      .getByRole('option', { name: /Orbo-Guest/ }),
+  ).toBeVisible();
   await field(page).fill('192.168.1.42');
   await expect(palette(page).getByRole('group', { name: 'Clients' }).getByRole('option')).toHaveCount(1);
   await field(page).fill('zzqxv');

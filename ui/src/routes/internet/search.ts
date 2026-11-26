@@ -1,7 +1,21 @@
 // Search entries for the Internet screen (see src/lib/search/registry.ts).
-import { setting } from '$lib/search/content';
+import { t } from '$i18n';
+import { keywords, setting, where } from '$lib/search/content';
 import type { SearchModule } from '$lib/search/registry';
 
 export const entries: SearchModule['entries'] = () => [
   setting('internet', 'failover', { title: 'search.setting.failover', keywords: 'search.kw.failover' }),
+  setting('internet', 'uplink-wan', { title: 'search.setting.uplink', keywords: 'search.kw.uplink' }),
+  setting('internet', 'ddns', { title: 'search.setting.ddns', keywords: 'search.kw.ddns' }),
+  setting('internet', 'ipv6', { title: 'search.setting.ipv6', keywords: 'search.kw.ipv6' }),
+  {
+    id: 'action.internet.addUplink',
+    group: 'actions',
+    title: t('search.action.addUplink'),
+    subtitle: where('internet'),
+    keywords: keywords('search.kw.addUplink'),
+    icon: 'plus',
+    route: '/internet',
+    field: 'add-uplink',
+  },
 ];
