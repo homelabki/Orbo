@@ -289,6 +289,12 @@ m = metas();
 check('group list downloaded although disabled globally', m[L2]?.status == 'ok' && m[L2]?.domains == 2, m);
 check('group servers-file compiled', index(readfile(`${DIR}/groups/kids.servers`) ?? '', 'server=/tracker.orbo-test.example/') >= 0,
 	readfile(`${DIR}/groups/kids.servers`));
+// #142: a dnsmasq instance reads the group file as user dnsmasq: every directory on the way is
+// 0755 and the file 0644, like the global blocklist.
+for (let d in ['/tmp/orbo', DIR, `${DIR}/groups`])
+	check(`${d} is 0755`, ((stat(d)?.mode ?? 0) & 0777) == 0755, sprintf('%o', (stat(d)?.mode ?? 0) & 0777));
+check('group servers-file is 0644', ((stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777) == 0644,
+	sprintf('%o', (stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777));
 check('global filtering unaffected by the group', index(lookup('kids.orbo-test.example'), 'NXDOMAIN') < 0);
 commit_change(A, 'group removed', 'setGroup', { tag: 'kids', lists: [] });
 update();

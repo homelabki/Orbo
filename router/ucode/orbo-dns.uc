@@ -335,8 +335,8 @@ function m_set_group(ctx, args) {
 }
 
 function m_update(ctx) {
-	mkdir('/tmp/orbo', 0700);
-	mkdir(DIR, 0700);
+	mkdir('/tmp/orbo', 0755);
+	mkdir(DIR, 0755);
 
 	if (!writefile(`${DIR}/request`, `${time()}\n`))
 		return fail(ctx, 'unknown', 'cannot queue the update');
