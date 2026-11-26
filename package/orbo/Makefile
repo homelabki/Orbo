@@ -211,6 +211,13 @@ if grep -qs '# orbo-reboot' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/system
+# procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
+for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
+	uci -q delete system.$$s.respawn_retry
+	uci -q delete system.$$s.orbo_respawn_retry
+	[ "$$s" = orbo_respawn ] && uci -q delete system.$$s
+	uci commit system
+done
 exit 0
 endef
 
