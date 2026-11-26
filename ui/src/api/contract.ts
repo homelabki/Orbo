@@ -63,6 +63,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
+// packages (#68)
+import type { PackageFilter, PackageList, PackagesStatus } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
 
@@ -181,6 +183,26 @@ export interface Backend {
     wake(mac: string): R<WakeResult>;
   };
   // /clients (#40)
+  /* packages (#68) */
+  /**
+   * apk package management (`orbo.packages`). Changes run as one background job at a time
+   * (`conflict` while one runs); poll `job()`. `add` and `upgrade` are refused with
+   * `fields.packages: "no-space"` when the flash cannot take them, `"not-found"` when apk refuses.
+   */
+  packages: {
+    status(): R<PackagesStatus>;
+    /** `available` needs a query of at least 2 characters. */
+    list(opts?: { filter?: PackageFilter; query?: string; offset?: number; limit?: number }): R<PackageList>;
+    add(names: string[]): R<PackageJob>;
+    /** `packages.<i>: "not-allowed"` for a package with `blocked`. */
+    remove(names: string[]): R<PackageJob>;
+    /** Upgrades `names`, or everything upgradable. */
+    upgrade(names?: string[]): R<PackageJob>;
+    /** Fetches the package lists (`apk update`). */
+    update(): R<PackageJob>;
+    job(id: string): R<PackageJob>;
+  };
+
   /* settings (#64) */
   /** Root password and SSH sign-in (`orbo.admin`). Written directly, not through safe apply. */
   admin: {

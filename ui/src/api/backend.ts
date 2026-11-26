@@ -199,6 +199,17 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       wake: (mac) => call('orbo.clients', 'wake', { mac }),
     },
     // /clients (#40)
+    /* packages (#68) */
+    packages: {
+      status: () => call('orbo.packages', 'status', {}, { timeoutMs: 30_000 }),
+      list: (o) => call('orbo.packages', 'list', { ...o }, { timeoutMs: 30_000 }),
+      add: (names) => call('orbo.packages', 'add', { packages: names }, { timeoutMs: 30_000 }),
+      remove: (names) => call('orbo.packages', 'remove', { packages: names }),
+      upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
+      update: () => call('orbo.packages', 'update'),
+      job: (id) => call('orbo.packages', 'job', { id }),
+    },
+
     // events (#63)
     events: {
       list: (filter = {}) => call('orbo.events', 'list', eventArgs(filter)),

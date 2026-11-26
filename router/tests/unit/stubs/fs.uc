@@ -95,7 +95,24 @@ function popen(cmd, mode) {
 function lsdir(path) {
 	const d = global.FAKE.dirs?.[path];
 
-	return global.FAKE.listings?.[path] ?? (type(d) == 'array' ? d : null);
+	if (global.FAKE.listings?.[path] != null)
+		return global.FAKE.listings[path];
+
+	if (type(d) == 'array')
+		return d;
+
+	// packages (#68): with FAKE.lsdirs, directories made with mkdir are listed too.
+	if (global.FAKE.lsdirs && d) {
+		const out = [];
+
+		for (let k in keys(global.FAKE.dirs))
+			if (index(k, `${path}/`) == 0 && index(substr(k, length(path) + 1), '/') < 0)
+				push(out, substr(k, length(path) + 1));
+
+		return out;
+	}
+
+	return null;
 }
 
 // wizard (#35)

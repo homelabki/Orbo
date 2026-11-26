@@ -81,15 +81,21 @@ The state lives in `/var/run/orbo/apply.json` (mode 0600; it holds the owner's s
 }
 ```
 
-## `orbo.packages` (optional features, #20, #48; extended by #68)
+## `orbo.packages` (optional features and apk package management, #20, #48, #68)
 
-File `router/ucode/orbo-packages.uc`.
+File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc`. Reads apk's installed database (`/lib/apk/db/installed`), `/etc/apk/world` (and `/rom/etc/apk/world` for "added by you"), the feed lists (`/etc/apk/repositories`, `/etc/apk/repositories.d/*.list`) and `df -k /overlay`. Changes run as **jobs**: one `apk` command started detached (no daemon), writing its log, `--progress-fd` progress and exit code to `/tmp/orbo/packages/jobs/<id>` (the last 5 are kept). One job at a time: starting another while one runs is `conflict`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, sizes when the index is cached. |
-| `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
-| `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
+| `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
+| `list` | `filter?: "installed" \| "upgradable" \| "available"` (default installed), `query?`, `offset?`, `limit?` (1–200, default 50) | `{ total, packages: PackageInfo[] }` sorted by name. `query` matches the name or description (installed) or the name (`available`, which needs at least 2 characters, `apk list -v --available '*query*'`). A `PackageInfo` has `name`, `version`, `installed`, `description`, `installed_size`, `new_version` (upgrade available), `user`, and `blocked` when it cannot be removed: `in-use` (orbo), `required` (essential to OpenWrt, or another installed package depends on it), `dependency` (not asked for: apk removes it with what needs it). |
+| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
+| `remove` | `packages: string[]` | `PackageJob` (`apk del`). `invalid` with `packages.<i>`: `not-found` (not installed) or `not-allowed` (`blocked`). |
+| `upgrade` | `packages?: string[]` (empty: everything upgradable) | `PackageJob` (`apk upgrade`), after the same simulated space check. |
+| `update` | | `PackageJob` (`apk update`: fetch the package lists). |
+| `job` | `id` | `PackageJob`: `id`, `action`, `packages`, `started`, `state` (`running`, `done`, `failed`), `progress` (0–1), `log` (last 20 lines), `error` (apk's last error line, or `interrupted` when the process vanished). `not-found` for an unknown id. |
 
 <!-- clients (#40) -->
 ## `orbo.clients` (client inventory, #40)
@@ -601,7 +607,7 @@ Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` l
 
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts.
 
 ## Mock backend (demo build, e2e)
 
