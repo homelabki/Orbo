@@ -1,0 +1,710 @@
+<!--
+  @component
+  Dashboard (#36): status sentence with live download and upload, quick toggles, the network map strip,
+  throughput over the last hour, each uplink, the ports, the busiest devices today, router health and alerts.
+  Live values refresh every 2 s; tiles keep their size while loading so nothing shifts.
+-->
+<script lang="ts">
+  import { backend, type WanStatus } from '$api';
+  import { t } from '$i18n';
+  import AreaChart from '$lib/components/AreaChart.svelte';
+  import Badge from '$lib/components/Badge.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import Card from '$lib/components/Card.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import Logo from '$lib/components/Logo.svelte';
+  import Meter from '$lib/components/Meter.svelte';
+  import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
+  import RoleTag, { type Role } from '$lib/components/RoleTag.svelte';
+  import Skeleton from '$lib/components/Skeleton.svelte';
+  import Stat from '$lib/components/Stat.svelte';
+  import { href } from '$lib/router.svelte';
+  import { resource } from '$lib/states/resource.svelte';
+  import {
+    RateMeter,
+    activeUplinks,
+    alertTag,
+    alertTone,
+    bits,
+    duration,
+    eventText,
+    health as readHealth,
+    hourLabels,
+    linkSpeed,
+    mib,
+    portUse,
+    seriesMbps,
+    summary,
+    uplinkName,
+    uplinkState,
+    when,
+  } from './model';
+  import QuickControls from './QuickControls.svelte';
+
+  const LIVE = 2000;
+  const wan = resource(() => backend.wan.status(), { poll: 10_000 });
+  const devices = resource(() => backend.network.devices(), { poll: LIVE, connection: null });
+  const clients = resource(() => backend.clients.list(), { poll: 10_000, connection: null });
+  const traffic = resource(() => backend.traffic.summary({ limit: 6 }), { poll: 30_000, connection: null });
+  const hour = resource(() => backend.traffic.series({ scope: 'total', range: '1h', step: 60 }), {
+    poll: 60_000,
+    connection: null,
+  });
+  const ports = resource(() => backend.ports.list(), { poll: 10_000, connection: null });
+  const system = resource(() => backend.system.info(), { poll: LIVE * 5, connection: null });
+  const board = resource(() => backend.system.board(), { connection: null });
+  const events = resource(() => backend.events.summary(), { poll: 60_000, connection: null });
+  const mwan3 = resource(() => backend.uci.get('mwan3'), { connection: null });
+  const lan = resource(() => backend.network.interfaces(), { poll: 60_000, connection: null });
+
+  // ── live rate ──
+  const meter = new RateMeter();
+  let rate = $state.raw<{ down: number; up: number } | null>(null);
+  const wanDevices = $derived(
+    (wan.data ? activeUplinks(wan.data) : []).map((u) => u.device).filter((d): d is string => !!d),
+  );
+  $effect(() => {
+    const d = devices.data;
+    if (d && wanDevices.length) {
+      const r = meter.update(d, wanDevices, Date.now());
+      if (r) rate = r;
+    }
+  });
+  // Until two readings exist, the per-minute rate from the traffic counters.
+  const live = $derived(
+    rate ?? (traffic.data ? { down: traffic.data.rate.down * 8, up: traffic.data.rate.up * 8 } : null),
+  );
+  const capacity = $derived(
+    wan.data
+      ? activeUplinks(wan.data).reduce(
+          (a, u) => ({ down: a.down + (u.speed?.down ?? 0), up: a.up + (u.speed?.up ?? 0) }),
+          { down: 0, up: 0 },
+        )
+      : null,
+  );
+
+  const sum = $derived(summary(wan.data, clients.data, events.data?.alerts));
+  const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
+
+  // ── chart ──
+  const chart = $derived.by(() => {
+    const s = hour.data;
+    if (!s || !s.down.length) return null;
+    const m = seriesMbps(s, now);
+    return { ...m, labels: hourLabels(s) };
+  });
+
+  // ── map strip ──
+  const uplinks = $derived(wan.data?.uplinks ?? []);
+  const online = $derived(clients.data?.filter((c) => c.online) ?? []);
+  const wifiN = $derived(online.filter((c) => c.connection.type === 'wifi').length);
+  const wiredN = $derived(online.filter((c) => c.connection.type === 'wired').length);
+  const lanIp = $derived(lan.data?.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address);
+  const roleOf = (u: WanStatus): Role => (u.interface === 'wan2' ? 'wan2' : 'wan');
+  const lineOf = (u: WanStatus) => {
+    const st = uplinkState(u);
+    return st.tone === 'success' ? 'solid' : st.tone === 'warning' ? 'dashed' : 'down';
+  };
+  const lineLabel = (u: WanStatus) => {
+    const st = uplinkState(u);
+    if (st.tone === 'success' && u.speed)
+      return t('dashboard.map.uplinkSpeed', {
+        name: uplinkName(u),
+        down: Math.round(u.speed.down / 1e6),
+        up: Math.round(u.speed.up / 1e6),
+      });
+    return t('dashboard.map.uplinkState', { name: uplinkName(u), state: t(st.key).toLowerCase() });
+  };
+
+  // ── internet card ──
+  const tracked = $derived.by(() => {
+    const c = mwan3.data;
+    if (!c) return null;
+    const i = Object.values(c).find((s) => s['.type'] === 'interface' && s.track_ip);
+    if (!i) return null;
+    const ips = Array.isArray(i.track_ip) ? i.track_ip : [String(i.track_ip)];
+    return t('dashboard.wan.health', {
+      ips: ips.join(t('dashboard.status.and')),
+      s: String(i.interval ?? 5),
+    });
+  });
+
+  // ── ports ──
+  const panel = $derived<Port[]>(
+    (ports.data ?? []).map((p) => ({
+      label: p.label,
+      role: p.role,
+      link: p.carrier ? 'up' : 'down',
+      ...(p.speed ? { speed: linkSpeed(p.speed) } : {}),
+      here: p.is_request_port,
+    })),
+  );
+  const inUse = $derived((ports.data ?? []).filter((p) => p.carrier).length);
+
+  // ── busiest ──
+  const top = $derived.by(() => {
+    const list = traffic.data?.clients ?? [];
+    const max = Math.max(1, ...list.map((c) => c.day.down + c.day.up));
+    return list.map((c) => {
+      const k = clients.data?.find((x) => x.mac === (c.mac ?? '').toUpperCase() || x.ipv4 === c.ip);
+      const bytes = c.day.down + c.day.up;
+      return {
+        id: c.id,
+        mac: k?.mac,
+        name: k?.name ?? c.ip ?? c.id,
+        ip: k?.ipv4 ?? c.ip ?? '',
+        bytes,
+        pct: Math.round((bytes / max) * 100),
+      };
+    });
+  });
+  const gb = (b: number) =>
+    b >= 1e9
+      ? t('dashboard.gb', { n: (b / 1e9).toFixed(1) })
+      : t('dashboard.mbBytes', { n: Math.round(b / 1e6) });
+
+  // ── health ──
+  const h = $derived(system.data ? readHealth(system.data) : null);
+  const sinceDate = (s: number) =>
+    new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+</script>
+
+<section class="status" aria-label={t('dashboard.status.label')}>
+  <div class="status-text">
+    <span><Badge tone={sum.tone}>{sum.badge}</Badge></span>
+    <h2 class="display">{sum.title}</h2>
+    <p class="lead">{sum.text}</p>
+  </div>
+  <div class="now">
+    <Stat
+      label={t('dashboard.downNow')}
+      value={live ? bits(live.down) : '—'}
+      sub={capacity?.down ? t('dashboard.of', { v: bits(capacity.down) }) : ' '}
+    />
+    <Stat
+      label={t('dashboard.upNow')}
+      value={live ? bits(live.up) : '—'}
+      sub={capacity?.up ? t('dashboard.of', { v: bits(capacity.up) }) : ' '}
+    />
+  </div>
+</section>
+
+<QuickControls clients={clients.data} />
+
+<section class="map" aria-label={t('dashboard.map.label')}>
+  <div class="node">
+    <span class="round accent"><Icon name="internet" size={22} /></span>
+    <span class="col">
+      <strong>{t('dashboard.map.internet')}</strong>
+      <span class="muted small">
+        {uplinks.length === 1
+          ? t('dashboard.map.uplinkOne')
+          : t('dashboard.map.uplinks', { n: uplinks.length })}
+      </span>
+    </span>
+  </div>
+  <div class="links">
+    {#each uplinks as u (u.interface)}
+      <div class={['link', lineOf(u), roleOf(u)]}>
+        <span class="lbl">{lineLabel(u)}</span>
+        <span class="line"></span>
+      </div>
+    {/each}
+  </div>
+  <div class="node router">
+    <Logo size={26} cutout="var(--accent-tint)" />
+    <span class="col">
+      <strong>{board.data?.model ?? t('dashboard.map.router')}</strong>
+      <span class="muted small num">
+        {[lanIp, board.data ? `OpenWrt ${board.data.release.version}` : ''].filter(Boolean).join(' · ')}
+      </span>
+    </span>
+  </div>
+  <div class="links short"><div class="link solid plain"><span class="line"></span></div></div>
+  <a class="node" href={href('/clients')}>
+    <span class="round"><Icon name="clients" size={22} /></span>
+    <span class="col">
+      <strong>{t('dashboard.map.devices', { n: online.length })}</strong>
+      <span class="muted small">{t('dashboard.map.split', { wifi: wifiN, wired: wiredN })}</span>
+    </span>
+  </a>
+</section>
+
+<div class="grid">
+  <div class="wide">
+    <Card title={t('dashboard.throughput.title')} meta={t('dashboard.throughput.meta')}>
+      {#if chart}
+        <AreaChart
+          label={t('dashboard.throughput.aria')}
+          height={190}
+          series={[
+            {
+              name: t('dashboard.download'),
+              values: chart.down,
+              current: live ? bits(live.down) : undefined,
+            },
+            { name: t('dashboard.upload'), values: chart.up, current: live ? bits(live.up) : undefined },
+          ]}
+          xLabels={chart.labels}
+        />
+      {:else}
+        <Skeleton height="222px" />
+      {/if}
+    </Card>
+  </div>
+
+  <div class="narrow">
+    <Card
+      title={t('dashboard.wan.title')}
+      meta={wan.data?.policy ? t(`dashboard.wan.policy.${wan.data.policy}`) : undefined}
+    >
+      {#if wan.data}
+        {#each uplinks as u (u.interface)}
+          {@const st = uplinkState(u)}
+          <div class="uplink">
+            <div class="row">
+              <RoleTag role={roleOf(u)}>
+                {u.interface === 'wwan' ? t('dashboard.wan.wifi') : undefined}
+              </RoleTag>
+              <strong>
+                {u.port ? t('dashboard.wan.onPort', { name: uplinkName(u), port: u.port }) : uplinkName(u)}
+              </strong>
+              <span class="push"><Badge tone={st.tone}>{t(st.key)}</Badge></span>
+            </div>
+            <div class="facts muted small">
+              <span>{t('dashboard.wan.ip')}<br /><strong class="num">{u.ipv4?.address ?? '—'}</strong></span>
+              <span>
+                {t('dashboard.wan.speed')}<br /><strong class="num">
+                  {u.speed ? `${Math.round(u.speed.down / 1e6)} / ${Math.round(u.speed.up / 1e6)}` : '—'}
+                </strong>
+              </span>
+              <span>
+                {u.mwan3 === 'standby' ? t('dashboard.wan.readyFor') : t('dashboard.wan.upFor')}<br /><strong>
+                  {u.up && u.uptime !== undefined ? duration(u.uptime) : '—'}
+                </strong>
+              </span>
+            </div>
+          </div>
+        {:else}
+          <p class="muted small m0">{t('dashboard.wan.none')}</p>
+        {/each}
+        {#if tracked}<span class="muted tiny">{tracked}</span>{/if}
+      {:else}
+        <Skeleton height="160px" />
+      {/if}
+    </Card>
+  </div>
+
+  <div class="ports">
+    <Card
+      title={t('dashboard.ports.title')}
+      meta={ports.data ? t('dashboard.ports.meta', { n: inUse, total: ports.data.length }) : undefined}
+    >
+      {#snippet action()}
+        <Button variant="ghost" size="sm" href={href('/lan')}>{t('dashboard.ports.edit')}</Button>
+      {/snippet}
+      {#if ports.data}
+        <PortPanel size="sm" ports={panel} label={t('dashboard.ports.label')} />
+        <ul class="port-rows">
+          {#each ports.data as p (p.device)}
+            <li>
+              <strong class="pnum">{t('dashboard.ports.port', { label: p.label })}</strong>
+              <span class="ellipsis grow">{portUse(p)}</span>
+              <span class="muted num">{p.carrier ? linkSpeed(p.speed) || '—' : '—'}</span>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <Skeleton height="200px" />
+      {/if}
+    </Card>
+  </div>
+
+  <div class="busiest">
+    <Card title={t('dashboard.top.title')}>
+      {#snippet action()}
+        <Button variant="ghost" size="sm" href={href('/clients')}>
+          {t('dashboard.top.all', { n: clients.data?.length ?? 0 })}
+        </Button>
+      {/snippet}
+      {#if traffic.data && traffic.data.source === 'none'}
+        <p class="muted small m0">{t('dashboard.top.none')}</p>
+      {:else if top.length}
+        {#each top as c (c.id)}
+          <div class="top">
+            <div class="row small">
+              {#if c.mac}<a class="strong plain" href={href(`/clients/${c.mac}`)}>{c.name}</a>
+              {:else}<strong>{c.name}</strong>{/if}
+              <span class="muted num">{c.ip}</span>
+              <strong class="num push">{gb(c.bytes)}</strong>
+            </div>
+            <Meter value={c.pct} label={t('dashboard.top.share', { name: c.name })} />
+          </div>
+        {/each}
+      {:else if traffic.data}
+        <p class="muted small m0">{t('dashboard.top.empty')}</p>
+      {:else}
+        <Skeleton height="200px" />
+      {/if}
+    </Card>
+  </div>
+
+  <div class="router">
+    <Card title={t('dashboard.router.title')}>
+      <div class="tiles">
+        <Stat
+          label={t('dashboard.router.cpu')}
+          value={h ? h.load.toFixed(2) : '—'}
+          sub={h ? t(`dashboard.router.load.${h.loadKey}`) : ' '}
+        />
+        <Stat
+          label={t('dashboard.router.memory')}
+          value={h ? `${h.memPct}%` : '—'}
+          sub={h ? t('dashboard.router.memOf', { used: mib(h.memUsed), total: mib(h.memTotal) }) : ' '}
+        />
+        <Stat
+          label={t('dashboard.router.storage')}
+          value={h?.storagePct !== undefined ? `${h.storagePct}%` : '—'}
+          sub={h?.storageFree !== undefined ? t('dashboard.router.free', { v: mib(h.storageFree) }) : ' '}
+        />
+        <Stat
+          label={t('dashboard.router.uptime')}
+          value={h ? duration(h.uptime).split(' ').slice(0, 2).join(' ') : '—'}
+          sub={h ? t('dashboard.router.since', { date: sinceDate(h.since) }) : ' '}
+        />
+      </div>
+      <h3 class="h3">{t('dashboard.alerts.title')}</h3>
+      {#if events.data?.alerts.length}
+        <ul class="alerts">
+          {#each events.data.alerts as a (a.id)}
+            <li>
+              <Badge tone={alertTone(a)}>{alertTag(a)}</Badge>
+              <span>{eventText(a, wan.data)}<br /><span class="muted tiny">{when(a.ts, now)}</span></span>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted small m0">{events.data ? t('dashboard.alerts.none') : '…'}</p>
+      {/if}
+    </Card>
+  </div>
+</div>
+
+<style>
+  .muted {
+    color: var(--ink-muted);
+  }
+  .small {
+    font-size: 13px;
+  }
+  .tiny {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .m0 {
+    margin: 0;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .push {
+    margin-left: auto;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .ellipsis {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .strong {
+    font-weight: 600;
+  }
+  .plain {
+    color: var(--ink);
+    text-decoration: none;
+  }
+  a.plain:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 24px;
+    padding: 24px 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+  }
+  .status-text {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .display {
+    margin: 4px 0 0;
+    font-size: 28px;
+    line-height: 36px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .lead {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--ink-muted);
+  }
+  .now {
+    flex: 0 1 340px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .now :global(.value) {
+    font-variant-numeric: tabular-nums;
+  }
+  .map {
+    display: flex;
+    align-items: center;
+    padding: 18px 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+    overflow-x: auto;
+  }
+  .node {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .node.router {
+    padding: 10px 14px;
+    border: 1px solid var(--accent);
+    background: var(--accent-tint);
+    border-radius: var(--radius-md);
+  }
+  .round {
+    width: 44px;
+    height: 44px;
+    border-radius: 99px;
+    background: var(--surface-sunken);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .round.accent {
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+  }
+  .links {
+    flex: 1 0 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 16px;
+  }
+  .links.short {
+    flex: 1 0 60px;
+  }
+  .link {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    --c: var(--role-wan);
+  }
+  .link.wan2 {
+    --c: var(--role-wan2);
+  }
+  .link.plain {
+    --c: var(--border);
+  }
+  .lbl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--c);
+    text-align: center;
+    white-space: nowrap;
+  }
+  .line {
+    display: block;
+    height: 0;
+    border-top: 3px solid var(--c);
+    border-radius: 3px;
+  }
+  .plain .line {
+    border-top-width: 2px;
+  }
+  .dashed .line {
+    border-top: 2px dashed var(--c);
+  }
+  .down .line {
+    border-top: 2px dotted var(--danger);
+  }
+  .down .lbl {
+    color: var(--danger);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .grid > * {
+    grid-column: span 12;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grid > * > :global(*) {
+    flex: 1;
+  }
+  @media (min-width: 1180px) {
+    .wide {
+      grid-column: span 8;
+    }
+    .narrow {
+      grid-column: span 4;
+    }
+    .ports {
+      grid-column: span 5;
+    }
+    .busiest {
+      grid-column: span 4;
+    }
+    .router {
+      grid-column: span 3;
+    }
+  }
+  @media (min-width: 700px) and (max-width: 1179.98px) {
+    .narrow,
+    .ports,
+    .busiest,
+    .router {
+      grid-column: span 6;
+    }
+  }
+  .uplink {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .facts strong {
+    color: var(--ink);
+  }
+  .port-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 20px;
+    font-size: 13px;
+  }
+  .port-rows li {
+    display: flex;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .pnum {
+    width: 52px;
+    flex-shrink: 0;
+  }
+  .top {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .top .row {
+    align-items: baseline;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .h3 {
+    margin: 4px 0 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .alerts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .alerts li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  @media (max-width: 639.98px) {
+    .status {
+      padding: 16px;
+      gap: 12px;
+    }
+    .display {
+      font-size: 20px;
+      line-height: 28px;
+    }
+    .lead {
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .now {
+      flex: 1 1 100%;
+    }
+    .map {
+      padding: 14px 16px;
+      flex-direction: column;
+      align-items: stretch;
+      overflow-x: visible;
+    }
+    .links,
+    .links.short {
+      flex: 0 0 auto;
+      padding: 10px 0;
+    }
+    .links.short {
+      display: none;
+    }
+    .port-rows {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
