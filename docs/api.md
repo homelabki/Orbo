@@ -572,6 +572,11 @@ Cloudflare's speed endpoints are public, need no account and serve any size; any
 
 The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
 <!-- /firewall (#49) -->
+<!-- dns-ui (#55) -->
+### DNS screen (#55)
+
+The DNS & filtering screen (`#/dns`) is built on `orbo.dns` (`status` every 15 s, `log` with `limit: 8` every 10 s) plus `uci get` of `dhcp`, `orbo` and `https-dns-proxy` (Advanced details) and `luci-rpc getDHCPLeases` (device names: static lease `dhcp.host.name`, else the lease host name, else the address). Every toggle and form calls one `orbo.dns set*` method (label `DNS`), then reads `orbo.apply status` so the pending banner shows; "Update now" calls `update`. The local domain is not part of `orbo.dns`: it is staged with `orbo.apply stage` as `dhcp.<first dnsmasq>.domain`, plus `local '/<domain>/'` when `local` was unset or matched the old domain (label `Local domain`). Blocked counts, top blocked domains and recent lookups need the query log; the screen offers to turn it on with a privacy note. The router has no lookup-latency counter, so the fourth counter is the next list update.
+<!-- /dns-ui (#55) -->
 
 ## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
 
