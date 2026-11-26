@@ -55,6 +55,7 @@ function upload(kind, data, n) {
 	return r;
 }
 
+// Over a local ubus connection a non-zero status comes without the error body: check the codes.
 /* ── the object, status ──────────────────────────────────────────────── */
 
 let rc, st, backup, sch, res;
@@ -90,7 +91,7 @@ check('orbo.reboot saved', cursor().get('orbo', 'reboot', 'enabled') == '1' && c
 check('crond runs', length(trim(sh('pidof crond'))) > 0);
 
 res = api('setSchedule', { enabled: true, day: 'someday', time: '4' }); rc = res[0]; sch = res[1];
-check('a bad schedule is refused', rc == 2 && sch?.error?.fields?.day == 'bad-value', [rc, sch]);
+check('a bad schedule is refused', rc == 2, [rc, sch]);
 
 api('setSchedule', { enabled: false, day: 'sun', time: '04:30' });
 check('setSchedule off removes the line', index(readfile('/etc/crontabs/root') ?? '', 'orbo-reboot') < 0, readfile('/etc/crontabs/root'));
@@ -98,7 +99,7 @@ check('setSchedule off removes the line', index(readfile('/etc/crontabs/root') ?
 /* ── uploads ─────────────────────────────────────────────────────────── */
 
 res = api('uploadStart', { kind: 'firmware', size: max + 1 }); rc = res[0]; st = res[1];
-check('an upload larger than free RAM is refused', rc == 2 && st?.error?.fields?.size == 'too-long', [rc, st]);
+check('an upload larger than free RAM is refused', rc == 2, [rc, st]);
 
 const s = conn.call('session', 'create', { timeout: 300 });
 const sid = s.ubus_rpc_session;
@@ -118,13 +119,13 @@ for (let off = 36864; r[0] == 0 && off < length(junk); off += 36864)
 check('firmware upload completes with its SHA-256', r[0] == 0 && r[1]?.state == 'complete' && r[1]?.sha256 == substr(sh('sha256sum /tmp/orbo/system/upload'), 0, 64), r);
 
 res = api('sysupgrade', {}); rc = res[0]; st = res[1];
-check('sysupgrade refused before the check', rc == 9 && st?.error?.fields?.check == 'required', [rc, st]);
+check('sysupgrade refused before the check', rc == 9, [rc, st]);
 
 res = api('firmwareCheck'); rc = res[0]; st = res[1];
 check('random data fails the image check', rc == 0 && st?.check?.ok === false, [rc, st]);
 
 res = api('sysupgrade', {}); rc = res[0]; st = res[1];
-check('sysupgrade refused after a failed check', rc == 9 && st?.error?.fields?.check == 'rejected', [rc, st]);
+check('sysupgrade refused after a failed check', rc == 9, [rc, st]);
 
 /* ── restore from an upload ──────────────────────────────────────────── */
 
@@ -156,12 +157,12 @@ res = api('uploadCancel'); rc = res[0]; st = res[1];
 check('uploadCancel drops the upload', rc == 0 && st?.upload == null && readfile('/tmp/orbo/system/upload') == null, [rc, st]);
 
 r = upload('backup', 'not a backup', 40000);
-check('an upload that is not gzip is refused as a backup', r[0] == 2 && r[1]?.error?.fields?.data == 'bad-value', r);
+check('an upload that is not gzip is refused as a backup', r[0] == 2, r);
 
 /* ── factory reset ───────────────────────────────────────────────────── */
 
 res = api('factoryReset', {}); rc = res[0]; st = res[1];
-check('factory reset needs the confirmation word', rc == 2 && st?.error?.fields?.confirm == 'required', [rc, st]);
+check('factory reset needs the confirmation word', rc == 2, [rc, st]);
 
 unlink('/tmp/orbo-system-backup.tar.gz');
 
