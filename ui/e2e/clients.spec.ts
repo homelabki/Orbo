@@ -1,0 +1,57 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Client list (#38) on the demo build: filters, sorting kept for the session, phone cards, CSV export.
+
+async function start(page: Page) {
+  await page.goto('./#/clients');
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: /^24 devices connected/ })).toBeVisible();
+}
+
+test('filter, sort and keep the view for the session', async ({ page, isMobile }) => {
+  await start(page);
+  await page.getByRole('button', { name: /^Smart home\s+6$/ }).click();
+  const names = isMobile
+    ? page.getByRole('main').getByRole('link').filter({ hasText: /./ })
+    : page.getByRole('table').getByRole('link');
+  await expect(names.filter({ hasText: 'ESP-3F2A' }).first()).toBeVisible();
+  await expect(names.filter({ hasText: 'Kids iPad' })).toHaveCount(0);
+
+  await page.getByRole('searchbox', { name: 'Filter by name, IP or MAC' }).fill('24:6f:28');
+  await expect(page.getByText('Showing 1 of 25 devices')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Smart home/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('searchbox', { name: 'Filter by name, IP or MAC' })).toHaveValue('24:6f:28');
+});
+
+test('desktop table: blocked device flagged, sort by name, export CSV', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the table and the export are on wide screens');
+  await start(page);
+  const table = page.getByRole('table');
+  await expect(table.getByRole('row')).toHaveCount(26);
+  await expect(table.getByRole('row', { name: /Old tablet/ })).toContainText('Blocked');
+  await table.getByRole('button', { name: 'Name' }).click();
+  await expect(table.getByRole('row').nth(1)).toContainText('Apple TV');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^orbo-clients-\d{4}-\d{2}-\d{2}\.csv$/);
+
+  await table.getByRole('link', { name: 'Kids iPad' }).click();
+  await expect(page).toHaveURL(/#\/clients\/3C:22:FB:90:11:AE$/);
+});
+
+test('phone: cards with 44 px targets', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone layout');
+  await start(page);
+  await expect(page.getByRole('table')).toHaveCount(0);
+  const card = page.getByRole('link', { name: /Living-room TV/ });
+  await expect(card).toBeVisible();
+  const box = (await card.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  const chip = (await page.getByRole('button', { name: /^Wi-Fi\s+19$/ }).boundingBox())!;
+  expect(chip.height).toBeGreaterThanOrEqual(44);
+});
