@@ -242,10 +242,8 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   name=$(basename "$t")
   case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
   tlog="$logs/router-test-${name%.*}.log"
-  # procd counts a dnsmasq exit within an hour of its start as a crash and stops respawning it after
-  # five, and the tests restart dnsmasq dozens of times (every dhcp change, every interface event):
-  # give each test a fresh instance (counter at zero) so one test's restarts cannot kill DNS in the next.
-  vm '/etc/init.d/dnsmasq restart' >/dev/null 2>&1 || true
+  # No dnsmasq restart between tests (#141): Orbo makes procd always respawn it, so the dozens of
+  # dhcp applies in the suite must leave DNS working on their own.
   t0=$(date +%s)
   if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
@@ -300,6 +298,8 @@ vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "p
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.
 vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
+# procd (#141): procd's respawn retry is back to its default (only Orbo's value goes).
+[ -z "$(vm "uci -q show system | grep 'respawn_retry'" || true)" ] && pass "respawn retry removed" || fail "respawn retry removed"
 
 feed_check "after removal"
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
@@ -311,6 +311,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).
 [ "$(vm "grep -c '/usr/libexec/orbo-dns tick' /etc/crontabs/root")" = 1 ] && pass "dns cron line back once after reinstall" || fail "dns cron line back once after reinstall"
 vm "uci show dhcp | grep -q '#505[34]\\|doh_backup'" && fail "dnsmasq not redirected to https-dns-proxy after reinstall" || pass "dnsmasq not redirected to https-dns-proxy after reinstall"
+# procd (#141): respawn retry 0 is set again, in one service section.
+[ "$(vm "uci -q show system | grep -c \"respawn_retry='0'\"")" = 1 ] && pass "respawn retry 0 back once after reinstall" || fail "respawn retry 0 back once after reinstall"
 
 # The documented uninstall: a plain apk del, stock wpad stays.
 vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninstall)" || fail "apk del orbo (uninstall, see apk-uninstall.log)"
