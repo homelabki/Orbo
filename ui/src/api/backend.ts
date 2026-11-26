@@ -161,6 +161,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         ),
     },
 
+    /* settings (#64) */
+    admin: {
+      status: () => call('orbo.admin', 'status'),
+      setPassword: (password) => call('orbo.admin', 'setPassword', { password }),
+      setSsh: (keyOnly) => call('orbo.admin', 'setSsh', { key_only: keyOnly }),
+    },
+
     hosts: {
       leases: () => call('luci-rpc', 'getDHCPLeases'),
       hints: () => call('luci-rpc', 'getHostHints'),
