@@ -61,6 +61,9 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 // upnp (#51)
 import type { UpnpStatus } from './types';
 
+// settings (#64)
+import type { AdminStatus } from './types';
+
 export type R<T> = Promise<Result<T>>;
 
 export interface Backend {
@@ -152,6 +155,16 @@ export interface Backend {
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  /* settings (#64) */
+  /** Root password and SSH sign-in (`orbo.admin`). Written directly, not through safe apply. */
+  admin: {
+    status(): R<AdminStatus>;
+    /** 10–256 characters; `invalid` with `fields.password` otherwise. */
+    setPassword(password: string): R<AdminStatus>;
+    /** `invalid` with `fields.key_only: "no-key"` without an authorized SSH key. */
+    setSsh(keyOnly: boolean): R<AdminStatus>;
   };
 
   // events (#63)

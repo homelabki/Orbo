@@ -1322,3 +1322,12 @@ export interface UpnpStatus {
   /** `clear` only: how many mappings it removed. */
   cleared?: number;
 }
+
+/* ── settings (#64): orbo.admin ───────────────────────────────────────── */
+
+export interface AdminStatus {
+  password_set: boolean;
+  /** Last password change (Unix seconds, day precision). */
+  password_changed?: number;
+  ssh: { keys: number; key_only: boolean };
+}

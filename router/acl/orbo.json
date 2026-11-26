@@ -23,7 +23,8 @@
         "orbo.vpn": ["status"],
         "orbo.speedtest": ["history", "settings", "status"],
         "orbo.wifi": ["advise", "scan"],
-        "orbo.upnp": ["status"]
+        "orbo.upnp": ["status"],
+        "orbo.admin": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "upnpd"]
     },
@@ -39,7 +40,8 @@
         "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"],
         "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "setServer", "updateClient", "updatePeer"],
         "orbo.speedtest": ["cancel", "configure", "start"],
-        "orbo.upnp": ["clear"]
+        "orbo.upnp": ["clear"],
+        "orbo.admin": ["setPassword", "setSsh"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "upnpd"]
     }
