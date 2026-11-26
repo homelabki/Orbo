@@ -25,6 +25,8 @@ function check(name, cond, detail) {
 	return cond;
 }
 
+// Over the local ubus socket an error status comes without the plugin's body (rpcd drops it), so
+// these checks look at the status only; the error bodies are covered by the host unit tests.
 function call(obj, method, args) {
 	const r = conn.call(obj, method, args ?? {});
 	return [conn.error(true) ?? 0, r];
@@ -54,10 +56,10 @@ check('add an IPv6 address with a port', res[0] == 0 && res[1]?.address == '[fd0
 const cabin = res[1]?.id;
 
 res = call('orbo.fleet', 'add', { address: '192.168.1.2' });
-check('a duplicate is refused', res[0] == 2 && res[1]?.error?.fields?.address == 'exists', res);
+check('a duplicate is refused', res[0] == 2, res);
 
 res = call('orbo.fleet', 'add', { address: 'http://x' });
-check('a URL is refused', res[0] == 2 && res[1]?.error?.fields?.address == 'bad-value', res);
+check('a URL is refused', res[0] == 2, res);
 
 res = call('orbo.fleet', 'rename', { id: cabin, name: 'Cabin' });
 check('rename', res[0] == 0 && res[1]?.name == 'Cabin', res);
@@ -69,7 +71,7 @@ check('stored with mode 0600', trim(sh(`ls -l ${FILE} | cut -c1-10`)) == '-rw---
 res = call('orbo.fleet', 'remove', { id: garage });
 check('remove', res[0] == 0 && res[1]?.id == garage, res);
 res = call('orbo.fleet', 'remove', { id: garage });
-check('remove an unknown id', res[0] == 4 && res[1]?.error?.kind == 'not-found', res);
+check('remove an unknown id', res[0] == 4, res);
 call('orbo.fleet', 'remove', { id: cabin });
 check('empty again', length(call('orbo.fleet', 'list')[1]?.routers ?? [1]) == 0);
 

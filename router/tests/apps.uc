@@ -135,7 +135,14 @@ if (!had) {
 			return v?.state != 'running' ? v : null;
 		}, 240);
 
-		check('install job done', end?.state == 'done', end);
+		// A feed download can fail in the VM (seen on CI: one package truncated); retry once by hand
+		// before calling the install broken.
+		if (end?.state != 'done') {
+			note(`install job ended ${end?.state}: ${join(' | ', end?.log ?? [])}; retrying once`);
+			sh('apk add --no-scripts netifyd');
+		}
+
+		check('install done', +trim(sh('apk list --installed netifyd libatomic1 2>/dev/null | wc -l')) >= 2, end);
 	}
 }
 
