@@ -15,7 +15,9 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { navigate } from '$lib/router.svelte';
   import { toast } from '$lib/toast.svelte';
+  import type { PageProps } from '../index';
   import { stage } from '../internet/stage';
   import AdvisorCard from './AdvisorCard.svelte';
   import { tn } from './format';
@@ -32,6 +34,8 @@
   import NetModal from './NetModal.svelte';
   import RadiosCard from './RadiosCard.svelte';
   import ShareModal from './ShareModal.svelte';
+
+  let { query }: PageProps = $props();
 
   const CONFIGS = ['wireless', 'network'];
 
@@ -123,6 +127,27 @@
   let dialog = $state<Dialog | null>(null);
   let toggling = $state<string | null>(null);
 
+  // Links from the search: `?share=<network>` (QR code), `?edit=<network>` (name, password), `?add=1`.
+  $effect(() => {
+    const share = query.get('share');
+    const edit = query.get('edit');
+    const add = query.get('add');
+    if (!share && !edit && !add) return;
+    if (!cfg.data) return;
+    untrack(() => {
+      const pickNet = (id: string) => nets.find((x) => x.network === id) ?? nets.find((x) => x.ssid === id);
+      const n = share ? pickNet(share) : edit ? pickNet(edit) : undefined;
+      if (share && n) dialog = { kind: 'share', net: n };
+      else if (edit && n) dialog = { kind: 'edit', net: n };
+      else if (add) dialog = { kind: 'edit' };
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a copy to build the URL
+      const rest = new URLSearchParams(query);
+      for (const k of ['share', 'edit', 'add']) rest.delete(k);
+      const q = rest.toString();
+      navigate(q ? `/wifi?${q}` : '/wifi', { replace: true });
+    });
+  });
+
   async function toggle(n: WifiNet, want: boolean) {
     if (!want && n.network === 'lan' && dialog?.kind !== 'off') {
       dialog = { kind: 'off', net: n };
@@ -184,8 +209,11 @@
     {#if !nets.length}
       <p class="muted">{t('wifi.none')}</p>
     {/if}
-    {#each nets as n (n.key)}
-      <div class="third">
+    {#each nets as n, i (n.key)}
+      <div
+        class="third"
+        id={nets.findIndex((x) => x.network === n.network) === i ? `wifi-net-${n.network}` : undefined}
+      >
         <NetCard
           net={n}
           devices={devicesOf(n)}
@@ -208,7 +236,7 @@
         />
       {/key}
     </div>
-    <div class="narrow">
+    <div class="narrow" id="wifi-advisor">
       <AdvisorCard
         cfg={c}
         {radios}

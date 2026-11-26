@@ -9,7 +9,30 @@ export const entries: SearchModule['entries'] = () => [
     title: 'search.setting.portForwards',
     keywords: 'search.kw.portForwards',
   }),
+  setting('firewall', 'firewall-reach', { title: 'search.setting.zones', keywords: 'search.kw.zones' }),
+  setting('firewall', 'firewall-zones', {
+    title: 'search.setting.zonePolicy',
+    keywords: 'search.kw.zonePolicy',
+  }),
+  setting('firewall', 'firewall-rules', { title: 'search.setting.rules', keywords: 'search.kw.rule' }),
+  {
+    id: 'action.firewall.addForward',
+    group: 'actions',
+    title: t('search.action.addForward'),
+    subtitle: where('firewall'),
+    keywords: keywords('search.kw.portForwards'),
+    icon: 'plus',
+    route: '/firewall',
+    field: 'port-forwards',
+  },
 ];
+
+const ZONE: Record<string, string> = {
+  lan: 'setup.ports.net.lan',
+  wan: 'setup.ports.net.wan',
+  guest: 'setup.ports.net.guest',
+  iot: 'setup.ports.net.iot',
+};
 
 export const provider: SearchModule['provider'] = async () => {
   const r = await backend.uci.get('firewall');
@@ -18,6 +41,21 @@ export const provider: SearchModule['provider'] = async () => {
   for (const s of Object.values(r.data)) {
     const type = s['.type'];
     const name = s.name;
+    if (type === 'zone' && typeof name === 'string') {
+      const label = ZONE[name] ? t(ZONE[name]) : name;
+      out.push({
+        id: `zone.${s['.name']}`,
+        group: 'rules',
+        title: t('search.firewall.zone', { name: label }),
+        subtitle: where('firewall'),
+        keywords: [name, ...keywords('search.kw.zones')],
+        icon: 'firewall',
+        hint: t('search.rule.zone'),
+        route: '/firewall',
+        field: `zone-${name}`,
+      });
+      continue;
+    }
     if ((type !== 'rule' && type !== 'redirect') || typeof name !== 'string') continue;
     const target = String(s.target ?? '').toUpperCase();
     out.push({

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, within, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { backend } from '$api';
 import { search } from '$lib/shell/state.svelte';
 import { clearRecent, readRecent } from './recent';
@@ -41,7 +41,11 @@ describe('SearchPalette', () => {
     expect(guest.querySelector('mark')?.textContent).toBe('Gue');
     // Dynamic entries arrive from the providers.
     await waitFor(() => expect(screen.getByRole('group', { name: 'Wi-Fi networks' })).toBeTruthy());
-    expect(screen.getByRole('option', { name: /Orbo-Guest/ })).toBeTruthy();
+    const nets = screen.getByRole('group', { name: 'Wi-Fi networks' });
+    expect(within(nets).getByRole('option', { name: /Orbo-Guest/ })).toBeTruthy();
+    // Guest Wi-Fi actions and the Guest port role and zone come from the other screens' providers.
+    await waitFor(() => expect(screen.getByRole('option', { name: /Turn guest Wi-Fi off/ })).toBeTruthy());
+    expect(screen.getByRole('option', { name: /Show guest Wi-Fi QR code/ })).toBeTruthy();
   });
 
   it('moves with arrows, Home and End, wrapping around', async () => {
@@ -65,7 +69,7 @@ describe('SearchPalette', () => {
     expect(activeOption()?.textContent).toContain('Wi-Fi password');
     await fireEvent.keyDown(input(), { key: 'Enter' });
     expect(search.open).toBe(false);
-    expect(location.hash).toBe('#/wifi?focus=wifi-password');
+    expect(location.hash).toBe('#/wifi?edit=lan');
     expect(readRecent()).toEqual(['wifi pass']);
   });
 

@@ -9,7 +9,12 @@ import { core } from './content';
 import { entries as wifiEntries, provider as wifiNetworks } from '../../routes/wifi/search';
 import { entries as settingsEntries } from '../../routes/settings/search';
 import { provider as clients } from '../../routes/clients/search';
-import { provider as rules } from '../../routes/firewall/search';
+import { provider as rules, entries as firewallEntries } from '../../routes/firewall/search';
+import { entries as lanEntries, provider as lanNetworks } from '../../routes/lan/search';
+import { entries as internetEntries } from '../../routes/internet/search';
+import { entries as dnsEntries } from '../../routes/dns/search';
+import { entries as maintenanceEntries } from '../../routes/maintenance/search';
+import { apply } from '$lib/apply/apply.svelte';
 
 beforeAll(async () => {
   await backend.session.login('root', 'demo');
@@ -140,7 +145,7 @@ describe('registry', () => {
   });
 
   it('providers read clients, Wi-Fi networks and firewall rules from the mock router', async () => {
-    const nets = await wifiNetworks!();
+    const nets = (await wifiNetworks!()).filter((n) => n.group === 'networks');
     expect(nets.map((n) => n.title)).toEqual(['Orbo-Home', 'Orbo-Guest', 'Orbo-IoT']);
     expect(nets[0]!.subtitle).toMatch(/GHz/);
     const devices = await clients!();
@@ -148,6 +153,77 @@ describe('registry', () => {
     expect(titles(devices, '192.168.1.42')).toHaveLength(1);
     const fw = await rules!();
     expect(fw.find((r) => r.title === 'Block Old tablet')?.hint).toBe('Blocked');
+  });
+});
+
+describe('screen content (#47)', () => {
+  const all = () =>
+    [
+      core,
+      ...[
+        wifiEntries,
+        settingsEntries,
+        lanEntries,
+        internetEntries,
+        firewallEntries,
+        dnsEntries,
+        maintenanceEntries,
+      ].map((x) => ({ entries: x })),
+    ].flatMap((m) => m.entries!());
+
+  it('reaches the LAN, Wi-Fi, Internet and Firewall settings with everyday words', () => {
+    const a = all();
+    expect(titles(a, 'static lease')).toContain('Fixed addresses');
+    expect(titles(a, 'dhcp reservation')).toContain('Fixed addresses');
+    expect(titles(a, '802.1q')).toContain('VLANs');
+    expect(titles(a, 'duckdns')).toContain('Dynamic DNS');
+    expect(titles(a, 'pppoe')).toContain('Internet connection');
+    expect(titles(a, 'add port forward')[0]).toBe('Add a port forward');
+    expect(titles(a, 'channel')).toEqual(expect.arrayContaining(['Wi-Fi channel', 'Channel advisor']));
+    expect(titles(a, 'gateway')).toContain('Router address (LAN IP)');
+    // "guest" finds the Guest Wi-Fi and the Guest port role.
+    expect(titles(a, 'guest')).toEqual(expect.arrayContaining(['Guest Wi-Fi', 'Port roles']));
+    // Every setting opens a screen.
+    for (const x of a.filter((y) => y.group === 'settings')) expect(x.route).toMatch(/^\//);
+  });
+
+  it('providers add the local networks, firewall zones and the guest Wi-Fi actions', async () => {
+    const nets = await lanNetworks!();
+    expect(nets.map((n) => n.title)).toEqual(['Home network', 'Smart home network', 'Guests network']);
+    expect(nets[2]!).toMatchObject({ route: '/lan?network=guest', field: 'network-guest' });
+    expect(titles(nets, 'visitor')).toEqual(['Guests network']);
+    const fw = await rules!();
+    expect(fw.find((r) => r.id.startsWith('zone.') && r.title === 'Guests zone')?.field).toBe('zone-guest');
+    const wifi = await wifiNetworks!();
+    const off = wifi.find((x) => x.id === 'action.wifi.guestToggle')!;
+    expect(off.title).toBe('Turn guest Wi-Fi off');
+    expect(off.action?.confirm?.label).toBe('Turn off');
+    expect(wifi.find((x) => x.id === 'action.wifi.guestQr')?.route).toBe('/wifi?share=guest');
+    await off.action!.run();
+    await apply.refresh();
+    expect(apply.pending).toBeGreaterThan(0);
+    await apply.discard();
+  });
+
+  it('answers within 50 ms for 250 clients', () => {
+    const clientsList: SearchEntry[] = Array.from({ length: 250 }, (_, i) => ({
+      id: `client.${i}`,
+      group: 'clients',
+      title: `Device ${i} ${['phone', 'laptop', 'tv', 'camera'][i % 4]}`,
+      subtitle: `192.168.1.${i % 250} · 00:11:22:33:${(i >> 8).toString(16).padStart(2, '0')}:${(i & 255).toString(16).padStart(2, '0')}`,
+    }));
+    const entries = [...all(), ...clientsList];
+    search(entries, 'warm', { synonyms });
+    for (const q of ['gue', 'laptop', '192.168.1.4', '00:11:22', 'wifi pass', 'xqz']) {
+      // Best of 5, so a busy test machine (parallel workers, GC) does not decide the result.
+      let best = Infinity;
+      for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        search(entries, q, { synonyms });
+        best = Math.min(best, performance.now() - start);
+      }
+      expect(best).toBeLessThan(50);
+    }
   });
 });
 

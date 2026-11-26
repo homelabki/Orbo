@@ -170,7 +170,7 @@
   </div>
 
   <div class="grid">
-    <div class="wide">
+    <div class="wide" id="firewall-reach">
       <Card title={t('firewall.reach.title')} meta={t('firewall.reach.meta', { count: zones.length })}>
         <ul class="tiles" aria-label={t('firewall.reach.tiles')}>
           {#each zones as z (z.name)}
@@ -202,7 +202,7 @@
       </Card>
     </div>
 
-    <div class="narrow">
+    <div class="narrow" id="firewall-matrix">
       <Card title={t('firewall.matrix.title')} meta={t('firewall.matrix.meta')}>
         {#if m}<ZoneMatrix matrix={m} />{/if}
         <p class="muted tiny">{t('firewall.matrix.note')}</p>
@@ -214,7 +214,7 @@
       </Card>
     </div>
 
-    <div class="wide top">
+    <div class="wide top" id="firewall-zones">
       <Card title={t('firewall.policy.title')} meta={t('firewall.policy.meta')}>
         <table class="policies">
           <thead>
@@ -261,7 +261,7 @@
       </Card>
     </div>
 
-    <div class="narrow">
+    <div class="narrow" id="firewall-rules">
       <RulesCard {rules} {extra} />
     </div>
   </div>
