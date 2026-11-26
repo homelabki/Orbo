@@ -1,10 +1,9 @@
 <!--
   @component
-  Confirmations for one device of the server: rename, remove, or make a new QR code (a new key pair:
-  Orbo never keeps a device's private key, so the old code cannot be shown again).
+  Confirmations for a device of the server or a VPN client (#53): rename, remove, or make a new QR
+  code (a new key pair: Orbo never keeps a device's private key, so the old code cannot be shown again).
 -->
 <script lang="ts">
-  import type { VpnPeer } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -14,13 +13,16 @@
 
   interface Props {
     kind: 'rename' | 'remove' | 'renew';
-    peer: VpnPeer;
+    /** The device's or the VPN client's name. */
+    peer: { name: string };
+    /** A VPN client rather than a server device (#53). */
+    client?: boolean;
     /** Runs the change; the dialog closes when it is staged. */
     onconfirm: (name?: string) => Promise<Written<unknown>>;
     onclose: () => void;
   }
 
-  let { kind, peer, onconfirm, onclose }: Props = $props();
+  let { kind, peer, client = false, onconfirm, onclose }: Props = $props();
 
   let name = $state((() => peer.name)());
   let error = $state<string | undefined>();
@@ -33,7 +35,7 @@
       : kind === 'remove'
         ? {
             title: t('vpn.remove.title', { name: peer.name }),
-            body: t('vpn.remove.text', { name: peer.name }),
+            body: t(client ? 'vpn.removeClient.text' : 'vpn.remove.text', { name: peer.name }),
             confirm: t('vpn.remove.confirm'),
           }
         : {

@@ -12,6 +12,8 @@
 //      updateClient routes a LAN address through it with the kill switch on
 //   4. apply → keep: wg0 and the client come up, wg has the peers, ip rules and table 1001 are
 //      there, fw4 has the kill-switch reject for the device's MAC
+//   4b. kill switch (#53): a test device in a network namespace on br-lan, with the routed MAC and
+//      address, cannot reach the internet while the tunnel is down; a device not on the VPN can
 //   5. everything is removed again (apply → keep) so later tests see the stock config.
 
 import * as ubus from 'ubus';
@@ -207,6 +209,75 @@ st = vpn(A, 'status');
 check('status: server up, client up', st?.server?.up === true && st?.clients?.[0]?.up === true && st?.clients?.[0]?.devices?.[0]?.ip == IP, st);
 check('status: still no private key', !has(st, server_priv) && !has(st, peer_priv));
 printf('status after apply: %J\n', st);
+
+/* 4b. kill switch (#53): a real LAN device loses internet when the tunnel drops ─ */
+
+// A "device" on br-lan: a network namespace behind a veth pair, with the MAC and address the client
+// routes. A second identity (another MAC and address, not on the VPN) is the control: the same
+// request has to work for it, so a failure is the kill switch and not the VM's network.
+const wan_st = conn.call('network.interface.wan', 'status') ?? {};
+const DNS = wan_st['dns-server']?.[0] ?? '10.0.2.3';
+const NS = 'orboks';
+const TIMEOUT = trim(sh('command -v timeout')) ? 'timeout 5 ' : '';
+const CTRL_MAC = '52:54:00:12:34:98', CTRL_IP = '192.168.1.151';
+
+if (index(sh('ip netns help'), 'add') < 0 || index(sh('ip link help'), 'veth') < 0 || !length(sh('modinfo veth 2>/dev/null')))
+	printf('note installing ip-full and kmod-veth for the kill-switch test: %s\n', trim(sh('apk add ip-full kmod-veth 2>&1 | tail -n 2')));
+
+sh(`ip netns del ${NS}; ip link del ${NS}0`);
+const made = sh(join(' && ', [
+	`ip netns add ${NS}`,
+	`ip link add ${NS}0 type veth peer name ${NS}1`,
+	`ip link set ${NS}1 netns ${NS}`,
+	`ip link set ${NS}0 master br-lan up`,
+	`ip netns exec ${NS} ip link set lo up`,
+	'echo made',
+]));
+
+check('kill switch: test device on br-lan (netns + veth)', index(made, 'made') >= 0, made);
+
+/** Put the test device on the LAN as mac/ip, then ask the WAN DNS server for a name (forwarded to wan). */
+function reaches_internet(mac, ip) {
+	sh(join('; ', [
+		`ip netns exec ${NS} ip link set ${NS}1 down`,
+		`ip netns exec ${NS} ip addr flush dev ${NS}1`,
+		`ip netns exec ${NS} ip link set ${NS}1 address ${mac}`,
+		`ip netns exec ${NS} ip addr add ${ip}/24 dev ${NS}1`,
+		`ip netns exec ${NS} ip link set ${NS}1 up`,
+		`ip netns exec ${NS} ip route replace default via 192.168.1.1`,
+	]));
+	sleep(1500);
+
+	for (let i = 0; i < 3; i++) {
+		const out = sh(`ip netns exec ${NS} ${TIMEOUT}nslookup downloads.openwrt.org ${DNS}`);
+
+		if (match(out, /Address[^\n]*[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) && index(out, 'timed out') < 0)
+			return true;
+
+		sleep(1000);
+	}
+
+	return false;
+}
+
+const tunnel_route = () => index(sh('ip -4 route show table 1001'), 'default dev orbo_vpnc1') >= 0;
+
+// The tunnel drops (netifd takes it down, as when the provider goes away): its route leaves table 1001.
+sh('ifdown orbo_vpnc1');
+wait_until('tunnel down: table 1001 empty', () => !tunnel_route(), 20);
+
+check('kill switch control: a device not on the VPN reaches the internet', reaches_internet(CTRL_MAC, CTRL_IP),
+	sh(`ip netns exec ${NS} ip addr; ip netns exec ${NS} ip route`));
+check('kill switch: the VPN device has no internet while the tunnel is down', !reaches_internet(MAC, IP),
+	sh(`ip -4 rule show; ip -4 route get ${DNS} from ${IP} iif br-lan; nft list ruleset | grep -i -A2 ${MAC}`));
+
+// Without its tunnel the lookup falls through to the main table: only fw4's reject stands between the
+// device and wan. Show that path so a regression is easy to read.
+printf('note route of the VPN device with the tunnel down: %s\n', trim(sh(`ip -4 route get ${DNS} from ${IP} iif br-lan`)));
+
+sh('ifup orbo_vpnc1');
+wait_until('tunnel back: table 1001 has its route', tunnel_route, 30);
+sh(`ip netns del ${NS}; ip link del ${NS}0`);
 
 /* 5. clean up ───────────────────────────────────────────────────────── */
 

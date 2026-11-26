@@ -1,28 +1,44 @@
 <!--
   @component
   VPN (#52): the home WireGuard server, its devices with status and handshake, adding a device with a
-  QR code and a downloadable config, full tunnel or home network only per device. Every change goes
+  QR code and a downloadable config, full tunnel or home network only per device. VPN clients (#53):
+  WireGuard client import, which home devices use it, a kill switch per device, OpenVPN install card. Every change goes
   through `orbo.vpn`, which stages it into safe apply (pending banner, apply with rollback, Keep /
   Revert); the shell does the rest. Private keys stay on the router: a device's config comes back
   once from `addPeer` / `renewPeer` and lives only in this page's memory.
 -->
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { backend, type VpnAccess, type VpnPeer, type VpnPeerCreated } from '$api';
+  import {
+    backend,
+    type VpnAccess,
+    type VpnClient,
+    type VpnClientDevice,
+    type VpnPeer,
+    type VpnPeerCreated,
+  } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import ClientCard from './ClientCard.svelte';
   import DeviceCard from './DeviceCard.svelte';
-  import { headline, uciExcerpt } from './format';
+  import DevicePicker from './DevicePicker.svelte';
+  import { deviceNames, headline, uciExcerpt } from './format';
+  import ImportModal from './ImportModal.svelte';
+  import OpenVpnCard from './OpenVpnCard.svelte';
   import PeerModal from './PeerModal.svelte';
   import ServerCard from './ServerCard.svelte';
   import ServerModal from './ServerModal.svelte';
   import { write, type Issued, type Written } from './stage';
 
   const vpn = resource(() => backend.vpn.status(), { poll: 5000 });
+  // vpn clients (#53): device names for "Which devices use it" (static leases, then host hints).
+  const hints = resource(() => backend.hosts.hints(), { connection: null });
+  const dhcp = resource(() => backend.uci.get('dhcp'), { connection: null });
+  const names = $derived(deviceNames(dhcp.data, hints.data));
 
   // Read again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
@@ -30,7 +46,10 @@
     const s = apply.status;
     const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
     untrack(() => {
-      if (seen !== null && k !== seen) void vpn.reload();
+      if (seen !== null && k !== seen) {
+        void vpn.reload();
+        void dhcp.reload();
+      }
       seen = k;
     });
   });
@@ -47,9 +66,13 @@
   let issued = $state.raw<Issued | null>(null);
   let busy = $state(false);
   let revision = $state(0);
-  let dialog = $state<{ kind: 'settings' } | { kind: 'rename' | 'remove' | 'renew'; peer: VpnPeer } | null>(
-    null,
-  );
+  type Dialog =
+    | { kind: 'settings' }
+    | { kind: 'rename' | 'remove' | 'renew'; peer: VpnPeer }
+    | { kind: 'import' }
+    | { kind: 'pick'; client: VpnClient }
+    | { kind: 'client-rename' | 'client-remove'; client: VpnClient };
+  let dialog = $state<Dialog | null>(null);
 
   async function run<T>(call: () => Promise<Written<T>>, failTitle: string): Promise<Written<T>> {
     busy = true;
@@ -99,6 +122,34 @@
       reveal();
     }
     return r;
+  }
+
+  /* vpn clients (#53) */
+  function toggleClient(c: VpnClient, enabled: boolean) {
+    void run(() => write(() => backend.vpn.updateClient({ id: c.id, enabled })), t('vpn.saveFailed'));
+  }
+
+  const setDevices = (c: VpnClient, devices: VpnClientDevice[]) =>
+    run(
+      () =>
+        write(() =>
+          backend.vpn.updateClient({
+            id: c.id,
+            devices: devices.map((d) => ({ mac: d.mac, ip: d.ip, kill_switch: d.kill_switch })),
+          }),
+        ),
+      '',
+    );
+
+  async function changeDevices(c: VpnClient, devices: VpnClientDevice[]) {
+    const r = await setDevices(c, devices);
+    if (!r.ok) toast({ tone: 'danger', title: t('vpn.saveFailed'), body: r.message });
+  }
+
+  function confirmClient(kind: 'client-rename' | 'client-remove', c: VpnClient, name?: string) {
+    return kind === 'client-rename'
+      ? run(() => write(() => backend.vpn.updateClient({ id: c.id, name })), '')
+      : run(() => write(() => backend.vpn.removeClient(c.id)), '');
   }
 
   /** "Add a device" in the card header: bring the form (or the new device) into view. */
@@ -158,6 +209,23 @@
     <div class="narrow" id="vpn-device">
       <DeviceCard server={s.server} {issued} onadd={addDevice} ondone={() => (issued = null)} />
     </div>
+    <div class="wide" id="vpn-clients">
+      <ClientCard
+        clients={s.clients}
+        {names}
+        {busy}
+        {revision}
+        onimport={() => (dialog = { kind: 'import' })}
+        ontoggle={toggleClient}
+        ondevices={changeDevices}
+        onadd={(client) => (dialog = { kind: 'pick', client })}
+        onclient={(client, a) =>
+          (dialog = { kind: a === 'rename' ? 'client-rename' : 'client-remove', client })}
+      />
+    </div>
+    <div class="narrow">
+      <OpenVpnCard />
+    </div>
   </div>
 
   {#if advanced}
@@ -172,7 +240,27 @@
 
   {#if dialog?.kind === 'settings' && s.server}
     <ServerModal server={s.server} locked={s.peers.length > 0} onclose={() => (dialog = null)} />
-  {:else if dialog && dialog.kind !== 'settings'}
+  {:else if dialog?.kind === 'import'}
+    <ImportModal onclose={() => (dialog = null)} />
+  {:else if dialog?.kind === 'pick'}
+    {@const c = dialog.client}
+    <DevicePicker
+      client={c}
+      taken={s.clients.flatMap((x) => x.devices.map((d) => d.mac))}
+      {names}
+      onsave={(devices) => setDevices(c, devices)}
+      onclose={() => (dialog = null)}
+    />
+  {:else if dialog?.kind === 'client-rename' || dialog?.kind === 'client-remove'}
+    {@const d = dialog}
+    <PeerModal
+      kind={d.kind === 'client-rename' ? 'rename' : 'remove'}
+      peer={d.client}
+      client
+      onconfirm={(name) => confirmClient(d.kind, d.client, name)}
+      onclose={() => (dialog = null)}
+    />
+  {:else if dialog?.kind === 'rename' || dialog?.kind === 'remove' || dialog?.kind === 'renew'}
     {@const d = dialog}
     <PeerModal
       kind={d.kind}
