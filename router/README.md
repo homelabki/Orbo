@@ -16,6 +16,8 @@ router/
   libexec/orbo-dns       dns (#56): blocklist downloads, DNS counters and query log, run by busybox crond once a minute
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
+  init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
+  ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)

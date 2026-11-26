@@ -5,6 +5,7 @@
   router name and model come from the last successful sign-in on this browser (`routerHint()`).
 -->
 <script lang="ts">
+  import { loginTimeout } from '$lib/signout'; // settings (#64): Sign out after
   import { onMount } from 'svelte';
   import { backend, isDemo, type ApiError } from '$api';
   import { t } from '$i18n';
@@ -26,9 +27,6 @@
 
   let { reason = null, error = null }: Props = $props();
 
-  /** Idle timeouts, seconds: default and "Keep me signed in". */
-  const SHORT = 1800;
-  const LONG = 12 * 3600;
   const FIELD = 'login-password';
 
   const hint = routerHint();
@@ -80,7 +78,7 @@
     e.preventDefault();
     if (busy || left > 0 || !password) return;
     busy = true;
-    const r = await backend.session.login('root', password, { timeout: keep ? LONG : SHORT });
+    const r = await backend.session.login('root', password, { timeout: loginTimeout(keep) });
     busy = false;
     if (r.ok) {
       clearThrottle();
