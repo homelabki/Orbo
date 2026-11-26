@@ -522,6 +522,17 @@ File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. N
 Restoring a backup is staged, not flashed: upload it with `uploadStart`/`uploadChunk` (`kind: "backup"`), then `orbo.wizard restore` with `upload: true` stages its writable configs as one change set (`Restore from backup`) that goes through safe apply like any other change. This also lifts the ~48 KiB limit of the inline `archive` argument.
 
 Kept across sysupgrade (keep settings): `/etc/config/orbo`, `/etc/config/orbo_parental`, `/etc/orbo/` (package conffiles) and `/etc/crontabs/root` (`/lib/upgrade/keep.d/orbo-crontab`). The `orbo` package itself is only there after the upgrade if the new image includes it; otherwise `apk add orbo` brings it back with its settings.
+## `orbo.admin` (root password and SSH sign-in, #64)
+
+File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `finish` (not network-affecting UCI, no safe apply).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `AdminStatus`: `password_set`, `password_changed` (Unix seconds, from the `/etc/shadow` last-change day), `ssh: { keys, key_only }` (`authorized_keys` lines, dropbear `PasswordAuth` off). |
+| `setPassword` | `password` (10–256 characters, no line break) | `AdminStatus`. Runs `passwd root` like the wizard. `invalid` with `password`: `required`, `too-short`, `too-long`, `bad-value`. |
+| `setSsh` | `key_only: boolean` | `AdminStatus`. Sets dropbear `PasswordAuth` and `RootPasswordAuth` (`off` for key-only) and restarts dropbear when they change. `invalid` with `key_only: "no-key"` without an authorized key. |
+
+Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
 
 ## Later plugins
 

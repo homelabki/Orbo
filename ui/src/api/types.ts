@@ -1341,4 +1341,11 @@ export interface SystemBackup {
   size: number;
   /** The .tar.gz, base64. */
   data: string;
+/* ── settings (#64): orbo.admin ───────────────────────────────────────── */
+
+export interface AdminStatus {
+  password_set: boolean;
+  /** Last password change (Unix seconds, day precision). */
+  password_changed?: number;
+  ssh: { keys: number; key_only: boolean };
 }

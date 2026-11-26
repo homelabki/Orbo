@@ -16,6 +16,8 @@ router/
   libexec/orbo-dns       dns (#56): blocklist downloads, DNS counters and query log, run by busybox crond once a minute
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
+  init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
+  ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
@@ -47,6 +49,7 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 - Whatever changes `orbo.main.force_https` at runtime must also set `uhttpd.orbo.redirect_https`; uhttpd's reload trigger then applies it.
 - Firewall: no rule is added. The LAN zone accepts input by default, so 8888/8889 answer on LAN. They must never be opened on WAN.
 - `apk del orbo` removes the instance (`prerm` maps to apk's pre-deinstall, which runs on removal only, never on upgrade) and reloads uhttpd. LuCI's `uhttpd.main` is never touched.
+- procd respawn (#141): `90-orbo` sets `system.@service[0].respawn_retry='0'` (creating a `service` section `orbo_respawn` when none exists; a value the user set is kept), so procd always respawns crashed instances instead of giving up after five. dnsmasq's reload restarts the instance and then sends it SIGHUP; when the signal reaches the new ujail before it is up, the jail exits (`jail: Connection to ubus failed`) and procd counts a crash it never forgets while the instance is only restarted. With the stock retry of 5, the sixth such race over the router's uptime left it without DNS and DHCP until reboot. Removal deletes only the value Orbo set (marker option `orbo_respawn_retry`). `tests/dnsmasq.uc` keeps 10 dhcp applies in a row and checks DNS after each.
 - `tests/*.sh` (sh) and `tests/*.uc` (ucode) run as root inside the QEMU image after `apk add orbo`, from a copy of this directory (`ORBO_SRC`). They print `ok -` / `not ok -` lines and exit non-zero on failure. `tests/integration/run.sh` finds them automatically.
 
 ## Port roles (`orbo.ports`, #25)
