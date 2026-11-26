@@ -328,7 +328,7 @@ export function policyRisk(zone: Zone, input: Policy, browser: Zone | undefined)
 /* ── rules managed in LuCI ────────────────────────────────────────────── */
 
 /** Rules from OpenWrt's default /etc/config/firewall. */
-const BUILTIN = new Set([
+export const BUILTIN = new Set([
   'Allow-DHCP-Renew',
   'Allow-Ping',
   'Allow-IGMP',

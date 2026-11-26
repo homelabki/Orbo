@@ -138,6 +138,21 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 81_920,
     version: '2.8.2-r67',
   },
+  // upnp (#51): miniupnpd is optional; the demo home has it, as on the Firewall board.
+  {
+    id: 'upnp',
+    installed: true,
+    packages: ['miniupnpd-nftables'],
+    size: 52_000,
+    installed_size: 122_880,
+    version: '2.3.9-r2',
+  },
+];
+
+/* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */
+export const UPNP_MAPPINGS = [
+  { proto: 'UDP' as const, ext_port: 3074, ip: '192.168.1.38', port: 3074, description: 'Xbox' },
+  { proto: 'TCP' as const, ext_port: 3075, ip: '192.168.1.38', port: 3075, description: 'Xbox' },
 ];
 
 export const FEATURE_IDS: FeatureId[] = FEATURES.map((f) => f.id);

@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `upnpd` (UPnP on/off, #51, when miniupnpd is installed). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -87,7 +87,7 @@ File `router/ucode/orbo-packages.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, sizes when the index is cached. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `upnp` (miniupnpd-nftables, Firewall screen #51), each with `installed`, `packages`, sizes when the index is cached. |
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
@@ -501,6 +501,27 @@ Cloudflare's speed endpoints are public, need no account and serve any size; any
 
 The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
 <!-- /firewall (#49) -->
+
+<!-- port forwarding (#50) -->
+Port forwarding (#50) is UCI only too (`ui/src/routes/firewall/forwards.ts`): a port forward is a `redirect` from an internet zone with target DNAT and a `src_dport`. New ones are `orbo_pf_<name>` (`src wan`, `target DNAT`, `dest` = the zone of `dest_ip`, `proto` a list for TCP+UDP); edits set only the changed options among name, proto, src_dport, dest, dest_ip, dest_port; off = `enabled '0'`, on = delete `enabled`; label `Port forward: <name>`. Conflicts (same zone, shared protocol, overlapping external port with another enabled forward, or with an enabled IPv4 ACCEPT `rule` from that zone without `dest`) are refused in the UI.
+<!-- /port forwarding (#50) -->
+
+<!-- upnp (#51) -->
+DMZ (#51, `ui/src/routes/firewall/dmz.ts`): a DNAT `redirect` from an internet zone with `proto all`, a `dest_ip` and no `src_dport` (LuCI-compatible). Orbo's is `orbo_dmz` (one made in LuCI is edited in place: `dest_ip`, `dest`, `enabled`); off = `enabled '0'` (the device is remembered); label `DMZ`. fw4 applies redirects in section order, so a port forward added while a DMZ exists comes with an `order` op that lists the port forwards first. UPnP on/off is `upnpd.<first upnpd section>.enabled` (`1`/`0`), label `UPnP`, staged like any change.
+<!-- /upnp (#51) -->
+
+## `orbo.upnp` (UPnP mappings, #51)
+
+<!-- upnp (#51) -->
+
+File `router/ucode/orbo-upnp.uc`, pure logic in `router/lib/orbo/upnp.uc`. Types `UpnpStatus`, `UpnpMapping`. miniupnpd (package `miniupnpd-nftables`, optional, feature `upnp`) does the work; the plugin reads it and clears its mappings. On/off is UCI (see the Firewall screen above).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `UpnpStatus`: `installed` (`/etc/init.d/miniupnpd` exists), `enabled` (committed `upnpd` `enabled '1'`), `running` (`pidof miniupnpd`), `mappings` from miniupnpd's lease file (`upnp_lease_file`, default `/var/run/miniupnpd.leases`; lines `PROTO:EXT_PORT:ADDR:PORT:EXPIRES:DESC`, the pre-2.0 form without `EXPIRES` too), TCP/UDP and IPv4 only, expired ones left out, at most 256; empty while miniupnpd is not running. |
+| `clear` | | `UpnpStatus` with `cleared` (how many). Stops miniupnpd, empties the lease file, flushes `inet fw4` chains `upnp_forward`, `upnp_prerouting`, `upnp_postrouting`, starts it again when enabled. Not staged: it only closes ports, devices open them again when needed. `not-found` with `fields: { package: "not-found" }` without miniupnpd. |
+
+<!-- /upnp (#51) -->
 
 ## Later plugins
 

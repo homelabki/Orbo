@@ -58,6 +58,8 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+// upnp (#51)
+import type { UpnpStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -330,5 +332,17 @@ export interface Backend {
     settings(): R<SpeedtestSettings>;
     /** Keeps results on flash (or deletes the flash copy). */
     configure(s: { persist: boolean }): R<SpeedtestSettings>;
+  };
+
+  /* upnp (#51) */
+  /**
+   * UPnP / NAT-PMP (`orbo.upnp`), miniupnpd's mappings. On/off is the UCI option
+   * `upnpd.<section>.enabled`, staged through `apply.stage` like any other change.
+   */
+  upnp: {
+    /** Installed, enabled, running and the ports devices opened. Poll every few seconds. */
+    status(): R<UpnpStatus>;
+    /** Remove every mapping (devices open them again when needed). `not-found` without miniupnpd. */
+    clear(): R<UpnpStatus>;
   };
 }

@@ -13,7 +13,7 @@
 
 /** UCI configs the engine may stage. Keep equal to the `uci` write scope of router/acl/orbo.json. */
 // dns (#56): https-dns-proxy (DNS-over-HTTPS instances); orbo_parental: parental (#58).
-const CONFIGS = ['ddns', 'dhcp', 'firewall', 'https-dns-proxy', 'mwan3', 'network', 'orbo', 'system', 'wireless', 'orbo_parental'];
+const CONFIGS = ['ddns', 'dhcp', 'firewall', 'https-dns-proxy', 'mwan3', 'network', 'orbo', 'system', 'wireless', 'orbo_parental', /* upnp (#51) */ 'upnpd'];
 
 const CHECKS = ['wan', 'lan', 'ui', 'dns'];
 

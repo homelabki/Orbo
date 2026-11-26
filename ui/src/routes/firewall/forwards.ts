@@ -243,6 +243,8 @@ export function conflict(
   }
   for (const s of sectionsOf(cfg.firewall, 'rule')) {
     if (!enabled(s) || opt(s, 'src') !== want.src || opt(s, 'dest')) continue;
+    // A port forward is IPv4 DNAT: rules for IPv6 only never meet it (upnp (#51)).
+    if (opt(s, 'family') === 'ipv6') continue;
     if ((opt(s, 'target') ?? 'DROP').toUpperCase() !== 'ACCEPT') continue;
     const p = shared(protosOf(s).filter((x) => x === 'tcp' || x === 'udp' || x === 'all'));
     const all = protosOf(s).includes('all');

@@ -269,6 +269,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       settings: () => call('orbo.speedtest', 'settings'),
       configure: (s) => call('orbo.speedtest', 'configure', { persist: s.persist }),
     },
+
+    /* upnp (#51) */
+    upnp: {
+      status: () => call('orbo.upnp', 'status'),
+      clear: () => call('orbo.upnp', 'clear'),
+    },
   };
 }
 

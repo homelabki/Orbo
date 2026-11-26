@@ -125,3 +125,55 @@ test('port forwarding fits a phone', async ({ page, isMobile }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// upnp (#51)
+test('UPnP: see and clear the mappings, turn it off through safe apply', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#upnp');
+  await expect(card).toContainText('2 active mappings');
+  await expect(card.getByRole('list', { name: 'Ports opened by devices' })).toContainText(
+    '192.168.1.38:3074',
+  );
+  await card.getByRole('button', { name: 'Clear mappings' }).click();
+  await expect(page.getByText('Mappings cleared')).toBeVisible();
+  await expect(card).toContainText('No device has opened a port right now.');
+  const sw = card.getByRole('switch', { name: 'Let devices open ports by themselves' });
+  await sw.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(card.getByText('Off', { exact: true })).toBeVisible();
+});
+
+test('DMZ: pick the game console → apply → keep', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#dmz');
+  const select = card.getByRole('combobox', { name: 'Device' });
+  await expect(select).toBeDisabled();
+  await expect(card).toContainText('Use only for a game console that needs it.');
+  await card.getByRole('switch', { name: 'Send unrequested traffic to one device' }).click();
+  await expect(select).toBeEnabled();
+  await select.selectOption('192.168.1.38');
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(card).toContainText('On · Xbox');
+});
+
+test('UPnP and DMZ fit a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phones only');
+  await start(page);
+  for (const name of ['Clear mappings']) {
+    const box = await page.getByRole('button', { name }).boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  const sw = await page.locator('#dmz label').first().boundingBox();
+  expect(sw!.height).toBeGreaterThanOrEqual(44);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
