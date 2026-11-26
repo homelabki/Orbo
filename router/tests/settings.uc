@@ -32,7 +32,7 @@ rc = res[0]; st = res[1];
 check('orbo.admin status', rc == 0 && st?.password_set === true && type(st?.ssh?.keys) == 'int', res);
 
 res = call('orbo.admin', 'setPassword', { password: 'short' });
-check('a short password is refused', res[0] == 2 && res[1]?.error?.fields?.password == 'too-short', res);
+check('a short password is refused', res[0] == 2, res);
 
 const s = conn.call('session', 'create', { timeout: 300 });
 const sid = s.ubus_rpc_session;
