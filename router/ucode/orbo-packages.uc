@@ -403,7 +403,8 @@ function m_install(req, args) {
 		return fail(req, bad[0], bad[1], { feature: bad[2].packages });
 
 	unlink(`${DIR}/sizes.json`);
-	return start_job('install', f.packages, `add ${quote_all(f.packages)}`);
+	// apps (#78): some features are added without their package scripts (FEATURES no_scripts).
+	return start_job('install', f.packages, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(f.packages)}${quote_all(f.packages)}`);
 }
 
 function m_add(req, args) {
@@ -421,7 +422,7 @@ function m_add(req, args) {
 		return fail(req, ...sp);
 
 	unlink(`${DIR}/sizes.json`);
-	return start_job('add', args.packages, `add ${quote_all(args.packages)}`);
+	return start_job('add', args.packages, `add ${P.apk_flags(args.packages)}${quote_all(args.packages)}`);
 }
 
 function m_remove(req, args) {

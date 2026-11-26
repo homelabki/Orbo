@@ -346,6 +346,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       restartWifi: () => call('orbo.system', 'restartWifi'),
       factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
     },
+
+    /* apps (#78) */
+    apps: {
+      status: () => call('orbo.apps', 'status'),
+      setEnabled: (enabled) => call('orbo.apps', 'setEnabled', { enabled }),
+      reset: () => call('orbo.apps', 'reset'),
+    },
   };
 }
 

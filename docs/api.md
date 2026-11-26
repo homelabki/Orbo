@@ -88,11 +88,11 @@ File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `netifyd` (apps (#78): netifyd, Apps screen; installed with `apk add --no-scripts`, see `orbo.apps`), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
 | `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
 | `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
 | `list` | `filter?: "installed" \| "upgradable" \| "available"` (default installed), `query?`, `offset?`, `limit?` (1–200, default 50) | `{ total, packages: PackageInfo[] }` sorted by name. `query` matches the name or description (installed) or the name (`available`, which needs at least 2 characters, `apk list -v --available '*query*'`). A `PackageInfo` has `name`, `version`, `installed`, `description`, `installed_size`, `new_version` (upgrade available), `user`, and `blocked` when it cannot be removed: `in-use` (orbo), `required` (essential to OpenWrt, or another installed package depends on it), `dependency` (not asked for: apk removes it with what needs it). |
-| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
+| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`; `apk add --no-scripts` when the list holds `netifyd`, apps (#78)). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
 | `remove` | `packages: string[]` | `PackageJob` (`apk del`). `invalid` with `packages.<i>`: `not-found` (not installed) or `not-allowed` (`blocked`). |
 | `upgrade` | `packages?: string[]` (empty: everything upgradable) | `PackageJob` (`apk upgrade`), after the same simulated space check. |
 | `update` | | `PackageJob` (`apk update`: fetch the package lists). |
@@ -650,6 +650,54 @@ File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `fi
 | `setSsh` | `key_only: boolean` | `AdminStatus`. Sets dropbear `PasswordAuth` and `RootPasswordAuth` (`off` for key-only) and restarts dropbear when they change. `invalid` with `key_only: "no-key"` without an authorized key. |
 
 Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
+
+## `orbo.apps` (per-application traffic, netifyd, #78)
+
+<!-- apps (#78) -->
+
+File `router/ucode/orbo-apps.uc`, pure logic in `router/lib/orbo/apps.uc`, cron collector `router/libexec/orbo-apps`. Types `AppsStatus`, `AppUsage`, `AppDay`. netifyd (package `netifyd`, optional, feature `netifyd`, not a dependency of orbo) classifies flows by application; Orbo only reads what it exports and adds it up.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `AppsStatus`: `installed` (`/etc/init.d/netifyd` exists), `enabled` (`netifyd` UCI `enabled '1'` **and** a boot link `/etc/rc.d/S??netifyd`), `running` (its pid file, else `pidof netifyd`), `local_only` (`/etc/netifyd.conf` has no sink, signature updates off, no TCP `listen_address`, no plugins), `since` (Unix seconds: start of today's counting, local midnight or the first count / reset; absent before the collector ever ran), `updated` (last export counted), `apps` (today, at most 50, by total: `{ id, name, category?, rx, tx, devices: [{ mac, rx, tx }] }`, at most 20 devices each), `days` (the last 7 local days, oldest first, today last: `{ day: "YYYY-MM-DD", apps: [{ id, name, rx, tx }] }`, at most 50 apps each). `rx` = bytes the LAN device downloaded (netifyd `other_bytes`), `tx` = uploaded (`local_bytes`). `id` is netifyd's application name (`netify.youtube`), `unknown` for flows it could not classify, `other` once a day holds 100 apps; `name` comes from a small table (`YouTube`, `iCloud`…), else the title case of the part after `netify.`. |
+| `setEnabled` | `enabled: boolean` | `AppsStatus`. On: writes Orbo's local-only `/etc/netifyd.conf` (tmp file + rename, 0644), sets `netifyd.<first netifyd section>.enabled '1'` (commit), `/etc/init.d/netifyd enable` and `restart`. Off: `enabled '0'`, `stop` and `disable`; the counters stay. `invalid` with `enabled: "required"`; `not-found` with `fields: { package: "not-found" }` without netifyd. |
+| `reset` | | `AppsStatus` with empty counters (today and the history). `conflict` while the collector runs. |
+
+**Decision: not through safe apply.** netifyd only watches a copy of the traffic (passive capture on the LAN and WAN devices); turning it on or off changes nothing on the network, so a mistake cannot lock anyone out. `/etc/config/netifyd` is written by the plugin (UCI commit), not staged, and is not in the ACL's `uci` scope.
+
+### Local only (no telemetry, no external requests)
+
+netifyd 4.4.7 (OpenWrt 25.12 packages feed) phones home by default: `[netify_api] enable_updates` defaults to **on** (application signatures from `https://api.netify.ai`), and with `[netifyd] enable_sink` it uploads flows to `sink.netify.ai`. Orbo's `/etc/netifyd.conf` (written by `setEnabled true`, with a comment header saying so):
+
+```ini
+[netifyd]
+enable_sink = no
+export_json = yes
+update_interval = 60
+ssl_verify = yes
+
+[netify_api]
+enable_updates = no
+url_api =
+
+[socket]
+listen_path[0] = /var/run/netifyd/netifyd.sock
+
+[protocols]
+all=include
+```
+
+The control socket is the local unix socket only (no `listen_address`, so no TCP port), and no `plugin_*` section loads a plugin. The status card shows a warning with "Make it local-only" (`setEnabled true`) whenever `local_only` is false, e.g. after someone edited the file.
+
+**Install without scripts.** The package's postinst (OpenWrt's default) enables and starts netifyd with the stock conf right after `apk add`, before Orbo could rewrite it. So `orbo.packages install { feature: "netifyd" }` runs `apk add --no-scripts netifyd` (`add` does the same when the list holds `netifyd`): nothing starts until `setEnabled true` has written the local-only conf. The package's UCI says `enabled '1'` out of the box, which is why `enabled` also needs the boot link. Removing netifyd (`apk del`) runs its prerm normally. Removing Orbo leaves netifyd as it is, with Orbo's conf.
+
+### The collector (no daemon)
+
+With `export_json` and no sink, netifyd writes `/var/run/netifyd/sink-request.json` (RAM, 0600) every `update_interval` seconds: `flows: { "<device>": [flow, …] }`, each flow with the bytes of that interval only (netifyd resets its counters after each export; NAT duplicates are left out). busybox crond runs `/usr/libexec/orbo-apps collect` once a minute (line `* * * * * /usr/libexec/orbo-apps collect`, added by `uci-defaults/90-orbo`, removed by postrm). A run exits at once unless netifyd is installed and on; otherwise it stats the export, skips it when its mtime is the one already counted, and adds every flow to the internet (`other_type` `remote`) with bytes to its app and its device (`local_mac`) in `/tmp/orbo/apps/usage.json` (RAM only, 0600, lock directory `lock` like `orbo-traffic`). At local midnight today's per-app totals move into the history (7 days kept); per-device detail is kept for today only. Caps: 100 apps a day (the rest under `other`), 32 devices per app (the app total still counts them all), exports above 8 MiB are skipped.
+
+Known limit: netifyd's 60 s timer and cron's minute are not in step, so now and then an export is overwritten before the collector reads it and that interval is lost. The counts are approximate; the Traffic screen (#41) stays the reference for totals.
+
+<!-- /apps (#78) -->
 
 ## Later plugins
 

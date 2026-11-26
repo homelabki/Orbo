@@ -63,6 +63,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // upnp (#51)
 import type { UpnpStatus } from './types';
+// apps (#78)
+import type { AppsStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
@@ -442,5 +444,19 @@ export interface Backend {
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;
+  };
+
+  /* apps (#78) */
+  /**
+   * Per-application traffic (`orbo.apps`) from netifyd (feature `netifyd`). On/off is not staged:
+   * netifyd only watches traffic, it changes nothing on the network.
+   */
+  apps: {
+    /** Today's apps and devices, the last 7 days. Poll every minute. */
+    status(): R<AppsStatus>;
+    /** On writes the local-only netifyd.conf and starts netifyd; off stops it. `not-found` without netifyd. */
+    setEnabled(enabled: boolean): R<AppsStatus>;
+    /** Clears the counters. */
+    reset(): R<AppsStatus>;
   };
 }

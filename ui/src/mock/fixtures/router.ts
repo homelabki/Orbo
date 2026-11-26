@@ -156,6 +156,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 122_880,
     version: '2.3.9-r2',
   },
+  // apps (#78): netifyd is optional; the demo home has it on, so the Apps screen shows data.
+  {
+    id: 'netifyd',
+    installed: true,
+    packages: ['netifyd'],
+    size: 412_000,
+    installed_size: 1_196_032,
+    version: '4.4.7-r1',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */

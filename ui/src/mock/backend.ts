@@ -62,6 +62,7 @@ import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
+import * as appsMock from './apps'; // apps (#78)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -125,6 +126,8 @@ export interface MockState {
   system?: sysm.MockSystem;
   /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
   packages?: pk.MockPackages;
+  /** apps (#78): netifyd on/off and counter resets in this demo. */
+  apps?: appsMock.MockApps;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -442,6 +445,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       state.installed[j.feature] = true;
       if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
       if (j.feature === 'upnp') state.committed.upnpd ??= upnpdConfig(); // upnp (#51)
+      if (j.feature === 'netifyd') state.apps = { enabled: false, offAt: t, resetAt: t }; // apps (#78): installed off, no data
     }
     return {
       id,
@@ -1582,6 +1586,37 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.system.factoryReset', (t) => {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
+        }),
+    },
+
+    /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
+    apps: {
+      status: () =>
+        call('orbo.apps.status', (t) =>
+          ok(appsMock.status(state.apps ?? {}, !!state.installed.netifyd, t, state.seed)),
+        ),
+      setEnabled: (enabled) =>
+        call('orbo.apps.setEnabled', (t) => {
+          const name = 'orbo.apps.setEnabled';
+          if (typeof enabled !== 'boolean')
+            return err('invalid', 'enabled must be true or false', {
+              call: name,
+              fields: { enabled: 'required' },
+            });
+          if (!state.installed.netifyd)
+            return err('not-found', 'netifyd is not installed', {
+              call: name,
+              code: 4,
+              fields: { package: 'not-found' },
+            });
+          appsMock.setEnabled((state.apps ??= {}), enabled, t);
+          return ok(appsMock.status(state.apps, true, t, state.seed));
+        }),
+      reset: () =>
+        call('orbo.apps.reset', (t) => {
+          const st = (state.apps ??= {});
+          st.resetAt = t;
+          return ok(appsMock.status(st, !!state.installed.netifyd, t, state.seed));
         }),
     },
   };
