@@ -20,12 +20,12 @@ async function go(page: Page, isMobile: boolean, name: string) {
 
 const title = (page: Page) => page.getByRole('banner').getByRole('heading', { level: 1 });
 
-test('deep link survives the login and nav items show their placeholder', async ({ page, isMobile }) => {
+test('deep link survives the login', async ({ page, isMobile }) => {
   await page.goto('./#/wifi');
   await expect(page.getByRole('region', { name: 'Demo' })).toContainText('Demo, no real router.');
   await signIn(page);
   await expect(title(page)).toHaveText('Wi-Fi');
-  await expect(page.getByRole('heading', { name: 'Wi-Fi is coming soon' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^3 Wi-Fi networks are on\./ })).toBeVisible();
   await expect(page).toHaveTitle('Wi-Fi · Orbo');
 
   await go(page, isMobile, 'Firewall');
