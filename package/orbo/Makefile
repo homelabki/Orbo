@@ -88,6 +88,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-parental $(1)/usr/libexec/orbo-parental
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-parental $(1)/etc/init.d/orbo-parental
+	# settings (#64): Force HTTPS sync, orbo.main.force_https → uhttpd.orbo.redirect_https (no instance)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-https $(1)/etc/init.d/orbo-https
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/nftables.d/ruleset-post/90-orbo-parental.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
@@ -129,6 +131,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # parental (#58): enable the procd service (boot sync, reload triggers) and sync once now.
 /etc/init.d/orbo-parental enable
 /etc/init.d/orbo-parental restart
+# settings (#64): register the Force HTTPS reload trigger.
+/etc/init.d/orbo-https enable
+/etc/init.d/orbo-https start
 exit 0
 endef
 
@@ -139,6 +144,7 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/uhttpd reload
 # parental (#58): no boot link left behind.
 /etc/init.d/orbo-parental disable 2>/dev/null
+/etc/init.d/orbo-https disable 2>/dev/null
 exit 0
 endef
 
@@ -196,6 +202,13 @@ rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orb
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
+# procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
+for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
+	uci -q delete system.$$s.respawn_retry
+	uci -q delete system.$$s.orbo_respawn_retry
+	[ "$$s" = orbo_respawn ] && uci -q delete system.$$s
+	uci commit system
+done
 exit 0
 endef
 

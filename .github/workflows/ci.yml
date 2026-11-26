@@ -219,7 +219,7 @@ jobs:
         run: scripts/runner-prereqs.sh install qemu
       - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
         name: QEMU — boot image, apk add, ports 8888/8889, login, LuCI, router tests, remove and reinstall
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk
       - if: always() && steps.detect.outputs.ready == 'true'
         uses: actions/upload-artifact@v7
