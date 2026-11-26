@@ -1358,6 +1358,55 @@ export interface SpeedtestSettings {
   mwan3: boolean;
 }
 
+/* ── system (#66): backup, uploads, sysupgrade, scheduled reboot (orbo.system) ── */
+
+export type RebootDay = 'daily' | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
+
+export interface RebootSchedule {
+  enabled: boolean;
+  day: RebootDay;
+  /** `HH:MM`, router local time. */
+  time: string;
+  /** Next restart (Unix seconds), when enabled. */
+  next?: number;
+}
+
+export interface FirmwareCheck {
+  ok: boolean;
+  /** Why `sysupgrade -T` refuses the image (empty when it passes). */
+  messages: string[];
+}
+
+export interface SystemUpload {
+  kind: 'backup' | 'firmware';
+  state: 'receiving' | 'complete' | 'flashing';
+  size: number;
+  received: number;
+  /** Set once complete. */
+  sha256?: string;
+  /** Firmware only, after `firmwareCheck`. */
+  check?: FirmwareCheck;
+}
+
+export interface SystemStatus {
+  /** Largest upload RAM allows now (bytes). */
+  upload_max: number;
+  /** Largest `uploadChunk` data, in base64 characters. */
+  chunk_max: number;
+  /** Largest backup that can be restored (bytes). */
+  backup_max: number;
+  upload: SystemUpload | null;
+  reboot: RebootSchedule;
+}
+
+export interface SystemBackup {
+  /** `backup-<hostname>-<YYYY-MM-DD>.tar.gz` */
+  name: string;
+  size: number;
+  /** The .tar.gz, base64. */
+  data: string;
+}
+
 /* ── settings (#64): orbo.admin ───────────────────────────────────────── */
 
 export interface AdminStatus {

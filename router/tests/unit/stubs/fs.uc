@@ -6,7 +6,8 @@ function readfile(path) {
 }
 
 function open(path, mode, perm) {
-	let buf = '';
+	// system (#66): append mode only when a test asks for it (FAKE.append), older tests expect overwrite.
+	let buf = mode == 'a' && global.FAKE.append ? (global.FAKE.files[path] ?? '') : '';
 
 	return {
 		write: (s) => { buf += s; return length(s); },
