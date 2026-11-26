@@ -60,6 +60,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // logs (#62)
 import type { LogEntry } from './types';
+// settings (#64)
+import type { AdminStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -159,6 +161,16 @@ export interface Backend {
   logs: {
     /** `log read`: the last `lines` lines (default: all logd holds), oldest first. */
     read(lines?: number): R<LogEntry[]>;
+  };
+
+  /* settings (#64) */
+  /** Root password and SSH sign-in (`orbo.admin`). Written directly, not through safe apply. */
+  admin: {
+    status(): R<AdminStatus>;
+    /** 10–256 characters; `invalid` with `fields.password` otherwise. */
+    setPassword(password: string): R<AdminStatus>;
+    /** `invalid` with `fields.key_only: "no-key"` without an authorized SSH key. */
+    setSsh(keyOnly: boolean): R<AdminStatus>;
   };
 
   // events (#63)
