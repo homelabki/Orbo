@@ -169,7 +169,7 @@ File `router/ucode/orbo-wizard.uc`.
 | `validate` | `plan: WizardPlan` | `WizardValidation`. Never fails for a bad plan: problems are in `errors` (blocking) and `warnings`. `changes` is the `PendingChange` list `stage` would produce, computed on a scratch copy (never touches the session delta). `reconnect` is set when the LAN address, the UI port's role, or the SSID/password of the network the browser is on changes. `invalid` only when `plan` is not an object. |
 | `stage` | `plan: WizardPlan` | `ApplyStatus` (`state: "staged"`). Runs `validate`; any error → `invalid` with `fields` (plan path → code), nothing staged. Otherwise builds the ops for `network`, `wireless`, `dhcp`, `firewall`, `mwan3`, `system` and `orbo` and stages them as one change set labelled `Setup wizard` (all or nothing, like `orbo.apply stage`). Drops this session's earlier staged changes first (the review warns when `orbo.apply diff` is not empty). When the plan changes nothing in UCI, nothing is staged (`state` stays `idle`) and the UI calls `finish` right away. Holds `admin` (password, keys, key-only) in `/var/run/orbo/wizard.json` (mode 0600, RAM only, never logged) for `finish`. `conflict` while an apply is waiting for confirmation. |
 | `finish` | | `WizardStatus`. Only after the wizard change set was kept (`orbo.apply` `last.outcome = "kept"` for it), or when `stage` found nothing to change in UCI: sets the root password (as `passwd` does), writes `authorized_keys`, sets dropbear `PasswordAuth`/`RootPasswordAuth` from `key_only` and restarts dropbear, sets `orbo.main.configured = 1` and `finished_at`, then deletes the held file. `conflict` when the change set is still staged, waiting, reverted or rolled back; `not-found` when nothing is held. |
-| `restore` | `archive: string` (base64 `.tar.gz`, ≤ 512 KiB decoded) | `WizardRestore`. Reads `etc/config/*` from an Orbo or LuCI (`sysupgrade -b`) backup, stages the writable configs among them as one change set labelled `Restore from backup` (each config replaced as a whole), lists the other entries in `skipped`. `invalid` with `fields: { archive: "bad-value" }` for something that is not a backup, `too-long` above the size limit. |
+| `restore` | `archive: string` (base64 `.tar.gz`, ≤ 512 KiB decoded), or `upload: true` for the backup uploaded with `orbo.system uploadStart`/`uploadChunk` (#66) | `WizardRestore`. Reads `etc/config/*` from an Orbo or LuCI (`sysupgrade -b`) backup, stages the writable configs among them as one change set labelled `Restore from backup` (each config replaced as a whole), lists the other entries in `skipped`. `invalid` with `fields: { archive: "bad-value" }` for something that is not a backup, `too-long` above the size limit. |
 
 `WizardPlan` (the demo home, W2–W7):
 
@@ -502,9 +502,30 @@ Cloudflare's speed endpoints are public, need no account and serve any size; any
 The Firewall screen (`#/firewall`) has no plugin method of its own: it reads `firewall`, `network` and `orbo` with `uci get` and stages edits with `orbo.apply stage` (`ui/src/routes/firewall/ops.ts`). Zones are matched by `option name` (OpenWrt's anonymous sections and Orbo's `orbo_<role>` ones alike): `wan` Internet, `lan` Home, `guest` Guest, `iot` Smart home, `wwan` Wi-Fi uplink. "Who can reach whom" edits `forwarding` sections (allowing a pair re-enables a disabled forwarding or adds `orbo_fwd_<from>_<to>`; blocking it deletes the exact forwardings; wildcard ones are left to LuCI), labelled `Zone rules`. Zone policies set the zone's `input` and `forward`, labelled `<Zone> zone policy`; the dialog warns before blocking router access from the zone the browser is in (the zone whose subnet holds the URL's address, else `lan`). Traffic rules, NAT rules and IP sets are shown read-only with a link to LuCI.
 <!-- /firewall (#49) -->
 
+## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
+
+File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started detached a few seconds after the reply. Uploads live in RAM (`/tmp/orbo/system/upload`, state in `upload.json`).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on). |
+| `backup` | | `SystemBackup` `{ name, size, data }`: `sysupgrade -k -b` (falls back to `-b`), base64, file deleted right away. Name `backup-<hostname>-<YYYY-MM-DD>.tar.gz`. `unknown` above 700 KiB (ubus message limit). |
+| `uploadStart` | `kind: "backup" \| "firmware"`, `size` (bytes) | `SystemUpload` (`state: "receiving"`). Drops any earlier upload. `invalid` with `fields: { size: "too-long" }` and `params.max` when `size` is above `upload_max` (backups: also above `backup_max`), `kind: "bad-value"`, `size: "required"`. |
+| `uploadChunk` | `offset`, `data` (base64, at most `chunk_max` characters) | `SystemUpload`. `offset` must equal `received` (`bad-value`, `params.received` says where to resume). The last chunk sets `state: "complete"` and `sha256`; a backup that is not gzip is dropped (`data: "bad-value"`). `conflict` with `upload: "none"` when nothing is receiving. |
+| `uploadCancel` | | `SystemStatus`; the upload is deleted. |
+| `firmwareCheck` | | `SystemUpload` with `check: { ok, messages }` from `sysupgrade -T` (the reasons it refuses the image: board, metadata, …). `conflict` with `upload: "none"` without a complete firmware upload. |
+| `sysupgrade` | `wipe?: boolean` (default false: keep settings) | `SystemUpload` (`state: "flashing"`). Runs `sysupgrade [-n] <upload>` after 3 s. `conflict` with `check: "required"` before `firmwareCheck`, `"rejected"` when it failed. |
+| `setSchedule` | `enabled`, `day` (`daily`, `sun`…`sat`), `time` (`HH:MM`) | `RebootSchedule`. Saves `orbo.reboot` and keeps one line in `/etc/crontabs/root`: `M H * * D sleep 70 && touch /etc/banner && reboot # orbo-reboot` (`sleep 70` so a clock jump at boot cannot reboot twice). |
+| `restartWifi` | | `{ restarting: true }`: `wifi down; wifi up` after 1 s. |
+| `factoryReset` | `confirm: "factory-reset"` | `{ resetting: true }`: `firstboot -y; reboot` after 3 s. `invalid` with `confirm: "required"` otherwise. |
+
+Restoring a backup is staged, not flashed: upload it with `uploadStart`/`uploadChunk` (`kind: "backup"`), then `orbo.wizard restore` with `upload: true` stages its writable configs as one change set (`Restore from backup`) that goes through safe apply like any other change. This also lifts the ~48 KiB limit of the inline `archive` argument.
+
+Kept across sysupgrade (keep settings): `/etc/config/orbo`, `/etc/config/orbo_parental`, `/etc/orbo/` (package conffiles) and `/etc/crontabs/root` (`/lib/upgrade/keep.d/orbo-crontab`). The `orbo` package itself is only there after the upgrade if the new image includes it; otherwise `apk add orbo` brings it back with its settings.
+
 ## Later plugins
 
-Each issue adds its methods here and in the contracts: `orbo.clients` (#40), `orbo.system` (#66), and the rest of `orbo.packages` (#68).
+Each issue adds its methods here and in the contracts: `orbo.clients` (#40) and the rest of `orbo.packages` (#68).
 
 ## Mock backend (demo build, e2e)
 

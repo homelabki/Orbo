@@ -5,7 +5,7 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, health)
+  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, system, health)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
   libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
@@ -19,6 +19,7 @@ router/
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
+  keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```

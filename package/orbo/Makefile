@@ -96,6 +96,9 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
 	# Whole-line comments are dropped from the installed ucode (about 100 KB of the 1 MB budget);
 	# router/tests/unit/run.sh compiles the stripped files.
 	$(ORBO_ROOT)/scripts/strip-ucode.sh $(1)/usr/share/rpcd/ucode/*.uc $(1)/usr/share/ucode/orbo/*.uc \
@@ -196,6 +199,12 @@ rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orb
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
+# system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.
+if grep -qs '# orbo-reboot' /etc/crontabs/root; then
+	sed -i '/# orbo-reboot/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/system
 exit 0
 endef
 
