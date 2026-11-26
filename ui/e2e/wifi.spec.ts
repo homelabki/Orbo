@@ -1,0 +1,80 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Wi-Fi (#44) on the demo build: networks with QR codes, on/off and edits through safe apply, radios and
+// the channel advisor from the router's scan.
+
+async function start(page: Page) {
+  await page.goto('./#/wifi');
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Wi-Fi');
+}
+
+async function applyAndKeep(page: Page) {
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+}
+
+test('shows the networks, a local QR code and the channel advisor', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).hostname !== 'localhost') external.push(r.url());
+  });
+  await start(page);
+  await expect(page.getByRole('heading', { name: /^3 Wi-Fi networks are on\./ })).toBeVisible();
+  for (const ssid of ['Orbo-Home', 'Orbo-Guest', 'Orbo-IoT'])
+    await expect(page.getByRole('article', { name: ssid })).toBeVisible();
+  await page.getByRole('button', { name: 'Share Orbo-Guest' }).click();
+  const share = page.getByRole('dialog', { name: 'Join Orbo-Guest' });
+  await expect(share.getByRole('img', { name: 'QR code to join Orbo-Guest' })).toBeVisible();
+  await share.getByRole('button', { name: 'Show' }).click();
+  await expect(share.getByText('sunny-guest-2026')).toBeVisible();
+  await share.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText(/Nearby networks per channel/)).toBeVisible({ timeout: 15_000 });
+  await page.getByText('Advanced details').click();
+  await expect(page.getByText("config wifi-device 'radio1'")).toBeVisible();
+  expect(external).toEqual([]);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+  }
+});
+
+test('turn guest Wi-Fi off → apply → keep', async ({ page }) => {
+  await start(page);
+  await page.getByRole('switch', { name: 'Orbo-Guest on' }).click();
+  await applyAndKeep(page);
+  await expect(page.getByRole('switch', { name: 'Orbo-Guest on' })).not.toBeChecked();
+  await expect(page.getByRole('heading', { name: /^2 Wi-Fi networks are on\./ })).toBeVisible();
+});
+
+test('turning Home off asks first', async ({ page }) => {
+  await start(page);
+  await page.getByRole('switch', { name: 'Orbo-Home on' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Turn Orbo-Home off?' });
+  await dialog.getByRole('button', { name: 'Keep it on' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('switch', { name: 'Orbo-Home on' })).toBeChecked();
+});
+
+test('add a Wi-Fi network and change a channel', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add Wi-Fi network' }).click();
+  const add = page.getByRole('dialog', { name: 'Add a Wi-Fi network' });
+  await add.getByLabel('Wi-Fi name').fill('Orbo-Home');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect(add.getByText('Another Wi-Fi network already uses this name.')).toBeVisible();
+  await add.getByLabel('Wi-Fi name').fill('Orbo-Visitors');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect(add).toBeHidden();
+  await page.getByLabel('Channel, 2.4 GHz').selectOption('1');
+  await page.getByRole('button', { name: 'Save radios' }).click();
+  await applyAndKeep(page);
+  await expect(page.getByRole('article', { name: 'Orbo-Visitors' })).toBeVisible();
+  await expect(page.getByText('Channel 1 · 20 MHz · 22 dBm')).toBeVisible();
+});
