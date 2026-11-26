@@ -24,7 +24,7 @@
         "orbo.speedtest": ["history", "settings", "status"],
         "orbo.wifi": ["advise", "scan"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm"]
     },
     "write": {
       "ubus": {
@@ -39,7 +39,7 @@
         "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "setServer", "updateClient", "updatePeer"],
         "orbo.speedtest": ["cancel", "configure", "start"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm"]
     }
   }
 }
