@@ -26,6 +26,7 @@ import type {
   WizardValidation,
 } from '../api/types';
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
+import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
@@ -126,6 +127,8 @@ export interface MockState {
 export interface MockWizard {
   passwordSet: boolean;
   ssh: { key_only: boolean; keys: string[] };
+  /** settings (#64): last password change (clock ms); absent = the Settings board's 22 Nov 2026. */
+  passwordChangedAt?: number;
   /** `admin` held by `stage` until `finish`; `empty` when the plan changed nothing in UCI. */
   held?: { admin: WizardAdmin; at: number; empty: boolean };
   /** ms */
@@ -316,6 +319,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     return st;
   }
+  /* settings (#64) */
+  const adminStatus = (): AdminStatus => ({
+    password_set: state.wizard.passwordSet,
+    ...(state.wizard.passwordSet
+      ? {
+          password_changed:
+            Math.floor((state.wizard.passwordChangedAt ?? Date.UTC(2026, 10, 22)) / 86_400_000) * 86_400,
+        }
+      : {}),
+    ssh: { keys: state.wizard.ssh.keys.length, key_only: state.wizard.ssh.key_only },
+  });
   const allEvents = () => [...ev.seededEvents(state.start), ...(state.events ?? [])];
 
   const found = <T>(name: string, v: T | null | undefined, what: string): Result<T> =>
@@ -752,6 +766,35 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: wifiDelay(radio, !!o?.force) },
         ),
+    },
+
+    /* settings (#64): the root password and SSH live in the wizard's state (orbo.wizard finish). */
+    admin: {
+      status: () => call('orbo.admin.status', () => ok(adminStatus())),
+      setPassword: (pw) =>
+        call('orbo.admin.setPassword', (t) => {
+          const name = 'orbo.admin.setPassword';
+          const bad = (code: string) =>
+            err('invalid', `password ${code}`, { call: name, code: 2, fields: { password: code } });
+          if (typeof pw !== 'string' || !pw) return bad('required');
+          if (/[\n\r\0]/.test(pw)) return bad('bad-value');
+          if (pw.length > 256) return bad('too-long');
+          if ([...pw].length < 10) return bad('too-short');
+          state.wizard.passwordSet = true;
+          state.wizard.passwordChangedAt = t;
+          return ok(adminStatus());
+        }),
+      setSsh: (keyOnly) =>
+        call('orbo.admin.setSsh', () => {
+          if (keyOnly && !state.wizard.ssh.keys.length)
+            return err('invalid', 'add an SSH key first', {
+              call: 'orbo.admin.setSsh',
+              code: 2,
+              fields: { key_only: 'no-key' },
+            });
+          state.wizard.ssh.key_only = keyOnly;
+          return ok(adminStatus());
+        }),
     },
 
     hosts: {
