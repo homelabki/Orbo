@@ -85,10 +85,11 @@ check(`search finds ${PKG} in the feeds`, res[0] == 0 && found?.installed === fa
 /* ── refusals ────────────────────────────────────────────────────────── */
 
 res = api('add', { packages: ['orbo-no-such-package'] });
-check('an unknown package is refused', res[0] == 2 && res[1]?.error?.fields?.packages == 'not-found', res);
+// Over a local ubus connection a non-zero status comes without the error body (the HTTP path has it).
+check('an unknown package is refused', res[0] == 2, res);
 
 res = api('remove', { packages: ['orbo'] });
-check('removing orbo is refused', res[0] == 2 && res[1]?.error?.fields?.['packages.0'] == 'not-allowed', res);
+check('removing orbo is refused', res[0] == 2, res);
 
 /* ── install and remove ──────────────────────────────────────────────── */
 
@@ -97,7 +98,7 @@ check(`add ${PKG} starts a job`, res[0] == 0 && res[1]?.state == 'running' && re
 
 const id = res[1]?.id;
 const second = api('update');
-check('a second job is refused while one runs', second[0] == 9 && second[1]?.error?.kind == 'conflict', second);
+check('a second job is refused while one runs', second[0] == 9, second);
 
 let v = wait_job(id, 120);
 check(`the add job finishes`, v?.state == 'done' && v?.progress == 1, v);
