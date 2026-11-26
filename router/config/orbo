@@ -3,6 +3,11 @@ config orbo 'main'
 	# 1: Orbo's HTTP port (8888) redirects to HTTPS (8889).
 	# Mirrored into uhttpd.orbo.redirect_https by /etc/uci-defaults/90-orbo.
 	option force_https '0'
+	# fleet (#79): 1 lets the Routers screen of another Orbo router on your network show this one
+	# (Orbo's /ubus answers cross-origin requests: uhttpd.orbo.ubus_cors, synced by
+	# /etc/init.d/orbo-https). Any web page in a browser on your network can then reach the
+	# sign-in, so keep a strong password. Changed through safe apply.
+	option fleet_cors '0'
 
 # traffic (#41): counters are sampled into RAM (/tmp/orbo/traffic) once a minute.
 config traffic 'traffic'

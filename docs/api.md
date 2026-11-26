@@ -651,10 +651,37 @@ File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `fi
 
 Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
 
+## `orbo.fleet` (other Orbo routers, #79)
+
+<!-- fleet (#79) -->
+
+File `router/ucode/orbo-fleet.uc`, pure logic in `router/lib/orbo/fleet.uc`. Types `FleetRouter`, `FleetSession`, `FleetOverview`. The Routers screen lists other Orbo routers the user adds by address. No daemon and no cloud: this router only stores the list (`/etc/orbo/fleet.json`, mode 0600, written through a temp file and renamed, kept by sysupgrade). Nothing secret is stored: no password, no session. A list entry changes nothing on the network, so it is written at once, not through safe apply (as `orbo.clients rename`).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | | `{ routers: FleetRouter[] }` (`id`, `name`, `address`, `added`), in the order they were added. |
+| `add` | `address`, `name?` | `FleetRouter`. `address` is an IPv4 address, an IPv6 address in brackets or a host name, each with an optional `:port` (1–65535); stored in lower case. `name` at most 64 characters, no control characters. Ids are `r<n>`, never reused. `invalid` with `fields.address`: `required`, `bad-value`, `too-long`, `exists` (same address and port already listed), `too-many` (32 routers); `fields.name`: `too-long`, `bad-value`. |
+| `rename` | `id`, `name` | `FleetRouter`. An empty name clears it (the UI then shows the router's own host name, or its address). `not-found` with `fields.id`. |
+| `remove` | `id` | The `FleetRouter` removed. `not-found` with `fields.id`. |
+
+The rest happens in the browser, straight to the other router's own `/ubus` (`fleet.login`, `fleet.overview`, `fleet.logout`; `ui/src/api/fleet.ts`): a separate JSON-RPC client per call, with that router's session. Its expiry never signs the user out of the router serving the page. The URL is the page's scheme, port 8888 over HTTP and 8889 over HTTPS unless the address has a port; an HTTPS page never calls an HTTP router (no mixed content). Calls on the other router (its standard objects, allowed by its own Orbo ACL):
+
+| Backend method | Call on the other router | Arguments | Result |
+| --- | --- | --- | --- |
+| `fleet.login` | `session login` | `username: "root"`, `password`, `timeout: 1800` | `FleetSession` (`session`, `timeout`). `permission-denied`: wrong password. |
+| `fleet.overview` | `system board`, then `system info`, `orbo.clients list`, `orbo.wan status` | the stored session (none: answers `permission-denied`, which still shows the router is reachable) | `FleetOverview`: `hostname`, `model`, `version` (OpenWrt release), `uptime`, `memory` (`total`, `available`), `clients` (online count; absent if that call failed), `internet` (any uplink up and not offline/disabled in mwan3, as on the dashboard; absent if that call failed). |
+| `fleet.logout` | `session destroy` | | |
+
+The session id is kept in the tab's `sessionStorage` (`orbo.fleet`: address → `{ session, seen }`), never on any router; closing the tab signs out of nothing but forgets it. A `network` error (or `timeout`) means unreachable over HTTP; over HTTPS it is most often the other router's self-signed certificate, so the screen offers "Open <address> once and accept its certificate". Every other answer (even `permission-denied`) means reachable. The screen asks every router again every 30 s while it is visible.
+
+Cross-origin: a page served by router A calling router B's `/ubus` needs CORS on B. uhttpd's `ubus_cors` (it reflects the `Origin`, answers the `OPTIONS` preflight) is turned on only on B's own Orbo instance, `uhttpd.orbo.ubus_cors`, never on LuCI's `uhttpd.main`, and only when the user turns on "Let another Orbo router show this one" on B: UCI `orbo.main.fleet_cors` (`1`/`0`, default `0`), staged through `orbo.apply` like Force HTTPS. `/etc/init.d/orbo-https` (reload trigger on the `orbo` config) copies it to `uhttpd.orbo.ubus_cors` and reloads uhttpd when it differs; `uci-defaults/90-orbo` does the same on every install and upgrade. With it on, any web page open in a browser on the network can reach this router's sign-in (it still needs the root password), which is why it is off by default and the switch says so.
+
+<!-- /fleet (#79) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts.
 
 ## Mock backend (demo build, e2e)
 
-`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.
+`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Routers (fleet, #79, `ui/src/mock/fleet.ts`): the list holds "Garage" (`192.168.1.2`, signs in with any non-empty password except `wrong`) and "Cabin" (`10.20.0.1`, never answers); the other routers are simulated, nothing is fetched. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.

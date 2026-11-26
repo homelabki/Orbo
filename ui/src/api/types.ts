@@ -1516,3 +1516,40 @@ export interface AdminStatus {
   password_changed?: number;
   ssh: { keys: number; key_only: boolean };
 }
+
+/* ── fleet (#79): other Orbo routers (orbo.fleet) ─────────────────────── */
+
+/** One other Orbo router in this router's list (`/etc/orbo/fleet.json`). Nothing secret. */
+export interface FleetRouter {
+  /** `r<n>`, never reused. */
+  id: string;
+  /** The user's name for it; empty: the UI shows its host name or address. */
+  name: string;
+  /** IPv4, `[IPv6]` or a host name, optional `:port`; lower case. */
+  address: string;
+  /** When it was added, Unix seconds. */
+  added: number;
+}
+
+/** A session on another Orbo router (its own `session.login`), kept in this tab only. */
+export interface FleetSession {
+  session: string;
+  /** Idle timeout, seconds; every call refreshes it. */
+  timeout: number;
+}
+
+/** What the Routers screen shows for a router the browser is signed into. */
+export interface FleetOverview {
+  hostname: string;
+  model: string;
+  /** OpenWrt release, e.g. "25.12.0". */
+  version: string;
+  /** Seconds. */
+  uptime: number;
+  /** Bytes. */
+  memory: { total: number; available: number };
+  /** Devices online (`orbo.clients list`); absent when that call failed. */
+  clients?: number;
+  /** Any uplink online (`orbo.wan status`); absent when that call failed. */
+  internet?: boolean;
+}
