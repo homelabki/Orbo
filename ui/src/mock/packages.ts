@@ -138,6 +138,21 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'netifyd',
   }),
+  // storage (#77)
+  p('block-mount', '2025.10.06-r1', 30, 'Mounts USB drives when they are plugged in', {
+    world: true,
+    feature: 'storage',
+  }),
+  p('kmod-usb-storage', '6.12.47-r1', 30, 'USB drive support', { world: true, feature: 'storage' }),
+  p('kmod-fs-vfat', '6.12.47-r1', 40, 'FAT drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-exfat', '6.12.47-r1', 50, 'exFAT drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-ext4', '6.12.47-r1', 220, 'ext4 drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-ntfs3', '6.12.47-r1', 200, 'NTFS drives', { world: true, feature: 'storage' }),
+  p('ksmbd-server', '3.5.3-r1', 180, 'Windows file sharing (SMB) server', { world: true, feature: 'smb' }),
+  p('minidlna', '1.3.3-r4', 400, 'Media server for TVs and consoles (DLNA)', {
+    world: true,
+    feature: 'dlna',
+  }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */

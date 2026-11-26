@@ -29,9 +29,10 @@
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
         "orbo.fleet": ["list"],
-        "orbo.apps": ["status"]
+        "orbo.apps": ["status"],
+        "orbo.storage": ["status"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     },
     "write": {
       "ubus": {
@@ -50,9 +51,10 @@
         "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
         "orbo.upnp": ["clear"],
         "orbo.fleet": ["add", "remove", "rename"],
-        "orbo.apps": ["reset", "setEnabled"]
+        "orbo.apps": ["reset", "setEnabled"],
+        "orbo.storage": ["eject", "mount"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     }
   }
 }

@@ -25,6 +25,10 @@ const FEATURES = [
 	// postinst would start netifyd with the stock conf (signature updates from api.netify.ai) before
 	// Orbo writes its local-only one; orbo.apps setEnabled starts it.
 	{ id: 'netifyd', packages: ['netifyd'], no_scripts: true },
+	// storage (#77): optional, not a dependency of orbo. USB drives (automount), SMB, DLNA.
+	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
+	{ id: 'smb', packages: ['ksmbd-server'] },
+	{ id: 'dlna', packages: ['minidlna'] },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */

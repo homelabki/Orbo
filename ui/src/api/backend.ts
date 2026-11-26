@@ -335,6 +335,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       clear: () => call('orbo.upnp', 'clear'),
     },
 
+    /* storage (#77) */
+    storage: {
+      status: () => call('orbo.storage', 'status'),
+      mount: () => call('orbo.storage', 'mount'),
+      eject: (device) => call('orbo.storage', 'eject', { device }),
+    },
+
     /* system (#66) */
     maintenance: {
       status: () => call('orbo.system', 'status'),
