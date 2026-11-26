@@ -174,6 +174,8 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
   /* settings (#64) */
   /** Root password and SSH sign-in (`orbo.admin`). Written directly, not through safe apply. */
   admin: {
