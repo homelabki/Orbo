@@ -150,18 +150,9 @@ export class ApplyStore {
     return r;
   }
 
-  /* parental (#57) */
-  /** Stage through a plugin method that stages itself (`orbo.parental pause`, …); handled like `stage`. */
-  async stageVia(call: () => Promise<Result<ApplyStatus>>): Promise<Result<ApplyStatus>> {
-    const r = await this.#run('stage', call);
-    if (r.ok) this.#acknowledge();
-    else if (r.error.kind === 'conflict') void this.refresh();
-    return r;
-  }
-  /* /parental (#57) */
-
   /**
-   * vpn screen (#52): a plugin write that stages through `orbo.apply` itself (`orbo.vpn addPeer`, …).
+   * vpn screen (#52), parental (#57): a plugin write that stages through `orbo.apply` itself
+   * (`orbo.vpn addPeer`, `orbo.parental pause`, …).
    * Same bookkeeping as `stage()`; `statusOf` picks the `ApplyStatus` out of a bigger reply.
    */
   async stageVia<T>(

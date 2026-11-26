@@ -67,8 +67,6 @@ import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from '.
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
 // logs (#62)
 import type { LogEntry } from './types';
-// system (#66)
-import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
 
