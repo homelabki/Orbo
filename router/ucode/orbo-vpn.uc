@@ -343,6 +343,29 @@ function m_set_server(ctx, args) {
 	});
 }
 
+/**
+ * Keys for a device config: issue(cfg, (k) => …) with { srv, server_pub, endpoint, priv, pub }, or
+ * the request fails (no server key, no endpoint, `wg genkey` missing).
+ */
+function issue(ctx, cfg, then) {
+	const srv = V.server_of(cfg);
+	const server_pub = pubkey(cfg.network[V.SERVER].private_key);
+	const endpoint = srv.endpoint ?? wan_address(iface_dump());
+
+	if (!server_pub)
+		return fail(ctx, 'unknown', 'cannot read the server public key (`wg pubkey` failed)');
+
+	if (!endpoint)
+		return fail(ctx, 'invalid', 'no endpoint: set one, or connect the WAN first', { endpoint: 'required' });
+
+	const priv = genkey(), pub = pubkey(priv);
+
+	if (!priv || !pub)
+		return fail(ctx, 'unknown', '`wg genkey` failed (is wireguard-tools installed?)');
+
+	then({ srv, server_pub, endpoint, priv, pub });
+}
+
 function m_add_peer(ctx, args) {
 	configs(ctx, (cfg) => {
 		const bad = V.validate_peer(cfg, args, true);
@@ -350,29 +373,38 @@ function m_add_peer(ctx, args) {
 		if (bad)
 			return fail(ctx, 'invalid', 'invalid VPN peer, nothing was staged', bad);
 
-		const srv = V.server_of(cfg);
-		const server_pub = pubkey(cfg.network[V.SERVER].private_key);
-		const endpoint = srv.endpoint ?? wan_address(iface_dump());
+		issue(ctx, cfg, (k) => {
+			const access = args.access ?? 'full';
+			const r = V.add_peer_ops(cfg, { name: args.name, access }, k.pub);
 
-		if (!server_pub)
-			return fail(ctx, 'unknown', 'cannot read the server public key (`wg pubkey` failed)');
+			stage(ctx, r.ops, V.LABEL_SERVER, (st) => {
+				const peer = { id: r.id, name: trim(args.name), address: r.address, access, enabled: true, public_key: k.pub,
+					connected: false, rx_bytes: 0, tx_bytes: 0 };
 
-		if (!endpoint)
-			return fail(ctx, 'invalid', 'no endpoint: set one, or connect the WAN first', { endpoint: 'required' });
+				respond(ctx, { peer, config: V.peer_config(k.srv, peer, k.priv, k.server_pub, k.endpoint, V.lan_subnets(cfg)), status: st });
+			});
+		});
+	});
+}
 
-		const priv = genkey(), pub = pubkey(priv);
+/** A new key pair for an existing peer: its config is issued again (once), the old one stops working. */
+function m_renew_peer(ctx, args) {
+	configs(ctx, (cfg) => {
+		if (!V.server_of(cfg))
+			return fail(ctx, 'invalid', 'no VPN server', { server: 'not-found' });
 
-		if (!priv || !pub)
-			return fail(ctx, 'unknown', '`wg genkey` failed (is wireguard-tools installed?)');
+		if (V.validate_peer(cfg, { id: args.id }, false))
+			return fail(ctx, 'not-found', 'no such VPN peer', { id: 'not-found' });
 
-		const access = args.access ?? 'full';
-		const r = V.add_peer_ops(cfg, { name: args.name, access }, pub);
+		issue(ctx, cfg, (k) => {
+			const p = filter(V.peers_of(cfg), (x) => x.id == args.id)[0];
 
-		stage(ctx, r.ops, V.LABEL_SERVER, (st) => {
-			const peer = { id: r.id, name: trim(args.name), address: r.address, access, enabled: true, public_key: pub,
-				connected: false, rx_bytes: 0, tx_bytes: 0 };
+			stage(ctx, V.renew_peer_ops(cfg, p.id, k.pub), V.LABEL_SERVER, (st) => {
+				const peer = { id: p.id, name: p.name, address: p.address, access: p.access, enabled: p.enabled, public_key: k.pub,
+					connected: false, rx_bytes: 0, tx_bytes: 0 };
 
-			respond(ctx, { peer, config: V.peer_config(srv, peer, priv, server_pub, endpoint, V.lan_subnets(cfg)), status: st });
+				respond(ctx, { peer, config: V.peer_config(k.srv, peer, k.priv, k.server_pub, k.endpoint, V.lan_subnets(cfg)), status: st });
+			});
 		});
 	});
 }
@@ -473,6 +505,7 @@ return {
 		status: { args: {}, call: handler(m_status) },
 		setServer: { args: { enabled: true, port: 0, subnet: '', endpoint: '' }, call: handler(m_set_server, true) },
 		addPeer: { args: { name: '', access: '' }, call: handler(m_add_peer, true) },
+		renewPeer: { args: { id: '' }, call: handler(m_renew_peer, true) },
 		updatePeer: { args: { id: '', name: '', access: '', enabled: true }, call: handler(m_update_peer, true) },
 		removePeer: { args: { id: '' }, call: handler(m_remove_peer, true) },
 		importClient: { args: { name: '', config: '', enabled: true }, call: handler(m_import_client, true) },

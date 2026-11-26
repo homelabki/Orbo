@@ -1326,6 +1326,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const st = vpnStage(name, vpn.SERVER_LABEL, r.ops, t);
           return st.ok ? ok({ peer: r.peer, config: r.config, status: st.data }) : st;
         }),
+      // vpn screen (#52)
+      renewPeer: (id) =>
+        call<VpnPeerCreated>('orbo.vpn.renewPeer', (t) => {
+          const name = 'orbo.vpn.renewPeer';
+          if (!vpn.serverOf(current()))
+            return err('invalid', 'no VPN server', { call: name, fields: { server: 'not-found' } });
+          if (vpn.validatePeer(current(), { id }, false))
+            return err('not-found', 'no such VPN peer', { call: name, code: 4, fields: { id: 'not-found' } });
+          const r = vpn.renewPeer(current(), id, UPLINKS.wan.ip, (state.vpnSeq = (state.vpnSeq ?? 0) + 1));
+          const st = vpnStage(name, vpn.SERVER_LABEL, r.ops, t);
+          return st.ok ? ok({ peer: r.peer, config: r.config, status: st.data }) : st;
+        }),
       updatePeer: (a) =>
         call<ApplyStatus>('orbo.vpn.updatePeer', (t) => {
           const name = 'orbo.vpn.updatePeer';
