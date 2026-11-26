@@ -6,7 +6,7 @@ The Orbo web app: Svelte 5 (runes), TypeScript, Vite and Tailwind CSS v4. No oth
 ui/
   src/api/        typed client for every ubus call and ucode plugin method (#6)
   src/mock/       mock backend + fixtures, powers the demo build and e2e (#7)
-  src/i18n/       en.json (v1), fr.json (v2); t('key', { param })
+  src/i18n/       en.json (default, bundled), fr.json (lazy chunk); t('key', { param }); language per browser (orbo.lang)
   src/lib/        design tokens, components, search index
   src/routes/     screens
   e2e/            Playwright tests (desktop + mobile), run against the demo build

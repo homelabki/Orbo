@@ -7,7 +7,7 @@ Measured on 2026-11-26 (v1.0 audit, #72). CI prints the exact .apk and installed
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 380 KB | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 450 KB | 440 KB with French (380 KB before `fr.json`) | `scripts/check-size.sh ui ui/dist 450` (CI) |
 | `orbo` .apk file | 1024 KB | about 460 KB (estimate; 317 KB on CI when the UI was 236 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | about 1.7 MB (estimate; 1072 KB on CI at 236 KB of UI) | printed by the same check (apk metadata) |
 
@@ -25,8 +25,9 @@ the uncompressed UI; on the router's overlay (UBIFS or JFFS2, both compressed) i
   (34 KB): about 335 KB raw, 100 KB gzipped. uhttpd serves files uncompressed, so the raw size is
   what crosses the LAN.
 - **The English dictionary** (`ui/src/i18n/en.json`, 172 KB raw, 44 KB gzipped) is the largest single
-  piece. Every key is used (an unused-key scan found only keys built at run time). Other languages
-  (`fr.json`) are separate chunks fetched only when chosen.
+  piece. Every key is used (an unused-key scan found only keys built at run time). `fr.json` (48 KB gzipped) is a separate chunk fetched only when French is
+  chosen, so it costs nothing on first load but counts in the budget. A further language would not
+  fit the 450 KB budget as it stands: count non-default dictionaries separately then.
 - **Every screen and wizard step** is its own lazy chunk (5 to 15 KB gzipped each), loaded on first
   visit. The search palette, the QR code and the charts are lazy too.
 - **Not shipped to the router**: the mock backend and the demo data (`$backend` resolves to

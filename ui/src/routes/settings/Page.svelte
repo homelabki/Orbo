@@ -9,7 +9,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backend, isDemo, ok, type ChangeOp, type Result, type UciConfig } from '$api';
-  import { t } from '$i18n';
+  import { LANGUAGE_NAMES, lang, languages, setLanguagePreference, t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -207,6 +207,13 @@
 
   /* ── appearance, dashboard ─────────────────────────────────────────── */
 
+  // Language (#80): saved per browser; the page reloads so every screen is in the new language.
+  function changeLanguage(code: string) {
+    if (code === lang()) return;
+    setLanguagePreference(code);
+    location.reload();
+  }
+
   let theme = $state<ThemePreference>(getThemePreference());
   $effect(() => {
     const v = theme;
@@ -401,9 +408,9 @@
           <Select
             class="pick"
             label={t('settings.lang.label')}
-            options={[{ value: 'en', label: 'English' }]}
-            value="en"
-            hint={t('settings.lang.hint')}
+            options={languages.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] ?? code }))}
+            value={lang()}
+            onchange={(e) => changeLanguage(e.currentTarget.value)}
           />
         </div>
       </Card>

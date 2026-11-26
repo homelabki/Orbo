@@ -1,5 +1,8 @@
-// i18n: one flat JSON dictionary per language in this folder (en.json in v1, fr.json in v2).
-// English is bundled; other languages load on demand. Missing keys fall back to English, then to the key.
+// i18n: one flat JSON dictionary per language in this folder (en.json, fr.json, #80).
+// English is bundled and the default; other languages are separate chunks loaded only when chosen.
+// Missing keys fall back to English, then to the key. The choice is per browser (like the theme) and is
+// applied before the app mounts (`initLanguage()` in main.ts); changing it reloads the page, since
+// `t()` is not reactive.
 import en from './en.json';
 
 export type Dictionary = Record<string, string>;
@@ -11,6 +14,41 @@ let active: Dictionary = en;
 let activeLang = 'en';
 
 export const languages = ['en', ...Object.keys(loaders).map((p) => p.slice(2, -5))];
+
+/** Each language's own name, shown in the language picker. */
+export const LANGUAGE_NAMES: Record<string, string> = { en: 'English', fr: 'Français' };
+
+const KEY = 'orbo.lang';
+
+export function getLanguagePreference(): string {
+  try {
+    const v = localStorage.getItem(KEY);
+    return v && languages.includes(v) ? v : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+/** Remember the choice for this browser (English removes it: the default). */
+export function setLanguagePreference(code: string): void {
+  try {
+    if (code === 'en') localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, code);
+  } catch {
+    /* storage unavailable: the choice lasts until the next reload */
+  }
+}
+
+/** Load the saved language before mounting; a dictionary that fails to load leaves English. */
+export async function initLanguage(): Promise<void> {
+  const code = getLanguagePreference();
+  if (code === 'en') return;
+  try {
+    await setLanguage(code);
+  } catch {
+    /* offline or a stale chunk: stay in English */
+  }
+}
 
 export function lang(): string {
   return activeLang;
