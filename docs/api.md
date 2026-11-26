@@ -31,6 +31,7 @@ Rules:
 | `wireless.stations` | `iwinfo assoclist` | `device` | `{ results: AssocStation[] }` |
 | `hosts.leases` | `luci-rpc getDHCPLeases` | | `{ dhcp_leases, dhcp6_leases }` |
 | `hosts.hints` | `luci-rpc getHostHints` | | `HostHints` |
+| `logs.read` | `log read` | `lines?` (default: all), `stream: false`, `oneshot: true` | `{ log: LogEntry[] }` (logs, #62) |
 
 Staging is not done with raw `uci set`: it goes through `orbo.apply stage` so every change carries a label and lands in one change set.
 

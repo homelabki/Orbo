@@ -54,6 +54,7 @@ import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
+import * as logsMock from './logs'; // logs (#62)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -709,6 +710,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: wifiDelay(radio, !!o?.force) },
         ),
+    },
+
+    /* logs (#62) */
+    logs: {
+      read: (lines) => call('log.read', (t) => ok(logsMock.read(t, state.seed, lines))),
     },
 
     hosts: {

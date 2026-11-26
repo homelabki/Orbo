@@ -1,0 +1,70 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Logs & events (#62) on the demo build: the event timeline with filters, the live system log with
+// filters, pause and download, smooth with a full 10 000-line buffer.
+
+async function start(page: Page) {
+  await page.goto('./#/logs');
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Logs & events');
+}
+
+test('events: day groups and filters', async ({ page }) => {
+  await start(page);
+  await expect(page.getByRole('heading', { name: /events? today/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Today,/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Security' }).click();
+  const items = page.locator('.events li');
+  const n = await items.count();
+  for (let i = 0; i < n; i++) await expect(items.nth(i)).toHaveAttribute('data-kind', 'security');
+});
+
+test('system log: filter, pause, download', async ({ page }) => {
+  await start(page);
+  await page.getByRole('radio', { name: 'System log' }).click();
+  const log = page.getByRole('log');
+  await expect(log).toHaveAttribute('aria-label', /System log, 1,?862 lines/);
+  await page.getByRole('textbox', { name: 'Filter lines' }).fill('DPT=23');
+  await expect(log.locator('.line').first()).toContainText('DPT=23');
+  await page.getByRole('combobox', { name: 'Level' }).selectOption('err');
+  await page.getByRole('textbox', { name: 'Filter lines' }).fill('');
+  await expect(log.locator('.line').first()).toContainText('daemon.err');
+  await page.getByRole('button', { name: 'Pause live' }).click();
+  await expect(page.getByRole('button', { name: 'Resume live' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download log' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^system-log-\d{4}-\d{2}-\d{2}\.txt$/);
+});
+
+test('stays responsive with 10 000 lines', async ({ page }) => {
+  await start(page);
+  await page.getByRole('radio', { name: 'System log' }).click();
+  await expect(page.getByRole('log')).toBeVisible();
+  // Grow the demo log: two days ahead, the poll merges up to the 10 000-line cap.
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate(() =>
+      (window as unknown as { __orboDemo: { fastForward(s: number): void } }).__orboDemo.fastForward(
+        1862 * 7,
+      ),
+    );
+    await page.waitForTimeout(3500);
+  }
+  const log = page.getByRole('log');
+  await expect(log).toHaveAttribute('aria-label', /System log, 10,?000 lines/);
+  const rows = await log.locator('.line').count();
+  expect(rows).toBeLessThan(120);
+  const t0 = Date.now();
+  await page.getByRole('textbox', { name: 'Filter lines' }).fill('hostapd');
+  await expect(log.locator('.line').first()).toContainText('hostapd');
+  expect(Date.now() - t0).toBeLessThan(2000);
+});
+
+test('dark theme at phone width has no horizontal page scroll', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await start(page);
+  await expect(page.getByRole('heading', { name: /events? today/ })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

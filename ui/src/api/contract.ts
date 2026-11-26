@@ -58,6 +58,8 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+// logs (#62)
+import type { LogEntry } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -150,6 +152,13 @@ export interface Backend {
     /** Starts `apk add` in the background; poll `job()`. */
     install(id: FeatureId): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  /* logs (#62) */
+  /** The system log (logd, in RAM, cleared on reboot). */
+  logs: {
+    /** `log read`: the last `lines` lines (default: all logd holds), oldest first. */
+    read(lines?: number): R<LogEntry[]>;
   };
 
   // events (#63)
