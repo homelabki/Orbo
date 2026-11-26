@@ -211,7 +211,8 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 	const f = call('features').data.features;
 
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
-		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null]]);
+		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
+			['openvpn', false, null], ['upnp', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {

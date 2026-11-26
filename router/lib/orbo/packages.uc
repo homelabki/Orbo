@@ -17,6 +17,10 @@ const FEATURES = [
 	{ id: 'wireguard', packages: ['wireguard-tools'] },
 	{ id: 'nlbwmon', packages: ['nlbwmon'] },
 	{ id: 'ddns', packages: ['ddns-scripts'] },
+	// vpn clients (#53): optional, not a dependency of orbo.
+	{ id: 'openvpn', packages: ['openvpn-mbedtls'] },
+	// upnp (#51): optional, not a dependency of orbo.
+	{ id: 'upnp', packages: ['miniupnpd-nftables'] },
 ];
 
 /** Never offered for removal: the system would not boot or Orbo would go away. */
