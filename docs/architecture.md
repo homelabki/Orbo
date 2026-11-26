@@ -4,7 +4,7 @@ Orbo is **a static single-page app plus OpenWrt's own services**. It adds no lon
 
 ```
 Browser ──HTTP 8888 / HTTPS 8889──▶ uhttpd (instance "orbo", created by uci-defaults)
-                                     ├─ /           static files from /www/orbo (hashed, gzipped)
+                                     ├─ /           static files from /www/orbo (content-hashed names)
                                      └─ /ubus       JSON-RPC (ubus_prefix) ──▶ rpcd
                                                                               ├─ session.login (root), ACL /usr/share/rpcd/acl.d/orbo.json
                                                                               ├─ uci, network.*, iwinfo, luci-rpc, system, file, service
@@ -22,7 +22,7 @@ LuCI keeps its own uhttpd instance on 80/443, untouched.
 | `demo/` | Landing page and demo-site glue (the demo is the real UI built against the mock backend) |
 | `tests/integration/` | QEMU OpenWrt 25.12 arm64 tests: install, ports, login, wizard, apply and rollback |
 | `scripts/` | SDK build, size budgets, feed and site publishing |
-| `docs/` | Architecture, design, CI, testing |
+| `docs/` | User guide, troubleshooting, architecture, API, design, accessibility, performance, CI, testing |
 
 ## Key mechanisms
 

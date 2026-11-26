@@ -4,7 +4,7 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 
 ## Ground rules
 
-- **English only** in code, UI strings, docs, issues and commits. UI strings live in `ui/src/i18n/en.json`; never hard-code text in components.
+- **English** in code, docs, issues and commits. UI strings live in `ui/src/i18n/en.json` (and its translations, such as `fr.json`); never hard-code text in components.
 - **Never lock anyone out.** Every change that affects networking goes through the safe-apply engine (stage, apply with rollback, health check, confirm).
 - **Never touch LuCI.** Do not modify its uhttpd instance, files or ACLs.
 - **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package. The single exception is the speed test server, contacted only during a test the user started ([docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
@@ -24,12 +24,30 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 ```sh
 cd ui
 npm ci
-npm run dev          # UI against the mock backend
-npm run test         # unit and component tests
-npm run e2e          # Playwright against the mock backend
+npm run dev:demo     # UI against the mock backend (password: demo)
+npm run dev          # UI against a real router: ORBO_ROUTER=http://192.168.1.1:8888 npm run dev
 ```
 
-Router-side work (ucode plugins, ACLs, uci-defaults) is tested in an OpenWrt 25.12 arm64 image under QEMU: see [docs/testing.md](docs/testing.md).
+Before pushing, run what CI runs:
+
+```sh
+cd ui
+npm run lint && npm run typecheck && npx vitest --run
+npm run build && npm run build:demo && ../scripts/check-size.sh ui dist 450
+npm run e2e          # Playwright on the demo build, includes the axe accessibility checks
+cd .. && router/tests/unit/run.sh /path/to/ucode   # router logic on a host ucode (scripts/ucode-host.sh builds one)
+```
+
+Router-side work (ucode plugins, ACLs, uci-defaults) is also tested in an OpenWrt 25.12 arm64 image under QEMU: see [docs/testing.md](docs/testing.md).
+
+## Where things go
+
+- **A screen**: `ui/src/routes/<id>/Page.svelte`, listed in `ui/src/routes/nav.ts`, with search entries in `ui/src/routes/<id>/search.ts`. Build it from `ui/src/lib/components/` (gallery at `?gallery` in the demo) and the states in `ui/src/lib/states/` (loading, error, missing package).
+- **A router call**: the plugin in `router/ucode/orbo-<name>.uc` with its pure logic in `router/lib/orbo/<name>.uc` and a unit test in `router/tests/`; the method in `ui/src/api/contract.ts`, both backends (`ui/src/api/backend.ts` for the router, `ui/src/mock/backend.ts` for the demo), `docs/api.md` and `router/acl/orbo.json` (`acl.test.ts` checks they agree). ucode 25.12: no `export function`, one `export { … };` at the end.
+- **A network change** goes through safe apply (`orbo.apply` stage → apply), never `uci commit`.
+- **Text**: `ui/src/i18n/en.json` (flat keys, `t('key', { param })`). Add the French string to `fr.json` too; `i18n.test.ts` checks that both have the same keys and placeholders. If you do not speak French, copy the English text and say so in the PR.
+
+See [docs/architecture.md](docs/architecture.md) for how the pieces fit, [docs/accessibility.md](docs/accessibility.md) and [docs/performance.md](docs/performance.md) for the rules and budgets.
 
 ## Definition of done
 
