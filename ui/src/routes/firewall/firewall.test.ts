@@ -76,3 +76,87 @@ describe('Firewall screen', () => {
     );
   });
 });
+
+// port forwarding (#50)
+describe('Port forwarding', () => {
+  it('lists the forwards with their state and destination', async () => {
+    render(Page);
+    const table = await screen.findByRole('table', { name: 'Port forwards from the internet' });
+    expect(screen.getByText('2 of 3 on')).toBeTruthy();
+    const cam = within(table).getByRole('row', { name: /Old camera/ });
+    expect(within(cam).getByText('Unknown device')).toBeTruthy();
+    expect(within(cam).getByText('192.168.1.90:80')).toBeTruthy();
+    expect((within(cam).getByRole('switch', { name: 'Old camera on' }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+    const mc = within(table).getByRole('row', { name: /Minecraft server/ });
+    expect(within(mc).getByText('Port 25565')).toBeTruthy();
+    await waitFor(() => expect(within(mc).getByText('desk-pc')).toBeTruthy());
+  });
+
+  it('turns a forward on through safe apply', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByRole('switch', { name: 'Old camera on' }));
+    await waitFor(async () =>
+      expect(await staged()).toContainEqual(
+        expect.objectContaining({ op: 'remove', option: 'enabled', label: 'Port forward: Old camera' }),
+      ),
+    );
+  });
+
+  it('adds one from a preset and refuses a port that is taken', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add port forward' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add port forward' });
+    await fireEvent.change(within(dialog).getByLabelText('Start from'), { target: { value: 'minecraft' } });
+    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe('Minecraft server');
+    expect(within(dialog).getByText(/already goes to “Minecraft server”/)).toBeTruthy();
+    expect(
+      (within(dialog).getByRole('button', { name: 'Add port forward' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await fireEvent.input(within(dialog).getByLabelText('Port from the internet'), {
+      target: { value: '25566' },
+    });
+    await fireEvent.input(within(dialog).getByLabelText('Name'), { target: { value: 'Second world' } });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('option', { name: /Xbox \(192\.168\.1\.38\)/ })).toBeTruthy(),
+    );
+    await fireEvent.change(within(dialog).getByLabelText('Goes to device'), {
+      target: { value: '192.168.1.38' },
+    });
+    await fireEvent.input(within(dialog).getByLabelText('Port on the device'), {
+      target: { value: '25565' },
+    });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Add port forward' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const changes = await staged();
+    expect(changes.every((c) => c.label === 'Port forward: Second world')).toBe(true);
+    expect(changes).toContainEqual(
+      expect.objectContaining({ section: 'orbo_pf_second_world', option: 'dest_ip', value: '192.168.1.38' }),
+    );
+    expect(changes).toContainEqual(expect.objectContaining({ option: 'src_dport', value: '25566' }));
+  });
+
+  it('shows what is missing before saving', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add port forward' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add port forward' });
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Add port forward' }));
+    expect(within(dialog).getAllByText('Enter a name.').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('Choose the device this forward goes to.')).toBeTruthy();
+    expect(await staged()).toEqual([]);
+  });
+
+  it('deletes a forward', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Old camera' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit Old camera' });
+    expect((within(dialog).getByLabelText('Device address') as HTMLInputElement).value).toBe('192.168.1.90');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(async () =>
+      expect(await staged()).toContainEqual(
+        expect.objectContaining({ op: 'remove', label: 'Port forward: Old camera' }),
+      ),
+    );
+  });
+});
