@@ -18,7 +18,9 @@ import * as ubus from 'ubus';
 import { cursor } from 'uci';
 import { readfile, writefile, popen, unlink } from 'fs';
 
-const conn = ubus.connect();
+// Applying a plan reloads mwan3, the firewall and netifd at once; on a busy TCG guest rpcd can take
+// longer than ubus's default 30 s to answer meanwhile.
+const conn = ubus.connect(null, 120);
 let failures = 0;
 
 function check(name, cond, detail) {
@@ -97,7 +99,9 @@ function wait_until(what, fn, seconds) {
 
 /** apply → wait until no check is pending → the status. */
 function apply_and_settle(sid) {
-	const s = apply(sid, 'apply', { timeout: 90 });
+	// The longest rollback window: on a loaded runner the checks alone can take more than a minute,
+	// and a rollback before Keep/Revert would fail the test for the runner's speed.
+	const s = apply(sid, 'apply', { timeout: 300 });
 
 	check('confirming', s?.state == 'confirming', s);
 
@@ -108,7 +112,7 @@ function apply_and_settle(sid) {
 			return st;
 
 		return length(filter(st?.checks ?? [], (c) => c.status == 'pending')) == 0 ? st : null;
-	}, 60);
+	}, 150);
 }
 
 const sys = first_section('system', 'system');
@@ -248,7 +252,7 @@ st = apply_and_settle(A);
 check('second plan live while confirming', committed('system', sys, 'hostname') == 'orbo-revert');
 
 st = apply(A, 'revert');
-check('revert: staged again', st?.state == 'staged' && st?.last?.outcome == 'reverted', st);
+check('revert: staged again', st?.state == 'staged' && st?.last?.outcome == 'reverted', st ?? [conn.error(), apply(A, 'status')]);
 check('revert: config back as before', committed('system', sys, 'hostname') == 'orbo-ci' && committed('dhcp', 'lan', 'leasetime') == '6h');
 
 r = wizard(A, 'finish');
@@ -272,7 +276,18 @@ check('restore is one change set', !length(filter(apply(A, 'diff')?.changes ?? [
 st = apply_and_settle(A);
 check('restore: no required check failed', !length(filter(st?.checks ?? [], (c) => c.status == 'fail')), st);
 st = apply(A, 'keep');
-check('restore: kept', st?.last?.outcome == 'kept', st);
+
+if (st == null) {
+	// No answer (ubus error or timeout): report why, then read where the change set ended up.
+	printf('note restore keep: %s\n', conn.error() ?? 'no reply');
+	st = wait_until('apply settles after keep', () => {
+		const s = apply(A, 'status');
+
+		return (s && s.state != 'confirming') ? s : null;
+	}, 60);
+}
+
+check('restore: kept', st?.last?.outcome == 'kept', st ?? conn.error());
 
 check('back to the original hostname and zone', committed('system', first_section('system', 'system'), 'hostname') == original.hostname &&
 	committed('system', first_section('system', 'system'), 'zonename') == original.zonename);

@@ -23,7 +23,7 @@ compile() {
 		status=1
 	fi
 }
-for f in "$router"/ucode/*.uc "$router"/tests/*.uc; do compile -cdynlink=fs,dynlink=ubus,dynlink=uci "$f"; done
+for f in "$router"/ucode/*.uc "$router"/tests/*.uc; do compile -cdynlink=fs,dynlink=ubus,dynlink=uci,dynlink=socket "$f"; done
 # traffic (#41): scripts cron runs (router/libexec/)
 for f in "$router"/libexec/*; do [ -f "$f" ] && compile -cdynlink=fs,dynlink=ubus,dynlink=uci "$f"; done
 

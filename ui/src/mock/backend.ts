@@ -31,6 +31,7 @@ import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import * as machine from './apply';
+import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
 import {
   BOOT_UPTIME,
@@ -100,6 +101,9 @@ export interface MockState {
   jobSeq: number;
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
+  // clients (#40)
+  /** Names set with `clients.rename` (/etc/orbo/clients.json on the router). */
+  clientNames?: clients.ClientNames;
   /** wifi scan (#45): last scan per radio (clock ms), for the 5-minute cache. */
   wifiScans?: Record<string, number>;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
@@ -778,6 +782,85 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       leases: () => call('luci-rpc.getDHCPLeases', () => ok(rt.leases(ctx()))),
       hints: () => call('luci-rpc.getHostHints', () => ok(rt.hints(ctx()))),
     },
+
+    // clients (#40)
+    clients: (() => {
+      const names = () => (state.clientNames ??= {});
+      const badMac = (name: string, mac: unknown) =>
+        err('invalid', 'mac must be a MAC address', {
+          call: name,
+          fields: { mac: mac === undefined || mac === null || mac === '' ? 'required' : 'bad-value' },
+        });
+      /** Stage a plan like `orbo.clients` does: through safe apply, same ops and labels. */
+      const stagePlan = (
+        name: string,
+        rawMac: unknown,
+        plan: (mac: string) => clients.Plan,
+        label?: string,
+      ) =>
+        call<ApplyStatus>(name, (t) => {
+          const mac = clients.normMac(rawMac);
+          if (!mac) return badMac(name, rawMac);
+          const p = plan(mac);
+          if ('fields' in p) return err('invalid', 'invalid request', { call: name, fields: p.fields });
+          if (state.apply.phase === 'confirming' || state.apply.phase === 'rolling-back')
+            return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const cur = current();
+          const r = stageOps(cur, p.ops, (config, type) =>
+            freshAnonName(cur[config], type, state.anonCounter++),
+          );
+          if (!r.ok)
+            return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
+          const e = machine.stage(state.apply, { label: label || p.label, ops: r.ops });
+          return e ? toError(e, name) : status(t);
+        });
+      return {
+        list: () => call('orbo.clients.list', () => ok(clients.list(ctx(), names()))),
+        get: (rawMac) =>
+          call('orbo.clients.get', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.get', rawMac);
+            return found('orbo.clients.get', clients.detail(ctx(), names(), mac), `Client ${mac}`);
+          }),
+        rename: (rawMac, name) =>
+          call('orbo.clients.rename', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.rename', rawMac);
+            const bad = clients.checkName(name);
+            if (bad)
+              return err('invalid', 'invalid name', { call: 'orbo.clients.rename', fields: { name: bad } });
+            names()[mac] = name.trim() || null;
+            const c = clients.list(ctx(), names()).find((x) => x.mac === mac);
+            return found('orbo.clients.rename', c, `Client ${mac}`);
+          }),
+        setFixedIp: (mac, ip, label) =>
+          stagePlan('orbo.clients.setFixedIp', mac, (m) => clients.fixedIpPlan(ctx(), names(), m, ip), label),
+        block: (mac, label) =>
+          stagePlan('orbo.clients.block', mac, (m) => clients.blockPlan(ctx(), names(), m), label),
+        unblock: (mac, label) =>
+          stagePlan('orbo.clients.unblock', mac, (m) => clients.unblockPlan(ctx(), names(), m), label),
+        setLimits: (mac, { down = 0, up = 0 }, label) =>
+          stagePlan(
+            'orbo.clients.setLimits',
+            mac,
+            (m) => clients.limitPlan(ctx(), names(), m, Math.round(down), Math.round(up)),
+            label,
+          ),
+        wake: (rawMac) =>
+          call('orbo.clients.wake', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.wake', rawMac);
+            const w = clients.wakeTarget(ctx(), names(), mac);
+            if (!w)
+              return err('invalid', 'no network to send the packet on', {
+                call: 'orbo.clients.wake',
+                fields: { mac: 'no-network' },
+              });
+            return ok({ sent: true as const, mac, ...w, port: 9 });
+          }),
+      };
+    })(),
+    // /clients (#40)
 
     features: {
       list: () =>

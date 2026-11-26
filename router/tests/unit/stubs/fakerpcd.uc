@@ -29,6 +29,8 @@ function make() {
 		queue: [],
 		log: [],
 		inject: {},
+		objects: {},
+		deferred: null,
 		counter: 0,
 	};
 
@@ -252,6 +254,11 @@ function make() {
 			return r;
 		}
 
+		const fn = F.objects?.[`${object}.${method}`];
+
+		if (fn)
+			return fn(args);
+
 		die(`fake ubus: synchronous call to ${object}.${method} (would deadlock inside rpcd if it is rpcd's own object)`);
 	};
 
@@ -264,8 +271,16 @@ function make() {
 			return 'deferred';
 		}
 
-		if (object != 'uci')
-			die(`fake ubus: unexpected defer ${object}.${method}`);
+		if (object != 'uci') {
+			// Other objects served by rpcd (luci-rpc, iwinfo, orbo.apply): F.deferred[object](method, args, cb).
+			const fn = F.deferred?.[object];
+
+			if (!fn)
+				die(`fake ubus: unexpected defer ${object}.${method}`);
+
+			push(F.queue, () => fn(method, clone(args), cb));
+			return 'deferred';
+		}
 
 		push(F.queue, () => {
 			const r = uci(method, clone(args));

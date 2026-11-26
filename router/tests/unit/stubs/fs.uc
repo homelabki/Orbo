@@ -88,6 +88,16 @@ function popen(cmd, mode) {
 	};
 }
 
+/**
+ * Directory listings: ports (#25) from global.FAKE.listings ({ path: [names] }); clients (#40)
+ * also from FAKE.dirs entries that are arrays. Null when absent.
+ */
+function lsdir(path) {
+	const d = global.FAKE.dirs?.[path];
+
+	return global.FAKE.listings?.[path] ?? (type(d) == 'array' ? d : null);
+}
+
 // wizard (#35)
 function writefile(path, data) {
 	global.FAKE.files[path] = `${data}`;
@@ -99,12 +109,6 @@ function chmod(path, mode) {
 	global.FAKE.modes ??= {};
 	global.FAKE.modes[path] = mode;
 	return true;
-}
-
-/* ── ports (#25): directory listings from global.FAKE.listings ({ path: [names] }) ── */
-
-function lsdir(path) {
-	return global.FAKE.listings?.[path];
 }
 
 export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
