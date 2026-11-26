@@ -5,18 +5,7 @@ import { NAV_ITEMS } from '../src/routes/nav';
 // Accessibility (#71): axe (WCAG 2.1 A + AA rules) on every screen of the demo build, in the light and
 // the dark theme. Contrast comes from the tokens, so one viewport is enough; the mobile project skips.
 
-const SCREENS = [
-  ...NAV_ITEMS.map((i) => i.id),
-  'clients/3C:22:FB:90:11:AE',
-  'setup/welcome',
-  'setup/admin',
-  'setup/ports',
-  'setup/internet',
-  'setup/lan',
-  'setup/wifi',
-  'setup/system',
-  'setup/review',
-];
+const SCREENS = [...NAV_ITEMS.map((i) => i.id), 'clients/3C:22:FB:90:11:AE'];
 
 async function scan(page: Page) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -38,6 +27,27 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto('./');
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
       await scan(page);
+    });
+
+    test('setup wizard, every step', async ({ page }) => {
+      // The wizard opens where it was left (step 1 here); walk it with Next and scan each step.
+      await page.goto('./#/setup');
+      await page.getByLabel('Password', { exact: true }).fill('demo');
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      const heading = page.getByRole('heading', { level: 1 });
+      const next = page.getByRole('button', { name: /^Next: / });
+      await expect(page.getByText('Step 1 of 8')).toBeVisible();
+      const seen: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        await page.waitForTimeout(500);
+        await scan(page);
+        seen.push((await heading.textContent()) ?? '');
+        if (!(await next.isVisible())) break;
+        await expect(next).toBeEnabled();
+        await next.click();
+        await expect(heading).not.toHaveText(seen.at(-1)!);
+      }
+      expect(seen.length).toBeGreaterThanOrEqual(8);
     });
 
     for (const screen of SCREENS) {
