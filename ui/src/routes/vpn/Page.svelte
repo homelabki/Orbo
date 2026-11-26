@@ -38,6 +38,10 @@
   // Relative times ("1 min ago") move on between polls.
   let now = $state(Date.now());
   const tick = setInterval(() => (now = Date.now()), 15_000);
+  $effect(() => {
+    void vpn.data; // and with every status read, so "3 days ago" never shows a reply as from the future
+    now = Date.now();
+  });
   onDestroy(() => clearInterval(tick));
 
   let issued = $state.raw<Issued | null>(null);
