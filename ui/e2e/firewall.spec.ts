@@ -75,3 +75,53 @@ test('touch targets are at least 44 px on phones', async ({ page, isMobile }) =>
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// port forwarding (#50)
+test('add a port forward from a preset → apply → keep', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#port-forwards');
+  await expect(card).toContainText('2 of 3 on');
+  await card.getByRole('button', { name: 'Add port forward' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add port forward' });
+  await dialog.getByLabel('Start from').selectOption('minecraft');
+  await expect(dialog.getByText(/already goes to “Minecraft server”/)).toBeVisible();
+  await dialog.getByLabel('Port from the internet').fill('25566');
+  await expect(dialog.getByText(/already goes to/)).toBeHidden();
+  await dialog.getByLabel('Name').fill('Second world');
+  await dialog.getByLabel('Goes to device').selectOption('192.168.1.38');
+  await dialog.getByLabel('Port on the device').fill('25565');
+  await dialog.getByRole('button', { name: 'Add port forward' }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  const row = card.getByRole('row', { name: /Second world/ });
+  await expect(row).toContainText('Port 25566');
+  await expect(row).toContainText('192.168.1.38:25565');
+  await expect(card).toContainText('3 of 4 on');
+});
+
+test('turn a port forward on with the keyboard', async ({ page }) => {
+  await start(page);
+  const sw = page.getByRole('switch', { name: 'Old camera on' });
+  await sw.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await expect(sw).toBeChecked();
+});
+
+test('port forwarding fits a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phones only');
+  await start(page);
+  for (const name of ['Add port forward', 'Edit Minecraft server']) {
+    const box = await page.getByRole('button', { name }).boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  const hit = await page.getByRole('switch', { name: 'Old camera on' }).locator('..').boundingBox();
+  expect(hit!.height).toBeGreaterThanOrEqual(44);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
