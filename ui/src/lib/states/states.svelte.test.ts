@@ -136,6 +136,27 @@ describe('resource', () => {
     expect(load).toHaveBeenCalledTimes(3);
   });
 
+  it('pauses polling while the tab is hidden and catches up when shown (#72)', async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => ({ ok: true as const, data: 1 }));
+    const r = new Resource(load, { poll: 1000, connection: null });
+    const stop = r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(3);
+    stop();
+    hidden.mockRestore();
+    vi.useRealTimers();
+  });
+
   it('reports to the connection and reloads when it comes back', async () => {
     let up = false;
     const conn = createConnection();

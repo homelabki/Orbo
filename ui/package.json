@@ -15,7 +15,8 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest",
     "e2e": "playwright test",
-    "tokens": "node scripts/gen-tokens.js"
+    "tokens": "node scripts/gen-tokens.js",
+    "perf": "node scripts/measure-load.mjs"
   },
   "engines": {
     "node": ">=22"
