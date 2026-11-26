@@ -65,6 +65,7 @@ export const NAV: NavGroup[] = [
       { id: 'settings', icon: 'settings', label: 'nav.settings' },
       { id: 'maintenance', icon: 'maintenance', label: 'nav.maintenance' },
       { id: 'packages', icon: 'packages', label: 'nav.packages' },
+      { id: 'storage', icon: 'storage', label: 'nav.storage' }, // storage (#77)
     ],
   },
 ];

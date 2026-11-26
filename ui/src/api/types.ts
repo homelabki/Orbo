@@ -323,7 +323,10 @@ export type FeatureId =
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
-  | /* upnp (#51) */ 'upnp';
+  | /* upnp (#51) */ 'upnp'
+  | /* storage (#77) */ 'storage'
+  | 'smb'
+  | 'dlna';
 
 export interface Feature {
   id: FeatureId;
@@ -1515,4 +1518,40 @@ export interface AdminStatus {
   /** Last password change (Unix seconds, day precision). */
   password_changed?: number;
   ssh: { keys: number; key_only: boolean };
+}
+
+/* ── storage (#77): USB drives and sharing (orbo.storage) ─────────────── */
+
+/** A drive that is not the router's own (a USB stick or disk, an SD card): one partition. */
+export interface StorageDrive {
+  /** `/dev/sda1` */
+  device: string;
+  /** File-system label (`block info`). */
+  label?: string;
+  /** `exfat`, `vfat`, `ext4`, `ntfs`, … */
+  fs?: string;
+  uuid?: string;
+  /** Where it is mounted, null when it is not. */
+  mount: string | null;
+  /** Bytes: the file system's size when mounted, else the partition's. */
+  size?: number;
+  /** Free bytes, when mounted. */
+  free?: number;
+  /** On a USB port. */
+  usb: boolean;
+}
+
+export interface StorageService {
+  installed: boolean;
+  running: boolean;
+}
+
+export interface StorageStatus {
+  drives: StorageDrive[];
+  /** block-mount mounts drives when they are plugged in (`fstab` `anon_mount '1'`). */
+  automount: boolean;
+  /** ksmbd (package ksmbd-server). */
+  smb: StorageService;
+  /** minidlna. */
+  dlna: StorageService;
 }

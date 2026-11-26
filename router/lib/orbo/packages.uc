@@ -21,6 +21,10 @@ const FEATURES = [
 	{ id: 'openvpn', packages: ['openvpn-mbedtls'] },
 	// upnp (#51): optional, not a dependency of orbo.
 	{ id: 'upnp', packages: ['miniupnpd-nftables'] },
+	// storage (#77): optional, not a dependency of orbo. USB drives (automount), SMB, DLNA.
+	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
+	{ id: 'smb', packages: ['ksmbd-server'] },
+	{ id: 'dlna', packages: ['minidlna'] },
 ];
 
 /** Never offered for removal: the system would not boot or Orbo would go away. */

@@ -63,6 +63,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // upnp (#51)
 import type { UpnpStatus } from './types';
+// storage (#77)
+import type { StorageStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
@@ -442,5 +444,19 @@ export interface Backend {
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;
+  };
+
+  /* storage (#77) */
+  /**
+   * USB drives (`orbo.storage`). Shares are UCI (`ksmbd` sections `share`, `minidlna.config`),
+   * staged through `apply.stage` like any other change.
+   */
+  storage: {
+    /** The drives, automount and whether ksmbd and minidlna run. Read on each call. */
+    status(): R<StorageStatus>;
+    /** Turn automount on and mount every drive. `not-found` (`fields.package`) without block-mount. */
+    mount(): R<StorageStatus>;
+    /** Unmount a drive so it can be unplugged. `conflict` with `fields.device: "in-use"` when busy. */
+    eject(device: string): R<StorageStatus>;
   };
 }
