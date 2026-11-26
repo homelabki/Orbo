@@ -106,7 +106,9 @@
     selected = id;
     requestAnimationFrame(() => {
       const el = document.getElementById('dhcp');
-      el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      // Reduced motion (#71): jump instead of scrolling smoothly.
+      const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
       el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     });
   }

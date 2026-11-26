@@ -297,7 +297,8 @@
       <strong>{t('firewall.advanced.title')}</strong>
       <span class="muted small">{t('firewall.advanced.text')}</span>
     </summary>
-    <pre>{advanced}</pre>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <pre tabindex="0" aria-label={t('firewall.advanced.title')}>{advanced}</pre>
   </details>
 
   {#if dialog?.kind === 'zones' && m}
@@ -308,6 +309,10 @@
 {/if}
 
 <style>
+  /* A link inside a sentence is underlined, not told apart by colour alone (WCAG 1.4.1, #71). */
+  .muted a {
+    text-decoration: underline;
+  }
   .head {
     display: flex;
     align-items: center;

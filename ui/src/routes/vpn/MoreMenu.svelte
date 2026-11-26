@@ -160,6 +160,7 @@
     background: var(--surface-sunken);
     outline: none;
   }
+  /* The keyboard focus needs more than a faint background change (WCAG 2.4.7, #71). */
   [role='menuitem']:focus-visible {
     box-shadow: inset 0 0 0 2px var(--focus-ring);
   }

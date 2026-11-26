@@ -157,7 +157,9 @@
         <strong>{t('parental.advanced.title')}</strong>
         <span class="muted small">{t('parental.advanced.text')}</span>
       </summary>
-      <pre>{uciText(view.data) || t('parental.advanced.empty')}</pre>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <pre tabindex="0" aria-label={t('parental.advanced.title')}>{uciText(view.data) ||
+          t('parental.advanced.empty')}</pre>
     </details>
   </div>
 

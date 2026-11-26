@@ -19,7 +19,9 @@
   };
 </script>
 
-<div class="wrap">
+<!-- Scrolls sideways on a phone: focusable so the keyboard can scroll it (#71). -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="wrap" tabindex="0" role="region" aria-label={t('firewall.matrix.caption')}>
   <table>
     <caption class="sr-only">{t('firewall.matrix.caption')}</caption>
     <thead>
