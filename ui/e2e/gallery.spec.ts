@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test';
 
 // The component gallery (#9) ships in the demo build only, at ?gallery.
 test.describe('component gallery', () => {
-  test('renders every component in both themes without external requests', async ({ page }) => {
+  test('renders every component in both themes without external requests', async ({ page, baseURL }) => {
+    const origin = new URL(baseURL!).origin;
     const external: string[] = [];
     page.on('request', (r) => {
-      if (!r.url().startsWith('http://localhost:4173/')) external.push(r.url());
+      if (new URL(r.url()).origin !== origin) external.push(r.url());
     });
     await page.goto('./?gallery');
     for (const theme of ['light', 'dark']) {
