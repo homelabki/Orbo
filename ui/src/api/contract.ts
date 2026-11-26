@@ -65,6 +65,8 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// logs (#62)
+import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
 
@@ -201,6 +203,13 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+  };
+
+  /* logs (#62) */
+  /** The system log (logd, in RAM, cleared on reboot). */
+  logs: {
+    /** `log read`: the last `lines` lines (default: all logd holds), oldest first. */
+    read(lines?: number): R<LogEntry[]>;
   };
 
   /* settings (#64) */

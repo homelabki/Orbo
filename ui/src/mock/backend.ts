@@ -58,6 +58,7 @@ import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
 import * as pk from './packages'; // packages (#68)
+import * as logsMock from './logs'; // logs (#62)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -790,6 +791,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: wifiDelay(radio, !!o?.force) },
         ),
+    },
+
+    /* logs (#62) */
+    logs: {
+      read: (lines) => call('log.read', (t) => ok(logsMock.read(t, state.seed, lines))),
     },
 
     /* settings (#64): the root password and SSH live in the wizard's state (orbo.wizard finish). */

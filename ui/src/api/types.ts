@@ -1459,6 +1459,21 @@ export interface SystemBackup {
   data: string;
 }
 
+/* ── logs (#62): the system log (logd `log read`) ──────────────────────── */
+
+/** One logd line. */
+export interface LogEntry {
+  /** logd's sequence number (restarts with the router). */
+  id: number;
+  /** Milliseconds since the epoch. */
+  time: number;
+  /** syslog priority: facility * 8 + level (0 emerg … 7 debug). */
+  priority: number;
+  /** `kernel`, `syslog`, `klog`, … */
+  source: string;
+  msg: string;
+}
+
 /* ── settings (#64): orbo.admin ───────────────────────────────────────── */
 
 export interface AdminStatus {

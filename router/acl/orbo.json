@@ -11,6 +11,7 @@
         "network.wireless": ["status"],
         "iwinfo": ["assoclist", "info"],
         "luci-rpc": ["getDHCPLeases", "getHostHints"],
+        "log": ["read"],
         "orbo.apply": ["diff", "status"],
         "orbo.clients": ["get", "list"],
         "orbo.packages": ["features", "job", "list", "status"],

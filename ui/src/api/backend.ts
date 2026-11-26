@@ -7,6 +7,7 @@ import type {
   AssocStation,
   Client,
   EventFilter,
+  LogEntry, // logs (#62)
   Feature,
   NetworkInterface,
   PendingChange,
@@ -158,6 +159,19 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
             timeoutMs: WIFI_SCAN_TIMEOUT_MS,
           }),
           (d) => d.radios,
+        ),
+    },
+
+    /* logs (#62) */
+    logs: {
+      read: async (lines) =>
+        map(
+          await call<{ log?: LogEntry[] }>('log', 'read', {
+            ...(lines ? { lines } : {}),
+            stream: false,
+            oneshot: true,
+          }),
+          (d) => d.log ?? [],
         ),
     },
 
