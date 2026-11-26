@@ -245,6 +245,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.vpn', 'status'),
       setServer: (s) => call('orbo.vpn', 'setServer', { ...s }),
       addPeer: (p) => call('orbo.vpn', 'addPeer', { ...p }),
+      renewPeer: (id) => call('orbo.vpn', 'renewPeer', { id }), // vpn screen (#52)
       updatePeer: (p) => call('orbo.vpn', 'updatePeer', { ...p }),
       removePeer: (id) => call('orbo.vpn', 'removePeer', { id }),
       importClient: (c) => call('orbo.vpn', 'importClient', { ...c }),

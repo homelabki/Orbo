@@ -6,7 +6,8 @@
 //
 // orbo.vpn (#54) against the real rpcd, netifd, fw4 and wireguard-tools:
 //   1. setServer stages wg0 with a key made by `wg genkey`; diff and status never show it
-//   2. addPeer: two peers, one-time configs (full tunnel, home only), addresses from 10.8.0.0/24
+//   2. addPeer: two peers, one-time configs (full tunnel, home only), addresses from 10.8.0.0/24;
+//      renewPeer gives the second one a new key pair (#52)
 //   3. importClient: the first peer's config pointed at 127.0.0.1 (a loopback tunnel to wg0),
 //      updateClient routes a LAN address through it with the kill switch on
 //   4. apply → keep: wg0 and the client come up, wg has the peers, ip rules and table 1001 are
@@ -126,6 +127,16 @@ check('peer private key is not kept on the router', length(peer_priv ?? '') == 4
 	!has(conn.call('uci', 'get', { config: 'network', ubus_rpc_session: A }), peer_priv));
 check('peer public key matches its private key', p1?.peer?.public_key == trim(sh(`echo '${peer_priv}' | wg pubkey`)));
 
+// renewPeer (#52): a new key pair for the laptop, its config once more; the old public key is replaced.
+const p2r = vpn(A, 'renewPeer', { id: p2?.peer?.id });
+const p2_priv = conf_value(p2r?.config, 'PrivateKey');
+const staged_p2 = conn.call('uci', 'get', { config: 'network', section: p2?.peer?.id, ubus_rpc_session: A })?.values;
+
+check('renewPeer: same address and access, new key', p2r?.peer?.address == '10.8.0.3' && p2r?.peer?.access == 'lan' &&
+	p2r?.peer?.public_key != p2?.peer?.public_key && p2r?.peer?.public_key == trim(sh(`echo '${p2_priv}' | wg pubkey`)), p2r);
+check('renewPeer: staged public key replaced, private key not kept', staged_p2?.public_key == p2r?.peer?.public_key &&
+	!has(conn.call('uci', 'get', { config: 'network', ubus_rpc_session: A }), p2_priv), staged_p2);
+
 /* 3. client: a loopback tunnel to our own server ────────────────────── */
 
 const client_conf = join('\n', [
@@ -158,6 +169,8 @@ if (!wait_until('wg0 up', () => up('wg0'), 30) | !wait_until('orbo_vpnc1 up', ()
 
 check('wg0 listens on 51820', trim(sh('wg show wg0 listen-port')) == '51820', sh('wg show wg0'));
 check('wg0 has both peers', length(filter(split(trim(sh('wg show wg0 peers')), '\n'), length)) == 2, sh('wg show wg0'));
+check('wg0 has the renewed key, not the old one', index(sh('wg show wg0 peers'), p2r?.peer?.public_key ?? '-') >= 0 &&
+	index(sh('wg show wg0 peers'), p2?.peer?.public_key ?? '-') < 0, sh('wg show wg0 peers'));
 check('wg0 address 10.8.0.1/24', index(sh('ip -4 addr show dev wg0'), 'inet 10.8.0.1/24') >= 0, sh('ip -4 addr show dev wg0'));
 
 wait_until('ip rules for the device', () => {

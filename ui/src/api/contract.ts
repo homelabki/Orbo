@@ -295,6 +295,8 @@ export interface Backend {
     setServer(s: VpnServerSettings): R<ApplyStatus>;
     /** New device: its config text (render the QR code from it) is returned only here. */
     addPeer(p: { name: string; access?: VpnAccess }): R<VpnPeerCreated>;
+    /** vpn screen (#52): a new key pair for a peer; its config comes back once more, the old one stops working. */
+    renewPeer(id: string): R<VpnPeerCreated>;
     updatePeer(p: { id: string; name?: string; access?: VpnAccess; enabled?: boolean }): R<ApplyStatus>;
     removePeer(id: string): R<ApplyStatus>;
     /** Import a provider's wg-quick file as a VPN client. */

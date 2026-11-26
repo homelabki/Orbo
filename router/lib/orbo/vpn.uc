@@ -356,6 +356,15 @@ function update_peer_ops(cfg, args) {
 	return b.ops();
 }
 
+/** A new key pair for peer `id` (`renewPeer`): only its public key changes. */
+function renew_peer_ops(cfg, id, public_key) {
+	const b = U.builder(cfg);
+
+	b.set('network', id, { public_key });
+
+	return b.ops();
+}
+
 function remove_peer_ops(cfg, id) {
 	const b = U.builder(cfg);
 
@@ -926,6 +935,7 @@ export {
 	validate_peer,
 	add_peer_ops,
 	update_peer_ops,
+	renew_peer_ops,
 	remove_peer_ops,
 	peer_config,
 	lan_subnets,

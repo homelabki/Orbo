@@ -150,6 +150,24 @@ export class ApplyStore {
     return r;
   }
 
+  /**
+   * vpn screen (#52): a plugin write that stages through `orbo.apply` itself (`orbo.vpn addPeer`, …).
+   * Same bookkeeping as `stage()`; `statusOf` picks the `ApplyStatus` out of a bigger reply.
+   */
+  async stageVia<T>(
+    call: () => Promise<Result<T>>,
+    statusOf: (d: T) => ApplyStatus = (d) => d as ApplyStatus,
+  ): Promise<Result<T>> {
+    let out: Result<T> | undefined;
+    const r = await this.#run('stage', async () => {
+      out = await call();
+      return out.ok ? { ok: true, data: statusOf(out.data) } : out;
+    });
+    if (r.ok) this.#acknowledge();
+    else if (r.error.kind === 'conflict') void this.refresh();
+    return out!;
+  }
+
   discard = async (): Promise<void> => {
     const r = await this.#run('discard', () => this.#api.apply.discard());
     if (r.ok) {

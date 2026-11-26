@@ -122,7 +122,7 @@ const has = (v, s) => index(sprintf('%J', v), s) >= 0;
 const OFFICE = `[Interface]\nPrivateKey = ${key('c', 9)}\nAddress = 10.66.0.7/32\n\n[Peer]\nPublicKey = ${key('Q', 9)}\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = vpn.office.example:51820\n`;
 
 test('signature', () => {
-	eq(sort(keys(api)), ['addPeer', 'importClient', 'removeClient', 'removePeer', 'setServer', 'status', 'updateClient', 'updatePeer']);
+	eq(sort(keys(api)), ['addPeer', 'importClient', 'removeClient', 'removePeer', 'renewPeer', 'setServer', 'status', 'updateClient', 'updatePeer']);
 });
 
 test('status without a server', () => {
@@ -133,7 +133,7 @@ test('status without a server', () => {
 test('writes need a session', () => {
 	reset();
 
-	for (let m in ['setServer', 'addPeer', 'updatePeer', 'removePeer', 'importClient', 'updateClient', 'removeClient'])
+	for (let m in ['setServer', 'addPeer', 'renewPeer', 'updatePeer', 'removePeer', 'importClient', 'updateClient', 'removeClient'])
 		eq(call(m, { enabled: true }).data.error.fields, { ubus_rpc_session: 'required' }, m);
 });
 
@@ -227,6 +227,40 @@ test('addPeer: one-time config, then only the public key', () => {
 	eq(call('removePeer', { id: 'orbo_peer_1' }, A).data.state, 'staged');
 	eq(map(call('status', {}, A).data.peers, (p) => p.id), ['orbo_peer_2']);
 	eq(call('removePeer', { id: 'orbo_peer_1' }, A).code, 4);
+});
+
+test('renewPeer: a new key pair, the config once more, the old key replaced', () => {
+	reset();
+
+	eq(call('renewPeer', { id: 'orbo_peer_1' }, A).data.error.fields, { server: 'not-found' });
+
+	call('setServer', { enabled: true, endpoint: 'orbo-home.duckdns.org' }, A);
+	call('addPeer', { name: 'Travel laptop', access: 'lan' }, A);
+
+	const old = 'P' + substr(key('k', 2), 1);
+
+	eq(call('status', {}, A).data.peers[0].public_key, old);
+
+	let r = call('renewPeer', { id: 'orbo_peer_1' }, A);
+
+	eq(r.code, 0);
+	eq(r.data.status.state, 'staged');
+	eq(r.data.peer, { id: 'orbo_peer_1', name: 'Travel laptop', address: '10.8.0.2', access: 'lan', enabled: true,
+		public_key: 'P' + substr(key('k', 3), 1), connected: false, rx_bytes: 0, tx_bytes: 0 });
+	ok(index(r.data.config, `PrivateKey = ${key('k', 3)}\n`) > 0, 'the new device key, once');
+	ok(index(r.data.config, 'Address = 10.8.0.2/32\n') > 0, 'same address');
+	ok(index(r.data.config, 'Endpoint = orbo-home.duckdns.org:51820\n') > 0, 'the endpoint');
+	ok(index(r.data.config, 'AllowedIPs = 10.8.0.0/24, 192.168.1.0/24\n') > 0, 'same access');
+	ok(!has(global.FAKE.delta, key('k', 3)), 'the new device private key is not kept');
+
+	const s = call('status', {}, A).data;
+
+	eq(map(s.peers, (p) => [p.id, p.public_key]), [['orbo_peer_1', 'P' + substr(key('k', 3), 1)]]);
+	ok(!has(s, old), 'the old public key is gone');
+	eq(uniq(map(invoke(apply, 'diff', {}, A).data.changes, (c) => c.label)), ['VPN server']);
+
+	r = call('renewPeer', { id: 'nope' }, A);
+	eq([r.code, r.data.error.fields], [4, { id: 'not-found' }]);
 });
 
 test('addPeer: no endpoint and no WAN address', () => {
