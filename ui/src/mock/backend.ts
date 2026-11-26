@@ -55,6 +55,7 @@ import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
+import * as sysm from './system'; // system (#66)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -107,6 +108,8 @@ export interface MockState {
   dnsUpdatedAt?: number;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
   speedtest?: sp.MockSpeedtest;
+  /** system (#66): the upload in RAM and the reboot schedule. */
+  system?: sysm.MockSystem;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -313,6 +316,23 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
     }
     return st;
+  }
+  /* system (#66) */
+  const sysSt = (): sysm.MockSystem => (state.system ??= {});
+  const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
+    if (!sysm.isIssue(r)) return ok(r);
+    return err(r.kind, r.message, {
+      call: name,
+      code: r.kind === 'conflict' ? 9 : 2,
+      ...(r.fields ? { fields: r.fields } : {}),
+    });
+  };
+  /** The router restarts: unreachable for `seconds`, sessions gone (like `system.reboot`). */
+  function goOffline(t: number, seconds: number) {
+    machine.interrupt(state.apply, t);
+    state.rebootUntil = t + seconds * 1000;
+    state.bootAt = state.rebootUntil;
+    if (state.session) state.session.expiresAt = t;
   }
   /* settings (#64) */
   const adminStatus = (): AdminStatus => ({
@@ -864,10 +884,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.wizard.restore', (t) => {
           const name = 'orbo.wizard.restore';
           let raw = '';
-          try {
-            raw = atob(archive);
-          } catch {
-            /* not base64 */
+          if (typeof archive !== 'string') {
+            // system (#66): the backup uploaded in chunks.
+            const up = state.system?.upload;
+            if (up?.kind !== 'backup' || up.state !== 'complete')
+              return err('invalid', 'No backup uploaded', { call: name, fields: { archive: 'required' } });
+            raw = up.head ?? '';
+          } else {
+            try {
+              raw = atob(archive);
+            } catch {
+              /* not base64 */
+            }
           }
           if (raw.length > 512 * 1024)
             return err('invalid', 'Backup too large', { call: name, fields: { archive: 'too-long' } });
@@ -1246,6 +1274,75 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (s.persist) st.savedAt = Math.floor(t / 1000);
           else delete st.savedAt;
           return ok(sp.settings(st, !!state.installed.mwan3));
+        }),
+    },
+
+    /* system (#66) */
+    maintenance: {
+      status: () => call('orbo.system.status', (t) => ok(sysm.status(sysSt(), t))),
+      backup: () =>
+        call('orbo.system.backup', (t) => {
+          const sys = Object.values(current().system ?? {}).find((x) => x['.type'] === 'system');
+          const host = String(sys?.hostname ?? 'openwrt').replace(/[^A-Za-z0-9._-]/g, '-');
+          const d = new Date(t);
+          const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          return ok({
+            name: `backup-${host}-${day}.tar.gz`,
+            size: atob(sysm.DEMO_BACKUP).length,
+            data: sysm.DEMO_BACKUP,
+          });
+        }),
+      uploadStart: (kind, size) =>
+        call('orbo.system.uploadStart', () =>
+          sysResult('orbo.system.uploadStart', sysm.start(sysSt(), kind, size)),
+        ),
+      uploadChunk: (offset, data) =>
+        call('orbo.system.uploadChunk', () =>
+          sysResult('orbo.system.uploadChunk', sysm.chunk(sysSt(), offset, data)),
+        ),
+      uploadCancel: () =>
+        call('orbo.system.uploadCancel', (t) => {
+          delete sysSt().upload;
+          return ok(sysm.status(sysSt(), t));
+        }),
+      firmwareCheck: () =>
+        call('orbo.system.firmwareCheck', () => sysResult('orbo.system.firmwareCheck', sysm.check(sysSt()))),
+      sysupgrade: () =>
+        call('orbo.system.sysupgrade', (t) => {
+          const name = 'orbo.system.sysupgrade';
+          const u = sysSt().upload;
+          if (u?.kind !== 'firmware' || u.state !== 'complete')
+            return err('conflict', 'No firmware image uploaded', {
+              call: name,
+              code: 9,
+              fields: { upload: 'none' },
+            });
+          if (!u.check?.ok)
+            return err('conflict', 'Check the image first', {
+              call: name,
+              code: 9,
+              fields: { check: u.check ? 'rejected' : 'required' },
+            });
+          u.state = 'flashing';
+          const view = sysm.uploadView(u)!;
+          // The demo keeps its settings either way; the upload is gone after the restart.
+          delete sysSt().upload;
+          goOffline(t, sysm.FLASH_SECONDS);
+          return ok(view);
+        }),
+      setSchedule: (sch) =>
+        call('orbo.system.setSchedule', (t) => {
+          const bad = sysm.scheduleIssues(sch);
+          if (Object.keys(bad).length)
+            return err('invalid', 'Bad reboot schedule', { call: 'orbo.system.setSchedule', fields: bad });
+          sysSt().reboot = { enabled: sch.enabled, day: sch.day, time: sch.time };
+          return ok(sysm.schedule(sysSt(), t));
+        }),
+      restartWifi: () => call('orbo.system.restartWifi', () => ok({ restarting: true })),
+      factoryReset: () =>
+        call('orbo.system.factoryReset', (t) => {
+          goOffline(t, sysm.FLASH_SECONDS);
+          return ok({ resetting: true });
         }),
     },
   };

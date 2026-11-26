@@ -32,6 +32,8 @@ const ROOT = getenv('ORBO_ROOT') ?? '';
 
 const AUTHORIZED_KEYS = `${ROOT}/etc/dropbear/authorized_keys`;
 const RESTORE_MAX = 512 * 1024;
+// system (#66): chunked uploads (router/ucode/orbo-system.uc)
+const UPLOAD_DIR = getenv('ORBO_SYSTEM_DIR') ?? '/tmp/orbo/system';
 
 const STATUS = {
 	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
@@ -589,14 +591,27 @@ function m_restore(ctx, args) {
 		return fail(ctx, 'conflict', `busy: ${busy}`);
 
 	const a = args.archive;
+	let raw;
 
-	if (type(a) != 'string' || !length(a))
-		return fail(ctx, 'invalid', 'archive required', { archive: 'required' });
+	if (args.upload === true) {
+		// system (#66): the archive uploaded in chunks with `orbo.system uploadStart/uploadChunk`
+		// (uhttpd-mod-ubus caps a request body at 64 KiB, so an inline archive stops near 48 KiB).
+		const up = json(readfile(`${UPLOAD_DIR}/upload.json`) ?? 'null');
 
-	if (length(a) > int((RESTORE_MAX + 2) / 3) * 4 + 4)
-		return fail(ctx, 'invalid', 'Backup too large', { archive: 'too-long' });
+		if (up?.kind != 'backup' || up?.state != 'complete')
+			return fail(ctx, 'invalid', 'No backup uploaded', { archive: 'required' });
 
-	const raw = b64dec(a);
+		raw = readfile(`${UPLOAD_DIR}/upload`);
+	}
+	else {
+		if (type(a) != 'string' || !length(a))
+			return fail(ctx, 'invalid', 'archive required', { archive: 'required' });
+
+		if (length(a) > int((RESTORE_MAX + 2) / 3) * 4 + 4)
+			return fail(ctx, 'invalid', 'Backup too large', { archive: 'too-long' });
+
+		raw = b64dec(a);
+	}
 
 	if (raw == null || length(raw) < 2 || ord(raw, 0) != 0x1f || ord(raw, 1) != 0x8b)
 		return fail(ctx, 'invalid', 'Not a backup archive', { archive: 'bad-value' });
@@ -670,6 +685,6 @@ return {
 		validate: { args: { plan: {} }, call: handler(m_validate) },
 		stage: { args: { plan: {} }, call: handler(m_stage) },
 		finish: { args: {}, call: handler(m_finish) },
-		restore: { args: { archive: '' }, call: handler(m_restore) },
+		restore: { args: { archive: '', upload: false }, call: handler(m_restore) },
 	},
 };

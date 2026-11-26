@@ -143,7 +143,7 @@ reset();
 test('signature', () => {
 	eq(sort(keys(api)), ['defaults', 'finish', 'restore', 'stage', 'status', 'timezones', 'validate']);
 	eq(api.stage.args, { plan: {} });
-	eq(api.restore.args, { archive: '' });
+	eq(api.restore.args, { archive: '', upload: false });
 });
 
 test('status on a fresh install: not configured, no password', () => {
