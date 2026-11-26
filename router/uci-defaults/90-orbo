@@ -206,10 +206,27 @@ orbo_respawn() {
 	uci commit system
 }
 
+# apps (#78): the cron line of /usr/libexec/orbo-apps (once a minute, never twice; postrm removes
+# it). It exits at once unless netifyd (optional) is installed and turned on in Orbo.
+ORBO_APPS_CRON='* * * * * /usr/libexec/orbo-apps collect'
+
+orbo_apps() {
+	local tab=/etc/crontabs/root
+	grep -qsF '/usr/libexec/orbo-apps' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo "$ORBO_APPS_CRON" >> "$tab"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
 orbo_dns
 orbo_respawn
+orbo_apps
 
 exit 0

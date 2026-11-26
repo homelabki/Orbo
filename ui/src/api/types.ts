@@ -323,7 +323,8 @@ export type FeatureId =
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
-  | /* upnp (#51) */ 'upnp';
+  | /* upnp (#51) */ 'upnp'
+  | /* apps (#78) */ 'netifyd';
 
 export interface Feature {
   id: FeatureId;
@@ -1552,4 +1553,54 @@ export interface FleetOverview {
   clients?: number;
   /** Any uplink online (`orbo.wan status`); absent when that call failed. */
   internet?: boolean;
+}
+
+/* ── apps (#78): per-application traffic from netifyd (orbo.apps) ───────── */
+
+export type AppCategory = 'video' | 'music' | 'calls' | 'messaging' | 'social' | 'gaming' | 'cloud' | 'web';
+
+/** One device's bytes for an app today. rx = downloaded by the device, tx = uploaded. */
+export interface AppDevice {
+  /** "AA:BB:CC:DD:EE:FF" */
+  mac: string;
+  rx: number;
+  tx: number;
+}
+
+/** An app's bytes today. */
+export interface AppUsage {
+  /** netifyd's application name, e.g. `netify.youtube`; `unknown`, or `other` beyond the cap. */
+  id: string;
+  /** "YouTube" (English, from the router's table). */
+  name: string;
+  category?: AppCategory;
+  rx: number;
+  tx: number;
+  /** Top devices (at most 20). */
+  devices: AppDevice[];
+}
+
+/** One local day of per-app totals. */
+export interface AppDay {
+  /** `YYYY-MM-DD`, router local time. */
+  day: string;
+  apps: { id: string; name: string; rx: number; tx: number }[];
+}
+
+export interface AppsStatus {
+  /** netifyd is installed. */
+  installed: boolean;
+  /** Turned on (UCI enabled and started at boot). */
+  enabled: boolean;
+  running: boolean;
+  /** /etc/netifyd.conf has Orbo's local-only settings (no sink, no updates, no TCP socket). */
+  local_only: boolean;
+  /** Unix seconds: start of today's counting. Absent before anything was counted. */
+  since?: number;
+  /** Unix seconds: last export counted. */
+  updated?: number;
+  /** Today, by total (at most 50). */
+  apps: AppUsage[];
+  /** Last 7 days, oldest first, today last. */
+  days: AppDay[];
 }

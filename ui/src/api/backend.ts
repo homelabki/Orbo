@@ -361,6 +361,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       overview: (address, session) => members.overview(address, session),
       logout: (address, session) => members.logout(address, session),
     },
+
+    /* apps (#78) */
+    apps: {
+      status: () => call('orbo.apps', 'status'),
+      setEnabled: (enabled) => call('orbo.apps', 'setEnabled', { enabled }),
+      reset: () => call('orbo.apps', 'reset'),
+    },
   };
 }
 

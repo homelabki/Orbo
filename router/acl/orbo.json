@@ -28,7 +28,8 @@
         "orbo.admin": ["status"],
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
-        "orbo.fleet": ["list"]
+        "orbo.fleet": ["list"],
+        "orbo.apps": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd"]
     },
@@ -48,7 +49,8 @@
         "orbo.admin": ["setPassword", "setSsh"],
         "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
         "orbo.upnp": ["clear"],
-        "orbo.fleet": ["add", "remove", "rename"]
+        "orbo.fleet": ["add", "remove", "rename"],
+        "orbo.apps": ["reset", "setEnabled"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd"]
     }

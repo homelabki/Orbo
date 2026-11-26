@@ -54,6 +54,8 @@ export const ICONS = {
     'M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2',
   // fleet (#79): a router with two antennas (Routers screen)
   routers: 'M3 13h18v7H3zM7 16.5h.01M11 16.5h.01M7 13 5 5M17 13l2-8M15 16.5h3',
+  // apps (#78): the Apps screen (four app tiles).
+  apps: 'M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 } as const;
 
 export type IconName = keyof typeof ICONS;

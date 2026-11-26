@@ -57,6 +57,7 @@ export const NAV: NavGroup[] = [
       { id: 'traffic', icon: 'traffic', label: 'nav.traffic' },
       { id: 'qos', icon: 'qos', label: 'nav.qos' },
       { id: 'logs', icon: 'logs', label: 'nav.logs' },
+      { id: 'apps', icon: 'apps', label: 'nav.apps' }, // apps (#78)
     ],
   },
   {
