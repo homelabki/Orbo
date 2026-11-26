@@ -406,4 +406,25 @@ test('status helpers', () => {
 	eq(W.op_fields([{ op: 'set', config: 'network', section: 'lan' }], { 'ops.0.section': 'not-found' }), { 'network.lan': 'not-found' });
 });
 
+// dns (#56): encrypted DNS also creates the https-dns-proxy instances the servers point at.
+test('lan: encrypted DNS stages the DoH instances when https-dns-proxy has none', () => {
+	const cfg = F.stock_router();
+
+	cfg['https-dns-proxy'] = {
+		config: { '.type': 'main', '.name': 'config', '.index': 0 },
+	};
+
+	const p = F.router_plan();
+
+	p.lan.dns = { mode: 'encrypted' };
+
+	const ops = W.plan_ops(p, F.ctx_of(cfg, F.ROUTER_PORTS));
+	const hdp = filter(ops, (o) => o.config == 'https-dns-proxy');
+
+	eq(map(hdp, (o) => [o.op, o.name ?? o.section, o.values?.listen_port]), [
+		['set', 'config', null], ['add', 'orbo_doh1', '5053'], ['add', 'orbo_doh2', '5054'],
+	]);
+	eq(filter(W.plan_ops(F.router_plan(), router), (o) => o.config == 'https-dns-proxy'), [], 'not for other modes');
+});
+
 done();

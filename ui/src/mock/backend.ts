@@ -26,6 +26,7 @@ import type {
   WizardValidation,
 } from '../api/types';
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
+import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import * as machine from './apply';
@@ -105,6 +106,8 @@ export interface MockState {
   wifiScans?: Record<string, number>;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
+  /** dns (#56): last "Update now" (ms). */
+  dnsUpdatedAt?: number;
   /** speedtest (#61): runs made in this demo, the run in progress, persistence. */
   speedtest?: sp.MockSpeedtest;
   // events (#63)
@@ -466,6 +469,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
     const e = machine.stage(state.apply, { label, ops: r.ops });
     return e ? toError(e, name) : null;
+  }
+
+  /* dns (#56) */
+  const dnsCtx = (t: number): dnsMock.DnsMockCtx => ({
+    running: running(),
+    view: current(),
+    now: Math.floor(t / 1000),
+    start: Math.floor(state.start / 1000),
+    ...(state.dnsUpdatedAt !== undefined ? { updatedAt: Math.floor(state.dnsUpdatedAt / 1000) } : {}),
+  });
+  /** Stage a DNS change set (label "DNS") like orbo.dns does through orbo.apply. */
+  function dnsStage(
+    name: string,
+    build: (cfg: Configs) => { ok: true; ops: ChangeOp[] } | { ok: false; fields: Record<string, string> },
+  ) {
+    return call<ApplyStatus>(name, (t) => {
+      const r = build(current());
+      if (!r.ok)
+        return err('invalid', 'invalid DNS settings, nothing was staged', { call: name, fields: r.fields });
+      if (!r.ops.length) return status(t);
+      if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+      const e = stageSet(name, r.ops, dnsMock.DNS_LABEL);
+      return e ?? status(t);
+    });
   }
 
   /* parental (#58): validate, build ops on the session view, stage as one labelled change set. */
@@ -1015,6 +1042,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           state.trafficPersist = s.persist;
           return ok(trafficSettings(t));
+        }),
+    },
+
+    /* dns (#56) */
+    dns: {
+      status: () => call('orbo.dns.status', (t) => ok(dnsMock.dnsStatus(dnsCtx(t)))),
+      log: (o) =>
+        call('orbo.dns.log', (t) => {
+          const limit = o?.limit ?? 50;
+          if (!Number.isInteger(limit) || limit < 1 || limit > 200)
+            return err('invalid', 'limit must be 1..200', {
+              call: 'orbo.dns.log',
+              fields: { limit: 'out-of-range' },
+            });
+          return ok(dnsMock.dnsLog(dnsCtx(t), limit));
+        }),
+      setUpstream: (u) => dnsStage('orbo.dns.setUpstream', (cfg) => dnsMock.upstreamOps(cfg, u)),
+      setFiltering: (f) => dnsStage('orbo.dns.setFiltering', (cfg) => dnsMock.filteringOps(cfg, f ?? {})),
+      setLists: (lists) => dnsStage('orbo.dns.setLists', (cfg) => dnsMock.listsOps(cfg, lists)),
+      setGroup: (tag, lists) => dnsStage('orbo.dns.setGroup', (cfg) => dnsMock.groupOps(cfg, tag, lists)),
+      update: () =>
+        call('orbo.dns.update', (t) => {
+          state.dnsUpdatedAt = t;
+          return ok({ queued: true });
         }),
     },
 

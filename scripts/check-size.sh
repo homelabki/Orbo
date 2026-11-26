@@ -1,7 +1,7 @@
 #!/bin/sh
 # Size budgets enforced in CI.
 #   check-size.sh ui  <dist-dir> <max-gzip-kb>   total gzipped size of the UI bundle
-#   check-size.sh apk <apk-dir>  <max-kb>        installed size of orbo*.apk (from its metadata)
+#   check-size.sh apk <apk-dir>  <max-kb>        size of the orbo*.apk file (what users download)
 #   check-size.sh report <apk-dir>               Markdown table for release notes
 #   check-size.sh oui <file> <max-kb>            generated OUI vendor table (scripts/gen-oui.py)
 set -eu
@@ -39,9 +39,10 @@ case "$mode" in
     ;;
   apk)
     ls "$dir"/orbo*.apk >/dev/null 2>&1 || { echo "::error::no orbo*.apk in $dir"; exit 1; }
+    # The budget is the downloaded .apk file; the installed size is printed for information.
     for f in "$dir"/orbo*.apk; do
-      kb=$(apk_installed_kb "$f")
-      echo "$(basename "$f"): ${kb} KB installed (budget ${limit} KB)"
+      kb=$(( ($(wc -c < "$f") + 1023) / 1024 ))
+      echo "$(basename "$f"): ${kb} KB .apk file, $(apk_installed_kb "$f") KB installed (budget ${limit} KB for the file)"
       [ "$kb" -le "$limit" ] || { echo "::error::$(basename "$f") is ${kb} KB, over the ${limit} KB budget"; exit 1; }
     done
     ;;

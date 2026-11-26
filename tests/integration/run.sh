@@ -242,10 +242,9 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   name=$(basename "$t")
   case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
   tlog="$logs/router-test-${name%.*}.log"
-  # procd counts every dnsmasq exit within an hour of its start as a crash and stops respawning it
-  # after 5; the suite's applies (dhcp, network, mwan3 reloads) add up to that, and then DNS is
-  # gone for the rest of the run (failed DNS health checks roll back, apk cannot reach the feeds).
-  # A stop/start gives each test a fresh instance.
+  # procd counts a dnsmasq exit within an hour of its start as a crash and stops respawning it after
+  # five, and the tests restart dnsmasq dozens of times (every dhcp change, every interface event):
+  # give each test a fresh instance (counter at zero) so one test's restarts cannot kill DNS in the next.
   vm '/etc/init.d/dnsmasq restart' >/dev/null 2>&1 || true
   t0=$(date +%s)
   if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
@@ -289,6 +288,10 @@ expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_lu
 vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed" || pass "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
+# dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
+vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
+vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"
+vm "uci show dhcp | grep -q 'orbo-blocklist\\|orbo-dns-query'" && fail "dnsmasq options of Orbo removed" || pass "dnsmasq options of Orbo removed"
 # parental (#58): removal takes the table, the cron lines, the fw4 include and the boot link with it.
 vm "nft list table inet orbo_parental" >/dev/null 2>&1 && fail "nft table inet orbo_parental removed" || pass "nft table inet orbo_parental removed"
 vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines removed" || pass "parental cron lines removed"
@@ -306,6 +309,9 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
+# dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).
+[ "$(vm "grep -c '/usr/libexec/orbo-dns tick' /etc/crontabs/root")" = 1 ] && pass "dns cron line back once after reinstall" || fail "dns cron line back once after reinstall"
+vm "uci show dhcp | grep -q '#505[34]\\|doh_backup'" && fail "dnsmasq not redirected to https-dns-proxy after reinstall" || pass "dnsmasq not redirected to https-dns-proxy after reinstall"
 
 # The documented uninstall: a plain apk del, stock wpad stays.
 vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninstall)" || fail "apk del orbo (uninstall, see apk-uninstall.log)"

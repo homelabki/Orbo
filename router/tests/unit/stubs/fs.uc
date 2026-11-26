@@ -103,4 +103,11 @@ function writefile(path, data) {
 	return length(`${data}`);
 }
 
-export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir };
+// dns (#56): modes are not modelled; record the last one set per path.
+function chmod(path, mode) {
+	global.FAKE.modes ??= {};
+	global.FAKE.modes[path] = mode;
+	return true;
+}
+
+export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

@@ -906,6 +906,160 @@ export interface TrafficSettings {
   last_sample?: number;
 }
 
+/* ── dns (#56): orbo.dns ────────────────────────────────────────────── */
+
+/** DNS-over-HTTPS providers Orbo knows; anything else is `custom`. */
+export type DohProviderId = 'quad9' | 'cloudflare' | 'google' | 'custom';
+
+/** One https-dns-proxy instance (primary on 127.0.0.1#5053, secondary on #5054). */
+export interface DohProvider {
+  id: DohProviderId;
+  name: string;
+  url: string;
+  /** Plain DNS servers used once to resolve the provider's host name. */
+  bootstrap: string[];
+  port: number;
+}
+
+/** Where dnsmasq forwards: the ISP's servers, the user's servers, or DNS-over-HTTPS. */
+export type DnsUpstreamMode = 'provider' | 'custom' | 'encrypted';
+
+export interface DnsUpstream {
+  mode: DnsUpstreamMode;
+  /** `custom` only. Conditional forwarding entries (`/domain/ip`) are not listed. */
+  servers: string[];
+  /** https-dns-proxy instances, by port (empty unless DoH is on). */
+  doh: DohProvider[];
+  /** https-dns-proxy is installed (always, with the full package). */
+  doh_available: boolean;
+  /** At least one instance runs. */
+  doh_running: boolean;
+}
+
+/** `setUpstream` argument. */
+export interface DnsUpstreamSet {
+  mode: DnsUpstreamMode;
+  /** `custom`: 1–4 IPv4 addresses, `ip#port` allowed. */
+  servers?: string[];
+  /** `encrypted`: 1–2 providers, primary first (default Quad9 then Cloudflare). */
+  doh?: ({ id: Exclude<DohProviderId, 'custom'> } | { id: 'custom'; url: string; bootstrap: string[] })[];
+}
+
+/** `off`: neither filtering nor a group uses it; `pending`: not downloaded yet. */
+export type BlocklistStatus = 'ok' | 'pending' | 'error' | 'off';
+
+export interface Blocklist {
+  /** UCI section name (`dnsl_…`). */
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  /** Domains in the last good download. */
+  domains: number;
+  status: BlocklistStatus;
+  /** `download-failed`, `too-large`, `empty`, `no-space`; the previous download stays in use. */
+  error?: string;
+  /** Last good download (Unix seconds). */
+  updated_at?: number;
+  /** Last attempt (Unix seconds). */
+  checked_at?: number;
+  /** The list alone went over `max_domains`. */
+  capped?: boolean;
+}
+
+/** `setLists` entry; leave `id` out to add a list. */
+export interface BlocklistSet {
+  id?: string;
+  name: string;
+  url: string;
+  enabled?: boolean;
+}
+
+/** Extra lists for devices parental controls tag `tag` (#58). */
+export interface DnsGroup {
+  tag: string;
+  lists: string[];
+  /** Domains in the group's compiled file. */
+  domains: number;
+}
+
+export type DnsSchedule = 'daily' | 'weekly' | 'manual';
+
+/** Today's counters (router local day). */
+export interface DnsStats {
+  /** YYYY-MM-DD */
+  day: string;
+  /** Lookups dnsmasq handled today (forwarded + answered locally, cache and blocked included). */
+  queries: number;
+  /** Blocked lookups today, from the query log; null while the query log is off. */
+  blocked: number | null;
+  /** When `blocked` started counting (the query log was turned on today). */
+  blocked_since?: number;
+  /** First sample today. */
+  since?: number;
+  /** `none`: dnsmasq answers no metrics. */
+  source: 'dnsmasq' | 'none';
+}
+
+export interface DnsStatus {
+  filtering: boolean;
+  schedule: DnsSchedule;
+  /** "HH:MM", router local time (Mondays for `weekly`). */
+  update_at: string;
+  lists: Blocklist[];
+  allow: string[];
+  groups: DnsGroup[];
+  /** Domains dnsmasq blocks now (all enabled lists, deduplicated, allowlist removed). */
+  domains: number;
+  /** `max_domains` was reached: some domains are not blocked. */
+  capped: boolean;
+  max_domains: number;
+  query_log: boolean;
+  rebind_protection: boolean;
+  upstream: DnsUpstream;
+  stats: DnsStats;
+  /** A download is running. */
+  updating: boolean;
+  /** "Update now" waits for the next minute's run. */
+  queued: boolean;
+  last_update?: number;
+  next_update?: number;
+  /** The job's cron line is installed. */
+  cron: boolean;
+}
+
+/** `setFiltering` argument: only the keys given change. */
+export interface DnsFilteringSet {
+  enabled?: boolean;
+  schedule?: DnsSchedule;
+  update_at?: string;
+  /** Replaces the allowlist. */
+  allow?: string[];
+  query_log?: boolean;
+  rebind_protection?: boolean;
+}
+
+export interface DnsLogEntry {
+  /** Unix seconds. */
+  t: number;
+  /** Client address. */
+  client: string;
+  /** Record type (A, AAAA, HTTPS, …). */
+  type: string;
+  domain: string;
+  /** `cached`: answered from dnsmasq's cache; `local`: a local name. */
+  result: 'blocked' | 'allowed' | 'cached' | 'local';
+}
+
+export interface DnsLog {
+  /** The query log is on (entries stay until the router restarts or the log is turned off). */
+  enabled: boolean;
+  /** Newest first. */
+  entries: DnsLogEntry[];
+  /** Today, most blocked first (10 at most); `client` blocked most often. */
+  top_blocked: { domain: string; count: number; client?: string }[];
+}
+
 /* ── parental (#58): orbo.parental ──────────────────────────────────── */
 
 export type ParentalDay = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';

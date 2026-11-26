@@ -19,12 +19,13 @@
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
+        "orbo.dns": ["log", "status"],
         "orbo.parental": ["status"],
         "orbo.vpn": ["status"],
         "orbo.speedtest": ["history", "settings", "status"],
         "orbo.wifi": ["advise", "scan"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
     },
     "write": {
       "ubus": {
@@ -35,11 +36,12 @@
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
         "orbo.traffic": ["configure"],
+        "orbo.dns": ["setFiltering", "setGroup", "setLists", "setUpstream", "update"],
         "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"],
         "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "setServer", "updateClient", "updatePeer"],
         "orbo.speedtest": ["cancel", "configure", "start"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental"]
     }
   }
 }

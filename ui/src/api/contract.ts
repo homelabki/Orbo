@@ -46,6 +46,8 @@ import type {
 } from './types';
 // traffic (#41)
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
+// dns (#56)
+import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
 // parental (#58)
 import type { ParentalGroupInput, ParentalScheduleInput, ParentalStatus, ParentalTarget } from './types';
 // vpn (#54)
@@ -261,6 +263,26 @@ export interface Backend {
     settings(): R<TrafficSettings>;
     /** Turns the hourly flash persistence on or off (off deletes the saved file). */
     configure(s: { persist: boolean }): R<TrafficSettings>;
+  };
+
+  /* dns (#56) */
+  /**
+   * DNS (`orbo.dns`): upstream and DNS-over-HTTPS, blocklists, allowlist, counters and the query log.
+   * Lists are downloaded and compiled by a cron job on the router, never in the browser. Every
+   * `set*` stages through `orbo.apply` (label "DNS") and resolves to the apply status.
+   */
+  dns: {
+    status(): R<DnsStatus>;
+    /** Recent lookups (newest first, `limit` 1–200, default 50) and today's top blocked domains. */
+    log(opts?: { limit?: number }): R<DnsLog>;
+    setUpstream(u: DnsUpstreamSet): R<ApplyStatus>;
+    setFiltering(f: DnsFilteringSet): R<ApplyStatus>;
+    /** Replaces every blocklist, in display order. */
+    setLists(lists: BlocklistSet[]): R<ApplyStatus>;
+    /** Lists applied on top of the global filtering to devices tagged `tag` (empty removes the group). */
+    setGroup(tag: string, lists: string[]): R<ApplyStatus>;
+    /** Queues a download of every list in use for the next minute's run. */
+    update(): R<{ queued: boolean }>;
   };
 
   /* parental (#58) */
