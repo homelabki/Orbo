@@ -57,6 +57,27 @@ function save(path, data) {
 	return rename(tmp, path);
 }
 
+/**
+ * Directories on the way to the group files (#142): a dnsmasq instance reads them as user
+ * dnsmasq, so they must be searchable by others, 0755 like the global blocklist's conf-dir.
+ * chmod as well: mkdir keeps the mode of an existing directory (0700 before #142). What is
+ * inside stays private (state 0600, lists/ and locks 0700).
+ */
+function open_dir(path) {
+	mkdir(path, 0755);
+	chmod(path, 0755);
+}
+
+/** /tmp/orbo (shared with Orbo's other RAM data) and DIR; /tmp/orbo only when DIR is in it. */
+function base_dirs() {
+	if (index(DIR, '/tmp/orbo/') == 0)
+		open_dir('/tmp/orbo');
+	else
+		mkdir('/tmp/orbo', 0700);
+
+	open_dir(DIR);
+}
+
 function lock(name, stale) {
 	const path = `${DIR}/${name}`;
 
@@ -343,7 +364,7 @@ function update(force) {
 		}
 
 		// Groups (#58 hooks a dnsmasq instance on each file).
-		mkdir(`${DIR}/groups`, 0700);
+		open_dir(`${DIR}/groups`);
 		st.groups ??= {};
 
 		const tags = {};
@@ -397,8 +418,7 @@ function update(force) {
 }
 
 function tick() {
-	mkdir('/tmp/orbo', 0700);
-	mkdir(DIR, 0700);
+	base_dirs();
 
 	if (lock('lock', LOCK_STALE)) {
 		try {
@@ -419,8 +439,7 @@ case 'tick':
 	exit(tick());
 
 case 'update':
-	mkdir('/tmp/orbo', 0700);
-	mkdir(DIR, 0700);
+	base_dirs();
 	exit(update(true));
 
 default:
