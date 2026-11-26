@@ -16,7 +16,8 @@
     "test": "vitest",
     "e2e": "playwright test",
     "tokens": "node scripts/gen-tokens.js",
-    "perf": "node scripts/measure-load.mjs"
+    "perf": "node scripts/measure-load.mjs",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "engines": {
     "node": ">=22"

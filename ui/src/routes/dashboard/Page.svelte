@@ -90,7 +90,9 @@
   const chart = $derived.by(() => {
     const s = hour.data;
     if (!s || !s.down.length) return null;
-    const m = seriesMbps(s, now);
+    // The series is in UTC seconds; `now` (system localtime) is shifted by the time zone, which made the
+    // running bucket's rate drop (east of UTC) or spike (west). Use the UTC clock here.
+    const m = seriesMbps(s, Math.floor(Date.now() / 1000));
     return { ...m, labels: hourLabels(s) };
   });
 
