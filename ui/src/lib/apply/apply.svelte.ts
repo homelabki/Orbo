@@ -150,6 +150,16 @@ export class ApplyStore {
     return r;
   }
 
+  /* parental (#57) */
+  /** Stage through a plugin method that stages itself (`orbo.parental pause`, …); handled like `stage`. */
+  async stageVia(call: () => Promise<Result<ApplyStatus>>): Promise<Result<ApplyStatus>> {
+    const r = await this.#run('stage', call);
+    if (r.ok) this.#acknowledge();
+    else if (r.error.kind === 'conflict') void this.refresh();
+    return r;
+  }
+  /* /parental (#57) */
+
   discard = async (): Promise<void> => {
     const r = await this.#run('discard', () => this.#api.apply.discard());
     if (r.ok) {

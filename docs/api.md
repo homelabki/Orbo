@@ -411,6 +411,14 @@ A MAC has no internet when an enabled group it is in is paused or inside one of 
 
 Per-group DNS filtering is configured here (`group.filter`) and enforced by the DNS plugin (#56), which owns dnsmasq. `status.dns` (and `dns_hook()` in `parental.uc`, for the #56 plugin to import) lists every enabled group with filtering on: `{ group, tag, filter, macs }`. `tag` is `orbo_parental_<group>`: #56 gives those MACs that dnsmasq tag (`dhcp` `host`/`tag` sections) and maps the tag to its filtering upstream or blocklist for `filter` (`adult`: adult content blocked, safe search forced). This plugin writes nothing to dnsmasq.
 
+<!-- parental screen (#57) -->
+**Not enforced yet (as of #57).** Nothing on the router applies `group.filter` today: `orbo.dns` compiles each `dnsg_<tag>` group's lists (see "Groups" above), but no `dnsg_` section is created for a parental group, and neither plugin runs the second dnsmasq instance or the port-53 redirect for the tagged MACs. Doing that safely needs a named main `dnsmasq` section and `instance` set on every `dhcp` section (otherwise the second instance would also serve DHCP), an adult-content list, and the redirect in `inet orbo_parental`; it is left to a follow-up. The Parental screen saves the setting and says it is not enforced yet.
+
+### Parental screen (#57)
+
+The Parental controls screen (`#/parental`) reads the caller's view of `orbo_parental` with `uci get` (staged changes included) for the groups, schedules and paused devices, and `orbo.parental status` (polled every 30 s and after every safe-apply step) for what is enforced now (`state`, `next_pause`, `blocked`). Device names and addresses come from `luci-rpc getDHCPLeases` / `getHostHints`; times are shown in the router's zone (`system.@system[0].zonename`, through `Intl`). Every action calls an `orbo.parental` method, which stages through `orbo.apply` (pending banner, apply with rollback, Keep / Revert); Pause and Resume open the review dialog right away, since they are meant to take effect now. Schedules and timed pauses are enforced by cron and procd on the router, with no browser open.
+<!-- /parental screen (#57) -->
+
 ## `orbo.vpn` (vpn (#54): WireGuard server, peers and VPN clients)
 
 File `router/ucode/orbo-vpn.uc`, pure logic in `router/lib/orbo/vpn.uc` (imported as `orbo.vpn`). Types `VpnStatus`, `VpnServer`, `VpnPeer`, `VpnPeerCreated`, `VpnClient`, `VpnClientDevice`, `VpnClientImport`. Every write is staged through `orbo.apply stage` (label `VPN server` or `VPN client`) and needs the caller's session; nothing changes before apply → keep. Writes answer `conflict` while another `orbo.vpn` write is being staged, and pass on `orbo.apply` errors (`conflict` while confirming) unchanged.
