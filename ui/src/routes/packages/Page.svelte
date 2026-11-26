@@ -32,6 +32,8 @@
     wireguard: { icon: 'vpn', route: '/vpn' },
     nlbwmon: { icon: 'traffic', route: '/traffic' },
     ddns: { icon: 'dns', route: '/internet' },
+    openvpn: { icon: 'vpn', route: '/vpn' },
+    upnp: { icon: 'firewall', route: '/firewall' },
   };
 
   const status = resource(() => backend.packages.status());

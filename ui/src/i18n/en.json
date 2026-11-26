@@ -1320,6 +1320,8 @@
   "pkg.feature.wireguard": "WireGuard server and client",
   "pkg.feature.nlbwmon": "Months of traffic per device",
   "pkg.feature.ddns": "A name that follows your home's address",
+  "pkg.feature.openvpn": "Connect to your work or VPN provider with an .ovpn file",
+  "pkg.feature.upnp": "Consoles and apps open the ports they need",
   "pkg.installed": "Installed",
   "pkg.notInstalled": "Not installed",
   "pkg.open": "Open {name}",
