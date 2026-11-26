@@ -617,6 +617,26 @@ File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. N
 Restoring a backup is staged, not flashed: upload it with `uploadStart`/`uploadChunk` (`kind: "backup"`), then `orbo.wizard restore` with `upload: true` stages its writable configs as one change set (`Restore from backup`) that goes through safe apply like any other change. This also lifts the ~48 KiB limit of the inline `archive` argument.
 
 Kept across sysupgrade (keep settings): `/etc/config/orbo`, `/etc/config/orbo_parental`, `/etc/orbo/` (package conffiles) and `/etc/crontabs/root` (`/lib/upgrade/keep.d/orbo-crontab`). The `orbo` package itself is only there after the upgrade if the new image includes it; otherwise `apk add orbo` brings it back with its settings.
+## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
+
+File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started detached a few seconds after the reply. Uploads live in RAM (`/tmp/orbo/system/upload`, state in `upload.json`).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on). |
+| `backup` | | `SystemBackup` `{ name, size, data }`: `sysupgrade -k -b` (falls back to `-b`), base64, file deleted right away. Name `backup-<hostname>-<YYYY-MM-DD>.tar.gz`. `unknown` above 700 KiB (ubus message limit). |
+| `uploadStart` | `kind: "backup" \| "firmware"`, `size` (bytes) | `SystemUpload` (`state: "receiving"`). Drops any earlier upload. `invalid` with `fields: { size: "too-long" }` and `params.max` when `size` is above `upload_max` (backups: also above `backup_max`), `kind: "bad-value"`, `size: "required"`. |
+| `uploadChunk` | `offset`, `data` (base64, at most `chunk_max` characters) | `SystemUpload`. `offset` must equal `received` (`bad-value`, `params.received` says where to resume). The last chunk sets `state: "complete"` and `sha256`; a backup that is not gzip is dropped (`data: "bad-value"`). `conflict` with `upload: "none"` when nothing is receiving. |
+| `uploadCancel` | | `SystemStatus`; the upload is deleted. |
+| `firmwareCheck` | | `SystemUpload` with `check: { ok, messages }` from `sysupgrade -T` (the reasons it refuses the image: board, metadata, …). `conflict` with `upload: "none"` without a complete firmware upload. |
+| `sysupgrade` | `wipe?: boolean` (default false: keep settings) | `SystemUpload` (`state: "flashing"`). Runs `sysupgrade [-n] <upload>` after 3 s. `conflict` with `check: "required"` before `firmwareCheck`, `"rejected"` when it failed. |
+| `setSchedule` | `enabled`, `day` (`daily`, `sun`…`sat`), `time` (`HH:MM`) | `RebootSchedule`. Saves `orbo.reboot` and keeps one line in `/etc/crontabs/root`: `M H * * D sleep 70 && touch /etc/banner && reboot # orbo-reboot` (`sleep 70` so a clock jump at boot cannot reboot twice). |
+| `restartWifi` | | `{ restarting: true }`: `wifi down; wifi up` after 1 s. |
+| `factoryReset` | `confirm: "factory-reset"` | `{ resetting: true }`: `firstboot -y; reboot` after 3 s. `invalid` with `confirm: "required"` otherwise. |
+
+Restoring a backup is staged, not flashed: upload it with `uploadStart`/`uploadChunk` (`kind: "backup"`), then `orbo.wizard restore` with `upload: true` stages its writable configs as one change set (`Restore from backup`) that goes through safe apply like any other change. This also lifts the ~48 KiB limit of the inline `archive` argument.
+
+Kept across sysupgrade (keep settings): `/etc/config/orbo`, `/etc/config/orbo_parental`, `/etc/orbo/` (package conffiles) and `/etc/crontabs/root` (`/lib/upgrade/keep.d/orbo-crontab`). The `orbo` package itself is only there after the upgrade if the new image includes it; otherwise `apk add orbo` brings it back with its settings.
 ## `orbo.admin` (root password and SSH sign-in, #64)
 
 File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `finish` (not network-affecting UCI, no safe apply).

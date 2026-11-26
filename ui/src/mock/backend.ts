@@ -59,6 +59,7 @@ import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
+import * as sysm from './system'; // system (#66)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -120,6 +121,8 @@ export interface MockState {
   system?: sysm.MockSystem;
   /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
   packages?: pk.MockPackages;
+  /** system (#66): the upload in RAM and the reboot schedule. */
+  system?: sysm.MockSystem;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
