@@ -60,7 +60,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // upnp (#51)
 import type { UpnpStatus } from './types';
-
+// system (#66)
+import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
 
@@ -213,8 +214,10 @@ export interface Backend {
     /**
      * Restore an Orbo or LuCI backup (`sysupgrade -b` .tar.gz, base64, ≤ 512 KiB decoded): its UCI
      * configs are staged as one change set ("Restore from backup"), then applied with safe apply.
+     * `{ upload: true }` takes the backup uploaded with `maintenance.upload` (#66); an inline archive
+     * stops near 48 KiB through uhttpd-mod-ubus.
      */
-    restore(archive: string): R<WizardRestore>;
+    restore(archive: string | { upload: true }): R<WizardRestore>;
   };
 
   /** Ethernet ports and their roles (`orbo.ports`, #25). */
@@ -357,5 +360,29 @@ export interface Backend {
     status(): R<UpnpStatus>;
     /** Remove every mapping (devices open them again when needed). `not-found` without miniupnpd. */
     clear(): R<UpnpStatus>;
+  };
+
+  /* system (#66) */
+  /**
+   * Backup, firmware upgrade, scheduled reboot and factory reset (`orbo.system`). Uploads go to RAM
+   * in chunks (`chunk_max` base64 characters each); restoring a backup is `wizard.restore({ upload: true })`.
+   */
+  maintenance: {
+    status(): R<SystemStatus>;
+    /** A fresh `sysupgrade -b` archive, to save as a file. */
+    backup(): R<SystemBackup>;
+    /** `invalid` with `fields.size: "too-long"` (and `params.max`) above free RAM. */
+    uploadStart(kind: 'backup' | 'firmware', size: number): R<SystemUpload>;
+    /** `offset` must equal `received`; the last chunk completes the upload. */
+    uploadChunk(offset: number, data: string): R<SystemUpload>;
+    uploadCancel(): R<SystemStatus>;
+    /** `sysupgrade -T` on the uploaded image. */
+    firmwareCheck(): R<SystemUpload>;
+    /** Flashes the checked image; the router goes offline. Settings are kept unless `keep: false`. */
+    sysupgrade(opts: { keep: boolean }): R<SystemUpload>;
+    setSchedule(s: Omit<RebootSchedule, 'next'>): R<RebootSchedule>;
+    restartWifi(): R<{ restarting: boolean }>;
+    /** Erases every setting and restarts. */
+    factoryReset(): R<{ resetting: boolean }>;
   };
 }

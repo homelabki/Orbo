@@ -3,47 +3,197 @@
     "description": "Orbo web UI: exactly the ubus calls and UCI configs listed in docs/api.md",
     "read": {
       "ubus": {
-        "session": ["access", "destroy", "login"],
-        "system": ["board", "info"],
-        "uci": ["get"],
-        "network.interface": ["dump"],
-        "network.device": ["status"],
-        "network.wireless": ["status"],
-        "iwinfo": ["assoclist", "info"],
-        "luci-rpc": ["getDHCPLeases", "getHostHints"],
-        "orbo.apply": ["diff", "status"],
-        "orbo.packages": ["features", "job"],
-        "orbo.events": ["list", "summary"],
-        "orbo.wizard": ["defaults", "status", "timezones", "validate"],
-        "orbo.ports": ["getRoles", "list"],
-        "orbo.wan": ["detect", "status", "wwanScan"],
-        "orbo.traffic": ["series", "settings", "summary"],
-        "orbo.dns": ["log", "status"],
-        "orbo.parental": ["status"],
-        "orbo.vpn": ["status"],
-        "orbo.speedtest": ["history", "settings", "status"],
-        "orbo.wifi": ["advise", "scan"],
-        "orbo.upnp": ["status"],
-        "orbo.admin": ["status"]
+        "session": [
+          "access",
+          "destroy",
+          "login"
+        ],
+        "system": [
+          "board",
+          "info"
+        ],
+        "uci": [
+          "get"
+        ],
+        "network.interface": [
+          "dump"
+        ],
+        "network.device": [
+          "status"
+        ],
+        "network.wireless": [
+          "status"
+        ],
+        "iwinfo": [
+          "assoclist",
+          "info"
+        ],
+        "luci-rpc": [
+          "getDHCPLeases",
+          "getHostHints"
+        ],
+        "orbo.apply": [
+          "diff",
+          "status"
+        ],
+        "orbo.packages": [
+          "features",
+          "job"
+        ],
+        "orbo.events": [
+          "list",
+          "summary"
+        ],
+        "orbo.wizard": [
+          "defaults",
+          "status",
+          "timezones",
+          "validate"
+        ],
+        "orbo.ports": [
+          "getRoles",
+          "list"
+        ],
+        "orbo.wan": [
+          "detect",
+          "status",
+          "wwanScan"
+        ],
+        "orbo.traffic": [
+          "series",
+          "settings",
+          "summary"
+        ],
+        "orbo.dns": [
+          "log",
+          "status"
+        ],
+        "orbo.parental": [
+          "status"
+        ],
+        "orbo.vpn": [
+          "status"
+        ],
+        "orbo.speedtest": [
+          "history",
+          "settings",
+          "status"
+        ],
+        "orbo.wifi": [
+          "advise",
+          "scan"
+        ],
+        "orbo.admin": [
+          "status"
+        ],
+        "orbo.system": [
+          "status"
+        ],
+        "orbo.upnp": [
+          "status"
+        ]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "upnpd"]
+      "uci": [
+        "ddns",
+        "dhcp",
+        "firewall",
+        "https-dns-proxy",
+        "mwan3",
+        "network",
+        "orbo",
+        "system",
+        "wireless",
+        "orbo_parental",
+        "upnpd"
+      ]
     },
     "write": {
       "ubus": {
-        "system": ["reboot"],
-        "orbo.apply": ["apply", "discard", "keep", "revert", "stage"],
-        "orbo.packages": ["install"],
-        "orbo.wizard": ["finish", "restore", "stage"],
-        "orbo.ports": ["setRoles"],
-        "orbo.traffic": ["configure"],
-        "orbo.dns": ["setFiltering", "setGroup", "setLists", "setUpstream", "update"],
-        "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"],
-        "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "setServer", "updateClient", "updatePeer"],
-        "orbo.speedtest": ["cancel", "configure", "start"],
-        "orbo.upnp": ["clear"],
-        "orbo.admin": ["setPassword", "setSsh"]
+        "system": [
+          "reboot"
+        ],
+        "orbo.apply": [
+          "apply",
+          "discard",
+          "keep",
+          "revert",
+          "stage"
+        ],
+        "orbo.packages": [
+          "install"
+        ],
+        "orbo.wizard": [
+          "finish",
+          "restore",
+          "stage"
+        ],
+        "orbo.ports": [
+          "setRoles"
+        ],
+        "orbo.traffic": [
+          "configure"
+        ],
+        "orbo.dns": [
+          "setFiltering",
+          "setGroup",
+          "setLists",
+          "setUpstream",
+          "update"
+        ],
+        "orbo.parental": [
+          "deleteGroup",
+          "deleteSchedule",
+          "pause",
+          "resume",
+          "setGroup",
+          "setSchedule"
+        ],
+        "orbo.vpn": [
+          "addPeer",
+          "importClient",
+          "removeClient",
+          "removePeer",
+          "setServer",
+          "updateClient",
+          "updatePeer"
+        ],
+        "orbo.speedtest": [
+          "cancel",
+          "configure",
+          "start"
+        ],
+        "orbo.admin": [
+          "setPassword",
+          "setSsh"
+        ],
+        "orbo.system": [
+          "backup",
+          "factoryReset",
+          "firmwareCheck",
+          "restartWifi",
+          "setSchedule",
+          "sysupgrade",
+          "uploadCancel",
+          "uploadChunk",
+          "uploadStart"
+        ],
+        "orbo.upnp": [
+          "clear"
+        ]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "upnpd"]
+      "uci": [
+        "ddns",
+        "dhcp",
+        "firewall",
+        "https-dns-proxy",
+        "mwan3",
+        "network",
+        "orbo",
+        "system",
+        "wireless",
+        "orbo_parental",
+        "upnpd"
+      ]
     }
   }
 }

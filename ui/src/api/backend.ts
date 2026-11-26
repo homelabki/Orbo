@@ -195,7 +195,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       validate: (plan) => call('orbo.wizard', 'validate', { plan }),
       stage: (plan) => call('orbo.wizard', 'stage', { plan }),
       finish: () => call('orbo.wizard', 'finish'),
-      restore: (archive) => call('orbo.wizard', 'restore', { archive }, { timeoutMs: 60_000 }),
+      restore: (archive) =>
+        call('orbo.wizard', 'restore', typeof archive === 'string' ? { archive } : { upload: true }, {
+          timeoutMs: 60_000,
+        }),
     },
 
     ports: {
@@ -281,6 +284,21 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     upnp: {
       status: () => call('orbo.upnp', 'status'),
       clear: () => call('orbo.upnp', 'clear'),
+    },
+
+    /* system (#66) */
+    maintenance: {
+      status: () => call('orbo.system', 'status'),
+      backup: () => call('orbo.system', 'backup', {}, { timeoutMs: 60_000 }),
+      uploadStart: (kind, size) => call('orbo.system', 'uploadStart', { kind, size }),
+      uploadChunk: (offset, data) => call('orbo.system', 'uploadChunk', { offset, data }),
+      uploadCancel: () => call('orbo.system', 'uploadCancel'),
+      firmwareCheck: () => call('orbo.system', 'firmwareCheck', {}, { timeoutMs: 60_000 }),
+      sysupgrade: (o) => call('orbo.system', 'sysupgrade', { wipe: !o.keep }),
+      setSchedule: (s) =>
+        call('orbo.system', 'setSchedule', { enabled: s.enabled, day: s.day, time: s.time }),
+      restartWifi: () => call('orbo.system', 'restartWifi'),
+      factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
     },
   };
 }
