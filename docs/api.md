@@ -87,7 +87,7 @@ File `router/ucode/orbo-packages.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), each with `installed`, `packages`, sizes when the index is cached. |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), each with `installed`, `packages`, sizes when the index is cached. |
 | `install` | `feature: FeatureId` | `PackageJob`. Runs `apk add` in a detached one-shot process (no daemon), refuses when free flash is below the installed size plus 10%. |
 | `job` | `id` | `PackageJob` with `state`, `progress`, the last log lines and `error`. |
 
@@ -446,6 +446,9 @@ Policy routing, reboot and WAN failover: everything is UCI, so netifd (rules, th
 
 The VPN screen (`#/vpn`) uses only `orbo.vpn`: `status` every 5 s, and every write through `apply.stageVia` (the plugin stages into safe apply itself; the shell shows the pending banner, apply with rollback and Keep / Revert). A device's config from `addPeer` / `renewPeer` is kept in the page's memory only (never in browser storage) until "Done" or leaving the screen; the QR code is drawn in the browser (`ui/src/lib/qr.ts`, byte mode, level M, SVG) and the download is a `blob:` file named for the WireGuard apps (`[A-Za-z0-9_=+.-]{1,15}.conf`). The on-screen preview hides the private key. The "QR code" button of an existing device calls `renewPeer` after a confirmation, because Orbo cannot show an old key again. "Advanced details" is rebuilt from `status` (no `uci get network`, so the server key is never fetched by this screen).
 <!-- /vpn screen (#52) -->
+<!-- vpn clients (#53) -->
+VPN clients on the same screen (#53): "Import config" sends the provider's wg-quick text once to `importClient` (imported **off**, so nothing changes routing before the user picked devices and turned it on; the form is cleared afterwards) and lists `ignored` keys in a toast. "Which devices use it" edits the whole `devices` list with `updateClient` (add from the DHCP leases, remove, kill switch per device); device names come from static leases (`dhcp` host `name`), then host hints. The OpenVPN client is an install card for feature `openvpn` (`openvpn-mbedtls`, optional); once installed the card links to LuCI's OpenVPN page, Orbo does not import `.ovpn` files yet. The QEMU test `router/tests/vpn.uc` proves the kill switch with a real packet path: a network namespace on `br-lan` with the routed MAC and address cannot resolve a name through the WAN DNS server while the tunnel is down, and a device that is not on the VPN can.
+<!-- /vpn clients (#53) -->
 
 ## `orbo.speedtest` (speed test, #61)
 

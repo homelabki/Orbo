@@ -226,9 +226,9 @@ describe('fixtures', () => {
     expect(hints['3C:22:FB:90:11:AE']).toMatchObject({ name: 'Kids-iPad', ipaddrs: ['192.168.1.57'] });
   });
 
-  it('lists every feature installed except nlbwmon and ddns, and installs it', async () => {
+  it('lists every feature installed except nlbwmon, ddns and openvpn, and installs it', async () => {
     const f = unwrap(await b.features.list());
-    expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual(['nlbwmon', 'ddns']);
+    expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual(['nlbwmon', 'ddns', 'openvpn']);
     const job = unwrap(await b.features.install('nlbwmon'));
     expect(job.state).toBe('running');
     clock.advance(INSTALL_MS / 2);
@@ -241,7 +241,7 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns']);
+    ).toEqual(['ddns', 'openvpn']);
   });
 
   // internet (#42)

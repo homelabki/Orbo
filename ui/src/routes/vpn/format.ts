@@ -1,9 +1,13 @@
 // VPN screen (#52): plain-language text from `orbo.vpn status`, the device file, the UCI excerpt.
-import type { VpnPeer, VpnStatus } from '$api';
+import type { HostHints, UciConfig, VpnClient, VpnPeer, VpnStatus } from '$api';
 import { t } from '$i18n';
 
-/** The headline sentence about the home server. */
+/** The headline: the home server, then the VPN clients (#53). */
 export function headline(s: VpnStatus): string {
+  return [serverLine(s), clientLine(s.clients)].filter(Boolean).join(' ');
+}
+
+function serverLine(s: VpnStatus): string {
   const srv = s.server;
   if (!srv) return t('vpn.head.none');
   if (!srv.enabled) return t('vpn.head.off');
@@ -105,4 +109,57 @@ export function fieldError(field: string, code: string | undefined): string | un
   const k = `vpn.error.${code}`;
   const s = t(k);
   return s === k ? t('vpn.error.bad-value') : s;
+}
+
+/* ── VPN clients (#53) ───────────────────────────────────────────────── */
+
+/** Badge of a VPN client: off, connected, or on but without a handshake yet. */
+export function clientState(c: VpnClient): { tone: 'neutral' | 'success' | 'warning'; key: string } {
+  if (!c.enabled) return { tone: 'neutral', key: 'vpn.client.off' };
+  if (c.up && c.connected) return { tone: 'success', key: 'vpn.client.connected' };
+  return { tone: 'warning', key: 'vpn.client.connecting' };
+}
+
+function clientLine(clients: VpnClient[]): string {
+  if (!clients.length) return '';
+  if (clients.length === 1) {
+    const c = clients[0]!;
+    const st = clientState(c);
+    return t(`${st.key}.head`, { name: c.name });
+  }
+  const on = clients.filter((c) => c.enabled).length;
+  return t('vpn.client.headMany', { on, n: clients.length });
+}
+
+/**
+ * Device names by MAC (upper case): a static lease's `name`, else the name the device sends
+ * (host hints, DHCP hostname). Orbo has no client names of its own yet (orbo.clients, #40).
+ */
+export function deviceNames(
+  dhcp: UciConfig | undefined,
+  hints: HostHints | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [mac, h] of Object.entries(hints ?? {})) if (h.name) out[mac.toUpperCase()] = h.name;
+  for (const s of Object.values(dhcp ?? {})) {
+    if (s['.type'] !== 'host' || typeof s.name !== 'string' || !s.name) continue;
+    const macs = Array.isArray(s.mac) ? s.mac : String(s.mac ?? '').split(/\s+/);
+    for (const m of macs) if (m) out[m.toUpperCase()] = s.name;
+  }
+  return out;
+}
+
+/** The first problem with an imported file, in plain words (field keys of `importClient`). */
+export function configError(e: { fields?: Record<string, string> } | undefined): string | undefined {
+  const f = e?.fields ?? {};
+  for (const [k, v] of Object.entries(f)) {
+    if (!k.startsWith('config')) continue;
+    const part = k === 'config' ? '' : k.slice(7);
+    if (k === 'config' && v === 'too-many') return t('vpn.import.tooMany');
+    if (k === 'config' && v === 'too-long') return t('vpn.import.tooLong');
+    const key = `vpn.import.err.${part || 'file'}`;
+    const s = t(key, { code: v });
+    return s === key ? t('vpn.import.err.file') : s;
+  }
+  return undefined;
 }
