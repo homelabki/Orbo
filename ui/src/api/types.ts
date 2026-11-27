@@ -1643,3 +1643,9 @@ export interface StorageStatus {
   /** minidlna. */
   dlna: StorageService;
 }
+
+/** `orbo.storage.folders` (#171): folder names under `path`, sorted, no dot folders, at most 200. */
+export interface StorageFolders {
+  path: string;
+  folders: string[];
+}

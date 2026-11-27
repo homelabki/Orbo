@@ -340,6 +340,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.storage', 'status'),
       mount: () => call('orbo.storage', 'mount'),
       eject: (device) => call('orbo.storage', 'eject', { device }),
+      folders: (path) => call('orbo.storage', 'folders', { path }),
     },
 
     /* system (#66) */
@@ -367,6 +368,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       login: (address, username, password) => members.login(address, username, password),
       overview: (address, session) => members.overview(address, session),
       logout: (address, session) => members.logout(address, session),
+      member: (address, session) => members.member(address, session), // fleet bulk (#172)
     },
 
     /* apps (#78) */

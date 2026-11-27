@@ -3,9 +3,21 @@
 // non-empty password except `wrong`; "Cabin" (10.20.0.1) never answers. Nothing is fetched: the
 // other routers are simulated here, each with sessions of its own.
 import { FLEET_MAX, FLEET_NAME_MAX, MEMBER_SESSION_TIMEOUT, parseAddress } from '../api/fleet';
-import type { ApiError } from '../api/errors';
-import type { FleetOverview, FleetRouter, FleetSession } from '../api/types';
+import type { FleetMember } from '../api/contract';
+import type { ApiError, Result } from '../api/errors';
+import type {
+  ApplyStatus,
+  ChangeOp,
+  FleetOverview,
+  FleetRouter,
+  FleetSession,
+  SystemUpload,
+  UciConfig,
+  UciSection,
+} from '../api/types';
 import { hash } from './clock';
+import { WIFI_PASSWORD } from './fixtures/uci';
+import * as sysm from './system';
 
 export const GARAGE = '192.168.1.2';
 export const CABIN = '10.20.0.1';
@@ -17,6 +29,8 @@ export interface MockFleet {
   /** Sessions on the simulated routers: id → address and expiry (clock ms). */
   sessions: Record<string, { address: string; expiresAt: number }>;
   seq: number;
+  /** fleet bulk (#172): Garage's own config, safe apply and firmware upload. */
+  garage?: MockMember;
 }
 
 export type Issue = Pick<ApiError, 'kind' | 'message' | 'fields'>;
@@ -107,7 +121,7 @@ export function login(
   now: number,
   seed: number,
 ): Outcome<FleetSession> {
-  if (!answers(address)) return unreachable();
+  if (!answers(address) || isDown(f, now)) return unreachable();
   if (username !== 'root' || !password || password === MEMBER_WRONG_PASSWORD)
     return no('permission-denied', 'Access denied');
   f.seq++;
@@ -119,7 +133,7 @@ export function login(
 }
 
 function touch(f: MockFleet, address: string, session: string, now: number): Outcome<true> {
-  if (!answers(address)) return unreachable();
+  if (!answers(address) || isDown(f, now)) return unreachable();
   const s = f.sessions[session];
   if (!s || s.address !== address || now >= s.expiresAt) {
     delete f.sessions[session];
@@ -160,4 +174,213 @@ export function logout(f: MockFleet, address: string, session: string): Outcome<
 /** Make every session on the simulated routers expire (tests). */
 export function expireAll(f: MockFleet): void {
   f.sessions = {};
+}
+
+/* ── fleet bulk (#172): Garage's uci, safe apply and firmware ──────── */
+
+/** Garage's checks are `pending` for this long after apply, then `ok`. */
+export const MEMBER_CHECK_MS = 2000;
+
+export interface MockMember {
+  /** Committed `system` and `wireless`. */
+  uci: Record<string, UciConfig>;
+  staged: ChangeOp[];
+  apply?: { at: number; timeout: number };
+  last?: ApplyStatus['last'];
+  sys: sysm.MockSystem;
+  /** Restarting after sysupgrade until this clock time (ms). */
+  downUntil?: number;
+}
+
+const sec = (type: string, name: string, i: number, o: Record<string, string>): UciSection => ({
+  '.anonymous': false,
+  '.type': type,
+  '.name': name,
+  '.index': i,
+  ...o,
+});
+
+function initialMember(): MockMember {
+  const ap = (radio: string) => ({
+    device: radio,
+    mode: 'ap',
+    ssid: 'Orbo-Home',
+    network: 'lan',
+    encryption: 'sae-mixed',
+    key: WIFI_PASSWORD,
+  });
+  return {
+    uci: {
+      system: {
+        cfg01e48a: {
+          ...sec('system', 'cfg01e48a', 0, {
+            hostname: 'garage',
+            zonename: 'Europe/Paris',
+            timezone: 'CET-1CEST,M3.5.0,M10.5.0/3',
+          }),
+          '.anonymous': true,
+        },
+      },
+      wireless: {
+        radio0: sec('wifi-device', 'radio0', 0, { type: 'mac80211', band: '2g', channel: 'auto' }),
+        radio1: sec('wifi-device', 'radio1', 1, { type: 'mac80211', band: '5g', channel: '36' }),
+        home_2g: sec('wifi-iface', 'home_2g', 2, ap('radio0')),
+        home_5g: sec('wifi-iface', 'home_5g', 3, ap('radio1')),
+      },
+    },
+    staged: [],
+    sys: {},
+  };
+}
+
+const memberOf = (f: MockFleet) => (f.garage ??= initialMember());
+
+function isDown(f: MockFleet, now: number): boolean {
+  const g = f.garage;
+  if (!g?.downUntil) return false;
+  if (now < g.downUntil) return true;
+  // Back from the upgrade: the upload lived in RAM.
+  delete g.downUntil;
+  delete g.sys.upload;
+  return false;
+}
+
+/** Runs `fn` on Garage after the same session check as `overview`. */
+export function onMember<T>(
+  f: MockFleet,
+  address: string,
+  session: string,
+  now: number,
+  fn: (g: MockMember, now: number) => Outcome<T>,
+): Outcome<T> {
+  const t = touch(f, address, session, now);
+  return t.ok ? fn(memberOf(f), now) : t;
+}
+
+function withOps(uci: Record<string, UciConfig>, ops: ChangeOp[]): Record<string, UciConfig> {
+  const out = JSON.parse(JSON.stringify(uci)) as Record<string, UciConfig>;
+  for (const o of ops) {
+    const s = o.op === 'set' ? out[o.config]?.[o.section] : undefined;
+    if (s && o.op === 'set') Object.assign(s, o.values);
+  }
+  return out;
+}
+
+const CHECK_IDS = ['wan', 'lan', 'ui', 'dns'] as const;
+
+export function memberStatus(g: MockMember, now: number): ApplyStatus {
+  const a = g.apply;
+  if (a && now - a.at >= a.timeout * 1000) {
+    // Nobody kept it: rpcd's timer rolls it back; the changes are staged again.
+    g.last = {
+      outcome: 'rolled-back',
+      at: Math.floor(now / 1000),
+      reason: 'timeout',
+      changes: g.staged.length,
+    };
+    delete g.apply;
+  } else if (a) {
+    const ok = now - a.at >= MEMBER_CHECK_MS;
+    return {
+      state: 'confirming',
+      changes: g.staged.length,
+      timeout: a.timeout,
+      seconds_left: Math.ceil((a.timeout * 1000 - (now - a.at)) / 1000),
+      checks: CHECK_IDS.map((id) => ({ id, status: ok ? 'ok' : 'pending' })),
+      ...(g.last ? { last: g.last } : {}),
+    };
+  }
+  return {
+    state: g.staged.length ? 'staged' : 'idle',
+    changes: g.staged.length,
+    checks: [],
+    ...(g.last ? { last: g.last } : {}),
+  };
+}
+
+function stage(g: MockMember, ops: ChangeOp[], now: number): Outcome<ApplyStatus> {
+  if (g.apply) return no('conflict', 'A change is waiting for confirmation');
+  const fields: Record<string, string> = {};
+  ops.forEach((o, i) => {
+    if (o.op !== 'set' || !g.uci[o.config]?.[o.section]) fields[`ops.${i}`] = 'rejected';
+  });
+  if (Object.keys(fields).length) return no('invalid', 'Invalid change', fields);
+  g.staged.push(...ops);
+  return yes(memberStatus(g, now));
+}
+
+function applyNow(g: MockMember, timeout: number, now: number): Outcome<ApplyStatus> {
+  if (g.apply) return no('conflict', 'A change is waiting for confirmation');
+  if (!g.staged.length) return no('invalid', 'Nothing to apply', { changes: 'none' });
+  g.apply = { at: now, timeout };
+  return yes(memberStatus(g, now));
+}
+
+function keep(g: MockMember, now: number): Outcome<ApplyStatus> {
+  memberStatus(g, now);
+  if (!g.apply) return no('conflict', 'Nothing is waiting for confirmation');
+  g.uci = withOps(g.uci, g.staged);
+  g.last = { outcome: 'kept', at: Math.floor(now / 1000), changes: g.staged.length };
+  g.staged = [];
+  delete g.apply;
+  return yes(memberStatus(g, now));
+}
+
+const sysOut = <T>(r: T | sysm.Issue): Outcome<T> => (sysm.isIssue(r) ? { ok: false, issue: r } : yes(r));
+
+function sysupgrade(f: MockFleet, g: MockMember, now: number): Outcome<SystemUpload> {
+  const u = g.sys.upload;
+  if (u?.kind !== 'firmware' || u.state !== 'complete')
+    return no('conflict', 'No firmware image uploaded', { upload: 'none' });
+  if (!u.check) return no('conflict', 'Check the image first', { check: 'required' });
+  if (!u.check.ok) return no('conflict', 'The image was rejected', { check: 'rejected' });
+  u.state = 'flashing';
+  const view = sysm.uploadView(u)!;
+  // It restarts: offline for a few minutes, every session there is gone.
+  g.downUntil = now + sysm.FLASH_SECONDS * 1000;
+  for (const [id, s] of Object.entries(f.sessions)) if (s.address === GARAGE) delete f.sessions[id];
+  return yes(view);
+}
+
+export type MemberRun = <T>(
+  name: string,
+  fn: (g: MockMember, now: number) => Outcome<T>,
+) => Promise<Result<T>>;
+
+/** The member calls of the mock backend, each through `run` (latency, Garage's session check). */
+export function memberApi(f: () => MockFleet, run: MemberRun): FleetMember {
+  return {
+    uci: {
+      get: (config) =>
+        run('uci.get', (g) =>
+          g.uci[config] ? yes(withOps(g.uci, g.staged)[config]!) : no('not-found', 'Not found'),
+        ),
+    },
+    apply: {
+      stage: (ops, _label) => run('orbo.apply.stage', (g, t) => stage(g, ops, t)),
+      discard: () =>
+        run('orbo.apply.discard', (g, t) => {
+          if (g.apply) return no('conflict', 'A change is waiting for confirmation');
+          g.staged = [];
+          return yes(memberStatus(g, t));
+        }),
+      apply: (timeout = 60) => run('orbo.apply.apply', (g, t) => applyNow(g, timeout, t)),
+      status: () => run('orbo.apply.status', (g, t) => yes(memberStatus(g, t))),
+      keep: () => run('orbo.apply.keep', (g, t) => keep(g, t)),
+    },
+    maintenance: {
+      status: () => run('orbo.system.status', (g, t) => yes(sysm.status(g.sys, t))),
+      uploadStart: (kind, size) =>
+        run('orbo.system.uploadStart', (g) => sysOut(sysm.start(g.sys, kind, size))),
+      uploadChunk: (offset, data) =>
+        run('orbo.system.uploadChunk', (g) => sysOut(sysm.chunk(g.sys, offset, data))),
+      uploadCancel: () =>
+        run('orbo.system.uploadCancel', (g, t) => {
+          delete g.sys.upload;
+          return yes(sysm.status(g.sys, t));
+        }),
+      firmwareCheck: () => run('orbo.system.firmwareCheck', (g) => sysOut(sysm.check(g.sys))),
+      sysupgrade: () => run('orbo.system.sysupgrade', (g, t) => sysupgrade(f(), g, t)),
+    },
+  };
 }

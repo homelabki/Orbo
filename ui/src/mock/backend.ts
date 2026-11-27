@@ -1637,6 +1637,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         remote('system.board', (t) => fleetMock.overview(fleetSt(), address, session, t, state.start)),
       logout: (address, session) =>
         remote('session.destroy', () => fleetMock.logout(fleetSt(), address, session)),
+      /* fleet bulk (#172): Garage's uci, safe apply and firmware (ui/src/mock/fleet.ts). */
+      member: (address, session) =>
+        fleetMock.memberApi(fleetSt, (name, fn) =>
+          remote(name, (t) => fleetMock.onMember(fleetSt(), address, session, t, fn)),
+        ),
     },
 
     /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
@@ -1678,6 +1683,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       eject: (device) =>
         call('orbo.storage.eject', () =>
           storageMock.eject(storageSt(), storageCtx(), device, 'orbo.storage.eject'),
+        ),
+      folders: (path) =>
+        call('orbo.storage.folders', () =>
+          storageMock.folders(storageSt(), storageCtx(), path, 'orbo.storage.folders'),
         ),
     },
   };

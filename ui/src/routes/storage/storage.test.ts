@@ -189,7 +189,7 @@ describe('SMB users (#170)', () => {
       },
       user_anna: { '.type': 'orbo_user', '.name': 'user_anna', name: 'anna', password_hash: H },
       user_bob: { '.type': 'orbo_user', '.name': 'user_bob', name: 'bob', password_hash: H },
-    }) as UciConfig;
+    }) as unknown as UciConfig;
 
   it('adds a user or sets a new password for the same name', () => {
     expect(smbUsers(cfg()).map((u) => u.name)).toEqual(['anna', 'bob']);
@@ -236,7 +236,7 @@ describe('DLNA folders (#171)', () => {
       enabled: '1',
       media_dir: ['/mnt/sdb1', 'V,/mnt/sda1/Videos'],
     },
-  } as UciConfig)!;
+  } as unknown as UciConfig)!;
 
   it('chosen folders replace the drive, none means the whole drive', () => {
     expect(dlnaFoldersOf(d, '/mnt/sda1')).toEqual(['/mnt/sda1/Videos']);
