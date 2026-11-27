@@ -16,7 +16,8 @@ test('demo banner links to install and source', async ({ page }) => {
   const banner = page.getByRole('region', { name: 'Demo' });
   await expect(banner.getByRole('button', { name: 'Restart demo' })).toBeVisible();
   await expect(banner.getByRole('link', { name: 'Install Orbo' })).toHaveAttribute('href', '../#install');
-  const source = banner.getByRole('link', { name: 'Source code' });
+  // Hidden on phones (the landing page links to it), still in the page.
+  const source = banner.getByRole('link', { name: 'Source code', includeHidden: true });
   await expect(source).toHaveAttribute('href', 'https://github.com/homelabki/Orbo');
   await expect(source).toHaveAttribute('rel', /noopener/);
 });

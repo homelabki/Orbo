@@ -4,6 +4,7 @@
   (restores the fixtures and signs out). Signed in, it also offers "Try safe apply", which stages a harmless
   labelled Wi-Fi change so the apply flow can be tried. Links (#74): how to install Orbo (the landing page's
   install section, one level up on GitHub Pages) and the source code. Plain links: nothing is fetched.
+  On phones only the install link shows, and only before sign-in.
 -->
 <script lang="ts">
   import { t } from '$i18n';
@@ -21,7 +22,7 @@
   const REPO = 'https://github.com/homelabki/Orbo';
 </script>
 
-<div class="demo" role="region" aria-label={t('demo.label')}>
+<div class="demo" class:signed={!!onTryApply} role="region" aria-label={t('demo.label')}>
   <Icon name="info" />
   <p><strong>{t('demo.title')}</strong> <span class="body">{t('demo.body')}</span></p>
   <a class="link" href="../#install">{t('demo.install')}</a>
@@ -84,9 +85,12 @@
       min-height: 44px;
     }
   }
+  /* Phones: no room for everything. The source link is on the landing page; the install link shows
+     on the sign-in screen (where a visitor starts) and gives way to "Try safe apply" once signed in. */
   @media (max-width: 639.98px) {
     .body,
-    .source {
+    .source,
+    .signed .link {
       display: none;
     }
   }

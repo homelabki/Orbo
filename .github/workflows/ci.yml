@@ -194,6 +194,11 @@ jobs:
       - if: steps.detect.outputs.ready == 'true'
         name: Package size budget
         run: scripts/check-size.sh apk "build/apk" "$PACKAGE_BUDGET_KB"
+      # openwrt/packages (#76): the feed Makefile builds from the release source tarball (no npm,
+      # nothing downloaded) and installs exactly what package/orbo/Makefile installs.
+      - if: steps.detect.outputs.ready == 'true'
+        name: openwrt/packages feed Makefile (source tarball, same installed tree)
+        run: contrib/openwrt-packages/test-sdk.sh
       # Same scripts as release.yml, on a copy of the package and with a throwaway key, so the
       # release path is exercised on every PR without the real secret.
       - if: steps.detect.outputs.ready == 'true'

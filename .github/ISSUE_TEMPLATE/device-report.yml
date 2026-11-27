@@ -5,7 +5,7 @@ labels: ["device-report"]
 body:
   - type: markdown
     attributes:
-      value: Device reports help us support more boards. Please remove serial numbers, MAC addresses and public IPs.
+      value: Device reports help us support more boards. Please remove serial numbers, MAC addresses and public IPs. For a full test pass, follow [docs/device-testing.md](https://github.com/homelabki/Orbo/blob/main/docs/device-testing.md) and paste its results table in Notes.
   - type: input
     id: model
     attributes:
