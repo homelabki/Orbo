@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { unwrap, type Client, type TrafficSummary } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
+import { bestOf, budget } from '$lib/test-timing';
 import {
   SpeedMeter,
   buildRows,
@@ -136,8 +137,7 @@ describe('client rows', () => {
       blocked: i % 50 === 0,
       sources: ['dhcp'],
     }));
-    const t0 = performance.now();
-    for (let k = 0; k < 10; k++) {
+    const best = bestOf(10, () => {
       const rows = buildRows(many, { now: NOW });
       sortRows(
         rows.filter((r) => search(r, 'dev')),
@@ -145,8 +145,8 @@ describe('client rows', () => {
         'desc',
       );
       counts(rows);
-    }
-    expect((performance.now() - t0) / 10).toBeLessThan(50);
+    });
+    expect(best).toBeLessThan(budget(50));
   });
 });
 

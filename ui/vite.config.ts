@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
@@ -10,6 +10,26 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
   version: string;
 };
 
+// i18n (#175): a translation ships as a plain array of its strings in en.json's key order. English is
+// already in the bundle with its keys, so the other languages need not repeat them (about 16 KB
+// gzipped per language). Build only: tests and `npm run dev` import the JSON as it is, and
+// `fromValues()` in src/i18n/index.ts reads both forms. A missing key becomes null (English is used).
+function i18nValues(): Plugin {
+  const enPath = fileURLToPath(new URL('./src/i18n/en.json', import.meta.url));
+  const dir = fileURLToPath(new URL('./src/i18n/', import.meta.url));
+  return {
+    name: 'orbo-i18n-values',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.startsWith(dir) || !id.endsWith('.json') || id === enPath) return null;
+      const keys = Object.keys(JSON.parse(readFileSync(enPath, 'utf8')) as Record<string, string>);
+      const dict = JSON.parse(code) as Record<string, string>;
+      return { code: JSON.stringify(keys.map((k) => dict[k] ?? null)), map: null };
+    },
+  };
+}
+
 // Two targets:
 //   router (default): served by uhttpd at / on ports 8888/8889, talks to /ubus.
 //   demo (--mode demo): served under /demo/ on GitHub Pages, uses the in-browser mock backend.
@@ -18,7 +38,7 @@ export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
     base: demo ? '/demo/' : '/',
-    plugins: [tailwindcss(), svelte(), ...(mode === 'test' ? [svelteTesting()] : [])],
+    plugins: [i18nValues(), tailwindcss(), svelte(), ...(mode === 'test' ? [svelteTesting()] : [])],
     resolve: {
       alias: {
         $lib: fileURLToPath(new URL('./src/lib', import.meta.url)),
@@ -39,6 +59,10 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2022',
+      // One stylesheet (#175): every screen's scoped CSS repeats the same small rules (.muted, .small,
+      // tables, chips), which gzip only shares within one file. Merged, the UI is about 27 KB gzipped
+      // smaller; the first load fetches all the CSS (225 KB raw, 33 KB gzipped) instead of 27 KB.
+      cssCodeSplit: false,
       assetsInlineLimit: 0,
       reportCompressedSize: true,
       modulePreload: { polyfill: false },

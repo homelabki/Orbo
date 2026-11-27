@@ -237,7 +237,119 @@ function device_issue(dev) {
 	return null;
 }
 
+/* ── SMB users (#170) ─────────────────────────────────────────────────── */
+
+/** ksmbd user names Orbo writes: what `valid users` and ksmbdpwd.db accept without quoting. */
+const USER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
+
+/** An NT hash (MD4 of the UTF-16LE password, 16 bytes) in base64, as ksmbd.adduser stores it. */
+const NT_HASH = /^[A-Za-z0-9+\/]{21}[AQgw]==$/;
+
+const MAX_USERS = 64;
+
+/**
+ * The users of the `ksmbd` UCI config: sections of type `orbo_user` with `name` and
+ * `password_hash`, in file order. Invalid or repeated names are skipped (the first one wins).
+ */
+function smb_users(sections) {
+	const out = [], seen = {};
+
+	for (let s in sections ?? []) {
+		if (s?.['.type'] != 'orbo_user' || length(out) >= MAX_USERS)
+			continue;
+
+		const name = s.name, hash = s.password_hash;
+
+		if (type(name) != 'string' || !match(name, USER_NAME) || type(hash) != 'string' || !match(hash, NT_HASH))
+			continue;
+
+		if (seen[lc(name)])
+			continue;
+
+		seen[lc(name)] = true;
+		push(out, { name, hash });
+	}
+
+	return out;
+}
+
+/** The names in a list file (one per line), e.g. the users Orbo wrote last time. */
+function names_of(text) {
+	return filter(map(split(text ?? '', '\n'), (l) => trim(l)), (l) => match(l, USER_NAME) != null);
+}
+
+/**
+ * The new /etc/ksmbd/ksmbdpwd.db (`name:base64\n` lines). Lines of users Orbo did not write
+ * (`managed`: the names it wrote last time) are kept as they are; Orbo's own lines are replaced by
+ * `users`. Returns { text, names } (names: what Orbo wrote now, for the next run).
+ */
+function pwdb(existing, managed, users) {
+	const drop = {};
+	const lines = [];
+
+	for (let n in managed ?? [])
+		drop[n] = true;
+
+	for (let u in users)
+		drop[u.name] = true;
+
+	for (let l in split(existing ?? '', '\n')) {
+		if (l == '')
+			continue;
+
+		const name = substr(l, 0, index(l, ':'));
+
+		if (index(l, ':') < 0 || !drop[name])
+			push(lines, l);
+	}
+
+	for (let u in users)
+		push(lines, `${u.name}:${u.hash}`);
+
+	return { text: length(lines) ? join('\n', lines) + '\n' : '', names: map(users, (u) => u.name) };
+}
+
+/* ── DLNA folders (#171) ───────────────────────────────────────────────── */
+
+const MAX_FOLDERS = 200;
+
+/**
+ * `folders` argument problems: { path: code } or null. `roots`: the mount points of the drives and
+ * the ksmbd share paths; the path must be one of them or below one, absolute, without `.` or `..`.
+ */
+function folder_issue(path, roots) {
+	if (path == null || path == '')
+		return { path: 'required' };
+
+	if (type(path) != 'string' || length(path) > 4096 || substr(path, 0, 1) != '/' || match(path, /[[:cntrl:]]/))
+		return { path: 'bad-value' };
+
+	for (let seg in split(path, '/'))
+		if (seg == '.' || seg == '..')
+			return { path: 'bad-value' };
+
+	const p = replace(path, /\/+$/, '') || '/';
+
+	for (let r in roots ?? [])
+		if (r && r != '/' && (p == r || index(p, `${r}/`) == 0))
+			return null;
+
+	return { path: 'not-allowed' };
+}
+
+/** Folder names from an `lsdir` listing and their `stat` types: directories, no dot folders, sorted. */
+function folder_names(entries, is_dir) {
+	const out = [];
+
+	for (let e in entries ?? [])
+		if (type(e) == 'string' && substr(e, 0, 1) != '.' && !match(e, /[[:cntrl:]]/) && is_dir(e))
+			push(out, e);
+
+	return slice(sort(out), 0, MAX_FOLDERS);
+}
+
 export {
 	SYSTEM_MOUNTS, MAX_DRIVES, parse_mounts, parse_partitions, parse_block_info, parse_df, disk_of,
-	candidate, system_disks, drives, mounts_of, shquote, device_issue
+	candidate, system_disks, drives, mounts_of, shquote, device_issue,
+	USER_NAME, NT_HASH, MAX_USERS, smb_users, names_of, pwdb, MAX_FOLDERS, folder_issue, folder_names
 };

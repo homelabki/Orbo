@@ -66,7 +66,7 @@ import type { UpnpStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
 // storage (#77)
-import type { StorageStatus } from './types';
+import type { StorageFolders, StorageStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
@@ -472,6 +472,9 @@ export interface Backend {
     overview(address: string, session: string): R<FleetOverview>;
     /** `session.destroy` on the other router. */
     logout(address: string, session: string): R<void>;
+    /* fleet bulk (#172) */
+    /** The other router's own `uci`, `orbo.apply` and `orbo.system` calls, with its session. */
+    member(address: string, session: string): FleetMember;
   };
 
   /* apps (#78) */
@@ -500,5 +503,21 @@ export interface Backend {
     mount(): R<StorageStatus>;
     /** Unmount a drive so it can be unplugged. `conflict` with `fields.device: "in-use"` when busy. */
     eject(device: string): R<StorageStatus>;
+    /** DLNA folders (#171): the sub-folders of a drive's mount point or a share folder, one level. */
+    folders(path: string): R<StorageFolders>;
   };
+}
+
+/* fleet bulk (#172) */
+/**
+ * Another Orbo router seen through its own `/ubus` with its own session: the same calls as this
+ * router's `uci get`, `orbo.apply` and `orbo.system` upload/firmware methods.
+ */
+export interface FleetMember {
+  uci: Pick<Backend['uci'], 'get'>;
+  apply: Pick<Backend['apply'], 'stage' | 'discard' | 'apply' | 'status' | 'keep'>;
+  maintenance: Pick<
+    Backend['maintenance'],
+    'status' | 'uploadStart' | 'uploadChunk' | 'uploadCancel' | 'firmwareCheck' | 'sysupgrade'
+  >;
 }

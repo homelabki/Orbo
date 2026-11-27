@@ -1,15 +1,15 @@
 # Performance and size
 
-Measured on 2026-11-26 (v1.0 audit, #72). CI prints the exact .apk and installed sizes in the
+Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI prints the exact .apk and installed sizes in the
 `apk` job (`check-size.sh apk`); update the table from the PR that changes them a lot. Re-run the commands below after a large change.
 
 ## Budgets
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 440 KB with French (380 KB before `fr.json`) | `scripts/check-size.sh ui ui/dist 450` (CI) |
-| `orbo` .apk file | 1024 KB | about 460 KB (estimate; 317 KB on CI when the UI was 236 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
-| `orbo` installed size | reported | about 1.7 MB (estimate; 1072 KB on CI at 236 KB of UI) | printed by the same check (apk metadata) |
+| UI bundle, gzipped (all chunks) | 450 KB | 431 KB (v1.x follow-ups, #175: French complete, SMB users, DLNA folders, fleet bulk changes). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
+| `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 
 The UI budget started at 300 KB and was raised to 450 KB by the maintainer once v0.3 to v0.5
 landed (every screen of the v1 scope, 18 screens and the 8-step wizard). The installed size is mostly
@@ -18,16 +18,25 @@ the uncompressed UI; on the router's overlay (UBIFS or JFFS2, both compressed) i
 
 ## What the UI is made of
 
-`npm run build` (router target) gives 107 files, 1.25 MB raw, 380 KB gzipped (js 302 KB, css 32 KB):
+`npm run build` (router target, 2026-11-27) gives 94 files, 1.47 MB raw, 431 KB gzipped (js 398 KB,
+css 32 KB):
 
-- **First load** (sign-in screen): `index.html`, the entry chunk (62 KB raw), the shared chunk (237 KB
-  raw: the Svelte runtime, the API client, the icons and the English dictionary) and the global CSS
-  (34 KB): about 335 KB raw, 100 KB gzipped. uhttpd serves files uncompressed, so the raw size is
-  what crosses the LAN.
-- **The English dictionary** (`ui/src/i18n/en.json`, 172 KB raw, 44 KB gzipped) is the largest single
-  piece. Every key is used (an unused-key scan found only keys built at run time). `fr.json` (48 KB gzipped) is a separate chunk fetched only when French is
-  chosen, so it costs nothing on first load but counts in the budget. A further language would not
-  fit the 450 KB budget as it stands: count non-default dictionaries separately then.
+- **First load** (sign-in screen): `index.html`, the entry chunk, the shared chunk (255 KB raw, 77 KB
+  gzipped: the Svelte runtime, the API client, the icons and the English dictionary) and the one
+  stylesheet (228 KB raw, 33 KB gzipped). uhttpd serves files uncompressed, so the raw size is what
+  crosses the LAN.
+- **One stylesheet** (`build.cssCodeSplit: false`, #175): every screen's scoped CSS repeats the same
+  small rules (`.muted`, `.small`, tables, chips), and gzip only shares them within one file. As one
+  file the CSS is 33 KB gzipped instead of 58 KB in 57 files (−25 KB); the cost is that the first load
+  fetches all of it (228 KB raw) instead of about 27 KB, a few tens of milliseconds on a LAN.
+- **The English dictionary** (`ui/src/i18n/en.json`, 188 KB raw, 47 KB gzipped) is the largest single
+  piece. Every key is used (an unused-key scan found only keys built at run time).
+- **Other languages ship without their keys** (`i18nValues` in `ui/vite.config.ts`, #175): the build
+  turns `fr.json` into an array of its strings in `en.json`'s key order (the keys are already in the
+  bundle with English), read back by `fromValues()` in `ui/src/i18n/index.ts`. French is 35 KB gzipped
+  instead of about 51 KB. It is a separate chunk fetched only when French is chosen, so it costs
+  nothing on first load but counts in the budget. A further language (about 35 KB) would not fit the
+  450 KB budget as it stands: count non-default dictionaries separately then.
 - **Every screen and wizard step** is its own lazy chunk (5 to 15 KB gzipped each), loaded on first
   visit. The search palette, the QR code and the charts are lazy too.
 - **Not shipped to the router**: the mock backend and the demo data (`$backend` resolves to
@@ -47,6 +56,7 @@ assets (`assetsInlineLimit: 0`), no polyfills (`es2022`, no module-preload polyf
 | 1x (laptop) | 261 ms | 822 ms | 180 KB |
 | 4x slower | 324 ms | 826 ms | 183 KB |
 | 6x slower (low-end phone) | 383 ms | 851 ms | 180 KB |
+| 4x slower, 2026-11-27 (one stylesheet, #175) | 362 ms | 833 ms | 209 KB |
 
 The demo answers from an in-browser mock, so these numbers are the UI's own cost (download, parse,
 render). On a router, add the ubus calls of the dashboard (a handful of `orbo.*` and `network`

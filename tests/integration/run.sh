@@ -295,6 +295,7 @@ vm "nft list table inet orbo_parental" >/dev/null 2>&1 && fail "nft table inet o
 vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines removed" || pass "parental cron lines removed"
 vm "[ ! -e /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft ]" && pass "parental fw4 include removed" || fail "parental fw4 include removed"
 vm "ls /etc/rc.d/*orbo-parental" >/dev/null 2>&1 && fail "parental boot link removed" || pass "parental boot link removed"
+vm "ls /etc/rc.d/*orbo-smb-users" >/dev/null 2>&1 && fail "SMB users boot link removed" || pass "SMB users boot link removed"
 vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.

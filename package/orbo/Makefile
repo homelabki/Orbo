@@ -100,6 +100,9 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
+	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
@@ -139,6 +142,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # settings (#64): register the Force HTTPS reload trigger.
 /etc/init.d/orbo-https enable
 /etc/init.d/orbo-https start
+# storage (#170): register the ksmbd reload trigger that writes the SMB users.
+/etc/init.d/orbo-smb-users enable
+/etc/init.d/orbo-smb-users start
 exit 0
 endef
 
@@ -150,6 +156,7 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 # parental (#58): no boot link left behind.
 /etc/init.d/orbo-parental disable 2>/dev/null
 /etc/init.d/orbo-https disable 2>/dev/null
+/etc/init.d/orbo-smb-users disable 2>/dev/null
 exit 0
 endef
 

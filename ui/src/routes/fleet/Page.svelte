@@ -27,6 +27,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
   import { duration } from '../dashboard/model';
+  import Bulk from './Bulk.svelte'; // fleet bulk (#172)
   import {
     BADGE,
     REFRESH_MS,
@@ -442,6 +443,10 @@
     {/each}
   {/if}
 </div>
+
+{#if routers.length}
+  <Bulk {routers} {viewOf} sessionOf={(a) => store[a]?.session} onDone={() => void refresh()} />
+{/if}
 
 <div id="fleet-share" class="anchor" tabindex="-1">
   <Card title={t('fleet.share.title')}>

@@ -15,6 +15,7 @@ import { entries as internetEntries } from '../../routes/internet/search';
 import { entries as dnsEntries } from '../../routes/dns/search';
 import { entries as maintenanceEntries } from '../../routes/maintenance/search';
 import { apply } from '$lib/apply/apply.svelte';
+import { bestOf, budget } from '$lib/test-timing';
 
 beforeAll(async () => {
   await backend.session.login('root', 'demo');
@@ -215,14 +216,10 @@ describe('screen content (#47)', () => {
     const entries = [...all(), ...clientsList];
     search(entries, 'warm', { synonyms });
     for (const q of ['gue', 'laptop', '192.168.1.4', '00:11:22', 'wifi pass', 'xqz']) {
-      // Best of 10, so a busy test machine (parallel workers, GC, the shared runner) does not decide the result.
-      let best = Infinity;
-      for (let i = 0; i < 10; i++) {
-        const start = performance.now();
-        search(entries, q, { synonyms });
-        best = Math.min(best, performance.now() - start);
-      }
-      expect(best).toBeLessThan(50);
+      // Best of 10, so one GC pause does not decide; the budget scales with how loaded the machine is
+      // right now (the shared CI runner runs other jobs, #174).
+      const best = bestOf(10, () => search(entries, q, { synonyms }));
+      expect(best).toBeLessThan(budget(50));
     }
   });
 });

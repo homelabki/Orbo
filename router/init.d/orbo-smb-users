@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# SMB users (#170). No daemon: like /etc/init.d/firewall, a procd service without an instance. It
+# writes the users of /etc/config/ksmbd to ksmbd's password file at boot and whenever procd reports a
+# change to that config (safe apply, keep, rollback).
+
+START=95
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/orbo-smb-users sync
+}
+
+reload_service() {
+	/usr/libexec/orbo-smb-users sync
+}
+
+service_triggers() {
+	procd_add_reload_trigger ksmbd
+}

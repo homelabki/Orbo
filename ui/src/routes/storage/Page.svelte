@@ -1,8 +1,8 @@
 <!--
   @component
   USB & sharing (#77): the USB drives the router sees (`orbo.storage`: size, free space, Eject, Mount
-  drives), file sharing over SMB (ksmbd, one guest share per drive, read only or not) and the DLNA media
-  server (minidlna). Shares and the media server are UCI (`ksmbd`, `minidlna`) staged through safe apply;
+  drives), file sharing over SMB (ksmbd, one share per drive, read only or not, open to the LAN or asking for a password, #170) and the DLNA media
+  server (minidlna, whole drives or chosen folders, #171). Shares and the media server are UCI (`ksmbd`, `minidlna`) staged through safe apply;
   each optional package shows its install card when missing. Shares stay LAN-only: nothing here touches
   the firewall.
 -->
@@ -18,6 +18,7 @@
   import EmptyState from '$lib/components/EmptyState.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
+  import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import FeatureGate from '$lib/states/FeatureGate.svelte';
@@ -26,24 +27,35 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ntHash } from './nthash';
   import {
+    accessOps,
     addresses,
     bytes,
     dlnaDirOps,
+    dlnaFoldersOf,
+    dlnaFoldersOps,
     dlnaOf,
     dlnaToggleOps,
     domainOf,
     driveName,
     fsName,
     hostnameOf,
+    MIN_PASSWORD,
     orphanShares,
     readOnlyOps,
+    removeUserOps,
     shareOf,
     shareOps,
     smbShares,
+    smbUsers,
+    under,
     unshareOps,
     usedPct,
+    userOps,
+    USER_NAME,
     type SmbShare,
+    type SmbUser,
   } from './model';
 
   // ksmbd and minidlna are absent until their packages are installed.
@@ -83,6 +95,7 @@
   const mounted = $derived(drives.filter((d) => d.mount));
   const shares = $derived(smbShares(cfg.data?.ksmbd));
   const orphans = $derived(orphanShares(drives, shares));
+  const users = $derived(smbUsers(cfg.data?.ksmbd));
   const dlna = $derived(dlnaOf(cfg.data?.minidlna));
   const host = $derived(hostnameOf(cfg.data?.system));
   const domain = $derived(domainOf(cfg.data?.dhcp));
@@ -140,7 +153,60 @@
     const input = e.currentTarget as HTMLInputElement;
     if (!dlna) return;
     if (!(await stage('dlna', dlnaDirOps(dlna, path, input.checked), t('storage.dlna.label'))))
-      input.checked = dlna.dirs.includes(path);
+      input.checked = dlna.dirs.some((p) => under(p, path));
+  }
+
+  /* SMB users (#170) */
+  let userName = $state('');
+  let userPass = $state('');
+  let userErr = $state<{ name?: string; pass?: string }>({});
+
+  async function saveUser(e: Event) {
+    e.preventDefault();
+    const name = userName.trim();
+    userErr = {
+      name: USER_NAME.test(name) ? undefined : t('storage.users.nameError'),
+      pass: userPass.length >= MIN_PASSWORD ? undefined : t('storage.users.passError', { n: MIN_PASSWORD }),
+    };
+    if (userErr.name || userErr.pass) return;
+    if (
+      await stage('smb', userOps(name, ntHash(userPass), cfg.data?.ksmbd), t('storage.users.label', { name }))
+    ) {
+      userName = '';
+      userPass = '';
+    }
+  }
+
+  const removeUser = (u: SmbUser) =>
+    stage('smb', removeUserOps(u), t('storage.users.label', { name: u.name }));
+
+  async function setAsk(e: Event, s: SmbShare) {
+    const input = e.currentTarget as HTMLInputElement;
+    if (!(await stage('smb', accessOps(s, !input.checked), t('storage.smb.label', { name: s.name }))))
+      input.checked = !s.guest;
+  }
+
+  /* DLNA folders (#171) */
+  let picking = $state<{ mount: string; folders: string[] | null; chosen: string[]; error?: string } | null>(
+    null,
+  );
+
+  async function pickFolders(mount: string) {
+    if (picking?.mount === mount) {
+      picking = null;
+      return;
+    }
+    picking = { mount, folders: null, chosen: dlna ? dlnaFoldersOf(dlna, mount) : [] };
+    const r = await backend.storage.folders(mount);
+    if (picking?.mount !== mount) return;
+    if (r.ok) picking.folders = r.data.folders.map((f) => `${r.data.path}/${f}`);
+    else picking.error = describeError(r.error).reason;
+  }
+
+  async function saveFolders() {
+    if (!dlna || !picking) return;
+    if (await stage('dlna', dlnaFoldersOps(dlna, picking.mount, picking.chosen), t('storage.dlna.label')))
+      picking = null;
   }
 
   async function eject(d: StorageDrive) {
@@ -317,6 +383,13 @@
                     disabled={busy}
                     onchange={(e) => setReadOnly(e, s)}
                   />
+                  <Toggle
+                    label={t('storage.smb.ask')}
+                    description={users.length ? t('storage.smb.askText') : t('storage.smb.askNoUser')}
+                    checked={!s.guest}
+                    disabled={busy || (s.guest && !users.length)}
+                    onchange={(e) => setAsk(e, s)}
+                  />
                   <dl class="addr">
                     <dt>{t('storage.smb.windows')}</dt>
                     <dd>
@@ -355,6 +428,47 @@
               {/each}
             </ul>
           {/if}
+          <div class="users" role="group" aria-labelledby="smb-users">
+            <strong id="smb-users">{t('storage.users.title')}</strong>
+            {#if users.length}
+              <ul class="orphans">
+                {#each users as u (u.section)}
+                  <li>
+                    <span class="orphan mono">{u.name}</span>
+                    <Button
+                      size="sm"
+                      variant="danger-quiet"
+                      onclick={() => removeUser(u)}
+                      disabled={busy}
+                      aria-label={t('storage.users.removeLabel', { name: u.name })}
+                    >
+                      {t('storage.smb.remove')}
+                    </Button>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="muted small">{t('storage.users.none')}</p>
+            {/if}
+            <form class="user-form" onsubmit={saveUser}>
+              <TextField
+                label={t('storage.users.name')}
+                bind:value={userName}
+                error={userErr.name}
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <TextField
+                label={t('storage.users.password')}
+                type="password"
+                bind:value={userPass}
+                error={userErr.pass}
+                hint={t('storage.users.passHint')}
+                autocomplete="new-password"
+              />
+              <Button type="submit" size="sm" disabled={busy || !cfg.data}>{t('storage.users.save')}</Button>
+            </form>
+          </div>
           <p class="muted tiny">{t('storage.smb.guest')}</p>
           {#if failure?.card === 'smb'}
             <Banner tone="danger" title={t('storage.saveFailed')} flat>{failure.text}</Banner>
@@ -385,13 +499,59 @@
             <div class="dirs" role="group" aria-label={t('storage.dlna.dirs')}>
               <span class="muted small">{t('storage.dlna.dirs')}</span>
               {#each mounted.filter((d) => shareOf(d, shares)) as d (d.device)}
+                {@const m = d.mount!}
+                {@const on = dlna.dirs.some((p) => under(p, m))}
+                {@const chosen = dlnaFoldersOf(dlna, m)}
                 <Toggle
                   label={driveName(d)}
-                  description={d.mount ?? ''}
-                  checked={dlna.dirs.includes(d.mount!)}
+                  description={on && chosen.length
+                    ? t('storage.dlna.some', { names: chosen.map((p) => p.slice(m.length + 1)).join(', ') })
+                    : m}
+                  checked={on}
                   disabled={busy}
-                  onchange={(e) => setDir(e, d.mount!)}
+                  onchange={(e) => setDir(e, m)}
                 />
+                {#if on}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onclick={() => pickFolders(m)}
+                    aria-expanded={picking?.mount === m}
+                  >
+                    {t('storage.dlna.choose')}
+                  </Button>
+                {/if}
+                {#if picking?.mount === m}
+                  {@const pk = picking}
+                  <fieldset class="who">
+                    <legend class="muted small">{t('storage.dlna.folders', { name: driveName(d) })}</legend>
+                    {#if pk.error}
+                      <Banner tone="danger" flat>{pk.error}</Banner>
+                    {:else if !pk.folders}
+                      <span class="muted small">{t('common.loading')}</span>
+                    {:else if !pk.folders.length}
+                      <span class="muted small">{t('storage.dlna.noFolders')}</span>
+                    {:else}
+                      {#each pk.folders as f (f)}
+                        <label class="check">
+                          <input
+                            type="checkbox"
+                            checked={pk.chosen.includes(f)}
+                            onchange={(e) =>
+                              (pk.chosen = e.currentTarget.checked
+                                ? [...pk.chosen, f]
+                                : pk.chosen.filter((x) => x !== f))}
+                          />
+                          {f.slice(m.length + 1)}
+                        </label>
+                      {/each}
+                      <span class="muted tiny">{t('storage.dlna.allHint')}</span>
+                      <Button size="sm" variant="primary" onclick={saveFolders} disabled={busy}>
+                        {t('storage.dlna.saveFolders')}
+                      </Button>
+                    {/if}
+                  </fieldset>
+                {/if}
               {/each}
             </div>
           {/if}
@@ -405,6 +565,29 @@
 {/if}
 
 <style>
+  .who {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .users,
+  .user-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .user-form :global(button) {
+    align-self: flex-start;
+  }
   .head {
     display: flex;
     align-items: center;

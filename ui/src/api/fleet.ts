@@ -5,7 +5,17 @@
 // and it fails like an unreachable router (`network`).
 import { map, ok, type Result } from './errors';
 import { Rpc } from './rpc';
-import type { BoardInfo, Client, FleetOverview, FleetSession, SystemInfo, WanOverview } from './types';
+import type { FleetMember } from './contract'; // fleet bulk (#172)
+import type {
+  ApplyStatus,
+  BoardInfo,
+  Client,
+  FleetOverview,
+  FleetSession,
+  SystemInfo,
+  UciConfig,
+  WanOverview,
+} from './types';
 
 /** Orbo's own ports: HTTP 8888, HTTPS 8889 (uci-defaults/90-orbo). */
 export const ORBO_HTTP_PORT = 8888;
@@ -151,6 +161,35 @@ export function createMemberClient(opts: MemberOptions = {}) {
 
     async logout(address: string, session: string): Promise<Result<void>> {
       return map(await rpc(address, session).call('session', 'destroy'), () => undefined);
+    },
+
+    /* fleet bulk (#172): the same wire calls as this router's own backend. */
+    member(address: string, session: string): FleetMember {
+      const c = rpc(address, session);
+      const call = c.call.bind(c);
+      const st = (method: string, args: object = {}) => call<ApplyStatus>('orbo.apply', method, args);
+      const sys = 'orbo.system';
+      return {
+        uci: {
+          get: async (config) =>
+            map(await call<{ values: UciConfig }>('uci', 'get', { config }), (d) => d.values),
+        },
+        apply: {
+          stage: (ops, label) => st('stage', label ? { ops, label } : { ops }),
+          discard: () => st('discard'),
+          apply: (timeout = 60) => st('apply', { timeout }),
+          status: () => st('status'),
+          keep: () => st('keep'),
+        },
+        maintenance: {
+          status: () => call(sys, 'status'),
+          uploadStart: (kind, size) => call(sys, 'uploadStart', { kind, size }),
+          uploadChunk: (offset, data) => call(sys, 'uploadChunk', { offset, data }, { timeoutMs: 30_000 }),
+          uploadCancel: () => call(sys, 'uploadCancel'),
+          firmwareCheck: () => call(sys, 'firmwareCheck', {}, { timeoutMs: 60_000 }),
+          sysupgrade: (o) => call(sys, 'sysupgrade', { wipe: !o.keep }),
+        },
+      };
     },
   };
 }

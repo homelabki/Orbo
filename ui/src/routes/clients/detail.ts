@@ -169,7 +169,18 @@ export function uciText(s: UciSection | undefined): string {
 /** "1st", "2nd", "3rd", "4th" … for "3rd busiest today". */
 export function ordinal(n: number): string {
   const s = n % 100;
+  // `first` is n = 1 alone: French says 1er but 21e (#173).
   const k =
-    s >= 11 && s <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+    n === 1
+      ? 'first'
+      : s >= 11 && s <= 13
+        ? 'th'
+        : n % 10 === 1
+          ? 'st'
+          : n % 10 === 2
+            ? 'nd'
+            : n % 10 === 3
+              ? 'rd'
+              : 'th';
   return t(`clients.ordinal.${k}`, { n });
 }

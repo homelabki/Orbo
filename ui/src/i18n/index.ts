@@ -8,7 +8,7 @@ import en from './en.json';
 export type Dictionary = Record<string, string>;
 export type MessageKey = keyof typeof en;
 
-const loaders = import.meta.glob<{ default: Dictionary }>(['./*.json', '!./en.json']);
+const loaders = import.meta.glob<{ default: Dictionary | (string | null)[] }>(['./*.json', '!./en.json']);
 
 let active: Dictionary = en;
 let activeLang = 'en';
@@ -60,10 +60,24 @@ export async function setLanguage(code: string): Promise<void> {
   } else {
     const load = loaders[`./${code}.json`];
     if (!load) throw new Error(`Unknown language: ${code}`);
-    active = (await load()).default;
+    active = fromValues((await load()).default);
   }
   activeLang = code;
   document.documentElement.lang = code;
+}
+
+/**
+ * A loaded translation: the JSON object itself (tests, dev server) or, in the build, the array of its
+ * strings in en.json's key order (vite.config.ts › i18nValues), null where a key is missing.
+ */
+export function fromValues(d: Dictionary | (string | null)[]): Dictionary {
+  if (!Array.isArray(d)) return d;
+  const keys = Object.keys(en);
+  const out: Dictionary = {};
+  d.forEach((v, i) => {
+    if (v != null && i < keys.length) out[keys[i]!] = v;
+  });
+  return out;
 }
 
 /** Translate `key`, replacing `{name}` placeholders with `params.name`. */

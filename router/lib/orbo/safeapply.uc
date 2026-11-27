@@ -36,7 +36,8 @@ const MAX_LABEL_SESSIONS = 8;
 const NAME = /^[A-Za-z0-9_]+$/;
 
 // vpn (#54): option values `diff` replaces with REDACTED.
-const SECRET_OPTIONS = ['private_key', 'preshared_key'];
+// storage (#170): `password_hash`, the NT hash of an SMB user's password.
+const SECRET_OPTIONS = ['private_key', 'preshared_key', 'password_hash'];
 const REDACTED = '(hidden)';
 const TYPE = /^[A-Za-z0-9_-]+$/;
 
@@ -319,8 +320,9 @@ function parse_changes(changes, labels) {
 					e.value = `${c[2]}`;
 			}
 
-			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff.
-			if (config == 'network' && e.option in SECRET_OPTIONS && e.value != null)
+			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
+			// storage (#170): nor the NT hash of an SMB user's password.
+			if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
 				e.value = REDACTED;
 
 			const label = labels[`${config}.${c[1]}`] ?? labels[config];

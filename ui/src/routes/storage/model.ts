@@ -3,6 +3,9 @@
 //
 // - An SMB share is a ksmbd `share` section `orbo_<name>` with the share name from the drive label
 //   (`[A-Za-z0-9_-]`, unique), the drive's mount point, guest access and `read_only` yes/no.
+// - SMB users (#170) are ksmbd sections of type `orbo_user` (`name`, `password_hash`: the NT hash,
+//   ./nthash.ts); /usr/libexec/orbo-smb-users writes them to ksmbd's password file. A share that asks
+//   for a password has `guest_ok 'no'`: every user may open it.
 // - DLNA is minidlna's `config` section: `enabled`, `media_dir` (the shared drives it indexes) and
 //   `friendly_name` (the router's hostname).
 import type { ChangeOp, StorageDrive, UciConfig, UciSection } from '$api';
@@ -28,6 +31,8 @@ export interface SmbShare {
   name: string;
   path: string;
   readOnly: boolean;
+  /** Anyone on the LAN, without a password (`guest_ok`, yes by default). */
+  guest: boolean;
 }
 
 /** The ksmbd shares, in file order. */
@@ -38,6 +43,7 @@ export function smbShares(cfg: UciConfig | undefined): SmbShare[] {
       name: opt(s, 'name') ?? s['.name'],
       path: opt(s, 'path') ?? '',
       readOnly: /^(1|yes|true|on)$/i.test(opt(s, 'read_only') ?? 'no'),
+      guest: /^(1|yes|true|on)$/i.test(opt(s, 'guest_ok') ?? 'yes'),
     }))
     .filter((s) => s.path !== '');
 }
@@ -118,9 +124,50 @@ export const readOnlyOps = (s: SmbShare, readOnly: boolean): ChangeOp[] => [
 export function unshareOps(s: SmbShare, dlnaCfg: UciConfig | undefined): ChangeOp[] {
   const ops: ChangeOp[] = [{ op: 'delete', config: 'ksmbd', section: s.section }];
   const d = dlnaOf(dlnaCfg);
-  if (d && d.dirs.includes(s.path)) ops.push(...dlnaDirOps(d, s.path, false));
+  if (d && d.dirs.some((p) => under(p, s.path))) ops.push(...dlnaDirOps(d, s.path, false));
   return ops;
 }
+
+/* ── SMB users (#170) ─────────────────────────────────────────────────── */
+
+/** ksmbd user names Orbo writes (router/lib/orbo/storage.uc › USER_NAME). */
+export const USER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
+export const MIN_PASSWORD = 8;
+
+export interface SmbUser {
+  section: string;
+  name: string;
+}
+
+export const smbUsers = (cfg: UciConfig | undefined): SmbUser[] =>
+  sections(cfg, 'orbo_user')
+    .map((s) => ({ section: s['.name'], name: opt(s, 'name') ?? '' }))
+    .filter((u) => USER_NAME.test(u.name));
+
+/** Add a user, or set a new password for the user of that name (names compare ignoring case). */
+export function userOps(name: string, hash: string, cfg: UciConfig | undefined): ChangeOp[] {
+  const u = smbUsers(cfg).find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (u) return [{ op: 'set', config: 'ksmbd', section: u.section, values: { password_hash: hash } }];
+  let sec = `user_${name.replace(/[^A-Za-z0-9_]/g, '_')}`;
+  for (let i = 2; cfg?.[sec]; i++) sec = `user_${name.replace(/[^A-Za-z0-9_]/g, '_')}_${i}`;
+  return [
+    { op: 'add', config: 'ksmbd', type: 'orbo_user', name: sec, values: { name, password_hash: hash } },
+  ];
+}
+
+/** Remove a user. */
+export const removeUserOps = (u: SmbUser): ChangeOp[] => [
+  { op: 'delete', config: 'ksmbd', section: u.section },
+];
+
+/**
+ * Ask for a password (`guest_ok 'no'`: every user above may open it) or open the share to the LAN
+ * again. No per-share user list: Orbo's shares use `force_root '1'` (users need no Unix account),
+ * and ksmbd's init script writes `valid users` only without it.
+ */
+export const accessOps = (s: SmbShare, guest: boolean): ChangeOp[] => [
+  { op: 'set', config: 'ksmbd', section: s.section, values: { guest_ok: guest ? 'yes' : 'no' } },
+];
 
 /* ── DLNA (minidlna) ──────────────────────────────────────────────────── */
 
@@ -136,6 +183,9 @@ export interface Dlna {
 
 /** `V,/mnt/sda1/Videos` → `/mnt/sda1/Videos`. */
 export const mediaPath = (entry: string) => entry.replace(/^[AVPI]+,/i, '');
+
+/** `path` is `root` or a folder inside it. */
+export const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
 export function dlnaOf(cfg: UciConfig | undefined): Dlna | null {
   const s = cfg?.config?.['.type'] === 'minidlna' ? cfg.config : sections(cfg, 'minidlna')[0];
@@ -158,17 +208,30 @@ export function dlnaToggleOps(d: Dlna, on: boolean, shared: string[], hostname: 
   if (!on) return [{ op: 'set', config: 'minidlna', section: d.section, values: { enabled: '0' } }];
   const values: Record<string, string | string[]> = { enabled: '1' };
   if (hostname) values.friendly_name = hostname;
-  if (!d.dirs.some((p) => shared.includes(p)) && shared.length) values.media_dir = [...shared];
+  if (!d.dirs.some((p) => shared.some((s) => under(p, s))) && shared.length) values.media_dir = [...shared];
   return [{ op: 'set', config: 'minidlna', section: d.section, values }];
 }
 
-/** Index a shared drive or not. The last folder off turns DLNA off. */
+/** Index a shared drive or not (off: its chosen folders go too). The last folder off turns DLNA off. */
 export function dlnaDirOps(d: Dlna, path: string, on: boolean): ChangeOp[] {
   const raw = on
-    ? d.dirs.includes(path)
+    ? d.dirs.some((p) => under(p, path))
       ? d.raw
       : [...d.raw, path]
-    : d.raw.filter((e) => mediaPath(e) !== path);
+    : d.raw.filter((e) => !under(mediaPath(e), path));
+  return mediaDirOps(d, raw);
+}
+
+/** DLNA folders (#171): index the whole drive (`folders` empty) or only these folders of it. */
+export function dlnaFoldersOps(d: Dlna, mount: string, folders: string[]): ChangeOp[] {
+  const rest = d.raw.filter((e) => !under(mediaPath(e), mount));
+  return mediaDirOps(d, [...rest, ...(folders.length ? folders : [mount])]);
+}
+
+/** The folders of a drive DLNA indexes: [] for the whole drive (or none). */
+export const dlnaFoldersOf = (d: Dlna, mount: string) => d.dirs.filter((p) => p !== mount && under(p, mount));
+
+function mediaDirOps(d: Dlna, raw: string[]): ChangeOp[] {
   if (!raw.length)
     return [
       { op: 'set', config: 'minidlna', section: d.section, values: { enabled: '0' } },

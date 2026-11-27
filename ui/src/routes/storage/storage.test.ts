@@ -5,23 +5,30 @@ import { unwrap, type StorageDrive, type UciConfig } from '$api';
 import { createMockBackend } from '../../mock/backend';
 import { manualClock } from '../../mock/clock';
 import { minidlnaConfig } from '../../mock/fixtures';
+import { md4, ntHash } from './nthash';
 import {
+  accessOps,
   addresses,
   bytes,
   dlnaDirOps,
+  dlnaFoldersOf,
+  dlnaFoldersOps,
   dlnaOf,
   dlnaToggleOps,
   fsName,
   mediaPath,
   orphanShares,
+  removeUserOps,
   sanitizeShareName,
   sectionName,
   shareName,
   shareOf,
   shareOps,
   smbShares,
+  smbUsers,
   unshareOps,
   usedPct,
+  userOps,
 } from './model';
 
 const drive = (o: Partial<StorageDrive> = {}): StorageDrive => ({
@@ -162,6 +169,96 @@ describe('display', () => {
   });
 });
 
+describe('SMB users (#170)', () => {
+  const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  it('MD4 (RFC 1320 vectors) and the NT hash ksmbd.adduser stores', () => {
+    const enc = (s: string) => new TextEncoder().encode(s);
+    expect(hex(md4(enc('')))).toBe('31d6cfe0d16ae931b73c59d7e0c089c0');
+    expect(hex(md4(enc('abc')))).toBe('a448017aaf21d8525fc10ae87aa6729d');
+    expect(hex(md4(enc('1234567890'.repeat(8))))).toBe('e33b4ddc9c38f2199c3e7b164fcc0536');
+    expect(ntHash('password')).toBe('iEb36u6PsRetBr3YMLdYbA==');
+    expect(ntHash('Été 2025 ✓')).toMatch(/^[A-Za-z0-9+/]{21}[AQgw]==$/);
+  });
+
+  const H = 'iEb36u6PsRetBr3YMLdYbA==';
+  const cfg = (): UciConfig =>
+    ({
+      ...{
+        orbo_Photos: { ...share('Photos', 'orbo_Photos', '/mnt/sda1'), guest_ok: 'no' },
+      },
+      user_anna: { '.type': 'orbo_user', '.name': 'user_anna', name: 'anna', password_hash: H },
+      user_bob: { '.type': 'orbo_user', '.name': 'user_bob', name: 'bob', password_hash: H },
+    }) as unknown as UciConfig;
+
+  it('adds a user or sets a new password for the same name', () => {
+    expect(smbUsers(cfg()).map((u) => u.name)).toEqual(['anna', 'bob']);
+    expect(userOps('eve.k', H, cfg())).toEqual([
+      {
+        op: 'add',
+        config: 'ksmbd',
+        type: 'orbo_user',
+        name: 'user_eve_k',
+        values: { name: 'eve.k', password_hash: H },
+      },
+    ]);
+    expect(userOps('Anna', H, cfg())).toEqual([
+      { op: 'set', config: 'ksmbd', section: 'user_anna', values: { password_hash: H } },
+    ]);
+  });
+
+  it('reads share access, removes a user, asks for a password or not', () => {
+    const s = smbShares(cfg())[0]!;
+    expect(s).toMatchObject({ guest: false });
+    expect(smbShares({ a: share('A', 'a', '/x') } as UciConfig)[0]).toMatchObject({ guest: true });
+    expect(removeUserOps(smbUsers(cfg())[0]!)).toEqual([
+      { op: 'delete', config: 'ksmbd', section: 'user_anna' },
+    ]);
+    expect(accessOps(s, true)).toEqual([
+      { op: 'set', config: 'ksmbd', section: 'orbo_Photos', values: { guest_ok: 'yes' } },
+    ]);
+    expect(accessOps(s, false)).toEqual([
+      { op: 'set', config: 'ksmbd', section: 'orbo_Photos', values: { guest_ok: 'no' } },
+    ]);
+  });
+});
+
+describe('DLNA folders (#171)', () => {
+  const d = dlnaOf({
+    config: {
+      '.type': 'minidlna',
+      '.name': 'config',
+      enabled: '1',
+      media_dir: ['/mnt/sdb1', 'V,/mnt/sda1/Videos'],
+    },
+  } as unknown as UciConfig)!;
+
+  it('chosen folders replace the drive, none means the whole drive', () => {
+    expect(dlnaFoldersOf(d, '/mnt/sda1')).toEqual(['/mnt/sda1/Videos']);
+    expect(dlnaFoldersOps(d, '/mnt/sda1', ['/mnt/sda1/Music', '/mnt/sda1/Camera'])).toEqual([
+      {
+        op: 'set',
+        config: 'minidlna',
+        section: 'config',
+        values: { media_dir: ['/mnt/sdb1', '/mnt/sda1/Music', '/mnt/sda1/Camera'] },
+      },
+    ]);
+    expect(dlnaFoldersOps(d, '/mnt/sda1', [])[0]).toMatchObject({
+      values: { media_dir: ['/mnt/sdb1', '/mnt/sda1'] },
+    });
+  });
+
+  it('a drive with chosen folders counts as on; off drops its folders, not /mnt/sda10', () => {
+    expect(dlnaDirOps(d, '/mnt/sda1', true)[0]).toMatchObject({ values: { media_dir: d.raw } });
+    const d2 = { ...d, raw: [...d.raw, '/mnt/sda10'], dirs: [...d.dirs, '/mnt/sda10'] };
+    expect(dlnaDirOps(d2, '/mnt/sda1', false)[0]).toMatchObject({
+      values: { media_dir: ['/mnt/sdb1', '/mnt/sda10'] },
+    });
+    expect(dlnaToggleOps({ ...d, enabled: false }, true, ['/mnt/sda1'], 'Orbo')[0]).toMatchObject({
+      values: { enabled: '1', friendly_name: 'Orbo' },
+    });
+  });
+});
+
 describe('demo orbo.storage', () => {
   const b = createMockBackend({ clock: manualClock() });
   beforeEach(async () => {
@@ -193,5 +290,17 @@ describe('demo orbo.storage', () => {
     expect(!bad.ok && bad.error).toMatchObject({ kind: 'not-found', fields: { device: 'not-found' } });
     const worse = await b.storage.eject('sda1; reboot');
     expect(!worse.ok && worse.error).toMatchObject({ kind: 'invalid', fields: { device: 'bad-value' } });
+  });
+
+  it('folders of the drive, like the router (#171)', async () => {
+    expect(unwrap(await b.storage.folders('/mnt/sda1/'))).toEqual({
+      path: '/mnt/sda1',
+      folders: ['Camera', 'Holidays 2025', 'Music', 'Videos'],
+    });
+    expect(unwrap(await b.storage.folders('/mnt/sda1/Music')).folders).toEqual([]);
+    const bad = await b.storage.folders('/etc');
+    expect(!bad.ok && bad.error.fields).toEqual({ path: 'not-allowed' });
+    const gone = await b.storage.folders('/mnt/sda1/Nope');
+    expect(!gone.ok && gone.error.fields).toEqual({ path: 'not-found' });
   });
 });
