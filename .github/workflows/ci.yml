@@ -101,6 +101,9 @@ jobs:
           npm run build
           npm run build:demo
       - if: steps.detect.outputs.ui == 'true'
+        name: Assemble the demo site (landing page + demo, not deployed; pages.yml deploys it)
+        run: scripts/build-site.sh ui/dist-demo demo build/site
+      - if: steps.detect.outputs.ui == 'true'
         name: UI size budget
         run: scripts/check-size.sh ui "ui/dist" "$UI_BUDGET_GZIP_KB"
       - if: steps.detect.outputs.ui == 'true'

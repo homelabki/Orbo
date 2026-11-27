@@ -9,3 +9,14 @@ test('demo build runs on the mock backend', async ({ page }) => {
   );
   expect(t).toBeGreaterThan(0);
 });
+
+// #74: the banner links to the install section of the landing page and to the source code.
+test('demo banner links to install and source', async ({ page }) => {
+  await page.goto('./');
+  const banner = page.getByRole('region', { name: 'Demo' });
+  await expect(banner.getByRole('button', { name: 'Restart demo' })).toBeVisible();
+  await expect(banner.getByRole('link', { name: 'Install Orbo' })).toHaveAttribute('href', '../#install');
+  const source = banner.getByRole('link', { name: 'Source code' });
+  await expect(source).toHaveAttribute('href', 'https://github.com/homelabki/Orbo');
+  await expect(source).toHaveAttribute('rel', /noopener/);
+});

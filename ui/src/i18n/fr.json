@@ -784,6 +784,8 @@
   "demo.title": "Démo, sans vrai routeur.",
   "demo.body": "Les modifications restent dans cet onglet. Connectez-vous avec n'importe quel mot de passe.",
   "demo.restart": "Relancer",
+  "demo.install": "Installer Orbo",
+  "demo.source": "Code source",
   "route.soon.title": "{name} arrive bientôt",
   "route.soon.body": "Cet écran n'est pas encore dans Orbo. En attendant, LuCI peut le faire.",
   "route.soon.luci": "Le faire dans LuCI",

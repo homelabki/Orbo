@@ -784,6 +784,8 @@
   "demo.title": "Demo, no real router.",
   "demo.body": "Changes stay in this browser tab. Sign in with any password.",
   "demo.restart": "Restart demo",
+  "demo.install": "Install Orbo",
+  "demo.source": "Source code",
   "route.soon.title": "{name} is coming soon",
   "route.soon.body": "This screen is not in Orbo yet. LuCI can do it in the meantime.",
   "route.soon.luci": "Do it in LuCI",
