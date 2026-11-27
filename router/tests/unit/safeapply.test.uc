@@ -184,6 +184,11 @@ test('parse_changes maps rpcd change tuples and labels', () => {
 	eq(L.parse_changes(null, null), []);
 });
 
+test('parse_changes hides an SMB user\'s password hash (#170)', () => {
+	const d = L.parse_changes({ ksmbd: [['set', 'user_anna', 'password_hash', 'iEb36u6PsRetBr3YMLdYbA=='], ['set', 'user_anna', 'name', 'anna']] }, {});
+	eq(map(d, (c) => c.value), ['(hidden)', 'anna']);
+});
+
 test('timeouts', () => {
 	eq(L.normalize_timeout(null), 60);
 	eq(L.normalize_timeout(30), 30);

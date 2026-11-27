@@ -320,8 +320,9 @@ function parse_changes(changes, labels) {
 					e.value = `${c[2]}`;
 			}
 
-			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff.
-			if (config == 'network' && e.option in SECRET_OPTIONS && e.value != null)
+			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
+			// storage (#170): nor the NT hash of an SMB user's password.
+			if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
 				e.value = REDACTED;
 
 			const label = labels[`${config}.${c[1]}`] ?? labels[config];
