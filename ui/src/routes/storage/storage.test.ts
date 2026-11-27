@@ -24,7 +24,6 @@ import {
   shareName,
   shareOf,
   shareOps,
-  shareUsersOps,
   smbShares,
   smbUsers,
   unshareOps,
@@ -185,7 +184,7 @@ describe('SMB users (#170)', () => {
   const cfg = (): UciConfig =>
     ({
       ...{
-        orbo_Photos: { ...share('Photos', 'orbo_Photos', '/mnt/sda1'), guest_ok: 'no', users: 'anna bob' },
+        orbo_Photos: { ...share('Photos', 'orbo_Photos', '/mnt/sda1'), guest_ok: 'no' },
       },
       user_anna: { '.type': 'orbo_user', '.name': 'user_anna', name: 'anna', password_hash: H },
       user_bob: { '.type': 'orbo_user', '.name': 'user_bob', name: 'bob', password_hash: H },
@@ -207,22 +206,17 @@ describe('SMB users (#170)', () => {
     ]);
   });
 
-  it('reads share access; removing a user drops it from the shares', () => {
+  it('reads share access, removes a user, asks for a password or not', () => {
     const s = smbShares(cfg())[0]!;
-    expect(s).toMatchObject({ guest: false, users: ['anna', 'bob'] });
-    expect(smbShares({ a: share('A', 'a', '/x') } as UciConfig)[0]).toMatchObject({ guest: true, users: [] });
-    expect(removeUserOps(smbUsers(cfg())[0]!, cfg())).toEqual([
+    expect(s).toMatchObject({ guest: false });
+    expect(smbShares({ a: share('A', 'a', '/x') } as UciConfig)[0]).toMatchObject({ guest: true });
+    expect(removeUserOps(smbUsers(cfg())[0]!)).toEqual([
       { op: 'delete', config: 'ksmbd', section: 'user_anna' },
-      { op: 'set', config: 'ksmbd', section: 'orbo_Photos', values: { users: 'bob' } },
-    ]);
-    expect(shareUsersOps(s, [])).toEqual([
-      { op: 'delete', config: 'ksmbd', section: 'orbo_Photos', options: ['users'] },
     ]);
     expect(accessOps(s, true)).toEqual([
       { op: 'set', config: 'ksmbd', section: 'orbo_Photos', values: { guest_ok: 'yes' } },
-      { op: 'delete', config: 'ksmbd', section: 'orbo_Photos', options: ['users'] },
     ]);
-    expect(accessOps({ ...s, users: [] }, false)).toEqual([
+    expect(accessOps(s, false)).toEqual([
       { op: 'set', config: 'ksmbd', section: 'orbo_Photos', values: { guest_ok: 'no' } },
     ]);
   });

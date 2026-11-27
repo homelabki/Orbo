@@ -47,7 +47,6 @@
     removeUserOps,
     shareOf,
     shareOps,
-    shareUsersOps,
     smbShares,
     smbUsers,
     under,
@@ -179,25 +178,12 @@
   }
 
   const removeUser = (u: SmbUser) =>
-    stage('smb', removeUserOps(u, cfg.data?.ksmbd), t('storage.users.label', { name: u.name }));
+    stage('smb', removeUserOps(u), t('storage.users.label', { name: u.name }));
 
   async function setAsk(e: Event, s: SmbShare) {
     const input = e.currentTarget as HTMLInputElement;
     if (!(await stage('smb', accessOps(s, !input.checked), t('storage.smb.label', { name: s.name }))))
       input.checked = !s.guest;
-  }
-
-  async function setShareUser(e: Event, s: SmbShare, name: string) {
-    const input = e.currentTarget as HTMLInputElement;
-    const cur = s.users.length ? s.users : users.map((u) => u.name);
-    const next = input.checked ? [...cur, name] : cur.filter((n) => n !== name);
-    // Every user ticked is the same as no list; nobody ticked is not allowed.
-    const list = users.every((u) => next.includes(u.name)) ? [] : next;
-    if (
-      !next.length ||
-      !(await stage('smb', shareUsersOps(s, list), t('storage.smb.label', { name: s.name })))
-    )
-      input.checked = !input.checked;
   }
 
   /* DLNA folders (#171) */
@@ -404,22 +390,6 @@
                     disabled={busy || (s.guest && !users.length)}
                     onchange={(e) => setAsk(e, s)}
                   />
-                  {#if !s.guest && users.length > 1}
-                    <fieldset class="who">
-                      <legend class="muted small">{t('storage.smb.who')}</legend>
-                      {#each users as u (u.section)}
-                        <label class="check">
-                          <input
-                            type="checkbox"
-                            checked={!s.users.length || s.users.includes(u.name)}
-                            disabled={busy}
-                            onchange={(e) => setShareUser(e, s, u.name)}
-                          />
-                          {u.name}
-                        </label>
-                      {/each}
-                    </fieldset>
-                  {/if}
                   <dl class="addr">
                     <dt>{t('storage.smb.windows')}</dt>
                     <dd>

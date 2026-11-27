@@ -5,7 +5,7 @@
 //   (`[A-Za-z0-9_-]`, unique), the drive's mount point, guest access and `read_only` yes/no.
 // - SMB users (#170) are ksmbd sections of type `orbo_user` (`name`, `password_hash`: the NT hash,
 //   ./nthash.ts); /usr/libexec/orbo-smb-users writes them to ksmbd's password file. A share that asks
-//   for a password has `guest_ok 'no'` and, when only some users may open it, `users` (space separated).
+//   for a password has `guest_ok 'no'`: every user may open it.
 // - DLNA is minidlna's `config` section: `enabled`, `media_dir` (the shared drives it indexes) and
 //   `friendly_name` (the router's hostname).
 import type { ChangeOp, StorageDrive, UciConfig, UciSection } from '$api';
@@ -33,8 +33,6 @@ export interface SmbShare {
   readOnly: boolean;
   /** Anyone on the LAN, without a password (`guest_ok`, yes by default). */
   guest: boolean;
-  /** Who may open it when it asks for a password; empty = every user. */
-  users: string[];
 }
 
 /** The ksmbd shares, in file order. */
@@ -46,7 +44,6 @@ export function smbShares(cfg: UciConfig | undefined): SmbShare[] {
       path: opt(s, 'path') ?? '',
       readOnly: /^(1|yes|true|on)$/i.test(opt(s, 'read_only') ?? 'no'),
       guest: /^(1|yes|true|on)$/i.test(opt(s, 'guest_ok') ?? 'yes'),
-      users: (opt(s, 'users') ?? '').split(/[\s,]+/).filter(Boolean),
     }))
     .filter((s) => s.path !== '');
 }
@@ -158,37 +155,19 @@ export function userOps(name: string, hash: string, cfg: UciConfig | undefined):
   ];
 }
 
-/** Remove a user, and from the shares that list it (a share left with nobody listed: every user). */
-export function removeUserOps(u: SmbUser, cfg: UciConfig | undefined): ChangeOp[] {
-  const ops: ChangeOp[] = [{ op: 'delete', config: 'ksmbd', section: u.section }];
-  for (const s of smbShares(cfg))
-    if (s.users.includes(u.name))
-      ops.push(
-        ...shareUsersOps(
-          s,
-          s.users.filter((n) => n !== u.name),
-        ),
-      );
-  return ops;
-}
+/** Remove a user. */
+export const removeUserOps = (u: SmbUser): ChangeOp[] => [
+  { op: 'delete', config: 'ksmbd', section: u.section },
+];
 
-/** Ask for a password (`guest_ok 'no'`) or open the share to the LAN again (any user list goes). */
-export function accessOps(s: SmbShare, guest: boolean): ChangeOp[] {
-  const ops: ChangeOp[] = [
-    { op: 'set', config: 'ksmbd', section: s.section, values: { guest_ok: guest ? 'yes' : 'no' } },
-  ];
-  if (guest && s.users.length)
-    ops.push({ op: 'delete', config: 'ksmbd', section: s.section, options: ['users'] });
-  return ops;
-}
-
-/** Who may open a share that asks for a password: these users, or every user when empty. */
-export const shareUsersOps = (s: SmbShare, users: string[]): ChangeOp[] =>
-  users.length
-    ? [{ op: 'set', config: 'ksmbd', section: s.section, values: { users: users.join(' ') } }]
-    : s.users.length
-      ? [{ op: 'delete', config: 'ksmbd', section: s.section, options: ['users'] }]
-      : [];
+/**
+ * Ask for a password (`guest_ok 'no'`: every user above may open it) or open the share to the LAN
+ * again. No per-share user list: Orbo's shares use `force_root '1'` (users need no Unix account),
+ * and ksmbd's init script writes `valid users` only without it.
+ */
+export const accessOps = (s: SmbShare, guest: boolean): ChangeOp[] => [
+  { op: 'set', config: 'ksmbd', section: s.section, values: { guest_ok: guest ? 'yes' : 'no' } },
+];
 
 /* ── DLNA (minidlna) ──────────────────────────────────────────────────── */
 

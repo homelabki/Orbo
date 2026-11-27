@@ -7,7 +7,7 @@ Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 432 KB (v1.x follow-ups, #175: French complete, SMB users, DLNA folders, fleet bulk changes). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 450 KB | 431 KB (v1.x follow-ups, #175: French complete, SMB users, DLNA folders, fleet bulk changes). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
 | `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 
@@ -18,7 +18,7 @@ the uncompressed UI; on the router's overlay (UBIFS or JFFS2, both compressed) i
 
 ## What the UI is made of
 
-`npm run build` (router target, 2026-11-27) gives 94 files, 1.47 MB raw, 432 KB gzipped (js 398 KB,
+`npm run build` (router target, 2026-11-27) gives 94 files, 1.47 MB raw, 431 KB gzipped (js 398 KB,
 css 32 KB):
 
 - **First load** (sign-in screen): `index.html`, the entry chunk, the shared chunk (255 KB raw, 77 KB

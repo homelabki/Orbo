@@ -15,7 +15,7 @@
 //      orbo.apply (stage → apply → keep): ksmbd.mountd runs and /var/etc/ksmbd/ksmbd.conf has the
 //      share, minidlnad runs; then both removed again through orbo.apply
 //   4. (#170) an SMB user and a share that asks for it: procd's reload trigger runs orbo-smb-users,
-//      which writes the user to /etc/ksmbd/ksmbdpwd.db; ksmbd.conf has `valid users`; removing the
+//      which writes the user to /etc/ksmbd/ksmbdpwd.db; ksmbd.conf has `guest ok = no`; removing the
 //      user removes the line again. (#171) `folders` lists a share's sub-folders.
 // It removes both packages again at the end.
 
@@ -204,19 +204,19 @@ if (smb || dlna) {
 
 		apply_keep('SMB user', [
 			{ op: 'add', config: 'ksmbd', type: 'orbo_user', name: 'user_orbotest', values: { name: 'orbotest', password_hash: HASH } },
-			{ op: 'set', config: 'ksmbd', section: 'orbo_test', values: { guest_ok: 'no', users: 'orbotest' } },
+			{ op: 'set', config: 'ksmbd', section: 'orbo_test', values: { guest_ok: 'no' } },
 		]);
 
 		if (!wait_until('ksmbdpwd.db has the user', () => index(readfile(PWDB) ?? '', `orbotest:${HASH}\n`) >= 0, 20))
 			note(sh('ls -l /etc/ksmbd /etc/rc.d | grep -i smb; logread | grep -i -e smb -e procd | tail -n 10'));
 
-		wait_until('ksmbd.conf has valid users', () => match(readfile('/var/etc/ksmbd/ksmbd.conf') ?? '', /valid users = orbotest/), 10);
+		if (!wait_until('ksmbd.conf asks for a password', () => match(readfile('/var/etc/ksmbd/ksmbd.conf') ?? '', /guest ok = no/), 10))
+			note(sh('cat /var/etc/ksmbd/ksmbd.conf'));
 		check('the password file is private', index(sh(`ls -l ${PWDB}`), '-rw-------') == 0, sh(`ls -l ${PWDB}`));
 
 		apply_keep('SMB user removed', [
 			{ op: 'delete', config: 'ksmbd', section: 'user_orbotest' },
 			{ op: 'set', config: 'ksmbd', section: 'orbo_test', values: { guest_ok: 'yes' } },
-			{ op: 'delete', config: 'ksmbd', section: 'orbo_test', options: ['users'] },
 		]);
 		wait_until('ksmbdpwd.db without the user', () => index(readfile(PWDB) ?? '', 'orbotest:') < 0, 20);
 	}
