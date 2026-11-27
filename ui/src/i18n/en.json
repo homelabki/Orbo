@@ -2299,6 +2299,7 @@
   "clients.detail.speed": "Speed now",
   "clients.detail.rank": "{rank} busiest today",
   "clients.ordinal.st": "{n}st",
+  "clients.ordinal.first": "{n}st",
   "clients.ordinal.nd": "{n}nd",
   "clients.ordinal.rd": "{n}rd",
   "clients.ordinal.th": "{n}th",
