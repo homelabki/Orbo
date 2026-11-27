@@ -6,9 +6,6 @@
 # change to /etc/config/orbo (safe apply, keep, rollback), it copies orbo.main.force_https to Orbo's
 # own uhttpd instance (uhttpd.orbo.redirect_https) and reloads uhttpd, only when they differ. The UI
 # never writes /etc/config/uhttpd; LuCI's uhttpd.main is never touched.
-# fleet (#79): the same for orbo.main.fleet_cors -> uhttpd.orbo.ubus_cors ("Let another Orbo router
-# show this one": /ubus answers cross-origin requests, so the Routers screen of another Orbo router
-# can sign in here from the browser). Off unless the user turns it on.
 
 START=99
 USE_PROCD=1
@@ -26,7 +23,7 @@ sync_flag() {
 
 sync_https() {
 	[ -n "$(uci -q get uhttpd.orbo)" ] || return 0
-	changed=$(sync_flag force_https redirect_https; sync_flag fleet_cors ubus_cors)
+	changed=$(sync_flag force_https redirect_https)
 	[ -n "$changed" ] || return 0
 	uci commit uhttpd
 	/etc/init.d/uhttpd reload

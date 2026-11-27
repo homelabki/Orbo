@@ -75,8 +75,6 @@ import type { PackageFilter, PackageList, PackagesStatus } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
-// fleet (#79)
-import type { FleetOverview, FleetRouter, FleetSession } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -450,33 +448,6 @@ export interface Backend {
     factoryReset(): R<{ resetting: boolean }>;
   };
 
-  /* fleet (#79) */
-  /**
-   * Other Orbo routers. `list`/`add`/`remove`/`rename` are `orbo.fleet` on this router (written at
-   * once, not through safe apply: an entry changes nothing on the network). `login`/`overview`/`logout`
-   * go from the browser straight to the other router's own `/ubus` (`session.login`, `system.board`,
-   * …), with that router's own session: its expiry never signs the user out of this router. They
-   * need "Let another Orbo router show this one" (`orbo.main.fleet_cors`) on the other router.
-   */
-  fleet: {
-    list(): R<FleetRouter[]>;
-    /** `invalid` with `fields.address`: `required`, `bad-value`, `too-long`, `exists`, `too-many`. */
-    add(r: { address: string; name?: string }): R<FleetRouter>;
-    /** The router removed; `not-found` with `fields.id`. */
-    remove(id: string): R<FleetRouter>;
-    /** An empty name clears it. */
-    rename(id: string, name: string): R<FleetRouter>;
-    /** `session.login` on the other router. `permission-denied`: wrong password; `network`: unreachable. */
-    login(address: string, username: string, password: string): R<FleetSession>;
-    /** Name, model, version, uptime, memory, devices online and internet; `session-expired` when signed out. */
-    overview(address: string, session: string): R<FleetOverview>;
-    /** `session.destroy` on the other router. */
-    logout(address: string, session: string): R<void>;
-    /* fleet bulk (#172) */
-    /** The other router's own `uci`, `orbo.apply` and `orbo.system` calls, with its session. */
-    member(address: string, session: string): FleetMember;
-  };
-
   /* apps (#78) */
   /**
    * Per-application traffic (`orbo.apps`) from netifyd (feature `netifyd`). On/off is not staged:
@@ -506,18 +477,4 @@ export interface Backend {
     /** DLNA folders (#171): the sub-folders of a drive's mount point or a share folder, one level. */
     folders(path: string): R<StorageFolders>;
   };
-}
-
-/* fleet bulk (#172) */
-/**
- * Another Orbo router seen through its own `/ubus` with its own session: the same calls as this
- * router's `uci get`, `orbo.apply` and `orbo.system` upload/firmware methods.
- */
-export interface FleetMember {
-  uci: Pick<Backend['uci'], 'get'>;
-  apply: Pick<Backend['apply'], 'stage' | 'discard' | 'apply' | 'status' | 'keep'>;
-  maintenance: Pick<
-    Backend['maintenance'],
-    'status' | 'uploadStart' | 'uploadChunk' | 'uploadCancel' | 'firmwareCheck' | 'sysupgrade'
-  >;
 }

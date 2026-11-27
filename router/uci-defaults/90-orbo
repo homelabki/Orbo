@@ -15,8 +15,8 @@
 # - everything Orbo needs to work (home, ubus, certificate, no CGI) is
 #   enforced every time;
 # - redirect_https is synced from orbo.main.force_https;
-# - fleet (#79): ubus_cors is synced from orbo.main.fleet_cors (off unless
-#   the user turned on "Let another Orbo router show this one").
+# - #177: the removed multi-router view's CORS switch is cleaned up on
+#   upgrade (uhttpd.orbo.ubus_cors, orbo.main.fleet_cors).
 #
 # No firewall rule is added: the LAN zone accepts input by default, and
 # 8888/8889 must never be opened on WAN.
@@ -64,10 +64,6 @@ orbo_uhttpd() {
 	local force
 	force=$(uci -q get orbo.main.force_https)
 	[ "$force" = 1 ] || force=0
-	# fleet (#79)
-	local cors
-	cors=$(uci -q get orbo.main.fleet_cors)
-	[ "$cors" = 1 ] || cors=0
 
 	if [ "$(uci -q get uhttpd.orbo)" != uhttpd ]; then
 		uci -q delete uhttpd.orbo
@@ -92,7 +88,11 @@ orbo_uhttpd() {
 	uci set uhttpd.orbo.key="$ORBO_KEY"
 	uci set uhttpd.orbo.no_dirlists='1'
 	uci set uhttpd.orbo.redirect_https="$force"
-	uci set uhttpd.orbo.ubus_cors="$cors" # fleet (#79)
+	# #177: cleanup of the removed multi-router view (CORS on Orbo's /ubus).
+	# Only Orbo's own instance and config; uhttpd.main is never touched.
+	uci -q delete uhttpd.orbo.ubus_cors
+	uci -q delete orbo.main.fleet_cors && uci commit orbo
+	rm -f /etc/orbo/fleet.json
 	# Static files and ubus only: no CGI, no Lua, no ucode handlers.
 	uci -q delete uhttpd.orbo.cgi_prefix
 	uci -q delete uhttpd.orbo.lua_prefix

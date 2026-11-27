@@ -23,7 +23,6 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'dashboard', icon: 'dashboard', label: 'nav.dashboard' },
       { id: 'topology', icon: 'topology', label: 'nav.topology' },
-      { id: 'fleet', icon: 'routers', label: 'nav.fleet' }, // fleet (#79)
     ],
   },
   {

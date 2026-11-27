@@ -64,7 +64,6 @@ import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
-import * as fleetMock from './fleet'; // fleet (#79)
 import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
 
@@ -141,8 +140,6 @@ export interface MockState {
   // vpn (#54)
   /** Seeds the fake keys of servers and peers created in this demo. */
   vpnSeq?: number;
-  /** fleet (#79): the other Orbo routers in the list and the sessions on the simulated ones. */
-  fleet?: fleetMock.MockFleet;
   // v0.2 First run
   wizard: MockWizard;
 }
@@ -365,19 +362,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
-  /* fleet (#79) */
-  const fleetSt = (): fleetMock.MockFleet => (state.fleet ??= fleetMock.initialFleet(state.start));
-  const fleetResult = <T>(name: string, r: fleetMock.Outcome<T>): Result<T> =>
-    r.ok
-      ? ok(r.data)
-      : err(r.issue.kind, r.issue.message, {
-          call: name,
-          ...(r.issue.kind === 'invalid' ? { code: 2 } : r.issue.kind === 'not-found' ? { code: 4 } : {}),
-          ...(r.issue.fields ? { fields: r.issue.fields } : {}),
-        });
-  /** A call to another (simulated) router: no session of this router involved. */
-  const remote = <T>(name: string, fn: (t: number) => fleetMock.Outcome<T>) =>
-    call(name, (t) => fleetResult(name, fn(t)), { auth: false });
   const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
     if (!sysm.isIssue(r)) return ok(r);
     return err(r.kind, r.message, {
@@ -1616,32 +1600,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
         }),
-    },
-
-    /* fleet (#79): the list on this router; Garage and Cabin are simulated (ui/src/mock/fleet.ts). */
-    fleet: {
-      list: () => call('orbo.fleet.list', () => ok(fleetSt().routers)),
-      add: (r) =>
-        call('orbo.fleet.add', (t) => fleetResult('orbo.fleet.add', fleetMock.add(fleetSt(), r, t))),
-      remove: (id) =>
-        call('orbo.fleet.remove', () => fleetResult('orbo.fleet.remove', fleetMock.remove(fleetSt(), id))),
-      rename: (id, name) =>
-        call('orbo.fleet.rename', () =>
-          fleetResult('orbo.fleet.rename', fleetMock.rename(fleetSt(), id, name)),
-        ),
-      login: (address, username, password) =>
-        remote('session.login', (t) =>
-          fleetMock.login(fleetSt(), address, username, password, t, state.seed),
-        ),
-      overview: (address, session) =>
-        remote('system.board', (t) => fleetMock.overview(fleetSt(), address, session, t, state.start)),
-      logout: (address, session) =>
-        remote('session.destroy', () => fleetMock.logout(fleetSt(), address, session)),
-      /* fleet bulk (#172): Garage's uci, safe apply and firmware (ui/src/mock/fleet.ts). */
-      member: (address, session) =>
-        fleetMock.memberApi(fleetSt, (name, fn) =>
-          remote(name, (t) => fleetMock.onMember(fleetSt(), address, session, t, fn)),
-        ),
     },
 
     /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
