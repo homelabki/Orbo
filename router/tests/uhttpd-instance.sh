@@ -31,8 +31,8 @@ check "key exists" [ -s /etc/orbo/orbo.key ]
 check "key is private" [ "$(ls -l /etc/orbo/orbo.key | cut -c1-10)" = "-rw-------" ]
 check "redirect_https follows orbo.main.force_https" \
 	[ "$(uci -q get uhttpd.orbo.redirect_https)" = "$(uci -q get orbo.main.force_https)" ]
-# fleet (#79): off by default
-check "ubus_cors is off (orbo.main.fleet_cors)" [ "$(uci -q get uhttpd.orbo.ubus_cors)" = 0 ]
+# #177: the removed multi-router view's CORS option is never set
+check "no CORS option on the orbo instance" sh -c "! uci -q show uhttpd.orbo | grep -q _cors="
 
 # LuCI's instance is untouched.
 check "uhttpd.main still serves /www" [ "$(uci -q get uhttpd.main.home)" = /www ]

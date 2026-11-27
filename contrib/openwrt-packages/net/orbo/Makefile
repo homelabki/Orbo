@@ -1,0 +1,241 @@
+#
+# Copyright (C) 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Feed Makefile for openwrt/packages (net/orbo), prepared in the Orbo repository (#76):
+# contrib/openwrt-packages/. `prepare.sh` fills PKG_VERSION and PKG_HASH from the release tarball
+# and copies the OpenWrt integration files to files/. Keep the install steps in sync with
+# package/orbo/Makefile (CI builds both and compares the installed trees).
+#
+# The release tarball carries the prebuilt static UI (ui/dist): nothing is compiled, no npm and no
+# network access are needed beyond downloading PKG_SOURCE.
+
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=orbo
+PKG_VERSION:=0.0.0
+PKG_RELEASE:=1
+
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
+PKG_SOURCE_URL:=https://github.com/homelabki/Orbo/releases/download/v$(PKG_VERSION)
+PKG_HASH:=FILL-AT-RELEASE-sha256-of-orbo-$(PKG_VERSION).tar.xz
+
+PKG_MAINTAINER:=FILL-AT-RELEASE Real Name <real@email>
+PKG_LICENSE:=Apache-2.0
+PKG_LICENSE_FILES:=LICENSE
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/orbo
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Web Servers/Proxies
+  TITLE:=Friendly web interface for OpenWrt
+  URL:=https://github.com/homelabki/Orbo
+  PKGARCH:=all
+  DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
+	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
+	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
+	+mwan3 +sqm-scripts +wireguard-tools \
+	+https-dns-proxy +pppoe-discovery
+endef
+
+define Package/orbo/description
+  Orbo is a static web UI served by its own uhttpd instance on port 8888
+  (HTTP) and 8889 (HTTPS). It talks to OpenWrt through ubus and a few rpcd
+  ucode plugins, applies every change with automatic rollback, and leaves
+  LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts),
+  WireGuard and DNS-over-HTTPS (https-dns-proxy, off until turned on) are
+  always installed. It works with the Wi-Fi daemon the image already has
+  (e.g. wpad-basic-mbedtls).
+endef
+
+define Package/orbo/conffiles
+/etc/config/orbo
+/etc/config/orbo_parental
+/etc/orbo/
+endef
+
+define Build/Compile
+endef
+
+define Package/orbo/install
+	$(INSTALL_DIR) $(1)/www/orbo
+	$(CP) $(PKG_BUILD_DIR)/ui/dist/. $(1)/www/orbo/
+	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
+	$(INSTALL_DATA) ./files/acl/orbo.json $(1)/usr/share/rpcd/acl.d/orbo.json
+	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/ucode/*.uc $(1)/usr/share/rpcd/ucode/
+	$(INSTALL_DIR) $(1)/usr/share/ucode/orbo
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/lib/orbo/*.uc $(1)/usr/share/ucode/orbo/
+	# events (#63): hotplug hooks and the one-shot writer they run (no daemon)
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-event $(1)/usr/libexec/orbo-event
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface $(1)/etc/hotplug.d/dhcp $(1)/etc/hotplug.d/net
+	$(INSTALL_DATA) ./files/hotplug/iface/90-orbo-events $(1)/etc/hotplug.d/iface/90-orbo-events
+	$(INSTALL_DATA) ./files/hotplug/dhcp/90-orbo-events $(1)/etc/hotplug.d/dhcp/90-orbo-events
+	$(INSTALL_DATA) ./files/hotplug/net/90-orbo-events $(1)/etc/hotplug.d/net/90-orbo-events
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
+	$(INSTALL_DIR) $(1)/etc/config
+	$(INSTALL_CONF) ./files/config/orbo $(1)/etc/config/orbo
+	# traffic (#41): the sampler busybox crond runs once a minute (no daemon)
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-traffic $(1)/usr/libexec/orbo-traffic
+	# dns (#56): blocklist downloads and DNS counters, run by busybox crond once a minute (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-dns $(1)/usr/libexec/orbo-dns
+	# parental (#58): sync run by cron and procd (no daemon), its init script, the fw4 include
+	# and the config
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-parental $(1)/usr/libexec/orbo-parental
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/init.d/orbo-parental $(1)/etc/init.d/orbo-parental
+	# settings (#64): Force HTTPS sync, orbo.main.force_https → uhttpd.orbo.redirect_https (no instance)
+	$(INSTALL_BIN) ./files/init.d/orbo-https $(1)/etc/init.d/orbo-https
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
+	$(INSTALL_DATA) ./files/nftables.d/ruleset-post/90-orbo-parental.nft \
+		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
+	$(INSTALL_CONF) ./files/config/orbo_parental $(1)/etc/config/orbo_parental
+	# wan (#28): print-only udhcpc script for orbo.wan detect
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
+	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
+	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
+	$(INSTALL_BIN) ./files/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
+	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
+	# Whole-line comments are dropped from the installed ucode (about 100 KB of the 1 MB budget);
+	# router/tests/unit/run.sh compiles the stripped files.
+	$(PKG_BUILD_DIR)/scripts/strip-ucode.sh $(1)/usr/share/rpcd/ucode/*.uc $(1)/usr/share/ucode/orbo/*.uc \
+		$(1)/usr/libexec/orbo-*
+endef
+
+# apk runs these through its own hooks (include/package-pack.mk):
+#   postinst -> post-install and post-upgrade, appended after default_postinst,
+#               which has already sourced /etc/uci-defaults/90-orbo and
+#               deleted it (the line below is only a fallback)
+#   prerm    -> pre-deinstall: removal only, never on upgrade
+#   postrm   -> post-deinstall: removal only, after the files are gone
+# IPKG_INSTROOT is set when Orbo is built into an image; uci-defaults then
+# runs at first boot.
+
+define Package/orbo/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -f /etc/uci-defaults/90-orbo ] && ( . /etc/uci-defaults/90-orbo ) && rm -f /etc/uci-defaults/90-orbo
+/etc/init.d/rpcd reload
+/etc/init.d/uhttpd reload
+# vpn (#54): netifd loads protocol handlers only when it starts, so the wireguard handler that
+# came with wireguard-tools in this transaction is unknown until netifd restarts. Restart the
+# network once, only when the handler is missing (a few seconds without LAN, like LuCI asks for).
+if [ -x /lib/netifd/proto/wireguard.sh ] && ! ubus call network get_proto_handlers 2>/dev/null | grep -q '"wireguard"'; then
+	/etc/init.d/network restart
+fi
+# events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
+# started; a reload restarts it once with --dhcp-script (same config, leases kept).
+pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
+# parental (#58): enable the procd service (boot sync, reload triggers) and sync once now.
+/etc/init.d/orbo-parental enable
+/etc/init.d/orbo-parental restart
+# settings (#64): register the Force HTTPS reload trigger.
+/etc/init.d/orbo-https enable
+/etc/init.d/orbo-https start
+# storage (#170): register the ksmbd reload trigger that writes the SMB users.
+/etc/init.d/orbo-smb-users enable
+/etc/init.d/orbo-smb-users start
+exit 0
+endef
+
+define Package/orbo/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+uci -q delete uhttpd.orbo && uci commit uhttpd
+/etc/init.d/uhttpd reload
+# parental (#58): no boot link left behind.
+/etc/init.d/orbo-parental disable 2>/dev/null
+/etc/init.d/orbo-https disable 2>/dev/null
+/etc/init.d/orbo-smb-users disable 2>/dev/null
+exit 0
+endef
+
+# The certificate in /etc/orbo is kept on removal, like /etc/config/orbo, so
+# a reinstall does not bring a new browser warning. Delete /etc/orbo by hand
+# to drop it.
+define Package/orbo/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/rpcd reload
+# traffic (#41): the sampler's cron line, its nftables table and its RAM data go.
+# /etc/orbo/traffic.json (only there if persistence was turned on) stays, like the certificate.
+if grep -qs '/usr/libexec/orbo-traffic' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-traffic/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+nft delete table inet orbo 2>/dev/null
+rm -f /tmp/orbo/traffic/*
+rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
+# dns (#56): the cron line, the RAM lists and logs, and Orbo's dnsmasq options. DoH goes back to
+# the ISP's DNS: apk removes https-dns-proxy with Orbo, so 127.0.0.1#5053/#5054 would not answer.
+if grep -qs '/usr/libexec/orbo-dns' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-dns/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+dns_cfg=$$(uci -q show dhcp | sed -n "s/^dhcp\.\([^.=]*\)=dnsmasq$$/\1/p" | head -n1)
+if [ -n "$$dns_cfg" ]; then
+	case "$$(uci -q get dhcp.$$dns_cfg.serversfile)" in */.orbo-blocklist.servers) uci -q delete dhcp.$$dns_cfg.serversfile ;; esac
+	if [ "$$(uci -q get dhcp.$$dns_cfg.logfacility)" = /tmp/orbo-dns-query.log ]; then
+		uci -q delete dhcp.$$dns_cfg.logfacility
+		uci -q delete dhcp.$$dns_cfg.logqueries
+	fi
+	if uci -q get dhcp.$$dns_cfg.server | grep -q '127\.0\.0\.1#505[34]'; then
+		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5053'
+		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5054'
+		[ -n "$$(uci -q get dhcp.$$dns_cfg.server)" ] || uci -q delete dhcp.$$dns_cfg.noresolv
+	fi
+	[ -n "$$(uci -q changes dhcp)" ] && uci commit dhcp && /etc/init.d/dnsmasq restart
+fi
+rm -f /tmp/orbo/dns/lists/* /tmp/orbo/dns/groups/* /tmp/orbo/dns/*.json /tmp/orbo/dns/request
+rmdir /tmp/orbo/dns/lists /tmp/orbo/dns/groups /tmp/orbo/dns/lock /tmp/orbo/dns/ulock /tmp/orbo/dns 2>/dev/null
+rm -f /tmp/orbo-dns-query.log /tmp/dnsmasq.*.d/.orbo-blocklist.servers
+# events (#63): the RAM event log goes with the package.
+rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
+rmdir /tmp/orbo/events 2>/dev/null
+# parental (#58): the schedule and pause cron lines, the nftables table and the RAM state go
+# (the fw4 include in /usr/share/nftables.d is a package file, already removed).
+# /etc/config/orbo_parental stays, like /etc/config/orbo.
+if grep -qs '/usr/libexec/orbo-parental' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-parental/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+nft delete table inet orbo_parental 2>/dev/null
+rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
+rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
+# speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
+rm -rf /tmp/orbo/speedtest
+# system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.
+if grep -qs '# orbo-reboot' /etc/crontabs/root; then
+	sed -i '/# orbo-reboot/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/system
+# procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
+for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
+	uci -q delete system.$$s.respawn_retry
+	uci -q delete system.$$s.orbo_respawn_retry
+	[ "$$s" = orbo_respawn ] && uci -q delete system.$$s
+	uci commit system
+done
+# apps (#78): the collector's cron line and its RAM counters go. netifyd (its own package) stays as
+# it is, with Orbo's local-only /etc/netifyd.conf.
+if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-apps/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/apps
+exit 0
+endef
+
+$(eval $(call BuildPackage,orbo))

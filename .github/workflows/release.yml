@@ -104,6 +104,10 @@ jobs:
         run: |
           feed=; [ "$SIGNED" = true ] && feed=build/feed
           scripts/release-notes.sh build/apk $feed > build/release-assets.md
+          # openwrt/packages (#76): the source tarball the feed Makefile downloads (PKG_SOURCE).
+          version=$(sed -n 's/^PKG_VERSION:=//p' package/orbo/Makefile)
+          scripts/source-tarball.sh "$version" build/source
+          { echo; echo "Source tarball for the OpenWrt feed Makefile: \`orbo-$version.tar.xz\`, sha256 \`$(cut -d' ' -f1 build/source/orbo-$version.tar.xz.sha256)\` (PKG_HASH)."; } >> build/release-assets.md
           cat build/release-assets.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create or update the GitHub Release
         if: env.DRY_RUN == 'false'
@@ -116,10 +120,10 @@ jobs:
           { scripts/changelog-section.sh "$VERSION"; echo; cat build/release-assets.md; } > build/notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
             # Re-run on the same tag: replace the assets and the notes.
-            gh release upload "$TAG" build/apk/orbo*.apk build/apk/SHA256SUMS --clobber
+            gh release upload "$TAG" build/apk/orbo*.apk build/apk/SHA256SUMS build/source/orbo-*.tar.xz --clobber
             gh release edit "$TAG" --title "$TAG" --notes-file build/notes.md --draft=false --latest
           else
-            gh release create "$TAG" build/apk/orbo*.apk build/apk/SHA256SUMS \
+            gh release create "$TAG" build/apk/orbo*.apk build/apk/SHA256SUMS build/source/orbo-*.tar.xz \
               --verify-tag --title "$TAG" --notes-file build/notes.md --latest
           fi
       - name: Publish the feed to gh-pages/feed

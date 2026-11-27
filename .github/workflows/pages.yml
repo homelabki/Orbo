@@ -2,7 +2,9 @@ name: Demo site
 
 # Builds the landing page and the real UI on the mock backend, and publishes them to the
 # gh-pages branch: / (landing), /demo/ (UI), /feed/ is left to the release workflow.
-# GitHub Pages needs a public repository on the free plan, so this is skipped while private.
+# GitHub Pages needs a public repository on the free plan, so this is skipped while private (#74):
+# it goes live by itself on the first push to main after the repository is made public (or run it
+# by hand: Actions > Demo site > Run workflow). Settings > Pages must serve the gh-pages branch.
 
 on:
   push:
@@ -18,7 +20,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ !github.event.repository.private }}
+    if: github.event.repository.private == false
     runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: write

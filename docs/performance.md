@@ -7,7 +7,7 @@ Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 431 KB (v1.x follow-ups, #175: French complete, SMB users, DLNA folders, fleet bulk changes). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 450 KB | 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
 | `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 

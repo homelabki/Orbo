@@ -1,0 +1,160 @@
+# Real-device testing (Netgear RBS350)
+
+Issue #69. A checklist to run on a real router before v1.0 is announced, written for the Netgear RBS350 (Orbi satellite, IPQ6018, arm64, 2 Ethernet ports, no labelled WAN) but usable on any arm64 OpenWrt 25.12 router. The QEMU suite (`tests/integration/`) already covers install, ports, sign-in, LuCI and removal on every change; this pass covers what QEMU cannot: real switch ports, radios, flash, a real uplink, and the speed of a small CPU.
+
+Fill in the [results table](#results) as you go, then file a **Device report** issue (`.github/ISSUE_TEMPLATE/device-report.yml`) with the table pasted in its Notes, and one bug per blocking problem (link them from #69). #69 is closed when the report is filed and every blocking bug is fixed or filed.
+
+Conventions: `R` is the router's LAN address (default `192.168.1.1`). Commands run over SSH as root unless they say "laptop". Keep a laptop on Ethernet **and** know how to reach failsafe mode (power on, press reset when the LED blinks), in case.
+
+## 0. Before you start
+
+- [ ] Note the stock firmware version (to go back if needed) and back up the Netgear config.
+- [ ] Get the OpenWrt **25.12.x** image for the device from the [firmware selector](https://firmware-selector.openwrt.org/) (check the target and subtarget it names, e.g. `qualcommax/ipq60xx`; it should be `aarch64_cortex-a53`). Follow the device page on the OpenWrt wiki for the first flash (factory image or TFTP/U-Boot).
+- [ ] After the first boot: `cat /etc/openwrt_release`, `apk --version`, `cat /etc/board.json | jsonfilter -e '@.network'`, `ls /sys/class/net`, `free -m`, `df -h /overlay`. Paste into the report (remove MAC addresses).
+- [ ] Set a root password in LuCI or with `passwd` (or leave it empty to test the wizard's first-run path, see 3).
+- [ ] Give the router Internet on one port (upstream router or modem). Note which physical port.
+- [ ] Have ready: a phone on Wi-Fi, a laptop on Ethernet, optionally a USB stick, a second uplink (phone tethering or a second modem) for dual WAN, a WireGuard app on the phone.
+
+## 1. Install
+
+- [ ] Add the feed and install (README / [install.md](install.md)); while the repository is private, copy the release `.apk` and run `apk add --allow-untrusted ./orbo-X.Y.Z-r1.apk` instead.
+  ```sh
+  apk update && apk add orbo
+  ```
+  Expected: no error, no prompt, dependencies pulled (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy…), `wpad-basic-mbedtls` left in place (`apk info -e wpad-basic-mbedtls`).
+- [ ] Time it: `time apk add orbo` (record it). Free flash before/after: `df -h /overlay`.
+- [ ] Ports: `netstat -lnt | grep -E ':(80|443|8888|8889) '` shows 8888 and 8889 next to 80/443.
+- [ ] Laptop: `http://R:8888` opens Orbo; `https://R:8889` opens it after accepting the self-signed certificate (check the certificate names the router's hostname and LAN IP).
+- [ ] **LuCI untouched**: `http://R/` still opens LuCI and you can sign in; `uci show uhttpd.main` is unchanged (compare with the output from step 0, no 8888/8889, no Orbo option); `ls /usr/share/rpcd/acl.d/` still has LuCI's files unchanged.
+- [ ] No CORS: `uci show uhttpd.orbo | grep -i cors` prints nothing (#177).
+- [ ] From the WAN side (upstream network), 8888/8889 do **not** answer (`curl -m 5 http://<wan-ip>:8888` from the upstream network times out or is refused).
+
+## 2. Sign-in
+
+- [ ] Wrong password: clear message, no lockout of LuCI.
+- [ ] Right password: dashboard. Note the time from pressing Sign in to live numbers (see 9).
+- [ ] Leave it idle past the session timeout (Settings): you are sent back to sign-in, nothing breaks.
+
+## 3. Setup wizard, end to end
+
+Run it on a fresh install (`firstboot` + reinstall, or Settings › Run the setup wizard again).
+
+- [ ] Welcome, password (if none was set: the wizard requires one; check the strength meter).
+- [ ] **Port roles** ([W3-PortRoles](https://claude.ai/artifact/F3xYHS4LEcNFomcidSBYs9#artboard-W3-PortRoles)): the two ports are drawn as on the device, and plugging/unplugging a cable lights the matching port in the UI. The port you are connected through is marked and cannot be taken away.
+- [ ] Pick **either** port as WAN (try the other one on a second run). Expected: the chosen port becomes `wan`, the other stays LAN, your laptop keeps its connection.
+- [ ] Internet step: DHCP is detected; also try PPPoE or static if you can.
+- [ ] Wi-Fi step: set a network name and password.
+- [ ] Review, apply: the countdown appears, checks turn green, **Keep**. Internet works from the laptop and from the phone on the new Wi-Fi.
+- [ ] Re-open Orbo afterwards: no wizard again, dashboard shows the right uplink.
+
+## 4. Safe apply and rollback (on purpose)
+
+The most important part: "never lock the user out". Do each and write down what happened.
+
+- [ ] **Rollback by not confirming**: change the LAN address (LAN & VLANs) to another subnet, apply, do **not** press Keep (close the tab). After 60 s the router goes back on its own: the old address answers again, `logread | grep -i orbo` shows the rollback, Logs shows the event.
+- [ ] **Locking yourself out**: in the Firewall or LAN screen, make a change that cuts your own access (e.g. move your port to another VLAN or switch the port you use to WAN), apply. You lose the connection; within ~60 s it comes back by itself, settings as before.
+- [ ] **Unplugging**: start an apply of a Wi-Fi change, then unplug the laptop's cable before Keep; plug back after 90 s. The change was rolled back.
+- [ ] **Failing check**: unplug the WAN cable, apply an Internet change: the internet check fails and Orbo offers to revert/rolls back.
+- [ ] **Keep**: a normal change, Keep before the end: it stays after a reboot.
+- [ ] **Reboot during the countdown**: apply, then pull the power. After boot the router runs the old settings.
+
+## 5. Every screen's key action
+
+Mark each OK / issue. Use real devices for clients.
+
+- [ ] **Dashboard**: live throughput moves while downloading; quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN) work and survive a reload.
+- [ ] **Topology**: the phone and laptop are drawn on the right band/port.
+- [ ] **Clients**: rename a device, give it a fixed IP (renew its lease: it gets it), block it (it loses Internet), unblock, limit speed, Wake-on-LAN a wired PC if you have one.
+- [ ] **Internet**: uplink status and IP correct; Dynamic DNS form saves (with a test account if you have one); IPv6 status matches the ISP.
+- [ ] **LAN & VLANs**: change the DHCP range, apply, keep; add a fixed address.
+- [ ] **Wi-Fi**: change the password and join again with the QR code; turn a band off and on; run the channel advisor (scan finds the neighbours) and apply its advice; guest network isolates guests (a guest cannot reach `R:8888`).
+- [ ] **Firewall**: add a port forward to the laptop and test it from outside; toggle UPnP; LuCI-made rules are shown read-only.
+- [ ] **VPN**: enable the WireGuard server, add the phone by QR code, connect over mobile data, reach the LAN; remove the peer.
+- [ ] **DNS & filtering**: turn on DNS-over-HTTPS (check `nslookup example.com R` works and queries go to 127.0.0.1#5053); add a blocklist, turn filtering on: a known ad domain is blocked; allowlist it; recent lookups show up.
+- [ ] **Parental**: put the phone in a group, Pause now (it loses Internet within seconds), resume; a schedule in the next few minutes takes effect with the browser closed.
+- [ ] **Traffic**: after an hour, per-device usage is plausible; turn on persistence, reboot, history kept.
+- [ ] **QoS & speed test**: run the speed test (numbers close to the line), turn on SQM, bufferbloat grade improves.
+- [ ] **Apps**: if netifyd is installed, apps appear after browsing; otherwise the screen offers the install.
+- [ ] **Storage (USB)**: plug a stick, mount, share it over SMB (reach it from the laptop with the SMB user), DLNA folder visible on a TV/app, eject.
+- [ ] **Logs**: events for what you did today; the live system log scrolls.
+- [ ] **Settings**: change the password; SSH key-only (only after adding a key!); Force HTTPS (from the HTTPS page); router name; time zone; theme; language (French).
+- [ ] **Maintenance**: download a backup, restore it; firmware upgrade (see 7); scheduled restart saves; restart.
+- [ ] **Packages**: list, search the feeds, install and remove a small package (e.g. `tcpdump-mini`).
+- [ ] **Search** (Ctrl/Cmd+K): finds a setting, a device and a screen.
+- [ ] Phone (360 px wide): open three screens and the wizard in the phone browser; nothing overflows, toggles are easy to hit.
+
+## 6. Dual WAN
+
+- [ ] Add a second uplink (USB tethering, a second port set to WAN, or Wi-Fi uplink).
+- [ ] Failover: pull the primary cable; within the health-check interval traffic moves to the second uplink, the dashboard says so, Logs has the event; plug back: it returns.
+- [ ] Load balancing: set it, run two downloads, both uplinks carry traffic (Traffic / dashboard).
+
+## 7. Removal and upgrade
+
+- [ ] **apk del**: `apk del orbo`. Ports 8888/8889 close, LuCI still works, `uci show uhttpd` has only `main`, Orbo's cron lines are gone (`cat /etc/crontabs/root`), network still works. `/etc/config/orbo` and `/etc/orbo/` stay (expected). Reinstall: same certificate, settings back.
+- [ ] **Orbo upgrade**: install the previous release, then `apk upgrade orbo` (or `apk add` the new `.apk`): settings and sign-in survive, no wizard.
+- [ ] **sysupgrade keeping settings**: from Maintenance (or `sysupgrade -v <image>`), same or newer OpenWrt 25.12 image, keep settings. After boot: reinstall Orbo (`apk add orbo`; packages are not kept by sysupgrade), it comes back with its settings, certificate, crontab, parental schedules and traffic history (if persistence was on).
+- [ ] **Factory reset** from Maintenance: router comes back with OpenWrt defaults (Orbo gone if it was installed on the overlay), LuCI reachable.
+
+## 8. Stability
+
+- [ ] Leave it running 24 h with normal use: `uptime`, `free -m`, `logread | grep -iE 'orbo|rpcd|uhttpd' | tail`, no respawn loop (`logread | grep -i respawn`), DNS and DHCP still work (#141).
+- [ ] `top -b -n1 | head -20` while the dashboard is open: rpcd/uhttpd CPU stays low; with the tab closed, near zero (Orbo has no daemon; only the once-a-minute cron scripts run).
+
+## 9. Performance targets
+
+Measure on the laptop over Ethernet, cache emptied (DevTools › Network › Disable cache), page at `http://R:8888`.
+
+| Target | Goal |
+| --- | --- |
+| Sign-in screen visible | < 1 s |
+| Sign in → dashboard with live data | **< 2 s** |
+| Any other screen, first open | < 1 s |
+| Apply → countdown shown | < 2 s |
+| Speed test overhead | no visible stutter in the UI while it runs |
+| `.apk` file / installed size | < 1 MB / as reported by CI |
+
+See [performance.md](performance.md) for the QEMU and desktop numbers to compare with.
+
+## Results
+
+Copy this table into the device report.
+
+| # | Area | Result (OK / issue / not tested) | Notes, bug links |
+| --- | --- | --- | --- |
+| 0 | OpenWrt version, target, flash free | | |
+| 1 | `apk add orbo` (time, flash used) | | |
+| 1 | Ports 8888/8889, HTTPS certificate | | |
+| 1 | LuCI untouched (`uhttpd.main`, ACLs) | | |
+| 1 | 8888/8889 closed on WAN | | |
+| 2 | Sign-in, session timeout | | |
+| 3 | Wizard, port 1 as WAN | | |
+| 3 | Wizard, port 2 as WAN | | |
+| 4 | Rollback without Keep | | |
+| 4 | Locked out on purpose → recovered | | |
+| 4 | Unplugged during apply | | |
+| 4 | Failing check | | |
+| 4 | Power cut during countdown | | |
+| 5 | Dashboard and quick toggles | | |
+| 5 | Topology, Clients | | |
+| 5 | Internet, LAN & VLANs | | |
+| 5 | Wi-Fi (password, QR, advisor, guest) | | |
+| 5 | Firewall, port forward, UPnP | | |
+| 5 | VPN (WireGuard phone) | | |
+| 5 | DNS-over-HTTPS, blocklists | | |
+| 5 | Parental (pause, schedule) | | |
+| 5 | Traffic, QoS, speed test | | |
+| 5 | Apps | | |
+| 5 | USB storage, SMB, DLNA | | |
+| 5 | Logs, Settings, Maintenance, Packages | | |
+| 5 | Search, phone layout | | |
+| 6 | Dual WAN failover | | |
+| 6 | Dual WAN load balancing | | |
+| 7 | `apk del orbo`, reinstall | | |
+| 7 | Orbo upgrade | | |
+| 7 | sysupgrade keep settings | | |
+| 7 | Factory reset | | |
+| 8 | 24 h stability, memory | | |
+| 9 | Sign-in screen (s) | | |
+| 9 | Dashboard after sign-in (s, goal < 2) | | |
+| 9 | Other screens (s) | | |

@@ -17,8 +17,6 @@ router/
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
   init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
-                         (fleet, #79: also orbo.main.fleet_cors → uhttpd.orbo.ubus_cors)
-  ucode/orbo-fleet.uc    fleet (#79): the list of other Orbo routers (orbo.fleet, /etc/orbo/fleet.json)
   ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
@@ -46,7 +44,6 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 | `ubus_prefix` | `/ubus` | every run |
 | `cert`, `key` | `/etc/orbo/orbo.crt`, `/etc/orbo/orbo.key` | every run |
 | `redirect_https` | `orbo.main.force_https` (default `0`) | every run |
-| `ubus_cors` | `orbo.main.fleet_cors` (default `0`; fleet, #79) | every run |
 | `cgi_prefix`, `lua_prefix`, `ucode_prefix`, `interpreter` | removed | every run |
 
 - The certificate is generated once with `px5g selfsigned` (EC P-256, 825 days, CN and SAN = hostname, plus `<hostname>.lan` and the LAN IP). It is kept across upgrades and sysupgrade (`/etc/orbo/` is in conffiles) and on removal; delete `/etc/orbo` to get a new one.

@@ -6,8 +6,10 @@
 # guidelines so it can be submitted upstream later. Built with the OpenWrt
 # 25.12 SDK, which produces .apk packages only.
 #
-# The UI is a prebuilt static bundle (ui/dist). For an upstream submission it
-# will come from a release tarball (PKG_SOURCE) instead of ORBO_ROOT.
+# The UI is a prebuilt static bundle (ui/dist). The openwrt/packages version
+# (contrib/openwrt-packages/net/orbo, #76) installs the same files from the
+# release source tarball (PKG_SOURCE) instead of ORBO_ROOT; keep both in sync
+# (CI compares what they install).
 
 include $(TOPDIR)/rules.mk
 

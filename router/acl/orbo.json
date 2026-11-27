@@ -28,7 +28,6 @@
         "orbo.admin": ["status"],
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
-        "orbo.fleet": ["list"],
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "status"]
       },
@@ -50,7 +49,6 @@
         "orbo.admin": ["setPassword", "setSsh"],
         "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
         "orbo.upnp": ["clear"],
-        "orbo.fleet": ["add", "remove", "rename"],
         "orbo.apps": ["reset", "setEnabled"],
         "orbo.storage": ["eject", "mount"]
       },

@@ -2,7 +2,9 @@
   @component
   Demo build only: a strip above everything saying no real router is behind this page, with "Restart demo"
   (restores the fixtures and signs out). Signed in, it also offers "Try safe apply", which stages a harmless
-  labelled Wi-Fi change so the apply flow can be tried.
+  labelled Wi-Fi change so the apply flow can be tried. Links (#74): how to install Orbo (the landing page's
+  install section, one level up on GitHub Pages) and the source code. Plain links: nothing is fetched.
+  On phones only the install link shows, and only before sign-in.
 -->
 <script lang="ts">
   import { t } from '$i18n';
@@ -16,11 +18,15 @@
   }
 
   let { onRestart, onTryApply }: Props = $props();
+
+  const REPO = 'https://github.com/homelabki/Orbo';
 </script>
 
-<div class="demo" role="region" aria-label={t('demo.label')}>
+<div class="demo" class:signed={!!onTryApply} role="region" aria-label={t('demo.label')}>
   <Icon name="info" />
   <p><strong>{t('demo.title')}</strong> <span class="body">{t('demo.body')}</span></p>
+  <a class="link" href="../#install">{t('demo.install')}</a>
+  <a class="link source" href={REPO} target="_blank" rel="noopener noreferrer">{t('demo.source')}</a>
   {#if onTryApply}
     <Button size="sm" variant="ghost" icon="check" onclick={onTryApply}>{t('demo.tryApply')}</Button>
   {/if}
@@ -57,8 +63,34 @@
   .body {
     color: var(--ink);
   }
+  .link {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    min-height: 32px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    color: var(--accent-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
+  .link:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+  @media (pointer: coarse) {
+    .link {
+      min-height: 44px;
+    }
+  }
+  /* Phones: no room for everything. The source link is on the landing page; the install link shows
+     on the sign-in screen (where a visitor starts) and gives way to "Try safe apply" once signed in. */
   @media (max-width: 639.98px) {
-    .body {
+    .body,
+    .source,
+    .signed .link {
       display: none;
     }
   }

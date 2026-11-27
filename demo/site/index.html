@@ -1,0 +1,444 @@
+<!doctype html>
+<!-- Copyright 2026 The Orbo authors. SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  Orbo landing page (#74), served at / on GitHub Pages next to the demo at /demo/.
+  Static and self-contained: no script, no web font, no CDN, nothing fetched from another site.
+  The screenshots and the logo are copied next to it by scripts/build-site.sh; links to GitHub are
+  plain links. scripts/check-site.sh enforces this on CI.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Orbo · a friendly web interface for OpenWrt</title>
+    <meta name="description" content="Orbo is a calm, friendly web interface for OpenWrt 25.12+ routers that runs next to LuCI. Safe apply on every change, no cloud, no telemetry.">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="orbo-favicon.svg" type="image/svg+xml">
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #F6F8FB;
+        --surface: #FFFFFF;
+        --surface-sunken: #EDF1F6;
+        --border: #DDE3EB;
+        --ink: #1B2330;
+        --ink-muted: #5A6575;
+        --accent: #2B55E8;
+        --accent-hover: #2143C0;
+        --on-accent: #FFFFFF;
+        --accent-tint: #EEF3FF;
+        --accent-ink: #2143C0;
+        --focus-ring: #2B55E8;
+        --code-bg: #1B2330;
+        --code-ink: #E7ECF3;
+        --code-muted: #9AA5B4;
+        --shadow: 0 16px 40px rgba(14, 19, 27, 0.12);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --bg: #0E131B;
+          --surface: #161D28;
+          --surface-sunken: #111821;
+          --border: #273142;
+          --ink: #E7ECF3;
+          --ink-muted: #9AA5B4;
+          --accent: #6E92FF;
+          --accent-hover: #93AEFF;
+          --on-accent: #0E131B;
+          --accent-tint: #1A2440;
+          --accent-ink: #93AEFF;
+          --focus-ring: #93AEFF;
+          --code-bg: #111821;
+          --code-ink: #E7ECF3;
+          --code-muted: #9AA5B4;
+          --shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+        }
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        font-size: 16px;
+        line-height: 1.55;
+      }
+      a {
+        color: var(--accent-ink);
+      }
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+        border-radius: 6px;
+      }
+      img {
+        max-width: 100%;
+        height: auto;
+        display: block;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 16px;
+      }
+      .skip {
+        position: absolute;
+        left: -9999px;
+      }
+      .skip:focus {
+        left: 16px;
+        top: 8px;
+        z-index: 10;
+        padding: 8px 12px;
+        background: var(--surface);
+      }
+      header.top {
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+      header.top .wrap {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 64px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 20px;
+        color: var(--ink);
+        text-decoration: none;
+        min-height: 44px;
+      }
+      nav.links {
+        margin-left: auto;
+        display: flex;
+        gap: 4px;
+      }
+      nav.links a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 8px;
+        color: var(--ink);
+        text-decoration: none;
+        font-weight: 500;
+      }
+      nav.links a:hover {
+        background: var(--surface-sunken);
+      }
+      .hero {
+        padding: 56px 0 32px;
+        text-align: center;
+      }
+      .hero h1 {
+        margin: 0 auto 12px;
+        max-width: 760px;
+        font-size: clamp(32px, 6vw, 52px);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+      }
+      .hero p.lead {
+        margin: 0 auto 28px;
+        max-width: 640px;
+        font-size: 19px;
+        color: var(--ink-muted);
+      }
+      .cta {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 0 22px;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 16px;
+        text-decoration: none;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      .btn.primary:hover {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+      .btn:not(.primary):hover {
+        background: var(--surface-sunken);
+      }
+      .note {
+        margin-top: 14px;
+        font-size: 14px;
+        color: var(--ink-muted);
+      }
+      .shot {
+        margin: 40px auto 0;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow);
+        background: var(--surface);
+      }
+      section {
+        padding: 48px 0;
+      }
+      section h2 {
+        font-size: 28px;
+        line-height: 1.2;
+        margin: 0 0 8px;
+        letter-spacing: -0.01em;
+      }
+      section p.sub {
+        margin: 0 0 28px;
+        color: var(--ink-muted);
+        max-width: 680px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+      .card h3 {
+        margin: 0 0 6px;
+        font-size: 17px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--ink-muted);
+        font-size: 15px;
+      }
+      .card .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--accent);
+        margin-right: 8px;
+      }
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 20px;
+      }
+      .gallery figure {
+        margin: 0;
+      }
+      .gallery .frame {
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .gallery .phone {
+        max-width: 220px;
+        margin: 0 auto;
+      }
+      .gallery figcaption {
+        margin-top: 8px;
+        font-size: 14px;
+        color: var(--ink-muted);
+        text-align: center;
+      }
+      pre {
+        margin: 0;
+        padding: 20px;
+        border-radius: 12px;
+        background: var(--code-bg);
+        color: var(--code-ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+        font-size: 14px;
+        line-height: 1.6;
+        overflow-x: auto;
+      }
+      pre .c {
+        color: var(--code-muted);
+      }
+      .install {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 24px;
+        align-items: start;
+      }
+      .install ul {
+        margin: 0;
+        padding-left: 20px;
+        color: var(--ink-muted);
+      }
+      .install li {
+        margin-bottom: 8px;
+      }
+      @media (max-width: 799.98px) {
+        .install {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .hero {
+          padding-top: 36px;
+        }
+        nav.links a.optional {
+          display: none;
+        }
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 28px 0 40px;
+        color: var(--ink-muted);
+        font-size: 14px;
+      }
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        justify-content: space-between;
+      }
+      footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .btn {
+          transition: background-color 0.15s;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Orbo, home">
+          <img src="orbo-mark.svg" width="32" height="32" alt="">
+          Orbo
+        </a>
+        <nav class="links" aria-label="Main">
+          <a href="demo/">Demo</a>
+          <a class="optional" href="#install">Install</a>
+          <a href="https://github.com/homelabki/Orbo">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="hero wrap">
+        <h1>A calm, friendly web interface for your OpenWrt router</h1>
+        <p class="lead">Orbo sits next to LuCI and changes the same settings, in plain language. Every change is tried first and rolled back on its own if something breaks.</p>
+        <div class="cta">
+          <a class="btn primary" href="demo/">Try the live demo</a>
+          <a class="btn" href="#install">Install on your router</a>
+        </div>
+        <p class="note">The demo runs entirely in your browser. No router, no account, nothing sent anywhere.</p>
+        <div class="shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screenshots/dashboard-dark.png">
+            <img src="screenshots/dashboard-light.png" width="1440" height="900" alt="Orbo dashboard: status, live throughput, quick toggles, uplinks and devices">
+          </picture>
+        </div>
+      </div>
+
+      <section aria-labelledby="why">
+        <div class="wrap">
+          <h2 id="why">Why Orbo</h2>
+          <p class="sub">Everything a home router needs, on one tidy screen per task, for OpenWrt 25.12 and later.</p>
+          <div class="grid">
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Safe apply</h3><p>Changes are staged, applied with a 60 second countdown, and rolled back automatically unless you keep them. You cannot lock yourself out.</p></div>
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Setup wizard</h3><p>Password, port roles, single or dual WAN, Wi-Fi uplink, LAN and Wi-Fi in a few clear steps.</p></div>
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Your devices</h3><p>Network map and client list with fixed IPs, blocking, speed limits, schedules and Wake-on-LAN.</p></div>
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Wi-Fi made simple</h3><p>Networks with QR codes, a guest network and a channel advisor that explains its advice.</p></div>
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Privacy and safety</h3><p>WireGuard VPN, DNS-over-HTTPS, ad blocking and parental controls with schedules and a pause button.</p></div>
+            <div class="card"><h3><span class="dot" aria-hidden="true"></span>Light on your router</h3><p>A static app served by the router's own web server. No daemon, no cloud, no telemetry, under 1 MB.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="screens">
+        <div class="wrap">
+          <h2 id="screens">See it</h2>
+          <p class="sub">The same app on desktop and phone, in light and dark themes.</p>
+          <div class="gallery">
+            <figure>
+              <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/wizard-ports-dark.png"><img src="screenshots/wizard-ports-light.png" loading="lazy" width="1440" height="900" alt="Setup wizard: choosing a role for each port"></picture></div>
+              <figcaption>Setup wizard: port roles</figcaption>
+            </figure>
+            <figure>
+              <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/clients-dark.png"><img src="screenshots/clients-light.png" loading="lazy" width="1440" height="900" alt="Client list with names, connections and usage"></picture></div>
+              <figcaption>Devices on your network</figcaption>
+            </figure>
+            <figure>
+              <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/wifi-dark.png"><img src="screenshots/wifi-light.png" loading="lazy" width="1440" height="900" alt="Wi-Fi networks with their bands and QR codes"></picture></div>
+              <figcaption>Wi-Fi networks</figcaption>
+            </figure>
+            <figure>
+              <div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/vpn-dark.png"><img src="screenshots/vpn-light.png" loading="lazy" width="1440" height="900" alt="WireGuard VPN server and peers"></picture></div>
+              <figcaption>WireGuard VPN</figcaption>
+            </figure>
+            <figure>
+              <div class="frame phone"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/mobile-dashboard-dark.png"><img src="screenshots/mobile-dashboard-light.png" loading="lazy" width="1082" height="2202" alt="The dashboard on a phone"></picture></div>
+              <figcaption>On a phone</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" aria-labelledby="install-title">
+        <div class="wrap">
+          <h2 id="install-title">Install</h2>
+          <p class="sub">On the router, over SSH. Orbo installs next to the stock Wi-Fi daemon and LuCI; nothing is replaced.</p>
+          <div class="install">
+<pre><code><span class="c"># once: trust Orbo's signing key and add its feed</span>
+wget -O /etc/apk/keys/orbo.pem https://homelabki.github.io/Orbo/feed/orbo.pem
+echo "https://homelabki.github.io/Orbo/feed/packages.adb" \
+  &gt;&gt; /etc/apk/repositories.d/customfeeds.list
+apk update
+apk add orbo
+<span class="c"># then open http://&lt;router-ip&gt;:8888 (or https://&lt;router-ip&gt;:8889)</span>
+<span class="c"># and follow the setup wizard</span></code></pre>
+            <div>
+              <ul>
+                <li>OpenWrt 25.12 or later (<code>apk</code>), arm64.</li>
+                <li>About 1 MB of flash for Orbo, plus mwan3, sqm-scripts and wireguard-tools.</li>
+                <li>LuCI keeps working on ports 80 and 443.</li>
+                <li>Remove it any time with <code>apk del orbo</code>.</li>
+              </ul>
+              <p><a href="https://github.com/homelabki/Orbo/blob/main/docs/install.md">Full install guide</a> · <a href="https://github.com/homelabki/Orbo/releases">Releases</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Orbo is open source under Apache-2.0. No telemetry, no external calls, no CDN.</span>
+        <span><a href="https://github.com/homelabki/Orbo">Source code</a> · <a href="demo/">Demo</a></span>
+      </div>
+    </footer>
+  </body>
+</html>

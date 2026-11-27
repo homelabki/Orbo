@@ -73,7 +73,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 - [User guide](docs/user-guide.md): first run, safe apply, every screen
 - [Troubleshooting](docs/troubleshooting.md): locked out, rollback, uninstall
 - [Install from the feed](docs/install.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Design](docs/design.md)
-- [Accessibility](docs/accessibility.md) · [Performance and size](docs/performance.md) · [Testing](docs/testing.md) · [CI and releases](docs/ci.md)
+- [Accessibility](docs/accessibility.md) · [Performance and size](docs/performance.md) · [Testing](docs/testing.md) · [CI and releases](docs/ci.md) · [Real-device testing](docs/device-testing.md) · [openwrt/packages](docs/openwrt-packages.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 Orbo is licensed under [Apache-2.0](LICENSE). No telemetry, no external calls, no CDN. The one exception is the speed test: only when you start one, the router contacts a public speed-test server (Cloudflare's by default, configurable in `/etc/config/orbo`, see [docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
