@@ -586,6 +586,52 @@ const upnpd: Def[] = [
 ];
 export const upnpdConfig = (): UciConfig => config(upnpd);
 
+// storage (#77): /etc/config/ksmbd as ksmbd-server ships it, plus the Photos drive shared
+// read-write; /etc/config/minidlna as minidlna ships it (added when the demo installs it).
+const ksmbdGlobals: Def = ['globals', null, { workgroup: 'WORKGROUP', description: 'Ksmbd on OpenWrt' }];
+const ksmbd: Def[] = [
+  ksmbdGlobals,
+  [
+    'share',
+    'orbo_Photos',
+    {
+      name: 'Photos',
+      path: '/mnt/sda1',
+      read_only: 'no',
+      guest_ok: 'yes',
+      force_root: '1',
+      create_mask: '0666',
+      dir_mask: '0777',
+      browseable: 'yes',
+    },
+  ],
+];
+const minidlna: Def[] = [
+  [
+    'minidlna',
+    'config',
+    {
+      enabled: '0',
+      db_dir: '/var/run/minidlna',
+      log_dir: '/var/log',
+      inotify: '1',
+      port: '8200',
+      interface: 'br-lan',
+      friendly_name: 'OpenWrt DLNA Server',
+      notify_interval: '900',
+      serial: '12345678',
+      model_number: '1',
+      root_container: '.',
+      media_dir: ['/mnt'],
+      album_art_names:
+        'Cover.jpg/cover.jpg/AlbumArtSmall.jpg/albumartsmall.jpg/AlbumArt.jpg/albumart.jpg/Album.jpg/album.jpg/Folder.jpg/folder.jpg/Thumb.jpg/thumb.jpg',
+    },
+  ],
+];
+/** What ksmbd-server installs (no share yet). */
+export const ksmbdConfig = (): UciConfig => config([ksmbdGlobals]);
+export const minidlnaConfig = (): UciConfig => config(minidlna);
+
 const orbo_parental: Def[] = [
   ['group', 'kids', { name: 'Kids', mac: kids, enabled: '1', filter: 'adult', paused: '0' }],
   [
@@ -657,5 +703,6 @@ export function initialConfigs(): Record<string, UciConfig> {
     orbo_parental: config(orbo_parental), // parental (#58)
     sqm: config(sqm), // qos (#60)
     upnpd: config(upnpd), // upnp (#51)
+    ksmbd: config(ksmbd), // storage (#77)
   };
 }

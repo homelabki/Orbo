@@ -41,6 +41,11 @@
     ddns: { icon: 'dns', route: '/internet' },
     openvpn: { icon: 'vpn', route: '/vpn' },
     upnp: { icon: 'firewall', route: '/firewall' },
+    netifyd: { icon: 'apps', route: '/apps' }, // apps (#78)
+    // storage (#77)
+    storage: { icon: 'storage', route: '/storage' },
+    smb: { icon: 'storage', route: '/storage' },
+    dlna: { icon: 'storage', route: '/storage' },
   };
 
   const status = resource(() => backend.packages.status());

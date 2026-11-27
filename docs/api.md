@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed), `ksmbd` and `minidlna` (USB & sharing, #77, when ksmbd-server / minidlna are installed). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -88,11 +88,12 @@ File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `netifyd` (apps (#78): netifyd, Apps screen; installed with `apk add --no-scripts`, see `orbo.apps`), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `storage` (block-mount, kmod-usb-storage, kmod-fs-vfat, kmod-fs-exfat, kmod-fs-ext4, kmod-fs-ntfs3), `smb` (ksmbd-server) and `dlna` (minidlna) (USB & sharing screen #77; optional, not dependencies of orbo), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
 | `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
 | `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
 | `list` | `filter?: "installed" \| "upgradable" \| "available"` (default installed), `query?`, `offset?`, `limit?` (1–200, default 50) | `{ total, packages: PackageInfo[] }` sorted by name. `query` matches the name or description (installed) or the name (`available`, which needs at least 2 characters, `apk list -v --available '*query*'`). A `PackageInfo` has `name`, `version`, `installed`, `description`, `installed_size`, `new_version` (upgrade available), `user`, and `blocked` when it cannot be removed: `in-use` (orbo), `required` (essential to OpenWrt, or another installed package depends on it), `dependency` (not asked for: apk removes it with what needs it). |
-| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
+| `add` | `packages: string[]` (1–20 names) | `PackageJob` (`apk add`; `apk add --no-scripts` when the list holds `netifyd`, apps (#78)). First runs `apk add --simulate -v`: `invalid` with `fields: { packages: "not-found" }` when apk refuses (unknown package, conflict; the message is apk's last line), `"no-space"` when free flash is below what it adds plus 10%. Names: `packages.<i>: "bad-name"`. |
 | `remove` | `packages: string[]` | `PackageJob` (`apk del`). `invalid` with `packages.<i>`: `not-found` (not installed) or `not-allowed` (`blocked`). |
 | `upgrade` | `packages?: string[]` (empty: everything upgradable) | `PackageJob` (`apk upgrade`), after the same simulated space check. |
 | `update` | | `PackageJob` (`apk update`: fetch the package lists). |
@@ -651,10 +652,105 @@ File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `fi
 
 Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
 
+## `orbo.fleet` (other Orbo routers, #79)
+
+<!-- fleet (#79) -->
+
+File `router/ucode/orbo-fleet.uc`, pure logic in `router/lib/orbo/fleet.uc`. Types `FleetRouter`, `FleetSession`, `FleetOverview`. The Routers screen lists other Orbo routers the user adds by address. No daemon and no cloud: this router only stores the list (`/etc/orbo/fleet.json`, mode 0600, written through a temp file and renamed, kept by sysupgrade). Nothing secret is stored: no password, no session. A list entry changes nothing on the network, so it is written at once, not through safe apply (as `orbo.clients rename`).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | | `{ routers: FleetRouter[] }` (`id`, `name`, `address`, `added`), in the order they were added. |
+| `add` | `address`, `name?` | `FleetRouter`. `address` is an IPv4 address, an IPv6 address in brackets or a host name, each with an optional `:port` (1–65535); stored in lower case. `name` at most 64 characters, no control characters. Ids are `r<n>`, never reused. `invalid` with `fields.address`: `required`, `bad-value`, `too-long`, `exists` (same address and port already listed), `too-many` (32 routers); `fields.name`: `too-long`, `bad-value`. |
+| `rename` | `id`, `name` | `FleetRouter`. An empty name clears it (the UI then shows the router's own host name, or its address). `not-found` with `fields.id`. |
+| `remove` | `id` | The `FleetRouter` removed. `not-found` with `fields.id`. |
+
+The rest happens in the browser, straight to the other router's own `/ubus` (`fleet.login`, `fleet.overview`, `fleet.logout`; `ui/src/api/fleet.ts`): a separate JSON-RPC client per call, with that router's session. Its expiry never signs the user out of the router serving the page. The URL is the page's scheme, port 8888 over HTTP and 8889 over HTTPS unless the address has a port; an HTTPS page never calls an HTTP router (no mixed content). Calls on the other router (its standard objects, allowed by its own Orbo ACL):
+
+| Backend method | Call on the other router | Arguments | Result |
+| --- | --- | --- | --- |
+| `fleet.login` | `session login` | `username: "root"`, `password`, `timeout: 1800` | `FleetSession` (`session`, `timeout`). `permission-denied`: wrong password. |
+| `fleet.overview` | `system board`, then `system info`, `orbo.clients list`, `orbo.wan status` | the stored session (none: answers `permission-denied`, which still shows the router is reachable) | `FleetOverview`: `hostname`, `model`, `version` (OpenWrt release), `uptime`, `memory` (`total`, `available`), `clients` (online count; absent if that call failed), `internet` (any uplink up and not offline/disabled in mwan3, as on the dashboard; absent if that call failed). |
+| `fleet.logout` | `session destroy` | | |
+
+The session id is kept in the tab's `sessionStorage` (`orbo.fleet`: address → `{ session, seen }`), never on any router; closing the tab signs out of nothing but forgets it. A `network` error (or `timeout`) means unreachable over HTTP; over HTTPS it is most often the other router's self-signed certificate, so the screen offers "Open <address> once and accept its certificate". Every other answer (even `permission-denied`) means reachable. The screen asks every router again every 30 s while it is visible.
+
+Cross-origin: a page served by router A calling router B's `/ubus` needs CORS on B. uhttpd's `ubus_cors` (it reflects the `Origin`, answers the `OPTIONS` preflight) is turned on only on B's own Orbo instance, `uhttpd.orbo.ubus_cors`, never on LuCI's `uhttpd.main`, and only when the user turns on "Let another Orbo router show this one" on B: UCI `orbo.main.fleet_cors` (`1`/`0`, default `0`), staged through `orbo.apply` like Force HTTPS. `/etc/init.d/orbo-https` (reload trigger on the `orbo` config) copies it to `uhttpd.orbo.ubus_cors` and reloads uhttpd when it differs; `uci-defaults/90-orbo` does the same on every install and upgrade. With it on, any web page open in a browser on the network can reach this router's sign-in (it still needs the root password), which is why it is off by default and the switch says so.
+
+<!-- /fleet (#79) -->
+
+## `orbo.apps` (per-application traffic, netifyd, #78)
+
+<!-- apps (#78) -->
+
+File `router/ucode/orbo-apps.uc`, pure logic in `router/lib/orbo/apps.uc`, cron collector `router/libexec/orbo-apps`. Types `AppsStatus`, `AppUsage`, `AppDay`. netifyd (package `netifyd`, optional, feature `netifyd`, not a dependency of orbo) classifies flows by application; Orbo only reads what it exports and adds it up.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `AppsStatus`: `installed` (`/etc/init.d/netifyd` exists), `enabled` (`netifyd` UCI `enabled '1'` **and** a boot link `/etc/rc.d/S??netifyd`), `running` (its pid file, else `pidof netifyd`), `local_only` (`/etc/netifyd.conf` has no sink, signature updates off, no TCP `listen_address`, no plugins), `since` (Unix seconds: start of today's counting, local midnight or the first count / reset; absent before the collector ever ran), `updated` (last export counted), `apps` (today, at most 50, by total: `{ id, name, category?, rx, tx, devices: [{ mac, rx, tx }] }`, at most 20 devices each), `days` (the last 7 local days, oldest first, today last: `{ day: "YYYY-MM-DD", apps: [{ id, name, rx, tx }] }`, at most 50 apps each). `rx` = bytes the LAN device downloaded (netifyd `other_bytes`), `tx` = uploaded (`local_bytes`). `id` is netifyd's application name (`netify.youtube`), `unknown` for flows it could not classify, `other` once a day holds 100 apps; `name` comes from a small table (`YouTube`, `iCloud`…), else the title case of the part after `netify.`. |
+| `setEnabled` | `enabled: boolean` | `AppsStatus`. On: writes Orbo's local-only `/etc/netifyd.conf` (tmp file + rename, 0644), sets `netifyd.<first netifyd section>.enabled '1'` (commit), `/etc/init.d/netifyd enable` and `restart`. Off: `enabled '0'`, `stop` and `disable`; the counters stay. `invalid` with `enabled: "required"`; `not-found` with `fields: { package: "not-found" }` without netifyd. |
+| `reset` | | `AppsStatus` with empty counters (today and the history). `conflict` while the collector runs. |
+
+**Decision: not through safe apply.** netifyd only watches a copy of the traffic (passive capture on the LAN and WAN devices); turning it on or off changes nothing on the network, so a mistake cannot lock anyone out. `/etc/config/netifyd` is written by the plugin (UCI commit), not staged, and is not in the ACL's `uci` scope.
+
+### Local only (no telemetry, no external requests)
+
+netifyd 4.4.7 (OpenWrt 25.12 packages feed) phones home by default: `[netify_api] enable_updates` defaults to **on** (application signatures from `https://api.netify.ai`), and with `[netifyd] enable_sink` it uploads flows to `sink.netify.ai`. Orbo's `/etc/netifyd.conf` (written by `setEnabled true`, with a comment header saying so):
+
+```ini
+[netifyd]
+enable_sink = no
+export_json = yes
+update_interval = 60
+ssl_verify = yes
+
+[netify_api]
+enable_updates = no
+url_api =
+
+[socket]
+listen_path[0] = /var/run/netifyd/netifyd.sock
+
+[protocols]
+all=include
+```
+
+The control socket is the local unix socket only (no `listen_address`, so no TCP port), and no `plugin_*` section loads a plugin. The status card shows a warning with "Make it local-only" (`setEnabled true`) whenever `local_only` is false, e.g. after someone edited the file.
+
+**Install without scripts.** The package's postinst (OpenWrt's default) enables and starts netifyd with the stock conf right after `apk add`, before Orbo could rewrite it. So `orbo.packages install { feature: "netifyd" }` runs `apk add --no-scripts netifyd` (`add` does the same when the list holds `netifyd`): nothing starts until `setEnabled true` has written the local-only conf. The package's UCI says `enabled '1'` out of the box, which is why `enabled` also needs the boot link. Removing netifyd (`apk del`) runs its prerm normally. Removing Orbo leaves netifyd as it is, with Orbo's conf.
+
+### The collector (no daemon)
+
+With `export_json` and no sink, netifyd writes `/var/run/netifyd/sink-request.json` (RAM, 0600) every `update_interval` seconds: `flows: { "<device>": [flow, …] }`, each flow with the bytes of that interval only (netifyd resets its counters after each export; NAT duplicates are left out). busybox crond runs `/usr/libexec/orbo-apps collect` once a minute (line `* * * * * /usr/libexec/orbo-apps collect`, added by `uci-defaults/90-orbo`, removed by postrm). A run exits at once unless netifyd is installed and on; otherwise it stats the export, skips it when its mtime is the one already counted, and adds every flow to the internet (`other_type` `remote`) with bytes to its app and its device (`local_mac`) in `/tmp/orbo/apps/usage.json` (RAM only, 0600, lock directory `lock` like `orbo-traffic`). At local midnight today's per-app totals move into the history (7 days kept); per-device detail is kept for today only. Caps: 100 apps a day (the rest under `other`), 32 devices per app (the app total still counts them all), exports above 8 MiB are skipped.
+
+Known limit: netifyd's 60 s timer and cron's minute are not in step, so now and then an export is overwritten before the collector reads it and that interval is lost. The counts are approximate; the Traffic screen (#41) stays the reference for totals.
+
+<!-- /apps (#78) -->
+
+## `orbo.storage` (USB storage sharing, #77)
+
+<!-- storage (#77) -->
+
+File `router/ucode/orbo-storage.uc`, pure logic in `router/lib/orbo/storage.uc`. Types `StorageStatus`, `StorageDrive`. Screen `storage` ("USB & sharing", System group). Everything is optional and never a dependency of orbo: feature `storage` (block-mount + kmod-usb-storage + kmod-fs-vfat/exfat/ext4/ntfs3: USB drives and automount), `smb` (ksmbd-server, the kernel SMB server; not samba4) and `dlna` (minidlna). No daemon of Orbo's own: drives are read on each call.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `StorageStatus` `{ drives, automount, smb: { installed, running }, dlna: { installed, running } }`. Drives: block devices that are not the router's own: `sd*`, `vd*`, `nvme*` and `mmcblk*` partitions (a whole disk only when it has no partition table), never `mtdblock*`, `ubi*`, `loop*`, `zram*`, `ram*`, extended-partition stubs, swap, nor any partition of a disk that holds `/`, `/rom`, `/overlay`, `/boot` (`/proc/mounts`, `stat` device numbers of those mount points, `root=/dev/…` on the kernel command line). Sources: `/proc/partitions`, `/proc/mounts`, one `block info` (label, uuid, type; only with block-mount) and one `df -kP` (only when a drive is mounted). Each drive: `device` (`/dev/sda1`), `label?`, `fs?`, `uuid?`, `mount` (null when not mounted), `size?` (bytes: the file system when mounted, else the partition), `free?` (bytes, mounted only), `usb` (`/sys/block/<disk>` links through a USB bus). `automount`: `fstab.@global[0].anon_mount '1'`. `smb.running`: `pidof ksmbd.mountd`; `dlna.running`: `pidof minidlnad`. At most 32 drives. |
+| `mount` | | `StorageStatus`. Sets `fstab.@global[0].anon_mount '1'` and `auto_mount '1'` and commits directly (fstab is not network-affecting: no safe apply), then runs `block mount`. Drives mount at `/mnt/<device>` (`/mnt/sda1`). `not-found` with `fields: { package: "not-found" }` without block-mount. |
+| `eject` | `device` (`/dev/…` as in `status`) | `StorageStatus`. Unmounts every mount point of that drive, deepest first. Only devices in the drive list (never a system device): `invalid` with `device: "required"` / `"bad-value"`, `not-found` with `device: "not-found"`; `conflict` with `device: "in-use"` when `umount` fails (files open). |
+
+Shares are UCI, staged through `orbo.apply` like any change (`ksmbd` and `minidlna` are in safe apply's configs and the ACL `uci` scope); the UI builds them (`ui/src/routes/storage/model.ts`):
+
+- SMB share: ksmbd section type `share` named `orbo_<name>` (`[A-Za-z0-9_]`, unique) with `name` (share name from the drive label, `[A-Za-z0-9_-]`, other characters become `-`, at most 32, unique ignoring case with `-2`, `-3`…; the device name without a label), `path` (mount point), `read_only` `yes`/`no`, `guest_ok 'yes'`, `force_root '1'`, `create_mask '0666'`, `dir_mask '0777'`, `browseable 'yes'`. Label `File sharing: <name>`. ksmbd's init script writes `/var/etc/ksmbd/ksmbd.conf` and reloads on `ksmbd` changes; it has no enabled option (the package enables the service). The `globals` section is left alone, so ksmbd listens on `lan` only. Guest access only in v1.x (users and passwords are a follow-up). Addresses shown: `\\<hostname>\<share>` and `smb://<hostname>.<dhcp domain>/<share>`. Shares are LAN-only: the firewall is never changed.
+- A share whose drive is unplugged or ejected stays in UCI; the screen shows it as "Drive not connected" with Remove (delete).
+- DLNA: minidlna's `config` section (type `minidlna`): `enabled`, `media_dir` (list: the shared drives' mount points; entries may carry minidlna's `A,`/`V,`/`P,` prefix), `friendly_name` (the hostname, set when it is turned on). Turning it on replaces a `media_dir` that points at none of the shared drives (the package default `/mnt`) with all of them. Stopping a share removes its folder; the last folder removed turns DLNA off. `interface` stays as the package sets it (`br-lan`). Label `Media server`.
+
+<!-- /storage (#77) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts.
 
 ## Mock backend (demo build, e2e)
 
-`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.
+`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Routers (fleet, #79, `ui/src/mock/fleet.ts`): the list holds "Garage" (`192.168.1.2`, signs in with any non-empty password except `wrong`) and "Cabin" (`10.20.0.1`, never answers); the other routers are simulated, nothing is fetched. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.

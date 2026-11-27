@@ -63,6 +63,10 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // upnp (#51)
 import type { UpnpStatus } from './types';
+// apps (#78)
+import type { AppsStatus } from './types';
+// storage (#77)
+import type { StorageStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
@@ -71,6 +75,8 @@ import type { PackageFilter, PackageList, PackagesStatus } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
+// fleet (#79)
+import type { FleetOverview, FleetRouter, FleetSession } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -442,5 +448,57 @@ export interface Backend {
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;
+  };
+
+  /* fleet (#79) */
+  /**
+   * Other Orbo routers. `list`/`add`/`remove`/`rename` are `orbo.fleet` on this router (written at
+   * once, not through safe apply: an entry changes nothing on the network). `login`/`overview`/`logout`
+   * go from the browser straight to the other router's own `/ubus` (`session.login`, `system.board`,
+   * …), with that router's own session: its expiry never signs the user out of this router. They
+   * need "Let another Orbo router show this one" (`orbo.main.fleet_cors`) on the other router.
+   */
+  fleet: {
+    list(): R<FleetRouter[]>;
+    /** `invalid` with `fields.address`: `required`, `bad-value`, `too-long`, `exists`, `too-many`. */
+    add(r: { address: string; name?: string }): R<FleetRouter>;
+    /** The router removed; `not-found` with `fields.id`. */
+    remove(id: string): R<FleetRouter>;
+    /** An empty name clears it. */
+    rename(id: string, name: string): R<FleetRouter>;
+    /** `session.login` on the other router. `permission-denied`: wrong password; `network`: unreachable. */
+    login(address: string, username: string, password: string): R<FleetSession>;
+    /** Name, model, version, uptime, memory, devices online and internet; `session-expired` when signed out. */
+    overview(address: string, session: string): R<FleetOverview>;
+    /** `session.destroy` on the other router. */
+    logout(address: string, session: string): R<void>;
+  };
+
+  /* apps (#78) */
+  /**
+   * Per-application traffic (`orbo.apps`) from netifyd (feature `netifyd`). On/off is not staged:
+   * netifyd only watches traffic, it changes nothing on the network.
+   */
+  apps: {
+    /** Today's apps and devices, the last 7 days. Poll every minute. */
+    status(): R<AppsStatus>;
+    /** On writes the local-only netifyd.conf and starts netifyd; off stops it. `not-found` without netifyd. */
+    setEnabled(enabled: boolean): R<AppsStatus>;
+    /** Clears the counters. */
+    reset(): R<AppsStatus>;
+  };
+
+  /* storage (#77) */
+  /**
+   * USB drives (`orbo.storage`). Shares are UCI (`ksmbd` sections `share`, `minidlna.config`),
+   * staged through `apply.stage` like any other change.
+   */
+  storage: {
+    /** The drives, automount and whether ksmbd and minidlna run. Read on each call. */
+    status(): R<StorageStatus>;
+    /** Turn automount on and mount every drive. `not-found` (`fields.package`) without block-mount. */
+    mount(): R<StorageStatus>;
+    /** Unmount a drive so it can be unplugged. `conflict` with `fields.device: "in-use"` when busy. */
+    eject(device: string): R<StorageStatus>;
   };
 }

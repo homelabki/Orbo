@@ -46,6 +46,8 @@ import {
   ddnsConfig,
   UPNP_MAPPINGS, // upnp (#51)
   upnpdConfig, // upnp (#51)
+  ksmbdConfig, // storage (#77)
+  minidlnaConfig, // storage (#77)
   initialConfigs,
   scanFixture,
 } from './fixtures';
@@ -62,6 +64,9 @@ import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
+import * as fleetMock from './fleet'; // fleet (#79)
+import * as appsMock from './apps'; // apps (#78)
+import * as storageMock from './storage'; // storage (#77)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -123,8 +128,12 @@ export interface MockState {
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
   system?: sysm.MockSystem;
+  /** storage (#77): the USB drive was ejected, automount turned off. */
+  storage?: storageMock.MockStorage;
   /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
   packages?: pk.MockPackages;
+  /** apps (#78): netifyd on/off and counter resets in this demo. */
+  apps?: appsMock.MockApps;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -132,6 +141,8 @@ export interface MockState {
   // vpn (#54)
   /** Seeds the fake keys of servers and peers created in this demo. */
   vpnSeq?: number;
+  /** fleet (#79): the other Orbo routers in the list and the sessions on the simulated ones. */
+  fleet?: fleetMock.MockFleet;
   // v0.2 First run
   wizard: MockWizard;
 }
@@ -320,6 +331,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     if (events.length > ev.MAX_LIVE) events.splice(0, events.length - ev.MAX_LIVE);
   }
+  /* storage (#77) */
+  const storageSt = () => (state.storage ??= {});
+  const storageCtx = (): storageMock.StorageCtx => ({
+    installed: state.installed,
+    minidlna: running().minidlna,
+  });
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
     if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
@@ -348,6 +365,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
+  /* fleet (#79) */
+  const fleetSt = (): fleetMock.MockFleet => (state.fleet ??= fleetMock.initialFleet(state.start));
+  const fleetResult = <T>(name: string, r: fleetMock.Outcome<T>): Result<T> =>
+    r.ok
+      ? ok(r.data)
+      : err(r.issue.kind, r.issue.message, {
+          call: name,
+          ...(r.issue.kind === 'invalid' ? { code: 2 } : r.issue.kind === 'not-found' ? { code: 4 } : {}),
+          ...(r.issue.fields ? { fields: r.issue.fields } : {}),
+        });
+  /** A call to another (simulated) router: no session of this router involved. */
+  const remote = <T>(name: string, fn: (t: number) => fleetMock.Outcome<T>) =>
+    call(name, (t) => fleetResult(name, fn(t)), { auth: false });
   const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
     if (!sysm.isIssue(r)) return ok(r);
     return err(r.kind, r.message, {
@@ -442,6 +472,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       state.installed[j.feature] = true;
       if (j.feature === 'ddns') state.committed.ddns ??= ddnsConfig(); // internet (#42)
       if (j.feature === 'upnp') state.committed.upnpd ??= upnpdConfig(); // upnp (#51)
+      if (j.feature === 'netifyd') state.apps = { enabled: false, offAt: t, resetAt: t }; // apps (#78): installed off, no data
+      if (j.feature === 'smb') state.committed.ksmbd ??= ksmbdConfig(); // storage (#77)
+      if (j.feature === 'dlna') state.committed.minidlna ??= minidlnaConfig(); // storage (#77)
     }
     return {
       id,
@@ -1583,6 +1616,69 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
         }),
+    },
+
+    /* fleet (#79): the list on this router; Garage and Cabin are simulated (ui/src/mock/fleet.ts). */
+    fleet: {
+      list: () => call('orbo.fleet.list', () => ok(fleetSt().routers)),
+      add: (r) =>
+        call('orbo.fleet.add', (t) => fleetResult('orbo.fleet.add', fleetMock.add(fleetSt(), r, t))),
+      remove: (id) =>
+        call('orbo.fleet.remove', () => fleetResult('orbo.fleet.remove', fleetMock.remove(fleetSt(), id))),
+      rename: (id, name) =>
+        call('orbo.fleet.rename', () =>
+          fleetResult('orbo.fleet.rename', fleetMock.rename(fleetSt(), id, name)),
+        ),
+      login: (address, username, password) =>
+        remote('session.login', (t) =>
+          fleetMock.login(fleetSt(), address, username, password, t, state.seed),
+        ),
+      overview: (address, session) =>
+        remote('system.board', (t) => fleetMock.overview(fleetSt(), address, session, t, state.start)),
+      logout: (address, session) =>
+        remote('session.destroy', () => fleetMock.logout(fleetSt(), address, session)),
+    },
+
+    /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
+    apps: {
+      status: () =>
+        call('orbo.apps.status', (t) =>
+          ok(appsMock.status(state.apps ?? {}, !!state.installed.netifyd, t, state.seed)),
+        ),
+      setEnabled: (enabled) =>
+        call('orbo.apps.setEnabled', (t) => {
+          const name = 'orbo.apps.setEnabled';
+          if (typeof enabled !== 'boolean')
+            return err('invalid', 'enabled must be true or false', {
+              call: name,
+              fields: { enabled: 'required' },
+            });
+          if (!state.installed.netifyd)
+            return err('not-found', 'netifyd is not installed', {
+              call: name,
+              code: 4,
+              fields: { package: 'not-found' },
+            });
+          appsMock.setEnabled((state.apps ??= {}), enabled, t);
+          return ok(appsMock.status(state.apps, true, t, state.seed));
+        }),
+      reset: () =>
+        call('orbo.apps.reset', (t) => {
+          const st = (state.apps ??= {});
+          st.resetAt = t;
+          return ok(appsMock.status(st, !!state.installed.netifyd, t, state.seed));
+        }),
+    },
+
+    /* storage (#77): one USB drive; ksmbd runs while installed, minidlna while enabled. */
+    storage: {
+      status: () => call('orbo.storage.status', () => ok(storageMock.status(storageSt(), storageCtx()))),
+      mount: () =>
+        call('orbo.storage.mount', () => storageMock.mount(storageSt(), storageCtx(), 'orbo.storage.mount')),
+      eject: (device) =>
+        call('orbo.storage.eject', () =>
+          storageMock.eject(storageSt(), storageCtx(), device, 'orbo.storage.eject'),
+        ),
     },
   };
 }

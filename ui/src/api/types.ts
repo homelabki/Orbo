@@ -323,7 +323,11 @@ export type FeatureId =
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
-  | /* upnp (#51) */ 'upnp';
+  | /* upnp (#51) */ 'upnp'
+  | /* apps (#78) */ 'netifyd'
+  | /* storage (#77) */ 'storage'
+  | 'smb'
+  | 'dlna';
 
 export interface Feature {
   id: FeatureId;
@@ -1515,4 +1519,127 @@ export interface AdminStatus {
   /** Last password change (Unix seconds, day precision). */
   password_changed?: number;
   ssh: { keys: number; key_only: boolean };
+}
+
+/* ── fleet (#79): other Orbo routers (orbo.fleet) ─────────────────────── */
+
+/** One other Orbo router in this router's list (`/etc/orbo/fleet.json`). Nothing secret. */
+export interface FleetRouter {
+  /** `r<n>`, never reused. */
+  id: string;
+  /** The user's name for it; empty: the UI shows its host name or address. */
+  name: string;
+  /** IPv4, `[IPv6]` or a host name, optional `:port`; lower case. */
+  address: string;
+  /** When it was added, Unix seconds. */
+  added: number;
+}
+
+/** A session on another Orbo router (its own `session.login`), kept in this tab only. */
+export interface FleetSession {
+  session: string;
+  /** Idle timeout, seconds; every call refreshes it. */
+  timeout: number;
+}
+
+/** What the Routers screen shows for a router the browser is signed into. */
+export interface FleetOverview {
+  hostname: string;
+  model: string;
+  /** OpenWrt release, e.g. "25.12.0". */
+  version: string;
+  /** Seconds. */
+  uptime: number;
+  /** Bytes. */
+  memory: { total: number; available: number };
+  /** Devices online (`orbo.clients list`); absent when that call failed. */
+  clients?: number;
+  /** Any uplink online (`orbo.wan status`); absent when that call failed. */
+  internet?: boolean;
+}
+
+/* ── apps (#78): per-application traffic from netifyd (orbo.apps) ───────── */
+
+export type AppCategory = 'video' | 'music' | 'calls' | 'messaging' | 'social' | 'gaming' | 'cloud' | 'web';
+
+/** One device's bytes for an app today. rx = downloaded by the device, tx = uploaded. */
+export interface AppDevice {
+  /** "AA:BB:CC:DD:EE:FF" */
+  mac: string;
+  rx: number;
+  tx: number;
+}
+
+/** An app's bytes today. */
+export interface AppUsage {
+  /** netifyd's application name, e.g. `netify.youtube`; `unknown`, or `other` beyond the cap. */
+  id: string;
+  /** "YouTube" (English, from the router's table). */
+  name: string;
+  category?: AppCategory;
+  rx: number;
+  tx: number;
+  /** Top devices (at most 20). */
+  devices: AppDevice[];
+}
+
+/** One local day of per-app totals. */
+export interface AppDay {
+  /** `YYYY-MM-DD`, router local time. */
+  day: string;
+  apps: { id: string; name: string; rx: number; tx: number }[];
+}
+
+export interface AppsStatus {
+  /** netifyd is installed. */
+  installed: boolean;
+  /** Turned on (UCI enabled and started at boot). */
+  enabled: boolean;
+  running: boolean;
+  /** /etc/netifyd.conf has Orbo's local-only settings (no sink, no updates, no TCP socket). */
+  local_only: boolean;
+  /** Unix seconds: start of today's counting. Absent before anything was counted. */
+  since?: number;
+  /** Unix seconds: last export counted. */
+  updated?: number;
+  /** Today, by total (at most 50). */
+  apps: AppUsage[];
+  /** Last 7 days, oldest first, today last. */
+  days: AppDay[];
+}
+
+/* ── storage (#77): USB drives and sharing (orbo.storage) ─────────────── */
+
+/** A drive that is not the router's own (a USB stick or disk, an SD card): one partition. */
+export interface StorageDrive {
+  /** `/dev/sda1` */
+  device: string;
+  /** File-system label (`block info`). */
+  label?: string;
+  /** `exfat`, `vfat`, `ext4`, `ntfs`, … */
+  fs?: string;
+  uuid?: string;
+  /** Where it is mounted, null when it is not. */
+  mount: string | null;
+  /** Bytes: the file system's size when mounted, else the partition's. */
+  size?: number;
+  /** Free bytes, when mounted. */
+  free?: number;
+  /** On a USB port. */
+  usb: boolean;
+}
+
+export interface StorageService {
+  installed: boolean;
+  running: boolean;
+}
+
+export interface StorageStatus {
+  drives: StorageDrive[];
+  /** block-mount mounts drives when they are plugged in (`fstab` `anon_mount '1'`). */
+  automount: boolean;
+  /** ksmbd (package ksmbd-server). */
+  smb: StorageService;
+  /** minidlna. */
+  dlna: StorageService;
 }

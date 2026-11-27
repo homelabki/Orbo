@@ -17,11 +17,14 @@ router/
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
   init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
+                         (fleet, #79: also orbo.main.fleet_cors → uhttpd.orbo.ubus_cors)
+  ucode/orbo-fleet.uc    fleet (#79): the list of other Orbo routers (orbo.fleet, /etc/orbo/fleet.json)
   ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```
@@ -43,6 +46,7 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 | `ubus_prefix` | `/ubus` | every run |
 | `cert`, `key` | `/etc/orbo/orbo.crt`, `/etc/orbo/orbo.key` | every run |
 | `redirect_https` | `orbo.main.force_https` (default `0`) | every run |
+| `ubus_cors` | `orbo.main.fleet_cors` (default `0`; fleet, #79) | every run |
 | `cgi_prefix`, `lua_prefix`, `ucode_prefix`, `interpreter` | removed | every run |
 
 - The certificate is generated once with `px5g selfsigned` (EC P-256, 825 days, CN and SAN = hostname, plus `<hostname>.lan` and the LAN IP). It is kept across upgrades and sysupgrade (`/etc/orbo/` is in conffiles) and on removal; delete `/etc/orbo` to get a new one.
@@ -95,3 +99,7 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 ## UPnP (#51)
 
 `ucode/orbo-upnp.uc` (pure parsing in `lib/orbo/upnp.uc`) reads miniupnpd's lease file and clears it (stop, empty, flush its `inet fw4` chains, start). miniupnpd itself is the optional package `miniupnpd-nftables` (feature `upnp`); Orbo starts nothing of its own. On/off is `upnpd.<section>.enabled`, staged through `orbo.apply` (`upnpd` is one of its configs). Unit tests: `tests/unit/upnp.test.uc`, `tests/unit/orbo-upnp.test.uc`; in the VM `tests/upnp.uc` installs miniupnpd, turns it on and off through safe apply, reads and clears mappings, applies a DMZ redirect and removes it all again.
+
+## USB storage sharing (`orbo.storage`, #77)
+
+`ucode/orbo-storage.uc` (pure parsing in `lib/orbo/storage.uc`) lists the drives that are not the router's own (from `/proc/partitions`, `/proc/mounts`, `block info`, `df -kP`; the disks behind `/`, `/rom`, `/overlay` and `/boot` are left out), turns automount on (`fstab` `anon_mount`, committed directly) and unmounts a drive for Eject. The packages are optional features: `storage` (block-mount and the USB / file-system kmods), `smb` (ksmbd-server) and `dlna` (minidlna). Shares are `ksmbd` / `minidlna` UCI staged through `orbo.apply` by the UI. Unit tests: `tests/unit/storage.test.uc`, `tests/unit/orbo-storage.test.uc`; in the VM `tests/storage.uc` checks the drive list, installs ksmbd-server and minidlna, applies a share and the media server through safe apply, checks `ksmbd.mountd`, `/var/etc/ksmbd/ksmbd.conf` and `minidlnad`, and removes it all again.

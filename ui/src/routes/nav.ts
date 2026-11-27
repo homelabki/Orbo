@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'dashboard', icon: 'dashboard', label: 'nav.dashboard' },
       { id: 'topology', icon: 'topology', label: 'nav.topology' },
+      { id: 'fleet', icon: 'routers', label: 'nav.fleet' }, // fleet (#79)
     ],
   },
   {
@@ -56,6 +57,7 @@ export const NAV: NavGroup[] = [
       { id: 'traffic', icon: 'traffic', label: 'nav.traffic' },
       { id: 'qos', icon: 'qos', label: 'nav.qos' },
       { id: 'logs', icon: 'logs', label: 'nav.logs' },
+      { id: 'apps', icon: 'apps', label: 'nav.apps' }, // apps (#78)
     ],
   },
   {
@@ -65,6 +67,7 @@ export const NAV: NavGroup[] = [
       { id: 'settings', icon: 'settings', label: 'nav.settings' },
       { id: 'maintenance', icon: 'maintenance', label: 'nav.maintenance' },
       { id: 'packages', icon: 'packages', label: 'nav.packages' },
+      { id: 'storage', icon: 'storage', label: 'nav.storage' }, // storage (#77)
     ],
   },
 ];

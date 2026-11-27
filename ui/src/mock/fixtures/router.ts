@@ -156,6 +156,48 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 122_880,
     version: '2.3.9-r2',
   },
+  // apps (#78): netifyd is optional; the demo home has it on, so the Apps screen shows data.
+  {
+    id: 'netifyd',
+    installed: true,
+    packages: ['netifyd'],
+    size: 412_000,
+    installed_size: 1_196_032,
+    version: '4.4.7-r1',
+  },
+  // storage (#77): USB drives, SMB and DLNA are optional; the demo has a drive shared over SMB and
+  // no DLNA yet, so the USB & sharing screen shows both states.
+  {
+    id: 'storage',
+    installed: true,
+    packages: [
+      'block-mount',
+      'kmod-usb-storage',
+      'kmod-fs-vfat',
+      'kmod-fs-exfat',
+      'kmod-fs-ext4',
+      'kmod-fs-ntfs3',
+    ],
+    size: 362_000,
+    installed_size: 583_680,
+    version: '2025.10.06-r1',
+  },
+  {
+    id: 'smb',
+    installed: true,
+    packages: ['ksmbd-server'],
+    size: 98_304,
+    installed_size: 184_320,
+    version: '3.5.3-r1',
+  },
+  {
+    id: 'dlna',
+    installed: false,
+    packages: ['minidlna'],
+    size: 172_032,
+    installed_size: 409_600,
+    version: '1.3.3-r4',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */

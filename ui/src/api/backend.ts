@@ -2,6 +2,8 @@
 import type { Backend } from './contract';
 import { map, ok, type Result } from './errors';
 import { NULL_SESSION, Rpc } from './rpc';
+import { createMemberClient } from './fleet'; // fleet (#79)
+import type { FleetRouter } from './types'; // fleet (#79)
 import type {
   ApplyStatus,
   AssocStation,
@@ -72,6 +74,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
   };
   const status = (method: string, args: object = {}) => call<ApplyStatus>('orbo.apply', method, args);
   const empty = (r: Result<unknown>): Result<void> => map(r, () => undefined);
+  const members = createMemberClient(); // fleet (#79)
 
   return {
     kind: 'router',
@@ -332,6 +335,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       clear: () => call('orbo.upnp', 'clear'),
     },
 
+    /* storage (#77) */
+    storage: {
+      status: () => call('orbo.storage', 'status'),
+      mount: () => call('orbo.storage', 'mount'),
+      eject: (device) => call('orbo.storage', 'eject', { device }),
+    },
+
     /* system (#66) */
     maintenance: {
       status: () => call('orbo.system', 'status'),
@@ -345,6 +355,25 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         call('orbo.system', 'setSchedule', { enabled: s.enabled, day: s.day, time: s.time }),
       restartWifi: () => call('orbo.system', 'restartWifi'),
       factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
+    },
+
+    /* fleet (#79): the list lives on this router; sign-in and overview go to the other router. */
+    fleet: {
+      list: async () => map(await call<{ routers: FleetRouter[] }>('orbo.fleet', 'list'), (d) => d.routers),
+      add: (r) =>
+        call('orbo.fleet', 'add', r.name ? { address: r.address, name: r.name } : { address: r.address }),
+      remove: (id) => call('orbo.fleet', 'remove', { id }),
+      rename: (id, name) => call('orbo.fleet', 'rename', { id, name }),
+      login: (address, username, password) => members.login(address, username, password),
+      overview: (address, session) => members.overview(address, session),
+      logout: (address, session) => members.logout(address, session),
+    },
+
+    /* apps (#78) */
+    apps: {
+      status: () => call('orbo.apps', 'status'),
+      setEnabled: (enabled) => call('orbo.apps', 'setEnabled', { enabled }),
+      reset: () => call('orbo.apps', 'reset'),
     },
   };
 }

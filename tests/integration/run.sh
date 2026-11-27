@@ -301,6 +301,9 @@ vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall 
 vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
 # procd (#141): procd's respawn retry is back to its default (only Orbo's value goes).
 [ -z "$(vm "uci -q show system | grep 'respawn_retry'" || true)" ] && pass "respawn retry removed" || fail "respawn retry removed"
+# apps (#78): removal takes the collector's cron line and RAM counters with it.
+vm "grep -q orbo-apps /etc/crontabs/root" && fail "apps cron line removed" || pass "apps cron line removed"
+vm "[ ! -e /tmp/orbo/apps ] && [ ! -e /usr/libexec/orbo-apps ]" && pass "apps collector and RAM data removed" || fail "apps collector and RAM data removed"
 
 feed_check "after removal"
 vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
@@ -314,6 +317,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 vm "uci show dhcp | grep -q '#505[34]\\|doh_backup'" && fail "dnsmasq not redirected to https-dns-proxy after reinstall" || pass "dnsmasq not redirected to https-dns-proxy after reinstall"
 # procd (#141): respawn retry 0 is set again, in one service section.
 [ "$(vm "uci -q show system | grep -c \"respawn_retry='0'\"")" = 1 ] && pass "respawn retry 0 back once after reinstall" || fail "respawn retry 0 back once after reinstall"
+# apps (#78): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-apps collect' /etc/crontabs/root")" = 1 ] && pass "apps cron line back once after reinstall" || fail "apps cron line back once after reinstall"
 
 # The documented uninstall: a plain apk del, stock wpad stays.
 vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninstall)" || fail "apk del orbo (uninstall, see apk-uninstall.log)"

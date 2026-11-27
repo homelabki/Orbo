@@ -212,7 +212,8 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
 		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
-			['openvpn', false, null], ['upnp', false, null]]);
+			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
+			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {
@@ -302,6 +303,31 @@ test('add, remove, upgrade, update', () => {
 	eq([u.action, u.packages], ['upgrade', []]);
 	global.FAKE.files[`${JOBS}/j${T0 + 200}/rc`] = '0\n';
 	eq(call('update').data.action, 'update');
+});
+
+// apps (#78): netifyd is added without its package scripts, by `install` and by `add`.
+test('netifyd is added with --no-scripts', () => {
+	global.FAKE.files[`${JOBS}/j${T0 + 201}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 300;
+	global.FAKE.system = [];
+	global.FAKE.sim.netifyd = '(1/1) Installing netifyd (4.4.7-r1)\nAfter this operation, 900 KiB of additional disk space will be used.\n';
+	global.FAKE.sim.htop = '(1/1) Installing htop (3.4.1-r1)\n';
+
+	const apk = () => filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0);
+	const j = call('install', { feature: 'netifyd' }).data;
+
+	eq([j.action, j.packages], ['install', ['netifyd']]);
+	ok(index(apk()[0], "apk --progress-fd 3 add --no-scripts '\\''netifyd'\\''") > 0, apk()[0]);
+
+	global.FAKE.files[`${JOBS}/j${T0 + 300}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 400;
+	call('add', { packages: ['netifyd'] });
+	ok(index(apk()[1], 'add --no-scripts ') > 0, apk()[1]);
+
+	global.FAKE.files[`${JOBS}/j${T0 + 400}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 500;
+	call('add', { packages: ['htop'] });
+	ok(length(apk()) == 3 && index(apk()[2], 'no-scripts') < 0, 'other packages keep their scripts');
 });
 
 done();

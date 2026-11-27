@@ -14,7 +14,9 @@
 #   own choice survives upgrades;
 # - everything Orbo needs to work (home, ubus, certificate, no CGI) is
 #   enforced every time;
-# - redirect_https is synced from orbo.main.force_https.
+# - redirect_https is synced from orbo.main.force_https;
+# - fleet (#79): ubus_cors is synced from orbo.main.fleet_cors (off unless
+#   the user turned on "Let another Orbo router show this one").
 #
 # No firewall rule is added: the LAN zone accepts input by default, and
 # 8888/8889 must never be opened on WAN.
@@ -62,6 +64,10 @@ orbo_uhttpd() {
 	local force
 	force=$(uci -q get orbo.main.force_https)
 	[ "$force" = 1 ] || force=0
+	# fleet (#79)
+	local cors
+	cors=$(uci -q get orbo.main.fleet_cors)
+	[ "$cors" = 1 ] || cors=0
 
 	if [ "$(uci -q get uhttpd.orbo)" != uhttpd ]; then
 		uci -q delete uhttpd.orbo
@@ -86,6 +92,7 @@ orbo_uhttpd() {
 	uci set uhttpd.orbo.key="$ORBO_KEY"
 	uci set uhttpd.orbo.no_dirlists='1'
 	uci set uhttpd.orbo.redirect_https="$force"
+	uci set uhttpd.orbo.ubus_cors="$cors" # fleet (#79)
 	# Static files and ubus only: no CGI, no Lua, no ucode handlers.
 	uci -q delete uhttpd.orbo.cgi_prefix
 	uci -q delete uhttpd.orbo.lua_prefix
@@ -199,10 +206,27 @@ orbo_respawn() {
 	uci commit system
 }
 
+# apps (#78): the cron line of /usr/libexec/orbo-apps (once a minute, never twice; postrm removes
+# it). It exits at once unless netifyd (optional) is installed and turned on in Orbo.
+ORBO_APPS_CRON='* * * * * /usr/libexec/orbo-apps collect'
+
+orbo_apps() {
+	local tab=/etc/crontabs/root
+	grep -qsF '/usr/libexec/orbo-apps' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo "$ORBO_APPS_CRON" >> "$tab"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
 orbo_dns
 orbo_respawn
+orbo_apps
 
 exit 0

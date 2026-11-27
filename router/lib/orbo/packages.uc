@@ -21,7 +21,27 @@ const FEATURES = [
 	{ id: 'openvpn', packages: ['openvpn-mbedtls'] },
 	// upnp (#51): optional, not a dependency of orbo.
 	{ id: 'upnp', packages: ['miniupnpd-nftables'] },
+	// apps (#78): optional, not a dependency of orbo. Installed without its scripts: the package's
+	// postinst would start netifyd with the stock conf (signature updates from api.netify.ai) before
+	// Orbo writes its local-only one; orbo.apps setEnabled starts it.
+	{ id: 'netifyd', packages: ['netifyd'], no_scripts: true },
+	// storage (#77): optional, not a dependency of orbo. USB drives (automount), SMB, DLNA.
+	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
+	{ id: 'smb', packages: ['ksmbd-server'] },
+	{ id: 'dlna', packages: ['minidlna'] },
 ];
+
+/** apps (#78): packages apk must add with --no-scripts (also through `add`). */
+const NO_SCRIPTS = ['netifyd'];
+
+/** apps (#78): `--no-scripts ` when the list holds one of NO_SCRIPTS, else ''. */
+function apk_flags(names) {
+	for (let n in names ?? [])
+		if (index(NO_SCRIPTS, n) >= 0)
+			return '--no-scripts ';
+
+	return '';
+}
 
 /** Never offered for removal: the system would not boot or Orbo would go away. */
 const ESSENTIAL = [
@@ -375,5 +395,6 @@ export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
-	features, feature, tail, progress, job_view, sh_quote
+	features, feature, tail, progress, job_view, sh_quote,
+	NO_SCRIPTS, apk_flags
 };

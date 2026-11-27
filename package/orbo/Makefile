@@ -98,6 +98,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
@@ -218,6 +220,13 @@ for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_ret
 	[ "$$s" = orbo_respawn ] && uci -q delete system.$$s
 	uci commit system
 done
+# apps (#78): the collector's cron line and its RAM counters go. netifyd (its own package) stays as
+# it is, with Orbo's local-only /etc/netifyd.conf.
+if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-apps/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/apps
 exit 0
 endef
 

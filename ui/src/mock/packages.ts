@@ -133,6 +133,26 @@ export const FEATURE_PKGS: Pkg[] = [
   }),
   p('nlbwmon', '2025.07.14-r1', 184, 'Per-device traffic history', { world: true, feature: 'nlbwmon' }),
   p('ddns-scripts', '2.8.2-r67', 80, 'Dynamic DNS client scripts', { world: true, feature: 'ddns' }),
+  // apps (#78)
+  p('netifyd', '4.4.7-r1', 1168, 'Deep packet inspection: which apps use the network', {
+    world: true,
+    feature: 'netifyd',
+  }),
+  // storage (#77)
+  p('block-mount', '2025.10.06-r1', 30, 'Mounts USB drives when they are plugged in', {
+    world: true,
+    feature: 'storage',
+  }),
+  p('kmod-usb-storage', '6.12.47-r1', 30, 'USB drive support', { world: true, feature: 'storage' }),
+  p('kmod-fs-vfat', '6.12.47-r1', 40, 'FAT drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-exfat', '6.12.47-r1', 50, 'exFAT drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-ext4', '6.12.47-r1', 220, 'ext4 drives', { world: true, feature: 'storage' }),
+  p('kmod-fs-ntfs3', '6.12.47-r1', 200, 'NTFS drives', { world: true, feature: 'storage' }),
+  p('ksmbd-server', '3.5.3-r1', 180, 'Windows file sharing (SMB) server', { world: true, feature: 'smb' }),
+  p('minidlna', '1.3.3-r4', 400, 'Media server for TVs and consoles (DLNA)', {
+    world: true,
+    feature: 'dlna',
+  }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */
@@ -225,7 +245,8 @@ export function installedInfos(st: MockPackages, features: Record<string, boolea
 }
 
 export function flashUsed(st: MockPackages, features: Record<string, boolean>): number {
-  const start = new Set([...BASE.map((x) => x.name), 'mwan3', 'sqm-scripts', 'wireguard-tools']);
+  // apps (#78): netifyd is in the demo home from the start, inside the board's 22.2 MB.
+  const start = new Set([...BASE.map((x) => x.name), 'mwan3', 'sqm-scripts', 'wireguard-tools', 'netifyd']);
   let used = FLASH_BASE_USED;
   const now = new Set(installedNames(st, features));
   for (const x of ALL) {

@@ -1,0 +1,131 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// apps (#78): per-app traffic collector, installed as /usr/libexec/orbo-apps. Not a daemon: busybox
+// crond runs `orbo-apps collect` once a minute (the line is added by uci-defaults/90-orbo and
+// removed when the package is removed); it exits at once unless netifyd is installed and on.
+//
+// One run: one stat and (when netifyd wrote a new one) one read of /var/run/netifyd/sink-request.json,
+// the per-interval bytes of every flow added per app and per device into /tmp/orbo/apps/usage.json
+// (RAM only, a few KB). An export already counted (same mtime) is skipped. netifyd writes the file
+// every 60 s on its own timer, so now and then one interval is overwritten before this runs: the
+// counts are approximate.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, stat, access, lsdir } from 'fs';
+import { cursor } from 'uci';
+import * as A from 'orbo.apps';
+
+const DIR = getenv('ORBO_APPS_DIR') ?? A.DIR;
+const ROOT = getenv('ORBO_ROOT') ?? '';
+const LOCK_STALE = 300;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function lock() {
+	const path = `${DIR}/lock`;
+
+	if (mkdir(path, 0700))
+		return true;
+
+	const s = stat(path);
+
+	if (s && time() - s.mtime > LOCK_STALE) {
+		rmdir(path);
+		return !!mkdir(path, 0700);
+	}
+
+	return false;
+}
+
+function netifyd_on() {
+	if (!access(`${ROOT}/etc/init.d/netifyd`))
+		return false;
+
+	const c = cursor();
+	const sections = [];
+
+	c.foreach('netifyd', 'netifyd', (s) => { push(sections, s); });
+
+	const name = A.uci_section(sections);
+
+	return A.service_enabled(name ? c.get('netifyd', name, 'enabled') : null, lsdir(`${ROOT}/etc/rc.d`));
+}
+
+function collect() {
+	if (!netifyd_on())
+		return 0;
+
+	const st = stat(`${ROOT}${A.EXPORT}`);
+
+	if (!st || st.size > A.MAX_EXPORT)
+		return 0;
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	if (!lock())
+		return 0;
+
+	try {
+		const now = time();
+		const day = A.day_key(now);
+		let s = A.check_state(load(`${DIR}/usage.json`), now, day);
+		const changed = s.day != day;
+
+		s = A.rollover(s, day, A.midnight(now));
+
+		if (s.mtime !== st.mtime) {
+			const flows = A.parse_export(readfile(`${ROOT}${A.EXPORT}`));
+
+			if (flows != null) {
+				A.ingest(s, flows, st.mtime, now);
+				save(`${DIR}/usage.json`, s);
+			}
+		}
+		else if (changed)
+			save(`${DIR}/usage.json`, s);
+	}
+	catch (e) {
+		warn(`orbo-apps: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+// router/tests/unit/apps-plugin.test.uc loads this file and calls collect() itself.
+if (global.ORBO_APPS_TEST)
+	return { collect };
+
+switch (ARGV[0]) {
+case 'collect':
+	exit(collect());
+
+default:
+	warn('usage: orbo-apps collect\n');
+	exit(2);
+}

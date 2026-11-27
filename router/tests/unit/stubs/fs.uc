@@ -56,6 +56,13 @@ function unlink(path) {
 }
 
 function stat(path) {
+	// storage (#77): FAKE.devs { path: 'major:minor' } gives a mount point its device numbers.
+	if (global.FAKE.devs?.[path]) {
+		const n = split(global.FAKE.devs[path], ':');
+
+		return { type: 'directory', dev: { major: int(n[0]), minor: int(n[1]) } };
+	}
+
 	if (global.FAKE.dirs?.[path])
 		return { type: 'directory', mtime: global.FAKE.dirs[path] };
 
@@ -128,4 +135,9 @@ function chmod(path, mode) {
 	return true;
 }
 
-export { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
+// storage (#77): symbolic links from FAKE.links ({ path: target }).
+function readlink(path) {
+	return global.FAKE.links?.[path];
+}
+
+export { readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
