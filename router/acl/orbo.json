@@ -30,7 +30,7 @@
         "orbo.upnp": ["status"],
         "orbo.fleet": ["list"],
         "orbo.apps": ["status"],
-        "orbo.storage": ["status"]
+        "orbo.storage": ["folders", "status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     },

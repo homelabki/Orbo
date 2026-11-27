@@ -36,7 +36,8 @@ const MAX_LABEL_SESSIONS = 8;
 const NAME = /^[A-Za-z0-9_]+$/;
 
 // vpn (#54): option values `diff` replaces with REDACTED.
-const SECRET_OPTIONS = ['private_key', 'preshared_key'];
+// storage (#170): `password_hash`, the NT hash of an SMB user's password.
+const SECRET_OPTIONS = ['private_key', 'preshared_key', 'password_hash'];
 const REDACTED = '(hidden)';
 const TYPE = /^[A-Za-z0-9_-]+$/;
 

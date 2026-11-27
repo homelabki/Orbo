@@ -10,7 +10,10 @@
 // - status: the drives, automount, whether ksmbd and minidlna are installed and running;
 // - mount: automount on (`fstab.@global[0].anon_mount`, committed directly: not network-affecting),
 //   then `block mount`;
-// - eject: unmount one drive (never a system device).
+// - eject: unmount one drive (never a system device);
+// - folders: the sub-folders of a drive or share folder, for DLNA indexing (#171).
+// SMB users (#170) are UCI too (`ksmbd` sections `orbo_user`); /usr/libexec/orbo-smb-users writes
+// them to ksmbd's password file when procd reports a `ksmbd` change.
 // No daemon; read on each call. Processes started: `block info`, `df -kP`, `block mount`, `umount`,
 // `pidof`.
 
@@ -166,10 +169,42 @@ function m_eject(req, args) {
 	return status();
 }
 
+/** Mount points of the drives and the ksmbd share folders: where `folders` may look. */
+function folder_roots(list) {
+	const roots = [];
+
+	for (let d in list)
+		if (d.mount)
+			push(roots, d.mount);
+
+	cursor().foreach('ksmbd', 'share', (s) => {
+		if (type(s.path) == 'string')
+			push(roots, replace(s.path, /\/+$/, ''));
+	});
+
+	return roots;
+}
+
+function m_folders(req, args) {
+	const bad = S.folder_issue(args.path, folder_roots(read_drives().list));
+
+	if (bad)
+		return fail(req, 'invalid', 'path must be a drive or share folder', bad);
+
+	const dir = replace(args.path, /\/+$/, '');
+	const st = fs.stat(dir);
+
+	if (st?.type != 'directory')
+		return fail(req, 'not-found', `${dir} is not a folder`, { path: 'not-found' });
+
+	return { path: dir, folders: S.folder_names(fs.lsdir(dir), (e) => fs.stat(`${dir}/${e}`)?.type == 'directory') };
+}
+
 return {
 	'orbo.storage': {
 		status: { args: {}, call: guarded(m_status) },
 		mount: { args: {}, call: guarded(m_mount) },
 		eject: { args: { device: '' }, call: guarded(m_eject) },
+		folders: { args: { path: '' }, call: guarded(m_folders) },
 	},
 };

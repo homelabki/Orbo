@@ -2,7 +2,7 @@
 // "Photos" (exFAT, 64 GB, 41 GB free) at /mnt/sda1, automount on. Shares are plain UCI (`ksmbd`,
 // `minidlna`) in the backend's configs, staged through safe apply like any change.
 import { err, ok, type Result } from '../api/errors';
-import type { StorageDrive, StorageStatus, UciConfig } from '../api/types';
+import type { StorageDrive, StorageFolders, StorageStatus, UciConfig } from '../api/types';
 
 /** What survives a reload: the drive was ejected, automount is off. */
 export interface MockStorage {
@@ -74,4 +74,29 @@ export function eject(st: MockStorage, c: StorageCtx, device: string, call: stri
     return err('not-found', `${device} is not a drive`, { call, code: 4, fields: { device: 'not-found' } });
   st.ejected = true;
   return ok(status(st, c));
+}
+
+/** DLNA folders (#171): the demo drive's folders, following orbo.storage.folders. */
+export const DEMO_FOLDERS: Record<string, string[]> = {
+  '/mnt/sda1': ['Camera', 'Holidays 2025', 'Music', 'Videos'],
+  '/mnt/sda1/Videos': ['Concerts', 'Family'],
+};
+
+export function folders(st: MockStorage, c: StorageCtx, path: string, call: string): Result<StorageFolders> {
+  if (!path)
+    return err('invalid', 'path must be a drive or share folder', { call, fields: { path: 'required' } });
+  const p = path.replace(/\/+$/, '');
+  if (!p.startsWith('/') || p.split('/').some((s) => s === '.' || s === '..'))
+    return err('invalid', 'path must be a drive or share folder', { call, fields: { path: 'bad-value' } });
+  const roots = status(st, c)
+    .drives.map((d) => d.mount)
+    .filter((m): m is string => !!m);
+  if (!roots.some((r) => p === r || p.startsWith(`${r}/`)))
+    return err('invalid', 'path must be a drive or share folder', { call, fields: { path: 'not-allowed' } });
+  const parent = p.slice(0, p.lastIndexOf('/'));
+  const exists = p in DEMO_FOLDERS || !!DEMO_FOLDERS[parent]?.includes(p.slice(parent.length + 1));
+  const known = DEMO_FOLDERS[p] ?? [];
+  if (!exists)
+    return err('not-found', `${p} is not a folder`, { call, code: 4, fields: { path: 'not-found' } });
+  return ok({ path: p, folders: [...known] });
 }

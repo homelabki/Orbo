@@ -171,4 +171,23 @@ test('eject: busy drive is a conflict', () => {
 	eq(call('eject', { device: '/dev/sda1' }), { code: 9, data: { error: { kind: 'conflict', message: '/mnt/sda1 is in use', fields: { device: 'in-use' } } } });
 });
 
+test('folders (#171): sub-folders of a drive or share, nothing else', () => {
+	global.FAKE = router({ block: true, smb: true });
+	plugged(global.FAKE);
+	global.FAKE.dirs = { '/mnt/sda1': 1, '/mnt/sda1/Videos': 1, '/mnt/sda1/Music': 1, '/mnt/sda1/.Trashes': 1, '/srv/share': 1, '/srv/share/A': 1 };
+	global.FAKE.lsdirs = true;
+	global.FAKE.files['/mnt/sda1/notes.txt'] = 'x';
+	global.FAKE.listings = { '/mnt/sda1': ['Videos', 'notes.txt', '.Trashes', 'Music'] };
+	eq(call('folders', { path: '/mnt/sda1/' }), { code: 0, data: { path: '/mnt/sda1', folders: ['Music', 'Videos'] } });
+	eq(call('folders', { path: '/mnt/sda1/Videos' }), { code: 0, data: { path: '/mnt/sda1/Videos', folders: [] } });
+	eq(call('folders', { path: '/mnt/sda1/Nope' }).data.error.fields, { path: 'not-found' });
+	eq(call('folders', { path: '/etc' }).data.error, { kind: 'invalid', message: 'path must be a drive or share folder', fields: { path: 'not-allowed' } });
+	eq(call('folders', { path: '/mnt/sda1/../../etc' }).data.error.fields, { path: 'bad-value' });
+	eq(call('folders', { path: '/mnt/sda10' }).data.error.fields, { path: 'not-allowed' });
+	eq(call('folders', {}).data.error.fields, { path: 'required' });
+	eq(call('folders', { path: '/srv/share' }).data.error.fields, { path: 'not-allowed' }, 'no share yet');
+	global.FAKE.uciconf.ksmbd = { orbo_s: { '.type': 'share', '.name': 'orbo_s', name: 's', path: '/srv/share/' } };
+	eq(call('folders', { path: '/srv/share' }), { code: 0, data: { path: '/srv/share', folders: ['A'] } });
+});
+
 done();

@@ -14,6 +14,9 @@
 //   3. a ksmbd share `orbo_test` of /tmp/orbo-share and minidlna on with that media_dir, through
 //      orbo.apply (stage → apply → keep): ksmbd.mountd runs and /var/etc/ksmbd/ksmbd.conf has the
 //      share, minidlnad runs; then both removed again through orbo.apply
+//   4. (#170) an SMB user and a share that asks for it: procd's reload trigger runs orbo-smb-users,
+//      which writes the user to /etc/ksmbd/ksmbdpwd.db; ksmbd.conf has `valid users`; removing the
+//      user removes the line again. (#171) `folders` lists a share's sub-folders.
 // It removes both packages again at the end.
 
 import * as ubus from 'ubus';
@@ -186,6 +189,36 @@ if (smb || dlna) {
 
 		if (!wait_until('minidlnad running', () => storage('status')?.dlna?.running, 30))
 			note(sh('logread | grep -i minidlna | tail -n 10'));
+	}
+
+	/* 4. SMB users (#170), folders (#171) */
+	if (smb) {
+		mkdir(`${DIR}/Videos`, 0755);
+		const f = storage('folders', { path: DIR });
+		check('folders lists the share\'s sub-folders', f?.path == DIR && 'Videos' in (f?.folders ?? []), f);
+		check('folders refuses /etc', storage('folders', { path: '/etc' }) == null);
+		rmdir(`${DIR}/Videos`);
+
+		const HASH = 'iEb36u6PsRetBr3YMLdYbA==';
+		const PWDB = '/etc/ksmbd/ksmbdpwd.db';
+
+		apply_keep('SMB user', [
+			{ op: 'add', config: 'ksmbd', type: 'orbo_user', name: 'user_orbotest', values: { name: 'orbotest', password_hash: HASH } },
+			{ op: 'set', config: 'ksmbd', section: 'orbo_test', values: { guest_ok: 'no', users: 'orbotest' } },
+		]);
+
+		if (!wait_until('ksmbdpwd.db has the user', () => index(readfile(PWDB) ?? '', `orbotest:${HASH}\n`) >= 0, 20))
+			note(sh('ls -l /etc/ksmbd /etc/rc.d | grep -i smb; logread | grep -i -e smb -e procd | tail -n 10'));
+
+		wait_until('ksmbd.conf has valid users', () => match(readfile('/var/etc/ksmbd/ksmbd.conf') ?? '', /valid users = orbotest/), 10);
+		check('the password file is private', index(sh(`ls -l ${PWDB}`), '-rw-------') == 0, sh(`ls -l ${PWDB}`));
+
+		apply_keep('SMB user removed', [
+			{ op: 'delete', config: 'ksmbd', section: 'user_orbotest' },
+			{ op: 'set', config: 'ksmbd', section: 'orbo_test', values: { guest_ok: 'yes' } },
+			{ op: 'delete', config: 'ksmbd', section: 'orbo_test', options: ['users'] },
+		]);
+		wait_until('ksmbdpwd.db without the user', () => index(readfile(PWDB) ?? '', 'orbotest:') < 0, 20);
 	}
 
 	const off = [];

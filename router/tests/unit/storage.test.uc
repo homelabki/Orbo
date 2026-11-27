@@ -130,4 +130,50 @@ test('shquote and device_issue', () => {
 	eq(S.device_issue('/dev/sda1'), null);
 });
 
+/* ── SMB users (#170) ── */
+
+const H = 'iEb36u6PsRetBr3YMLdYbA==';
+
+test('smb_users: orbo_user sections with a valid name and NT hash, first name wins', () => {
+	eq(S.smb_users([
+		{ '.type': 'globals' },
+		{ '.type': 'orbo_user', name: 'anna', password_hash: H },
+		{ '.type': 'orbo_user', name: 'Anna', password_hash: H },
+		{ '.type': 'orbo_user', name: 'bad name', password_hash: H },
+		{ '.type': 'orbo_user', name: 'bob', password_hash: 'short' },
+		{ '.type': 'orbo_user', name: 'carl', password_hash: 'iEb36u6PsRetBr3YMLdYbB==' },
+		{ '.type': 'share', name: 'x', password_hash: H },
+		{ '.type': 'orbo_user', name: 'dan.k', password_hash: H },
+	]), [{ name: 'anna', hash: H }, { name: 'dan.k', hash: H }]);
+	eq(S.smb_users(null), []);
+});
+
+test('pwdb: replaces Orbo\'s lines, keeps the others', () => {
+	const old = `admin:${H}\nanna:OLDOLDOLDOLDOLDOLDOLDA==\ngone:${H}\n`;
+	eq(S.pwdb(old, ['anna', 'gone'], [{ name: 'anna', hash: H }, { name: 'eve', hash: H }]), {
+		text: `admin:${H}\nanna:${H}\neve:${H}\n`, names: ['anna', 'eve'],
+	});
+	eq(S.pwdb(`anna:${H}\n`, ['anna'], []), { text: '', names: [] });
+	eq(S.pwdb(null, null, []), { text: '', names: [] });
+	eq(S.names_of('anna\n\nbad name\neve\n'), ['anna', 'eve']);
+});
+
+/* ── DLNA folders (#171) ── */
+
+test('folder_issue and folder_names', () => {
+	const roots = ['/mnt/sda1', '/srv/x'];
+	eq(S.folder_issue('/mnt/sda1', roots), null);
+	eq(S.folder_issue('/mnt/sda1/Videos/2024/', roots), null);
+	eq(S.folder_issue('/srv/x/a', roots), null);
+	eq(S.folder_issue('/mnt/sda10', roots), { path: 'not-allowed' });
+	eq(S.folder_issue('/', roots), { path: 'not-allowed' });
+	eq(S.folder_issue('/mnt/sda1/./x', roots), { path: 'bad-value' });
+	eq(S.folder_issue('mnt/sda1', roots), { path: 'bad-value' });
+	eq(S.folder_issue('/mnt/sda1/a\nb', roots), { path: 'bad-value' });
+	eq(S.folder_issue(3, roots), { path: 'bad-value' });
+	eq(S.folder_issue('', roots), { path: 'required' });
+	eq(S.folder_issue('/mnt/sda1', ['/']), { path: 'not-allowed' }, 'never the whole file system');
+	eq(S.folder_names(['b', '.x', 'a', 'f', 7], (e) => e != 'f'), ['a', 'b']);
+});
+
 done();

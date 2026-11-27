@@ -1,0 +1,84 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// SMB users (#170), installed as /usr/libexec/orbo-smb-users. Not a daemon: `sync` runs once and
+// exits. procd starts it at boot and whenever /etc/config/ksmbd changes (/etc/init.d/orbo-smb-users:
+// safe apply, keep, rollback), like the firewall's reload trigger.
+//
+// The users are UCI (`ksmbd` sections `orbo_user`: `name`, `password_hash` = the NT hash in base64,
+// computed by the UI), so they are staged and rolled back with the shares. One run writes them to
+// ksmbd's password file (`name:hash` lines, mode 0600), keeps the lines of users Orbo did not write
+// (ksmbd.adduser by hand) and reloads ksmbd when the file changed. The names Orbo wrote are kept in
+// /etc/ksmbd/orbo-users, so a user removed in UCI is removed from the file too.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, access } from 'fs';
+import { cursor } from 'uci';
+import * as S from 'orbo.storage';
+
+const DIR = getenv('ORBO_KSMBD_DIR') ?? '/etc/ksmbd';
+const PWDB = `${DIR}/ksmbdpwd.db`;
+const MANAGED = `${DIR}/orbo-users`;
+const KSMBD_INIT = '/etc/init.d/ksmbd';
+
+function write(path, text) {
+	const tmp = `${path}.orbo-tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function sync() {
+	// Without ksmbd-server there is no file to keep: nothing to do (and no /etc/ksmbd made).
+	if (!access(KSMBD_INIT))
+		return 0;
+
+	const sections = [];
+
+	cursor().foreach('ksmbd', 'orbo_user', (s) => push(sections, s));
+
+	const users = S.smb_users(sections);
+	const managed = S.names_of(readfile(MANAGED));
+
+	if (!length(users) && !length(managed))
+		return 0;
+
+	const old = readfile(PWDB) ?? '';
+	const next = S.pwdb(old, managed, users);
+
+	mkdir(DIR, 0700);
+
+	if (next.text != old && !write(PWDB, next.text)) {
+		warn(`orbo-smb-users: cannot write ${PWDB}\n`);
+		return 1;
+	}
+
+	write(MANAGED, length(next.names) ? join('\n', next.names) + '\n' : '');
+
+	// ksmbd.mountd reads the password file when it starts: reload it only when users changed.
+	if (next.text != old)
+		system(`${KSMBD_INIT} reload >/dev/null 2>&1`);
+
+	return 0;
+}
+
+// router/tests/unit/smb-users.test.uc loads this file and calls sync() itself.
+if (global.ORBO_SMB_USERS_TEST)
+	return { sync };
+
+const cmd = ARGV[0] ?? 'sync';
+
+if (cmd != 'sync') {
+	warn('usage: orbo-smb-users sync\n');
+	exit(2);
+}
+
+exit(sync());

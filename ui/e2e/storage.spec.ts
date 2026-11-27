@@ -64,6 +64,32 @@ test('install minidlna, then turn the media server on', async ({ page }) => {
   await expect(sw).toBeChecked();
   const dirs = page.getByRole('group', { name: 'Drives it plays from' });
   await expect(dirs.getByRole('switch', { name: 'Photos' })).toBeChecked();
+
+  // DLNA folders (#171): only the Videos folder.
+  await dirs.getByRole('button', { name: 'Choose folders' }).click();
+  const folders = dirs.getByRole('group', { name: 'Folders of Photos' });
+  await folders.getByRole('checkbox', { name: 'Videos' }).check();
+  await folders.getByRole('button', { name: 'Save' }).click();
+  await applyAndKeep(page);
+  await expect(dirs).toContainText('Folders: Videos');
+});
+
+test('an SMB user, and a share that asks for a password (#170)', async ({ page }) => {
+  await start(page);
+  const smb = page.locator('#smb');
+  const ask = smb.getByRole('group', { name: 'Photos' }).getByRole('switch', { name: 'Ask for a password' });
+  await expect(ask).toBeDisabled();
+  await smb.getByLabel('User name').fill('anna');
+  await smb.getByLabel('Password', { exact: true }).fill('short');
+  await smb.getByRole('button', { name: 'Save user' }).click();
+  await expect(smb.getByText('At least 8 characters.')).toBeVisible();
+  await smb.getByLabel('Password', { exact: true }).fill('maple-harbor-7319');
+  await smb.getByRole('button', { name: 'Save user' }).click();
+  await expect(smb.getByRole('group', { name: 'Users' })).toContainText('anna');
+  await ask.click();
+  await applyAndKeep(page);
+  await expect(ask).toBeChecked();
+  await expect(smb.getByRole('button', { name: 'Remove the user anna' })).toBeVisible();
 });
 
 test('fits a phone', async ({ page, isMobile }) => {
