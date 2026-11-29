@@ -1166,7 +1166,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             else if (!valid.includes(r)) fields[`roles.${dev}`] = 'bad-value';
           }
           for (const p of PORTS) if (!(roles ?? {})[p.device]) fields[`roles.${p.device}`] ??= 'required';
-          if (!Object.values(roles ?? {}).includes('wan')) fields.roles = 'no-wan';
+          // Repeater mode (#182): no `wan` port is fine with a Wi-Fi uplink, committed or staged.
+          if (!Object.values(roles ?? {}).includes('wan') && !wz.hasWwan(current())) fields.roles = 'no-wan';
           const here = wz.requestPort();
           if (here && roles?.[here] === 'off') fields.roles = 'request-port';
           if (Object.keys(fields).length)

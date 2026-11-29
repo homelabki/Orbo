@@ -7,7 +7,8 @@
 // orbo.ports against the real rpcd, netifd and board.json. The armsr VM has two NICs
 // (eth0 = LAN, eth1 = WAN), so this checks what it has: the layout, link state, roles read from
 // the stock config, validation over /ubus, and setRoles staging through orbo.apply with the
-// roles → UCI → roles round trip in the session delta. Nothing is applied (any role change on a
+// roles → UCI → roles round trip in the session delta, and repeater mode (no WAN port once a
+// Wi-Fi uplink is staged, #182). Nothing is applied (any role change on a
 // two-port VM cuts the LAN the test runs over); tests/integration/run.sh checks "You are here"
 // from the host.
 
@@ -127,6 +128,49 @@ check('staged: lan on br-lan.1', staged.lan?.device == 'br-lan.1', staged.lan);
 apply(A, 'discard');
 check('discarded', apply(A, 'status')?.state == 'idle');
 check('roles back to stock', same(ports(A, 'getRoles')?.roles, STOCK));
+
+/* repeater mode (#182): no WAN port once a Wi-Fi uplink is staged ───── */
+
+// The VM has no radio: an empty wireless config is enough to stage the sta interface.
+const made_wireless = readfile('/etc/config/wireless') == null;
+
+if (made_wireless)
+	writefile('/etc/config/wireless', '');
+
+const REPEATER = { eth1: 'lan', eth0: 'lan' };
+const wwan = apply(A, 'stage', { label: 'Repeater mode: internet from Upstairs', ops: [
+	{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'wwan', values: { device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Upstairs', encryption: 'psk2', key: 'upstairs-pass' } },
+	{ op: 'add', config: 'network', type: 'interface', name: 'wwan', values: { proto: 'dhcp', metric: '30' } },
+] });
+
+check('repeater: Wi-Fi uplink staged', wwan?.state == 'staged', wwan);
+s = ports(A, 'setRoles', { roles: REPEATER });
+check('repeater: setRoles without a WAN port is accepted with the Wi-Fi uplink staged', s?.state == 'staged', s);
+check('repeater: getRoles gives it back', same(ports(A, 'getRoles')?.roles, REPEATER));
+
+const rnet = conn.call('uci', 'get', { config: 'network', ubus_rpc_session: A })?.values ?? {};
+
+check('repeater: wan disabled, eth1 in br-lan', rnet.wan?.disabled == '1' &&
+	length(filter(values(rnet), (d) => d.name == 'br-lan' && 'eth1' in (d.ports ?? []))) == 1, rnet);
+check('repeater: wan6 follows wan through @wan', rnet.wan6 == null || rnet.wan6.device == '@wan', rnet.wan6);
+
+const rmwan = conn.call('uci', 'get', { config: 'mwan3', ubus_rpc_session: A })?.values;
+
+if (rmwan != null)
+	check('repeater: mwan3 on the Wi-Fi uplink only (policy single)', rmwan.default_rule_v4?.use_policy == 'single' &&
+		rmwan.wwan?.enabled == '1' && rmwan.wan?.enabled != '1', rmwan);
+
+check('repeater: two labelled change sets', same(sort(uniq(map(apply(A, 'diff')?.changes ?? [], (c) => c.label))),
+	['Port roles', 'Repeater mode: internet from Upstairs']));
+
+apply(A, 'discard');
+check('repeater: discarded, roles back to stock', apply(A, 'status')?.state == 'idle' && same(ports(A, 'getRoles')?.roles, STOCK));
+h = http_call(A, 'orbo.ports', 'setRoles', { roles: REPEATER });
+check('repeater: without the Wi-Fi uplink, no WAN is refused again', h?.[0] == 2 && h?.[1]?.error?.fields?.roles == 'no-wan', h);
+
+if (made_wireless)
+	unlink('/etc/config/wireless');
+
 conn.call('session', 'destroy', { ubus_rpc_session: A });
 
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');

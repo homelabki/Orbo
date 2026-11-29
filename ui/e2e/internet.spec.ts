@@ -54,6 +54,40 @@ test('join a Wi-Fi network as a backup uplink', async ({ page }) => {
   await expect(page.getByText('Wi-Fi uplink Neighbour-5G')).toBeVisible();
 });
 
+test('repeater mode: Wi-Fi only, the Internet ports become LAN ports (#182)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('Neighbour-5G').click();
+  await dialog.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await dialog.getByRole('radio', { name: /Repeater: Wi-Fi only/ }).check();
+  await expect(dialog.getByText(/two changes in one review/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  const review = page.getByRole('dialog');
+  await expect(review.getByText('Repeater mode: internet from Neighbour-5G')).toBeVisible();
+  await expect(review.getByText('Port roles')).toBeVisible();
+  await review.getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Repeater mode: internet from Neighbour-5G' }),
+  ).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Fiber' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Online on/ })).toBeVisible();
+
+  // The way back starts on the LAN screen: every port is LAN, and saving without an Internet port is allowed.
+  await page.getByRole('link', { name: 'Set an Internet port' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('LAN & VLANs');
+  await page.getByRole('button', { name: 'Edit port roles' }).click();
+  await expect(page.getByText(/internet over Wi-Fi from Neighbour-5G/)).toBeVisible();
+});
+
 test('install ddns-scripts, then set up Dynamic DNS', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: /Install ddns-scripts/ }).click();
