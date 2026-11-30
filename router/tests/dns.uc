@@ -84,6 +84,25 @@ function wait_until(what, fn, seconds) {
 	return check(`${what} within ${seconds} s`, false);
 }
 
+/**
+ * lookup() until NXDOMAIN is (`blocked`) or is not in the answer, up to `seconds`: dnsmasq rereads
+ * its servers-file on a reload, which takes several seconds on a slow VM. Returns the last answer.
+ */
+function lookup_until(name, blocked, seconds) {
+	let out;
+
+	for (let i = 0; i < (seconds ?? 30); i++) {
+		out = lookup(name);
+
+		if ((index(out, 'NXDOMAIN') >= 0) == blocked)
+			break;
+
+		sleep(1000);
+	}
+
+	return out;
+}
+
 /** Stage through orbo.dns, apply with rollback, keep. */
 function commit_change(sid, what, method, args) {
 	const s = dns(sid, method, args);
@@ -223,9 +242,7 @@ check('compiled servers-file', index(readfile(servers) ?? '', 'server=/blocked.o
 check('allowlisted domain is forwarded, not blocked', index(readfile(servers) ?? '', 'server=/shop.orbo-test.example/#') >= 0
 	&& index(readfile(servers) ?? '', 'server=/shop.orbo-test.example/\n') < 0);
 
-sleep(1000);
-
-let out = lookup('blocked.orbo-test.example');
+let out = lookup_until('blocked.orbo-test.example', true);
 
 if (!check('listed domain → NXDOMAIN', index(out, 'NXDOMAIN') >= 0, out))
 	printf('    --- servers-file and dnsmasq\n%s\n', sh(`(head -n 5 ${servers}; ps w | grep '[d]nsmasq'; ` +
@@ -264,7 +281,7 @@ writefile(`${DIR}/request`, '1\n');
 update();
 m = metas();
 check('failed download: error recorded', m[L1]?.status == 'error' && m[L1]?.error == 'download-failed', m);
-check('failed download: previous list kept', m[L1]?.domains == 3 && index(lookup('ads.orbo-test.example'), 'NXDOMAIN') >= 0, m);
+check('failed download: previous list kept', m[L1]?.domains == 3 && index(lookup_until('ads.orbo-test.example', true), 'NXDOMAIN') >= 0, m);
 
 let big = '';
 
@@ -280,8 +297,8 @@ sh("uci set orbo.dns.max_list_bytes='20971520' && uci commit orbo");
 update();
 m = metas();
 check('then accepted under the normal cap', m[L1]?.status == 'ok' && m[L1]?.domains == 200, m);
-check('and blocking follows the new list', index(lookup('host7.big.orbo-test.example'), 'NXDOMAIN') >= 0
-	&& index(lookup('ads.orbo-test.example'), 'NXDOMAIN') < 0);
+check('and blocking follows the new list', index(lookup_until('host7.big.orbo-test.example', true), 'NXDOMAIN') >= 0
+	&& index(lookup_until('ads.orbo-test.example', false), 'NXDOMAIN') < 0);
 
 /* 4. group (parental controls hook) ─────────────────────────────────── */
 
@@ -297,7 +314,7 @@ for (let d in ['/tmp/orbo', DIR, `${DIR}/groups`])
 	check(`${d} is 0755`, ((stat(d)?.mode ?? 0) & 0777) == 0755, sprintf('%o', (stat(d)?.mode ?? 0) & 0777));
 check('group servers-file is 0644', ((stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777) == 0644,
 	sprintf('%o', (stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777));
-check('global filtering unaffected by the group', index(lookup('kids.orbo-test.example'), 'NXDOMAIN') < 0);
+check('global filtering unaffected by the group', index(lookup_until('kids.orbo-test.example', false), 'NXDOMAIN') < 0);
 commit_change(A, 'group removed', 'setGroup', { tag: 'kids', lists: [] });
 update();
 check('group file removed', !access(`${DIR}/groups/kids.servers`));
