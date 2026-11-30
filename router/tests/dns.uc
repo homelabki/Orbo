@@ -84,25 +84,6 @@ function wait_until(what, fn, seconds) {
 	return check(`${what} within ${seconds} s`, false);
 }
 
-/**
- * lookup() until NXDOMAIN is (`blocked`) or is not in the answer, up to `seconds`: dnsmasq rereads
- * its servers-file on a reload, which takes several seconds on a slow VM. Returns the last answer.
- */
-function lookup_until(name, blocked, seconds) {
-	let out;
-
-	for (let i = 0; i < (seconds ?? 30); i++) {
-		out = lookup(name);
-
-		if ((index(out, 'NXDOMAIN') >= 0) == blocked)
-			break;
-
-		sleep(1000);
-	}
-
-	return out;
-}
-
 /** Stage through orbo.dns, apply with rollback, keep. */
 function commit_change(sid, what, method, args) {
 	const s = dns(sid, method, args);
@@ -150,6 +131,25 @@ function lookup(name) {
 			sh("(ubus call service list '{\"name\":\"dnsmasq\"}'; uci -q show dhcp | grep -E 'serversfile|logfacility|logqueries'; " +
 				"ls -la /tmp/dnsmasq.*.d/ /tmp/orbo-dns-query.log; " +
 				"logread | grep -E 'dnsmasq|jail|procd' | grep -vE 'using only locally|read /|reading /|using nameserver' | tail -n 50) 2>&1"));
+	}
+
+	return out;
+}
+
+/**
+ * lookup() until NXDOMAIN is (`blocked`) or is not in the answer, up to `seconds`: dnsmasq rereads
+ * its servers-file on a reload, which takes several seconds on a slow VM. Returns the last answer.
+ */
+function lookup_until(name, blocked, seconds) {
+	let out;
+
+	for (let i = 0; i < (seconds ?? 30); i++) {
+		out = lookup(name);
+
+		if ((index(out, 'NXDOMAIN') >= 0) == blocked)
+			break;
+
+		sleep(1000);
 	}
 
 	return out;
@@ -314,7 +314,7 @@ for (let d in ['/tmp/orbo', DIR, `${DIR}/groups`])
 	check(`${d} is 0755`, ((stat(d)?.mode ?? 0) & 0777) == 0755, sprintf('%o', (stat(d)?.mode ?? 0) & 0777));
 check('group servers-file is 0644', ((stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777) == 0644,
 	sprintf('%o', (stat(`${DIR}/groups/kids.servers`)?.mode ?? 0) & 0777));
-check('global filtering unaffected by the group', index(lookup_until('kids.orbo-test.example', false), 'NXDOMAIN') < 0);
+check('global filtering unaffected by the group', index(lookup('kids.orbo-test.example'), 'NXDOMAIN') < 0);
 commit_change(A, 'group removed', 'setGroup', { tag: 'kids', lists: [] });
 update();
 check('group file removed', !access(`${DIR}/groups/kids.servers`));
