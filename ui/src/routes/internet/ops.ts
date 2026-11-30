@@ -5,11 +5,12 @@
 // - uplinks: `network.wan`/`wan2` (`proto`, PPPoE `username`/`password` and a VLAN device `<port>.<vid>`,
 //   static `ipaddr` CIDR/`gateway`/`dns`, 4G `proto modemmanager` + `apn`/`pincode`), names in `orbo.<id>.name`;
 // - Wi-Fi uplink: `wireless.wwan` (`mode sta`) + `network.wwan` (dhcp, metric 30) in firewall zone `wwan`;
+//   as a repeater (#182) it is the only uplink and `orbo.ports setRoles` turns the Internet ports into LAN;
 // - dual WAN: `mwan3` interfaces (track_ip, interval, down, up), members `<if>_m<metric>_w<weight>`,
 //   policies `failover` and `balanced`, `default_rule_v4` (and `_v6` when present) pointing at one of them;
 // - IPv6: `network.wan6` (`disabled`, `reqprefix`), `network.lan.ip6assign` and `dhcp.lan.ra`/`dhcpv6`;
 // - DDNS: one `ddns` `service` section (`orbo`, or the first enabled one).
-import type { ChangeOp, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
+import type { ChangeOp, PortRoles, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 type Values = Record<string, UciValue>;
@@ -268,7 +269,7 @@ export function wwanOps(o: Ops, w: WwanSettings, dual: DualSettings | null) {
     key: w.encryption === 'none' ? '' : (w.key ?? ''),
     disabled: '',
   });
-  o.ensure('network', 'interface', 'wwan', { proto: 'dhcp', metric: '30' });
+  o.ensure('network', 'interface', 'wwan', { proto: 'dhcp', metric: '30', disabled: '' });
   if (!o.sections('firewall', 'zone').some((z) => opt(z, 'name') === 'wwan')) {
     o.ensure('firewall', 'zone', 'orbo_wwan', {
       name: 'wwan',
@@ -301,6 +302,32 @@ export function removeWwanOps(o: Ops, dual: DualSettings | null) {
       if (opt(m, 'interface') === 'wwan') o.remove('mwan3', m['.name']);
     o.remove('mwan3', 'wwan');
   }
+}
+
+/* ── repeater mode (#182) ────────────────────────────────────────────── */
+
+/**
+ * The router has a Wi-Fi uplink, as `orbo.ports setRoles` sees it: `wireless.wwan` in `sta` mode, not
+ * disabled, and `network.wwan` not disabled. A port map without `wan` is then allowed.
+ */
+export function hasWwan(cfg: Configs): boolean {
+  const w = cfg.wireless?.wwan;
+  const n = cfg.network?.wwan;
+  return !!w && opt(w, 'mode') === 'sta' && opt(w, 'disabled') !== '1' && !!n && opt(n, 'disabled') !== '1';
+}
+
+/** A wired (or 4G) uplink is configured and not disabled. */
+export const hasWired = (cfg: Configs) =>
+  WIRED.some((id) => !!cfg.network?.[id] && opt(cfg.network[id], 'disabled') !== '1');
+
+/** Repeater mode: the Wi-Fi uplink is the only uplink (every Ethernet port is LAN). */
+export const isRepeater = (cfg: Configs) => hasWwan(cfg) && !hasWired(cfg);
+
+/** The port roles of repeater mode: the Internet ports (`wan`, `wan2`) become LAN ports. */
+export function repeaterRoles(roles: PortRoles): PortRoles {
+  return Object.fromEntries(
+    Object.entries(roles).map(([d, r]) => [d, r === 'wan' || r === 'wan2' ? 'lan' : r]),
+  );
 }
 
 /* ── dual WAN (mwan3) ────────────────────────────────────────────────── */

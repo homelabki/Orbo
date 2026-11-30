@@ -95,6 +95,17 @@ export const UPLINKS = {
   },
 } as const;
 
+/** What the Wi-Fi uplink gets from the network it joins (Internet board › Join a Wi-Fi network, #182). */
+export const WWAN_UPLINK = {
+  ip: '192.168.43.27',
+  mask: 24,
+  gateway: '192.168.43.1',
+  dns: ['192.168.43.1'],
+  line: [120, 40] as [number, number],
+  latency: 22,
+  uptime: 0,
+} as const;
+
 /** Optional features (Packages board): everything is installed except per-device history. */
 export const FEATURES: (Feature & { version: string })[] = [
   {

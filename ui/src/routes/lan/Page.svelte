@@ -15,6 +15,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import type { PageProps } from '../index';
+  import { hasWwan, opt } from '../internet/ops';
   import { howText, netTitle, tn } from './format';
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
@@ -161,6 +162,9 @@
       suggested={roles.data?.suggested ?? {}}
       model={board.data?.model ?? ''}
       {netName}
+      wwan={cfg.data && hasWwan(cfg.data)
+        ? (opt(cfg.data.wireless?.wwan, 'ssid') ?? opt(cfg.data.wireless?.wwan, 'bssid') ?? '')
+        : undefined}
     />
   </div>
 

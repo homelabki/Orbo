@@ -328,6 +328,60 @@ describe('ports', () => {
     r = await b.ports.setRoles({ ...roles, lan2: 'off' });
     expect(!r.ok && r.error.fields).toEqual({ roles: 'request-port' });
   });
+
+  it('repeater mode (#182): no WAN port once a Wi-Fi uplink is staged, mwan3 on it alone', async () => {
+    const { roles } = unwrap(await b.ports.getRoles());
+    const repeater = { ...roles, wan: 'lan' as const, lan1: 'lan' as const };
+    unwrap(
+      await b.apply.stage(
+        [
+          {
+            op: 'add',
+            config: 'wireless',
+            type: 'wifi-iface',
+            name: 'wwan',
+            values: {
+              device: 'radio0',
+              mode: 'sta',
+              network: 'wwan',
+              ssid: 'Neighbour-5G',
+              encryption: 'psk2',
+            },
+          },
+          {
+            op: 'add',
+            config: 'network',
+            type: 'interface',
+            name: 'wwan',
+            values: { proto: 'dhcp', metric: '30' },
+          },
+        ],
+        'Repeater mode: internet from Neighbour-5G',
+      ),
+    );
+    expect(unwrap(await b.ports.setRoles(repeater)).state).toBe('staged');
+    expect(unwrap(await b.ports.getRoles()).roles).toEqual(repeater);
+    const mwan3 = unwrap(await b.uci.get('mwan3'));
+    expect([mwan3.wan?.enabled, mwan3.wan2?.enabled, mwan3.wwan?.enabled]).toEqual(['0', '0', '1']);
+    expect(mwan3.single?.use_member).toEqual(['wwan_m1_w1']);
+    expect(mwan3.default_rule_v4?.use_policy).toBe('single');
+    const labels = new Set(unwrap(await b.apply.diff()).map((c) => c.label));
+    expect([...labels]).toEqual(['Repeater mode: internet from Neighbour-5G', 'Port roles']);
+
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+    const s = unwrap(await b.wan.status());
+    expect(s.uplinks.map((u) => [u.interface, u.up])).toEqual([['wwan', true]]);
+
+    // The way back: a port gets the Internet role again and becomes the single mwan3 uplink.
+    expect(unwrap(await b.ports.setRoles({ ...repeater, wan: 'wan' })).state).toBe('staged');
+    const back = unwrap(await b.uci.get('mwan3'));
+    expect([back.wan?.enabled, back.wwan?.enabled, back.single?.use_member]).toEqual([
+      '1',
+      '0',
+      ['wan_m1_w1'],
+    ]);
+  });
 });
 
 describe('wan', () => {
