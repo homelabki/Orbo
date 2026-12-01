@@ -21,6 +21,7 @@
   import Ipv6Card from './Ipv6Card.svelte';
   import { href } from '$lib/router.svelte';
   import Banner from '$lib/components/Banner.svelte';
+  import PortalCard from './PortalCard.svelte';
   import { build, isRepeater, opt, readDual, removeWwanOps, uciText, WIRED, type Configs } from './ops';
   import PolicyCard from './PolicyCard.svelte';
   import { stage } from './stage';
@@ -135,6 +136,14 @@
         <a class="link" href={href('/lan')}>{t('internet.repeater.ports')}</a>
       {/snippet}
     </Banner>
+  {/if}
+
+  {#if c.network?.wwan && c.wireless?.wwan}
+    {@const wwan = ov.uplinks.find((u) => u.interface === 'wwan')}
+    {@const ssid = opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? ''}
+    {#if wwan?.up}
+      {#key ssid}<PortalCard {ssid} settled={apply.state === 'idle'} />{/key}
+    {/if}
   {/if}
 
   {#if wan.error}

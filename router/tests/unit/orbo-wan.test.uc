@@ -103,4 +103,78 @@ test('detect validates the device name first', () => {
 	ok(!length(global.FAKE.log), 'nothing called');
 });
 
+/* ── captive portal (#185) ───────────────────────────────────────────── */
+
+const WWAN = {
+	interface: [
+		{ interface: 'lan', up: true, 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] },
+		{ interface: 'wwan', up: true, l3_device: 'phy0-sta0', 'dns-server': ['10.1.0.1'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '10.1.0.1' }] },
+	],
+};
+
+function hotspot(dump) {
+	const F = router(), base = F.call;
+
+	F.call = (object, method, args) => object == 'network.interface' ? dump : base(object, method, args);
+	F.popen = () => ({ out: '', rc: 0 });
+	F.uciconf = { orbo: {}, uhttpd: {}, mwan3: {} };
+	// DNS: the query with the response bit, one answer (a pointer to the name), A 10.1.0.1.
+	F.peer = (address, port, data) => port == 53
+		? substr(data, 0, 2) + chr(0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0) + substr(data, 12) + chr(0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 10, 1, 0, 1)
+		: 'HTTP/1.1 302 Found\r\nLocation: http://login.hotel.example/?id=1\r\n\r\n';
+	return F;
+}
+
+test('portalCheck asks the hotspot DNS, then the check server, over the Wi-Fi uplink only', () => {
+	global.FAKE = hotspot(WWAN);
+
+	eq(call('portalCheck', {}), [0, { state: 'portal', url: 'http://login.hotel.example/?id=1' }]);
+	eq(global.FAKE.connects, [
+		{ address: '10.1.0.1', port: 53, device: 'phy0-sta0', mark: 0x3f00 },
+		{ address: '10.1.0.1', port: 80, device: 'phy0-sta0', mark: 0x3f00 },
+	]);
+});
+
+test('portalCheck: not connected sends nothing; no DNS answer; no HTTP answer', () => {
+	global.FAKE = hotspot({ interface: [{ interface: 'wwan', up: false }] });
+	eq(call('portalCheck', {}), [0, { state: 'not-connected' }]);
+	eq(global.FAKE.connects, null);
+
+	global.FAKE = hotspot(WWAN);
+	global.FAKE.peer = () => null;
+	eq(call('portalCheck', {}), [0, { state: 'offline', reason: 'dns' }]);
+
+	const dns = hotspot(WWAN).peer;
+
+	global.FAKE = hotspot(WWAN);
+	global.FAKE.peer = (a, port, data) => port == 53 ? dns(a, port, data) : null;
+	eq(call('portalCheck', {}), [0, { state: 'offline', reason: 'no-answer' }]);
+});
+
+test('portalOpen lets only the calling device through; portalClose removes everything', () => {
+	global.FAKE = hotspot(WWAN);
+	eq(call('portalOpen', {})[1].error.fields, { client: 'not-found' }, 'no connection to Orbo');
+	ok(!length(filter(global.FAKE.cmds, (c) => index(c, 'nft') >= 0)), 'nothing changed');
+
+	global.FAKE.files['/proc/net/arp'] = 'IP address HW type Flags HW address Mask Device\n192.168.1.50 0x1 0x2 aa:bb:cc:00:00:01 * br-lan\n';
+	global.FAKE.files['/proc/net/tcp'] = '   0: 0101A8C0:22B8 3201A8C0:D431 01 00000000:00000000 00:00000000 00000000     0        0 4242 1\n';
+	eq(call('portalOpen', {}), [0, { client: '192.168.1.50', seconds: 600, router: '192.168.1.1' }]);
+	ok(length(filter(global.FAKE.cmds, (c) => index(c, 'aa:bb:cc:00:00:01 timeout 600s') >= 0)) == 1, 'in the set');
+
+	eq(call('portalClose', {}), [0, { closed: true }]);
+	ok(index(global.FAKE.cmds[-1], 'nft delete table inet orbo_portal') >= 0);
+});
+
+test('portalOpen: uplink down → conflict; a failing command is undone', () => {
+	global.FAKE = hotspot({ interface: [] });
+	eq(call('portalOpen', {})[1].error.kind, 'conflict');
+
+	global.FAKE = hotspot(WWAN);
+	global.FAKE.files['/proc/net/arp'] = 'IP address HW type Flags HW address Mask Device\n192.168.1.50 0x1 0x2 aa:bb:cc:00:00:01 * br-lan\n';
+	global.FAKE.files['/proc/net/tcp'] = '   0: 0101A8C0:22B8 3201A8C0:D431 01 00000000:00000000 00:00000000 00000000     0        0 4242 1\n';
+	global.FAKE.popen = (cmd) => index(cmd, 'nft -f') >= 0 ? { out: 'syntax error\n', rc: 1 } : { out: '', rc: 0 };
+	eq(call('portalOpen', {})[1].error.message, 'syntax error');
+	ok(index(global.FAKE.cmds[-1], 'nft delete table inet orbo_portal') >= 0, 'undone');
+});
+
 done();

@@ -214,6 +214,11 @@ fi
 nft delete table inet orbo_parental 2>/dev/null
 rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
+# captive portal (#185): the sign-in access (nftables table, routing rules) goes.
+nft delete table inet orbo_portal 2>/dev/null
+ip -4 rule del priority 790 2>/dev/null
+ip -4 rule del priority 791 2>/dev/null
+ip -4 route flush table 790 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.

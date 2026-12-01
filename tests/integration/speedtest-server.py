@@ -7,6 +7,7 @@
 # Listens on 127.0.0.1, which the VM reaches as 10.0.2.2 through QEMU's user network.
 #   GET  /__down?bytes=N   N zero bytes
 #   POST /__up             reads the body (Content-Length or chunked, as uclient-fetch sends it)
+#   GET  /generate_204, /portal   204, and a redirect to /login: the captive portal check (#185)
 #   GET  /stats            {"down": bytes sent, "up": bytes received, "get": n, "post": n}
 import json
 import sys
@@ -44,6 +45,13 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 body = json.dumps(stats).encode()
             return self.reply(200, body, "application/json")
+        if url.path in ("/generate_204", "/portal"):
+            self.send_response(204 if url.path == "/generate_204" else 302)
+            if url.path == "/portal":
+                self.send_header("Location", "/login?id=1")
+                self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         if url.path != "/__down":
             return self.reply(404, b"not found\n")
         try:

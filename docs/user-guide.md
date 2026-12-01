@@ -42,7 +42,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
-| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), Dynamic DNS and IPv6. |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |

@@ -112,3 +112,32 @@ test('touch targets are at least 44 px on phones', async ({ page, isMobile }) =>
   const edit = await page.getByRole('button', { name: 'Edit Fiber' }).boundingBox();
   expect(edit!.height).toBeGreaterThanOrEqual(44);
 });
+
+test('captive portal: checked after joining, signed in, online again (#185)', async ({ page, context }) => {
+  await context.route('**/login.cafelibre.example/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<title>Welcome</title>' }),
+  );
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('CafeLibre').click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+
+  // No click needed: the check runs once for the network that was just joined.
+  await expect(page.getByText('CafeLibre needs you to sign in')).toBeVisible({ timeout: 15_000 });
+  const popup = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'Open the sign-in page' }).click();
+  await expect(await popup).toHaveTitle('Welcome');
+
+  await expect(page.getByRole('link', { name: 'Sign-in page' })).toHaveAttribute(
+    'href',
+    'http://login.cafelibre.example/welcome',
+  );
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText('CafeLibre gives internet access')).toBeVisible();
+});
