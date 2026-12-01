@@ -287,6 +287,7 @@ function caller(peers, arp, n6) {
  *   between them and the portal's name;
  * - use IPv4 only, so nothing goes around this over another uplink's IPv6 (Orbo itself still
  *   answers over IPv6).
+ * Chain names are prefixed: a bare `mark` is an nft keyword and does not parse.
  * Loading it again keeps the devices already in the set. fw4 reloads do not touch it, and fw4 and
  * parental controls still filter what these devices send.
  */
@@ -296,16 +297,16 @@ function nft_ruleset(dns) {
 
 	return 'table inet orbo_portal {\n' +
 		'\tset clients { type ether_addr; flags timeout; }\n' +
-		chain('mark', 'filter hook prerouting priority mangle - 5') +
-		chain('dns', 'nat hook prerouting priority dstnat - 5') +
-		chain('input', 'filter hook input priority filter - 5') +
-		chain('forward', 'filter hook forward priority filter - 5') +
+		chain('portal_mark', 'filter hook prerouting priority mangle - 5') +
+		chain('portal_dns', 'nat hook prerouting priority dstnat - 5') +
+		chain('portal_input', 'filter hook input priority filter - 5') +
+		chain('portal_forward', 'filter hook forward priority filter - 5') +
 		'}\n' +
-		join('', map(['mark', 'dns', 'input', 'forward'], (c) => `flush chain inet orbo_portal ${c}\n`)) +
-		rule('mark', `meta nfproto ipv4 meta mark set meta mark | ${MARK}`) +
-		rule('dns', `meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to ${dns}`) +
-		rule('input', 'meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 reject') +
-		rule('forward', 'meta nfproto ipv6 reject');
+		join('', map(['portal_mark', 'portal_dns', 'portal_input', 'portal_forward'], (c) => `flush chain inet orbo_portal ${c}\n`)) +
+		rule('portal_mark', `meta nfproto ipv4 meta mark set meta mark | ${MARK}`) +
+		rule('portal_dns', `meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to ${dns}`) +
+		rule('portal_input', 'meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 reject') +
+		rule('portal_forward', 'meta nfproto ipv6 reject');
 }
 
 /** Puts `mac` in the set with a fresh timeout (adding a present element would keep the old one). */

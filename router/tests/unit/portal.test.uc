@@ -91,6 +91,9 @@ test('routing: before the VPN rules, with and without a gateway', () => {
 	ok(index(r, 'lookup 790 priority 791') > 0);
 	ok(index(P.route_command({ device: 'phy0-sta0' }), 'default dev phy0-sta0 table 790') > 0);
 	ok(index(P.nft_ruleset('10.0.0.1'), 'dnat ip to 10.0.0.1') > 0);
+	// nft keywords (`mark`) cannot name a chain; only QEMU runs the real parser.
+	for (let m in match(P.nft_ruleset('10.0.0.1'), /chain (inet orbo_portal )?([a-z_]+)/g))
+		ok(index(m[2], 'portal_') == 0, m[2]);
 });
 
 done();
