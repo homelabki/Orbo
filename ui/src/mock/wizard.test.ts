@@ -423,4 +423,10 @@ describe('wan', () => {
     const r = await b.wan.wwanScan('radio9');
     expect(!r.ok && r.error.kind).toBe('not-found');
   });
+
+  it('has no sign-in page without a Wi-Fi uplink (#185)', async () => {
+    expect(unwrap(await b.wan.portalCheck())).toEqual({ state: 'not-connected' });
+    const r = await b.wan.portalOpen();
+    expect(!r.ok && r.error.kind).toBe('conflict');
+  });
 });

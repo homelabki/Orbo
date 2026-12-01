@@ -328,7 +328,7 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 
 ## `orbo.wan` (#28)
 
-File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Read-only: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
+File `router/ucode/orbo-wan.uc`, pure logic in `router/lib/orbo/wan.uc` (`orbo.wan`). Changes no config: uplinks are configured through `orbo.wizard stage` (and later screens), which builds its ops with the generators below.
 
 <!-- internet (#42) -->
 The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplink, IPv6 and Dynamic DNS without a plugin method of its own: `ui/src/routes/internet/ops.ts` builds the UCI ops from the configs it read (`uci get`), with the same mapping as `orbo.wizard stage` (below), and stages them with `orbo.apply stage` as one labelled change set per edit. Dynamic DNS writes one `ddns` `service` section (`orbo`, or the first enabled one) and is offered only when ddns-scripts is installed (feature `ddns`); there is no live update status yet.
@@ -339,6 +339,9 @@ The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplin
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
+| `portalCheck` | | `PortalCheck`: `state` `online`, `portal` (with `url`), `offline` (with `reason`: `dns`, `no-answer`, `server-error`) or `not-connected`. See [Captive portal sign-in](#captive-portal-sign-in-185). |
+| `portalOpen` | | `PortalAccess` `{ client, seconds, router? }`. Runtime only. `conflict` with `fields: { wwan: "not-found" }` when the Wi-Fi uplink is down, `not-found` with `fields: { client: "not-found" }` when the calling device has no MAC on the local network. |
+| `portalClose` | | `{ closed: true }`. Ends the access of every device; does nothing when there is none. |
 
 `status`:
 
@@ -358,7 +361,26 @@ Generators (`router/lib/orbo/wan.uc`, for `orbo.wizard stage`): `internet_ops(b,
 - Policies `failover` / `balanced` and `single` use `last_resort default`: with every member offline, traffic follows the main routing table (metrics 10/20/30) instead of being dropped. The stock rules `default_rule_v4`, `default_rule_v6` and `https` (sticky, normally on `balanced`) all point at Orbo's policy, so no rule still uses stock members of a removed uplink; IPv6 has no Orbo members and falls through to the main table.
 - One uplink: mwan3 is left alone when the default rule's policy already uses it (the stock config, or an earlier dual setup); otherwise (WWAN only: the stock policies only know `wan`) policy `single` holds that uplink. mwan3 interfaces of uplinks the plan no longer has get `enabled 0`; `network.wan2` / `network.wwan` get `disabled 1`, `wireless.wwan` is deleted.
 
-WWAN recovery (travelmate-like, without a daemon): the `sta` interface is a normal netifd/wpa_supplicant client, so when the upstream disappears wpa_supplicant keeps scanning and reassociates when it comes back, netifd re-runs DHCP, and mwan3 (when `wwan` is a member: the "third backup") moves traffic away from it and back. The access points on the same radio stay up meanwhile (hostapd follows the station's channel). What travelmate adds on top, rotating through several saved upstream networks and captive-portal checks, is not part of v0.2.
+WWAN recovery (travelmate-like, without a daemon): the `sta` interface is a normal netifd/wpa_supplicant client, so when the upstream disappears wpa_supplicant keeps scanning and reassociates when it comes back, netifd re-runs DHCP, and mwan3 (when `wwan` is a member: the "third backup") moves traffic away from it and back. The access points on the same radio stay up meanwhile (hostapd follows the station's channel). What travelmate adds on top, rotating through several saved upstream networks and signing in to portals automatically, is not included; signing in by hand is below.
+
+### Captive portal sign-in (#185)
+
+Pure logic in `router/lib/orbo/portal.uc` (`orbo.portal`), UI in `ui/src/routes/internet/PortalCard.svelte`. No daemon, no cron line, no UCI change.
+
+**Check** (`portalCheck`): one `GET` of `orbo.portal.url` (default `http://cp.cloudflare.com/generate_204`; `http://` only, invalid values fall back to the default). It is the second exception to "no runtime external requests" (the first is the [speed test](#orbospeedtest-speed-test-61)) and never runs in the background: the UI calls it when the user presses Check, once by itself after the user joined a network on the Internet screen and kept the change, and when the user comes back to the tab while signing in. It sends no identifier.
+
+- The name is looked up with the hotspot's own DNS servers (from its DHCP lease, else its gateway; two at most), not with dnsmasq, so encrypted DNS does not hide the portal. Both sockets are bound to the uplink's device and carry mwan3's "default" mark (`mwan3.globals.mmx_mask`), as `mwan3 use` does, so the answer is about this Wi-Fi even when another uplink carries the traffic.
+- `204` → `online`; `5xx` except `511` → `offline`; anything else → `portal`. `url` is the redirect's `Location` (absolute or starting with `/`, only `http(s)`, printable ASCII without quotes, angle brackets or backslashes, 2048 characters at most), else the check URL. The UI checks the scheme again before it makes a link.
+- It blocks rpcd like `detect`: 2 s per DNS server, 3 s to connect, about 6 s to read, usually well under a second.
+
+**Access** (`portalOpen`): the portal remembers the router's MAC (NAT), so one sign-in covers every device. The page itself often does not open behind a router: rebind protection drops portal names with private addresses, encrypted or custom DNS does not know them, and mwan3 avoids an uplink without internet. The device using Orbo, found by the newest connection to Orbo's ports whose peer has a MAC (`/proc/net/tcp*`, ARP, `ip -6 neigh`), is added to a set for 600 s. With several devices using Orbo at once this can pick another one; the UI shows the address, and opening again adds the right one.
+
+- nftables table `inet orbo_portal`: set `clients` (`ether_addr`, a timeout per device). Their IPv4 packets get mark `0x1000000` (outside mwan3's `0x3F00`), their IPv4 DNS goes to the hotspot's first server, and their IPv6 DNS to the router and forwarded IPv6 are rejected so nothing goes around it. fw4 and parental controls still filter them; DNS filtering, encrypted DNS and the VPN (rules 900/901) do not apply meanwhile, which the UI says.
+- `ip -4 rule` 790 (marked: main table without its default route) and 791 (marked: table 790, the default route over the Wi-Fi uplink). When the uplink goes down its route disappears and marked packets follow the usual rules.
+- The access ends when the UI sees `online` (or Cancel) and calls `portalClose`, or by itself when the timeout ends; what is left then (table and rules without devices) matches nothing. A reboot or `apk del orbo` removes it.
+- The hotspot's DNS does not know the router's local name, so `router` gives the LAN address to use meanwhile.
+
+Not covered: portals that need a certificate or app, networks that tie the sign-in to a specific device's MAC, and devices that force their own encrypted DNS.
 
 ## `orbo.traffic` (traffic counters, #41)
 
@@ -572,9 +594,9 @@ File `router/ucode/orbo-speedtest.uc`, runner `router/libexec/orbo-speedtest` (i
 - A backup line (not the one with the lowest-metric default route) is tested with `mwan3 use <iface>` around each request and `ping -I <device>`.
 - Results: the last 30 in RAM (`/tmp/orbo/speedtest/history.json`, mode 0600 in a 0700 directory). Persistence: `orbo.speedtest.persist` (default `0`); when `1`, the list is also written to `orbo.speedtest.db` (default `/etc/orbo/speedtest.json`, only file names under `/etc/orbo/` are accepted, mode 0600) after each test, so at most one flash write per test the user started. After a reboot the saved list is the history. `apk del orbo` removes the RAM data; the flash file stays, like the certificate.
 
-### The speed test server: the one exception to "no runtime external requests"
+### The speed test server: an exception to "no runtime external requests"
 
-Orbo makes no request to the internet on its own. The speed test is the **single exception**, and only because the user starts it (the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
+Orbo makes no request to the internet on its own. Besides the [captive portal check](#captive-portal-sign-in-185), the speed test is the **only exception**, and only because the user starts it (the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
 
 ```
 config speedtest 'speedtest'

@@ -25,6 +25,7 @@
     type DualSettings,
     type WwanSettings,
   } from './ops';
+  import { rememberJoin } from './portal';
   import SecretField from './SecretField.svelte';
   import { fieldError, stage, stageRepeaterPorts } from './stage';
 
@@ -86,7 +87,10 @@
       failure = await stage(ops, t('internet.label.wwan', { ssid }));
     }
     busy = false;
-    if (!failure) onclose();
+    if (!failure) {
+      rememberJoin(ssid);
+      onclose();
+    }
   }
 </script>
 

@@ -14,7 +14,7 @@
 const DIR = '/tmp/orbo/speedtest';
 
 /**
- * Defaults of the `orbo.speedtest` UCI section. The server is the single exception to "no runtime
+ * Defaults of the `orbo.speedtest` UCI section. The server is, with the portal check, an exception to "no runtime
  * external requests" (docs/api.md): it is contacted only when the user starts a test.
  */
 const DEFAULTS = {

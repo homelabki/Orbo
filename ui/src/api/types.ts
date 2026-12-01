@@ -638,6 +638,25 @@ export interface WwanScanResult {
   radio: string;
 }
 
+/** Is there a captive portal (sign-in page) on the Wi-Fi uplink? (`orbo.wan portalCheck`, #185). */
+export interface PortalCheck {
+  state: 'online' | 'portal' | 'offline' | 'not-connected';
+  /** `portal`: the page to open (http or https). */
+  url?: string;
+  /** `offline`: the hotspot's DNS did not answer, the check server did not, or it answered an error. */
+  reason?: 'dns' | 'no-answer' | 'server-error';
+}
+
+/** Direct access through the Wi-Fi uplink for the device using Orbo (`orbo.wan portalOpen`). */
+export interface PortalAccess {
+  /** Address of the device that got access. */
+  client: string;
+  /** Seconds until it ends by itself. */
+  seconds: number;
+  /** The router's LAN address: its name may not resolve on that device meanwhile. */
+  router?: string;
+}
+
 /* ── wizard plan (orbo.wizard) ───────────────────────────────────────── */
 
 /** Step "Admin password". */
