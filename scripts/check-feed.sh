@@ -20,15 +20,21 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
+# apk only creates a database as root unless told it runs as a normal user (hosted CI runners).
+usermode=
+[ "$(id -u)" -eq 0 ] || usermode=--usermode
+
 # An empty aarch64 root, like a router with no extra feeds.
 newroot() { # <root>
   mkdir -p "$1/etc/apk"
-  "$apk" --root "$1" --arch aarch64 --no-interactive add --initdb ||
+  # shellcheck disable=SC2086
+  "$apk" $usermode --root "$1" --arch aarch64 --no-interactive add --initdb ||
     { echo "::error::could not create an apk root in $1" >&2; exit 1; }
 }
 fetch() { # <root> <out>
   mkdir -p "$2"
-  "$apk" --root "$1" --arch aarch64 --no-interactive --no-cache \
+  # shellcheck disable=SC2086
+  "$apk" $usermode --root "$1" --arch aarch64 --no-interactive --no-cache \
     --repository "$feed/packages.adb" fetch --output "$2" orbo
 }
 
