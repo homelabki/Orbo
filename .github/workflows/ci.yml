@@ -104,7 +104,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .cache/ucode-host
-          key: ucode-host-${{ hashFiles('scripts/ucode-host.sh') }}
+          key: ucode-host-${{ runner.os }}-${{ runner.arch }}-hosted-${{ hashFiles('scripts/ucode-host.sh') }}
       - name: Build host ucode (cached)
         run: scripts/ucode-host.sh .cache/ucode-host
       - name: Compile router scripts and run unit tests
@@ -160,7 +160,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .cache/sdk
-          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
       - if: steps.detect.outputs.ready == 'true'
         name: Runner prerequisites (SDK)
         run: scripts/runner-prereqs.sh install sdk

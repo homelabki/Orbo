@@ -75,7 +75,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .cache/sdk
-          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
       - name: Runner prerequisites (SDK)
         run: scripts/runner-prereqs.sh install sdk
       - name: Build orbo
