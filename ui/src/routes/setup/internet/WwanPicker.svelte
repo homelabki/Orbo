@@ -108,6 +108,7 @@
       {:else}
         <h2 class="text-heading" id="{uid}-h">{t('setup.internet.wwan.title')}</h2>
         <p class="muted">{t('setup.internet.wwan.lead')}</p>
+        <p class="muted">{t('setup.internet.wwan.portal')}</p>
       {/if}
     </div>
     <Button variant="ghost" size="sm" icon="refresh" disabled={scanning} onclick={() => void scan()}>

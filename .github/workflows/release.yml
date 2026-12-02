@@ -11,9 +11,8 @@ name: Release
 # workflow_dispatch: dry run. Builds, checks budgets, signs and indexes if the key is set,
 #   and writes the release notes to the job summary. Creates no release, publishes nothing.
 #
-# No workflow here opens pull requests. Everything happens in one job: no job depends on
-# another job's artifact (the account's artifact storage quota is exhausted while the repo
-# is private).
+# No workflow here opens pull requests. Everything happens in one job, so the signed files
+# never go through Actions artifacts.
 
 on:
   push:
@@ -35,7 +34,7 @@ env:
 jobs:
   release:
     name: ${{ github.event_name == 'push' && format('Release {0}', github.ref_name) || 'Dry run (build and sign, no release)' }}
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
@@ -76,7 +75,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .cache/sdk
-          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-v3
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
       - name: Runner prerequisites (SDK)
         run: scripts/runner-prereqs.sh install sdk
       - name: Build orbo

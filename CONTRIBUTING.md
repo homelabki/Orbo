@@ -7,7 +7,7 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 - **English** in code, docs, issues and commits. UI strings live in `ui/src/i18n/en.json` (and its translations, such as `fr.json`); never hard-code text in components.
 - **Never lock anyone out.** Every change that affects networking goes through the safe-apply engine (stage, apply with rollback, health check, confirm).
 - **Never touch LuCI.** Do not modify its uhttpd instance, files or ACLs.
-- **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package. The single exception is the speed test server, contacted only during a test the user started ([docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
+- **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package. The two exceptions are the captive portal check (one request after the user joins a Wi-Fi or presses Check, [docs/api.md](docs/api.md#captive-portal-sign-in-185)) and the speed test server, contacted only during a test the user started ([docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
 - **Stay small.** CI fails if the UI exceeds 450 KB gzipped or the package exceeds 1 MB.
 
 ## Workflow
@@ -55,7 +55,7 @@ An issue is done when it matches the design (desktop and mobile), has tests, pas
 
 ## Pull requests from forks
 
-Fork PRs run lint, typecheck and unit tests on GitHub-hosted runners only, after a maintainer approves the workflow run. Build, size and integration jobs run on maintainer-owned self-hosted runners and never execute code from forks.
+Fork PRs run the full CI (lint, tests, size budgets, package build and the QEMU suite) on GitHub-hosted runners, after a maintainer approves the workflow run. No CI job uses a secret.
 
 ## Licensing
 

@@ -260,4 +260,108 @@ test('setRoles: conflict while a change set waits for confirmation', () => {
 	eq([r.code, r.data.error.kind], [9, 'conflict']);
 });
 
+/* ── repeater mode (#182): no wan port with a Wi-Fi uplink ──────────── */
+
+/** Section values the session sees (committed + staged), as rpcd's `uci get`. */
+function view(config) {
+	let out = null;
+
+	global.FAKE.defer('uci', 'get', { config, ubus_rpc_session: A }, (rc, d) => { out = d?.values; });
+	global.FAKE.flush();
+
+	return out;
+}
+
+const WWAN_OPS = [
+	{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'wwan', values: { device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Upstairs', encryption: 'psk2', key: 'upstairs-pass' } },
+	{ op: 'add', config: 'network', type: 'interface', name: 'wwan', values: { proto: 'dhcp', metric: '30' } },
+	{ op: 'add', config: 'firewall', type: 'zone', name: 'orbo_wwan', values: { name: 'wwan', network: ['wwan'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', mtu_fix: '1' } },
+	{ op: 'add', config: 'firewall', type: 'forwarding', name: 'orbo_lan_wwan', values: { src: 'lan', dest: 'wwan' } },
+];
+
+const REPEATER = { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
+
+function with_mwan3() {
+	reset();
+	global.FAKE.committed.wireless = {
+		radio0: { '.type': 'wifi-device', type: 'mac80211', band: '2g' },
+		default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home' },
+	};
+	global.FAKE.committed.mwan3 = {
+		globals: { '.type': 'globals', mmx_mask: '0x3F00' },
+		wan: { '.type': 'interface', enabled: '1', family: 'ipv4', track_ip: ['1.1.1.1'], reliability: '1' },
+		wan_m1_w3: { '.type': 'member', interface: 'wan', metric: '1', weight: '3' },
+		wan_only: { '.type': 'policy', use_member: ['wan_m1_w3'] },
+		default_rule_v4: { '.type': 'rule', dest_ip: '0.0.0.0/0', use_policy: 'wan_only', family: 'ipv4' },
+	};
+}
+
+test('setRoles: no wan port is refused without a Wi-Fi uplink', () => {
+	with_mwan3();
+
+	const r = call('setRoles', { roles: REPEATER }, A);
+
+	eq([r.code, r.data.error.fields], [2, { roles: 'no-wan' }]);
+	eq(global.FAKE.delta, {}, 'nothing staged');
+});
+
+test('setRoles: no wan port with a Wi-Fi uplink staged in the session (repeater mode)', () => {
+	with_mwan3();
+	eq(invoke(apply, 'stage', { ops: WWAN_OPS, label: 'Repeater mode: internet from Upstairs' }, A).data.state, 'staged');
+
+	const r = call('setRoles', { roles: REPEATER }, A);
+
+	eq([r.code, r.data.state], [0, 'staged']);
+	eq(call('getRoles', {}, A).data.roles, REPEATER, 'the Internet port is a LAN port');
+
+	const n = view('network');
+
+	eq([n.wan.disabled, n.wan6.device], ['1', '@wan']);
+	ok('wan' in n.cfg030f15.ports, 'the old Internet port joins br-lan');
+
+	// mwan3 like the wizard's wwan mode: wan disabled, policy `single` on the Wi-Fi uplink.
+	const m = view('mwan3');
+
+	eq(m.wan.enabled, '0');
+	eq([m.wwan['.type'], m.wwan.enabled], ['interface', '1']);
+	eq([m.wwan_m1_w1.interface, m.single.use_member, m.single.last_resort], ['wwan', ['wwan_m1_w1'], 'default']);
+	eq(m.default_rule_v4.use_policy, 'single');
+
+	const labels = uniq(map(invoke(apply, 'diff', {}, A).data.changes, (c) => c.label));
+
+	eq(labels, ['Repeater mode: internet from Upstairs', 'Port roles'], 'one session, two labelled change sets');
+
+	// The way back: a port gets the Internet role again, mwan3 follows it.
+	const back = { ...REPEATER, wan: 'wan' };
+
+	eq(call('setRoles', { roles: back }, A).data.state, 'staged');
+	eq(call('getRoles', {}, A).data.roles, back);
+
+	const n2 = view('network'), m2 = view('mwan3');
+
+	eq([n2.wan.disabled, n2.wan6.device], [null, '@wan']);
+	eq([m2.wan.enabled, m2.wwan.enabled, m2.default_rule_v4.use_policy, m2.single.use_member], ['1', '0', 'single', ['wan_m1_w1']], 'policy back on wan');
+});
+
+test('setRoles: no wan port with a committed Wi-Fi uplink, no mwan3', () => {
+	reset();
+	global.FAKE.committed.wireless = { wwan: { '.type': 'wifi-iface', device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Up' } };
+	global.FAKE.committed.network.wwan = { '.type': 'interface', proto: 'dhcp', metric: '30' };
+
+	eq(call('setRoles', { roles: REPEATER }, A).data.state, 'staged');
+	eq(view('mwan3'), null, 'mwan3 not installed: nothing to do');
+
+	// A disabled Wi-Fi uplink does not count.
+	reset();
+	global.FAKE.committed.wireless = { wwan: { '.type': 'wifi-iface', device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Up', disabled: '1' } };
+	global.FAKE.committed.network.wwan = { '.type': 'interface', proto: 'dhcp', metric: '30' };
+	eq(call('setRoles', { roles: REPEATER }, A).data.error.fields, { roles: 'no-wan' });
+
+	// The request-port guard stays: the browser's port cannot be turned off.
+	reset();
+	global.FAKE.committed.wireless = { wwan: { '.type': 'wifi-iface', device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Up' } };
+	global.FAKE.committed.network.wwan = { '.type': 'interface', proto: 'dhcp', metric: '30' };
+	eq(call('setRoles', { roles: { ...REPEATER, lan2: 'off' } }, A).data.error.fields, { roles: 'request-port' });
+});
+
 done();

@@ -436,7 +436,9 @@
     <div class="w7">
       <Card title={t('qos.tests.title')} meta={t('qos.tests.meta')}>
         {#if results.length}
-          <div class="table-wrap">
+          <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="table-wrap" tabindex="0" role="region" aria-label={t('qos.tests.title')}>
             <table class="tests">
               <thead>
                 <tr>

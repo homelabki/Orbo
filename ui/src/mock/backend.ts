@@ -31,6 +31,7 @@ import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
+import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import * as machine from './apply';
 import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
@@ -241,6 +242,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const seed = opts.seed ?? 7319;
   const key = opts.storageKey ?? STORAGE_KEY;
   let state = load(opts, key) ?? freshState(clock.now(), seed);
+  /** Captive portal of the open network (#185). */
+  let portalSignedIn = false;
   const expiredHandlers = new Set<() => void>();
   const now = () => clock.now() + state.skew;
 
@@ -1166,7 +1169,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             else if (!valid.includes(r)) fields[`roles.${dev}`] = 'bad-value';
           }
           for (const p of PORTS) if (!(roles ?? {})[p.device]) fields[`roles.${p.device}`] ??= 'required';
-          if (!Object.values(roles ?? {}).includes('wan')) fields.roles = 'no-wan';
+          // Repeater mode (#182): no `wan` port is fine with a Wi-Fi uplink, committed or staged.
+          if (!Object.values(roles ?? {}).includes('wan') && !wz.hasWwan(current())) fields.roles = 'no-wan';
           const here = wz.requestPort();
           if (here && roles?.[here] === 'off') fields.roles = 'request-port';
           if (Object.keys(fields).length)
@@ -1226,6 +1230,26 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
         ),
+      // The open network has a sign-in page (#185); the visit to it is taken as signing in.
+      portalCheck: () =>
+        call('orbo.wan.portalCheck', (): Result<PortalCheck> => {
+          const cfg = running();
+          if (!cfg.network?.wwan || !cfg.wireless?.wwan) return ok({ state: 'not-connected' });
+          if (cfg.wireless.wwan.encryption !== 'none' || portalSignedIn) return ok({ state: 'online' });
+          return ok({ state: 'portal', url: 'http://login.cafelibre.example/welcome' });
+        }),
+      portalOpen: () =>
+        call('orbo.wan.portalOpen', () => {
+          const cfg = running();
+          if (!cfg.network?.wwan || !cfg.wireless?.wwan)
+            return err('conflict', 'the Wi-Fi uplink is not connected', {
+              call: 'orbo.wan.portalOpen',
+              fields: { wwan: 'not-found' },
+            });
+          portalSignedIn = true;
+          return ok({ client: '192.168.1.20', seconds: 600, router: '192.168.1.1' });
+        }),
+      portalClose: () => call('orbo.wan.portalClose', () => ok({ closed: true })),
     },
 
     /* traffic (#41) */

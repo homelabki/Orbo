@@ -12,7 +12,7 @@
 // (history.json, and orbo.speedtest.db on flash when persist=1), an event to the event log (#63).
 // A `cancel` file in the directory stops the run between rounds.
 //
-// The server (orbo.speedtest.download_url, upload_url, ping_host) is the single exception to
+// The server (orbo.speedtest.download_url, upload_url, ping_host) is, with the captive portal check, an exception to
 // Orbo's "no runtime external requests" rule: it is contacted only by a run the user started.
 
 'use strict';

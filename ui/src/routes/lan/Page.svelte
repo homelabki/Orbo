@@ -15,6 +15,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import type { PageProps } from '../index';
+  import { hasWwan, opt } from '../internet/ops';
   import { howText, netTitle, tn } from './format';
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
@@ -161,10 +162,15 @@
       suggested={roles.data?.suggested ?? {}}
       model={board.data?.model ?? ''}
       {netName}
+      wwan={cfg.data && hasWwan(cfg.data)
+        ? (opt(cfg.data.wireless?.wwan, 'ssid') ?? opt(cfg.data.wireless?.wwan, 'bssid') ?? '')
+        : undefined}
     />
   </div>
 
-  <div class="table-wrap">
+  <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="table-wrap" tabindex="0" role="region" aria-label={t('lan.nets.title')}>
     <table>
       <caption class="sr-only">{t('lan.nets.title')}</caption>
       <thead>

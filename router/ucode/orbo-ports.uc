@@ -7,7 +7,8 @@
 // the bridge FDB and the neighbour table. Roles are read from and written to `network` (plus
 // `dhcp`/`firewall` for guest and IoT) by the pure module orbo.ports (router/lib/orbo/ports.uc).
 // setRoles never writes UCI itself: it stages through `orbo.apply stage`, so the change goes
-// through safe apply (apply with rollback → keep) like any other.
+// through safe apply (apply with rollback → keep) like any other. Without a `wan` port (repeater
+// mode, #182) it needs a Wi-Fi uplink and keeps mwan3 on the uplinks that are left (orbo.wan).
 //
 // rpcd serves `uci` and `orbo.apply` from this same process, so both are called asynchronously
 // (conn.defer) and methods reply later through req.reply(). Everything else is files.
@@ -18,6 +19,7 @@ import { readfile, lsdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.ports';
+import * as W from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
 
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
@@ -220,24 +222,49 @@ function relay(ctx, method, args) {
 	});
 }
 
+/**
+ * mwan3 when the wired uplinks come and go (repeater mode, #182), with the wizard's generator
+ * (orbo.wan single_ops): the last wired uplink losing its port leaves the Wi-Fi uplink alone in
+ * mwan3 (the others disabled, policy `single`), as the wizard's "Join a Wi-Fi network" does; a port
+ * getting `wan` back while no wired uplink was left makes that uplink the single one again.
+ */
+function mwan3_ops(ports, cfg, roles) {
+	if (cfg.mwan3 == null)
+		return [];
+
+	const before = P.wired_uplink(ports, cfg.network, P.roles_of(ports, cfg.network));
+	const after = P.wired_uplink(ports, cfg.network, roles);
+	const b = W.builder(cfg);
+
+	if (before && !after && P.has_wwan(cfg))
+		W.single_ops(b, 'wwan');
+	else if (!before && after)
+		W.single_ops(b, 'wan' in values(roles) ? 'wan' : 'wan2');
+
+	return b.ops();
+}
+
 function m_set_roles(ctx, args) {
 	if (!ctx.sid)
 		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
 
 	const ports = board_ports();
 	const roles = args.roles;
-	const bad = P.validate_roles(ports, roles, type(roles) == 'object' ? observe(ports).here : null);
+	const here = type(roles) == 'object' ? observe(ports).here : null;
 
-	if (bad)
-		return fail(ctx, 'invalid', 'invalid port roles, nothing was staged', bad);
+	configs(ctx, ['network', 'dhcp', 'firewall', 'wireless', 'mwan3'], (cfg) => {
+		// A map without a `wan` port is fine when a Wi-Fi uplink exists (committed or staged here).
+		const bad = P.validate_roles(ports, roles, here, P.has_wwan(cfg));
 
-	configs(ctx, ['network', 'dhcp', 'firewall'], (cfg) => {
+		if (bad)
+			return fail(ctx, 'invalid', 'invalid port roles, nothing was staged', bad);
+
 		const ops = P.role_ops(ports, cfg, roles);
 
 		if (!length(ops))
 			return relay(ctx, 'status', {});
 
-		relay(ctx, 'stage', { ops, label: P.LABEL });
+		relay(ctx, 'stage', { ops: [...ops, ...mwan3_ops(ports, cfg, roles)], label: P.LABEL });
 	});
 }
 
