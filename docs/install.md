@@ -2,7 +2,7 @@
 
 Orbo is published as a signed apk repository for OpenWrt 25.12 and later. The package is architecture-independent, so the same feed works on every target; Orbo is tested on arm64.
 
-> The feed is served by GitHub Pages at `https://homelabki.github.io/Orbo/feed/` once the repository is public. Until then, download `orbo-X.Y.Z-r1.apk` from a [GitHub Release](https://github.com/homelabki/Orbo/releases) and use [the direct install](#direct-install-from-a-release).
+> The feed is served by GitHub Pages at `https://homelabki.github.io/Orbo/feed/`. Each [GitHub Release](https://github.com/homelabki/Orbo/releases) also has the `.apk` for [the direct install](#direct-install-from-a-release).
 
 ## 1. Trust the Orbo signing key
 

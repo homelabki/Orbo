@@ -1,88 +1,28 @@
 # Changelog
 
-## 1.0.0 (2026-12-02)
+## 1.0.0 (2026-12-03)
+
+First release. Orbo is a web interface for OpenWrt 25.12 routers that installs next to LuCI as one `apk` package and answers on ports 8888 (HTTP) and 8889 (HTTPS), LAN only.
 
 ### Features
 
-- captive portal sign-in for the Wi-Fi uplink ([#186](https://github.com/homelabki/Orbo/pull/186))
-- repeater mode (Wi-Fi uplink, all Ethernet ports LAN) ([#183](https://github.com/homelabki/Orbo/pull/183))
-- v1.x USB sharing, app traffic and fleet ([#169](https://github.com/homelabki/Orbo/pull/169))
-- v0.3 feature detection and v1.0 polish ([#168](https://github.com/homelabki/Orbo/pull/168))
-- integrate v0.3–v0.5 features ([#167](https://github.com/homelabki/Orbo/pull/167))
-- **ui:** traffic ([#154](https://github.com/homelabki/Orbo/pull/154))
-- **router:** backup, restore, sysupgrade and scheduled reboot ([#146](https://github.com/homelabki/Orbo/pull/146))
-- **ui:** LAN & VLANs with the port roles editor ([#148](https://github.com/homelabki/Orbo/pull/148))
-- **ui:** settings, including the HTTPS toggle ([#162](https://github.com/homelabki/Orbo/pull/162))
-- **router:** DNS-over-HTTPS and blocklists ([#136](https://github.com/homelabki/Orbo/pull/136))
-- **router:** schedules and pause rules ([#135](https://github.com/homelabki/Orbo/pull/135))
-- **ui:** wizard dual WAN details and WWAN backup ([#124](https://github.com/homelabki/Orbo/pull/124))
-- **ui:** Internet / WAN ([#129](https://github.com/homelabki/Orbo/pull/129))
-- **ui:** wizard step 3, port roles on the front panel ([#122](https://github.com/homelabki/Orbo/pull/122))
-- **router:** Wi-Fi scan and channel advisor ([#106](https://github.com/homelabki/Orbo/pull/106))
-- **ui:** wizard step 7, system ([#115](https://github.com/homelabki/Orbo/pull/115))
-- **router:** WireGuard keys, peers and policy routing ([#132](https://github.com/homelabki/Orbo/pull/132))
-- **ui:** wizard step 1, welcome and restore from backup ([#127](https://github.com/homelabki/Orbo/pull/127))
-- **router:** dual WAN (mwan3) and WWAN configuration ([#112](https://github.com/homelabki/Orbo/pull/112))
-- **router:** speed test ([#131](https://github.com/homelabki/Orbo/pull/131))
-- **ui:** firewall zones and rules ([#130](https://github.com/homelabki/Orbo/pull/130))
-- **ui:** wizard step 2, admin password and SSH key-only ([#114](https://github.com/homelabki/Orbo/pull/114))
-- **router:** wizard stages mesh roaming and backhaul channel on a node ([#128](https://github.com/homelabki/Orbo/pull/128))
-- **router:** mesh node join and pairing ([#113](https://github.com/homelabki/Orbo/pull/113))
-- **ui:** wizard step 8, review, apply and reconnect guide ([#125](https://github.com/homelabki/Orbo/pull/125))
-- **ui:** wizard step 4, internet mode ([#123](https://github.com/homelabki/Orbo/pull/123))
-- **ui:** wizard step 6, Wi-Fi ([#119](https://github.com/homelabki/Orbo/pull/119))
-- **ui:** wizard step 5, LAN ([#118](https://github.com/homelabki/Orbo/pull/118))
-- **router:** port-role mapping to DSA and bridge VLANs ([#111](https://github.com/homelabki/Orbo/pull/111))
-- **router:** wizard orchestration plugin ([#110](https://github.com/homelabki/Orbo/pull/110))
-- **router:** event recorder ([#109](https://github.com/homelabki/Orbo/pull/109))
-- **router:** traffic counters ([#108](https://github.com/homelabki/Orbo/pull/108))
-- **ui:** API contracts for the v0.2 setup wizard ([#105](https://github.com/homelabki/Orbo/pull/105))
-- **ui:** setup wizard frame, stepper, skip and re-run ([#102](https://github.com/homelabki/Orbo/pull/102))
-- **packaging:** build the orbo .apk with the OpenWrt 25.12 SDK ([#88](https://github.com/homelabki/Orbo/pull/88))
-- **router:** uhttpd instance on 8888 (HTTP) and 8889 (HTTPS) ([#87](https://github.com/homelabki/Orbo/pull/87))
-- **ui:** pending changes, apply countdown and rollback banner ([#97](https://github.com/homelabki/Orbo/pull/97))
-- **ui:** global search palette and search index API ([#96](https://github.com/homelabki/Orbo/pull/96))
-- **ui:** login screen ([#95](https://github.com/homelabki/Orbo/pull/95))
-- **ui:** app shell, routing and navigation ([#94](https://github.com/homelabki/Orbo/pull/94))
-- **ui:** empty, loading, error and missing-package states ([#93](https://github.com/homelabki/Orbo/pull/93))
-- **router:** safe-apply engine (apply, health check, confirm, rollback) ([#91](https://github.com/homelabki/Orbo/pull/91))
-- **router:** rpcd ACL scoped to the Orbo UI ([#86](https://github.com/homelabki/Orbo/pull/86))
-- **ui:** mock backend and demo fixtures ([#90](https://github.com/homelabki/Orbo/pull/90))
-- **ui:** design tokens and base components from the Orbo design system ([#89](https://github.com/homelabki/Orbo/pull/89))
-- **ui:** API contracts for every ubus call and ucode plugin method ([#84](https://github.com/homelabki/Orbo/pull/84))
+- **Setup wizard**: admin password and SSH key-only access, port roles on the front panel, single or dual WAN, Wi-Fi uplink or repeater mode, LAN, Wi-Fi, restore from a backup.
+- **Safe apply** on every change: review, apply, health check, automatic rollback after 60 s unless you keep it.
+- **Dashboard and network map**: live throughput, ports, top clients, alerts.
+- **Clients**: rename, fixed IP, block, speed limits, schedules and pause, Wake-on-LAN.
+- **Internet**: dual WAN with failover or load balancing (mwan3), Wi-Fi uplink with captive portal sign-in, 4G and PPPoE, Dynamic DNS, IPv6.
+- **LAN and VLANs** with the port roles editor; **Wi-Fi** with QR codes, a scan and a channel advisor.
+- **Firewall**: zones, port forwarding, UPnP, DMZ. **WireGuard VPN** server with QR codes, and client tunnels.
+- **DNS**: DNS-over-HTTPS, blocklists and allowlist, recent lookups. **Parental controls**: groups, schedules, pause.
+- **Traffic** history per device, **apps** (with netifyd), **smart queue (SQM)** and a **speed test** with a bufferbloat grade.
+- **USB storage** sharing over SMB and DLNA, **packages**, **logs and events**, **backup, restore, firmware upgrade** and scheduled restart.
+- Search with Ctrl/Cmd+K, light and dark themes, phone to desktop, keyboard accessible, English and French.
 
-### Fixes
+### Install
 
-- **packaging:** detach the postinst network restart; CI waits it out ([#191](https://github.com/homelabki/Orbo/pull/191))
-- **ci:** poll dnsmasq in dns.uc, give the QEMU step 50 min ([#184](https://github.com/homelabki/Orbo/pull/184))
-- **router:** keep dnsmasq respawning after repeated restarts ([#144](https://github.com/homelabki/Orbo/pull/144))
-- **ui:** show Skip when reopening setup right after finishing ([#134](https://github.com/homelabki/Orbo/pull/134))
+See [docs/install.md](https://github.com/homelabki/Orbo/blob/v1.0.0/docs/install.md): trust the signing key (fingerprint below), add the feed, `apk add orbo`.
 
-### Other
+### Known limits
 
-- **ui:** Bump the dev-dependencies group in /ui with 6 updates ([#181](https://github.com/homelabki/Orbo/pull/181))
-- **ci:** Bump amannn/action-semantic-pull-request from 5 to 6 ([#180](https://github.com/homelabki/Orbo/pull/180))
-- **ci:** Bump github/codeql-action from 3 to 4 ([#179](https://github.com/homelabki/Orbo/pull/179))
-- QEMU integration on OpenWrt x86/64 with KVM ([#192](https://github.com/homelabki/Orbo/pull/192))
-- commit the apk signing public key ([#189](https://github.com/homelabki/Orbo/pull/189))
-- run every job on GitHub-hosted runners, QEMU on arm64 ([#190](https://github.com/homelabki/Orbo/pull/190))
-- captive portal step in the real-device checklist ([#188](https://github.com/homelabki/Orbo/pull/188))
-- v1.0 final prep, remove fleet ([#178](https://github.com/homelabki/Orbo/pull/178))
-- v1.x follow-ups ([#176](https://github.com/homelabki/Orbo/pull/176))
-- **ui:** configurable e2e port ([#143](https://github.com/homelabki/Orbo/pull/143))
-- **ci:** measure the package budget on the .apk file ([#140](https://github.com/homelabki/Orbo/pull/140))
-- **packaging:** remove mesh Wi-Fi ([#139](https://github.com/homelabki/Orbo/pull/139))
-- **ci:** skip QEMU on PRs that only change ui/ or docs ([#120](https://github.com/homelabki/Orbo/pull/120))
-- **ci:** print failing step logs and feed reachability in the QEMU job ([#121](https://github.com/homelabki/Orbo/pull/121))
-- **ci:** Bump actions/checkout from 4 to 7 ([#103](https://github.com/homelabki/Orbo/pull/103))
-- **ci:** tag-driven releases instead of release-please ([#104](https://github.com/homelabki/Orbo/pull/104))
-- **ci:** hold TypeScript and @types/node majors in Dependabot ([#101](https://github.com/homelabki/Orbo/pull/101))
-- **ci:** Bump actions/setup-node from 4 to 7 ([#5](https://github.com/homelabki/Orbo/pull/5))
-- **ci:** Bump actions/cache from 4 to 6 ([#4](https://github.com/homelabki/Orbo/pull/4))
-- **ci:** Bump googleapis/release-please-action from 4 to 5 ([#2](https://github.com/homelabki/Orbo/pull/2))
-- **ci:** Bump actions/upload-artifact from 4 to 7 ([#1](https://github.com/homelabki/Orbo/pull/1))
-- **ci:** release pipeline with signed apk feed ([#99](https://github.com/homelabki/Orbo/pull/99))
-- **ci:** QEMU OpenWrt 25.12 arm64 integration harness ([#92](https://github.com/homelabki/Orbo/pull/92))
-- **packaging:** ship one orbo package with every feature ([#85](https://github.com/homelabki/Orbo/pull/85))
-- **ui:** Svelte 5 + TypeScript + Vite + Tailwind project ([#82](https://github.com/homelabki/Orbo/pull/82))
-- scaffold repository, docs and CI skeleton
+- Tested in QEMU on every change (OpenWrt 25.12 armsr/armv8 and x86/64), not yet on a real router ([#69](https://github.com/homelabki/Orbo/issues/69)).
+- Captive portal sign-in has not been tried on a real hotspot.
