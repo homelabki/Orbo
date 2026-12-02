@@ -49,7 +49,7 @@ Adding a call: list it in api.md and add the narrowest entry to the ACL. `ui/src
 | Package format `.apk` only, OpenWrt 25.12+, `PKGARCH:=all` | As specified |
 | Design: "A + C mix" (UniFi-like structure, friendly voice), system font stack only, Satellite O logo | Chosen by the maintainer in Phase 1 |
 | Repository stays **private** for now (maintainer decision, 2026-11-22). On the free plan this disables branch protection on `main`, GitHub Pages (demo site and apk feed) and CodeQL; their workflows are written and skip themselves while the repo is private. | Deviation, reversible |
-| CI runs on self-hosted `[self-hosted, Linux, X64]` runners; fork PRs run lint and unit tests only, on GitHub-hosted runners. Fork PRs are impossible while the repo is private with forking disabled. | As specified |
+| CI runs on GitHub-hosted runners (`ubuntu-24.04`, QEMU on `ubuntu-24.04-arm`), so fork PRs get the full suite after approval. Self-hosted runners were used while the repository was private (maintainer decision, 2026-12-02). | Deviation, reversible |
 | Single package `orbo` with all features as dependencies; no `orbo-full` variant (maintainer decision, 2026-11-22). | Deviation from the brief |
 | rpcd ACL: one group `orbo`; root gets it through the default `login` section (`read`/`write` `'*'`), so `uci-defaults` does not edit `/etc/config/rpcd`. | As specified |
 | Upstream submission: the Makefile installs a prebuilt `ui/dist`; an upstream version will use a release tarball as `PKG_SOURCE`. | Planned |

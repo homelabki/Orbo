@@ -2,8 +2,8 @@ name: CI
 
 # Security model (see docs/ci.md):
 # - Only `pull_request` and `push` triggers. Never `pull_request_target`.
-# - PRs from forks run ONLY the `fork-checks` job, on GitHub-hosted runners, after a maintainer approves the run.
-# - Every other job runs on our self-hosted x86_64 runners and is skipped for forks.
+# - Every job runs on GitHub-hosted runners, so fork PRs get the same checks (after a maintainer
+#   approves the run). No job uses a secret.
 
 on:
   pull_request:
@@ -27,7 +27,7 @@ jobs:
   pr-title:
     name: Conventional PR title
     if: github.event_name == 'pull_request'
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       pull-requests: read
     steps:
@@ -46,34 +46,9 @@ jobs:
             release
           requireScope: false
 
-  fork-checks:
-    name: Lint and unit tests (fork, GitHub-hosted)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - id: detect
-        run: echo "ui=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.ui == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - if: steps.detect.outputs.ui == 'true'
-        working-directory: ui
-        run: |
-          npm ci
-          npm run lint
-          npm run typecheck
-          npm run test -- --run
-
   ui:
     name: UI lint, types, tests, budget
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - id: detect
@@ -122,8 +97,7 @@ jobs:
 
   router-unit:
     name: Router plugin unit tests (host ucode)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -138,14 +112,16 @@ jobs:
       - name: OUI vendor table size budget
         run: scripts/check-size.sh oui router/lib/orbo/oui.uc 60
 
-  # Package build and QEMU integration share one job so nothing depends on artifact storage
-  # (the account's artifact quota is small while the repo is private).
+  # The OpenWrt SDK only runs on x86_64 hosts: the package is built here, then booted on an
+  # arm64 runner by the `integration` job.
   apk:
-    name: Build .apk (OpenWrt 25.12 SDK, aarch64) and QEMU integration
+    name: Build .apk (OpenWrt 25.12 SDK, aarch64)
     needs: ui
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      ready: ${{ steps.detect.outputs.ready }}
+      integration: ${{ steps.detect.outputs.integration }}
     steps:
       - uses: actions/checkout@v7
       - name: Package must be architecture-independent
@@ -155,9 +131,9 @@ jobs:
         run: |
           echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           integration=$([ -x tests/integration/run.sh ] && echo true || echo false)
-          # The self-hosted runner is shared and QEMU takes ~6 min: a PR that changes nothing the
-          # router runs besides the UI bundle (ui/, docs, *.md) skips QEMU. The package is still
-          # built and size-checked, and every push to main runs the full suite.
+          # A PR that changes nothing the router runs besides the UI bundle (ui/, docs, *.md)
+          # skips QEMU. The package is still built and size-checked, and every push to main runs
+          # the full suite.
           if [ "$integration" = true ] && [ "${{ github.event_name }}" = pull_request ]; then
             git fetch -q --depth=200 origin "${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}" || true
             changed=$(git diff --name-only "origin/${{ github.base_ref }}...${{ github.event.pull_request.head.sha }}" 2>/dev/null || echo unknown)
@@ -217,26 +193,48 @@ jobs:
           scripts/build-feed.sh build/release-smoke build/release-smoke/feed
           scripts/check-feed.sh build/release-smoke/feed
           scripts/release-notes.sh build/release-smoke build/release-smoke/feed | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'false'
-        run: echo "::notice::Integration suite not implemented yet; skipping."
-      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
-        uses: actions/cache@v6
+      - if: steps.detect.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: build/apk/*.apk
+          retention-days: 3
+
+  # OpenWrt armsr/armv8 in QEMU on an arm64 runner. tests/integration/lib.sh uses KVM when
+  # /dev/kvm is writable and falls back to TCG emulation otherwise.
+  integration:
+    name: QEMU integration (OpenWrt armsr/armv8, arm64 runner)
+    needs: apk
+    if: needs.apk.outputs.ready == 'true' && needs.apk.outputs.integration == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: build/apk
+      - uses: actions/cache@v6
         with:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-armsr-armv8-v2
-      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
-        name: Runner prerequisites (QEMU)
+      - name: Runner prerequisites (QEMU)
         run: scripts/runner-prereqs.sh install qemu
-      - if: steps.detect.outputs.ready == 'true' && steps.detect.outputs.integration == 'true'
-        name: QEMU — boot image, apk add, ports 8888/8889, login, LuCI, router tests, remove and reinstall
+      - name: KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            echo "::notice::KVM available: the VM runs without CPU emulation."
+          else
+            echo "::notice::No /dev/kvm on this runner: QEMU emulates the CPU (TCG)."
+          fi
+      - name: QEMU — boot image, apk add, ports 8888/8889, login, LuCI, router tests, remove and reinstall
         timeout-minutes: 50
         run: tests/integration/run.sh "$OPENWRT_VERSION" build/apk
-      - if: always() && steps.detect.outputs.ready == 'true'
+      - if: always()
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
-          name: apk
-          path: |
-            build/apk/*.apk
-            build/integration-logs/
+          name: integration-logs
+          path: build/integration-logs/
           retention-days: 3

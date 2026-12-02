@@ -55,7 +55,7 @@ An issue is done when it matches the design (desktop and mobile), has tests, pas
 
 ## Pull requests from forks
 
-Fork PRs run lint, typecheck and unit tests on GitHub-hosted runners only, after a maintainer approves the workflow run. Build, size and integration jobs run on maintainer-owned self-hosted runners and never execute code from forks.
+Fork PRs run the full CI (lint, tests, size budgets, package build and the QEMU suite) on GitHub-hosted runners, after a maintainer approves the workflow run. No CI job uses a secret.
 
 ## Licensing
 
