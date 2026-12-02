@@ -2,7 +2,7 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Interactive OpenWrt armsr/armv8 VM for local work (serial console on this
+# Interactive OpenWrt VM (armsr/armv8, or x86/64 with ORBO_VM_ARCH=x86_64) for local work (serial console on this
 # terminal; Ctrl-A X quits). A fresh copy of the image on every start.
 #   tests/integration/vm.sh <openwrt-version>
 # Forwards: ssh 127.0.0.1:2222, LuCI :8080, Orbo :8888 and :8889.
@@ -15,7 +15,7 @@ set -eu
 version=$1
 . "$(dirname "$0")/lib.sh"
 
-need_tools qemu-system-aarch64 curl gzip sha256sum e2fsck resize2fs truncate
+need_tools "$QEMU" curl gzip sha256sum e2fsck resize2fs truncate
 fetch_image "$version"
 work="$root/build/vm"
 mkdir -p "$work"
@@ -24,4 +24,4 @@ prepare_rootfs "$work/rootfs.img" 512
 args=$(qemu_args "$work/rootfs.img" "2222-192.168.1.1:22" "8080-192.168.1.1:80" \
   "8888-192.168.1.1:8888" "8889-192.168.1.1:8889")
 eval "set -- $args"
-exec qemu-system-aarch64 "$@" -nographic
+exec "$QEMU" "$@" -nographic

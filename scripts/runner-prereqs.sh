@@ -15,7 +15,9 @@ perl:perl python3:python3 git:git rsync:rsync unzip:unzip zstd:zstd wget:wget cu
 patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext openssl:openssl"
 # headers the SDK's prerequisite check compiles against
 sdk_headers="ncurses.h:libncurses-dev"
-qemu_tools="qemu-system-aarch64:qemu-system-arm e2fsck:e2fsprogs resize2fs:e2fsprogs
+if [ "${ORBO_VM_ARCH:-aarch64}" = x86_64 ]; then qemu_bin=qemu-system-x86_64:qemu-system-x86
+else qemu_bin=qemu-system-aarch64:qemu-system-arm; fi
+qemu_tools="$qemu_bin e2fsck:e2fsprogs resize2fs:e2fsprogs
 debugfs:e2fsprogs ssh:openssh-client ssh-keygen:openssh-client openssl:openssl
 python3:python3 curl:curl"
 

@@ -1,8 +1,11 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Shared by run.sh and vm.sh: download and verify the OpenWrt armsr/armv8
-# image, prepare a disposable root filesystem, boot it under QEMU.
+# Shared by run.sh and vm.sh: download and verify the OpenWrt image, prepare a
+# disposable root filesystem, boot it under QEMU.
+#   ORBO_VM_ARCH=aarch64 (default): armsr/armv8, the arm64 routers Orbo targets
+#   ORBO_VM_ARCH=x86_64: x86/64, for x86_64 hosts with KVM (CI): Orbo is
+#                        PKGARCH:=all, so the same .apk installs on both
 # shellcheck shell=sh
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,6 +20,13 @@ need_tools() {
   [ -z "$missing" ] || die "missing host tools:$missing (see docs/testing.md, prerequisites)"
 }
 
+VM_ARCH=${ORBO_VM_ARCH:-aarch64}
+case "$VM_ARCH" in
+  aarch64) QEMU=qemu-system-aarch64 target=armsr/armv8 prefix=armsr-armv8 ;;
+  x86_64) QEMU=qemu-system-x86_64 target=x86/64 prefix=x86-64 ;;
+  *) echo "ORBO_VM_ARCH must be aarch64 or x86_64, not $VM_ARCH" >&2; exit 2 ;;
+esac
+
 # Tools that live in /sbin on Debian/Ubuntu, which is not always on PATH.
 PATH="$PATH:/sbin:/usr/sbin"
 
@@ -24,10 +34,11 @@ PATH="$PATH:/sbin:/usr/sbin"
 # and verify them against the release's sha256sums.
 fetch_image() {
   version=$1
-  base="https://downloads.openwrt.org/releases/$version/targets/armsr/armv8"
+  base="https://downloads.openwrt.org/releases/$version/targets/$target"
   dir="$images/$version"
-  kernel_file="openwrt-$version-armsr-armv8-generic-kernel.bin"
-  rootfs_file="openwrt-$version-armsr-armv8-generic-ext4-rootfs.img.gz"
+  [ "$VM_ARCH" = aarch64 ] || dir="$images/$version-$VM_ARCH"
+  kernel_file="openwrt-$version-$prefix-generic-kernel.bin"
+  rootfs_file="openwrt-$version-$prefix-generic-ext4-rootfs.img.gz"
   mkdir -p "$dir"
   [ -s "$dir/sha256sums" ] || curl -fsSL --retry 3 "$base/sha256sums" -o "$dir/sha256sums"
   for f in "$kernel_file" "$rootfs_file"; do
@@ -73,17 +84,23 @@ qemu_args() {
   img=$1; shift
   fwd=
   for f in "$@"; do fwd="$fwd,hostfwd=tcp:127.0.0.1:$f"; done
-  machine=virt
-  accel="-accel tcg,thread=multi -cpu cortex-a72"
-  if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
-    accel="-accel hvf -cpu host"
-  elif [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then
-    # GICv3-only hosts (most arm64 servers) cannot give the guest the default GICv2.
-    machine=virt,gic-version=host
-    accel="-accel kvm -cpu host"
+  if [ "$VM_ARCH" = x86_64 ]; then
+    machine=q35 console=ttyS0
+    accel="-accel tcg,thread=multi"
+    [ -w /dev/kvm ] && [ "$(uname -m)" = x86_64 ] && accel="-accel kvm -cpu host"
+  else
+    machine=virt console=ttyAMA0
+    accel="-accel tcg,thread=multi -cpu cortex-a72"
+    if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+      accel="-accel hvf -cpu host"
+    elif [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then
+      # GICv3-only hosts (most arm64 servers) cannot give the guest the default GICv2.
+      machine=virt,gic-version=host
+      accel="-accel kvm -cpu host"
+    fi
   fi
   echo "-M $machine $accel -smp 2 -m 512 -no-reboot" \
-    "-kernel $KERNEL -append 'root=/dev/vda rootfstype=ext4 rootwait console=ttyAMA0 noinitrd'" \
+    "-kernel $KERNEL -append 'root=/dev/vda rootfstype=ext4 rootwait console=$console noinitrd'" \
     "-drive file=$img,if=none,format=raw,id=hd0 -device virtio-blk-pci,drive=hd0" \
     "-netdev user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100$fwd" \
     "-device virtio-net-pci,netdev=lan,mac=52:54:00:12:34:56,romfile=" \
