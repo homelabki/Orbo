@@ -132,8 +132,10 @@ define Package/orbo/postinst
 # vpn (#54): netifd loads protocol handlers only when it starts, so the wireguard handler that
 # came with wireguard-tools in this transaction is unknown until netifd restarts. Restart the
 # network once, only when the handler is missing (a few seconds without LAN, like LuCI asks for).
+# Detached and delayed (#187): the LAN drop would otherwise cut the SSH session running
+# `apk add` while the transaction is still open; now apk finishes first.
 if [ -x /lib/netifd/proto/wireguard.sh ] && ! ubus call network get_proto_handlers 2>/dev/null | grep -q '"wireguard"'; then
-	/etc/init.d/network restart
+	( trap '' HUP; sleep 3; /etc/init.d/network restart ) </dev/null >/dev/null 2>&1 &
 fi
 # events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
 # started; a reload restarts it once with --dhcp-script (same config, leases kept).

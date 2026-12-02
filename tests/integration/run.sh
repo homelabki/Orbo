@@ -99,6 +99,28 @@ ssh_opts="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLeve
 # shellcheck disable=SC2086
 vm() { ssh $ssh_opts root@127.0.0.1 "$@"; }
 
+# apk_install <log> <apk path in the VM> (#187): Orbo's postinst may restart the network, which
+# drops the LAN (and this SSH session) for a while. Run apk detached in the VM, poll for its
+# exit code through new sessions, then wait until netifd is back with the WireGuard handler.
+apk_install() {
+  vm "rm -f /tmp/orbo-install.rc /tmp/orbo-install.log; ( trap '' HUP; apk add --allow-untrusted $2 >/tmp/orbo-install.log 2>&1; echo \$? >/tmp/orbo-install.rc ) </dev/null >/dev/null 2>&1 &" ||
+    { echo "cannot start apk add" >"$1"; return 1; }
+  deadline=$(( $(date +%s) + 900 ))
+  rc=
+  while [ -z "$rc" ]; do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "apk add did not finish in 900 s" >"$1"; return 1; }
+    sleep 5
+    rc=$(vm 'cat /tmp/orbo-install.rc 2>/dev/null' 2>/dev/null || true)
+  done
+  deadline=$(( $(date +%s) + 300 ))
+  until [ "$rc" != 0 ] || vm "ubus call network get_proto_handlers | grep -q '\"wireguard\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "network not back 300 s after apk add" >>"$1"; return 1; }
+    sleep 5
+  done
+  vm 'cat /tmp/orbo-install.log' >"$1" 2>&1
+  [ "$rc" = 0 ]
+}
+
 # CI artifacts are best-effort, so put the evidence in the job log too.
 show_logs() {
   echo "--- qemu.log"; cat "$logs/qemu.log" 2>/dev/null || true
@@ -141,7 +163,7 @@ apk_file=$(cd "$apkdir" && ls orbo-*.apk | head -n1)
 
 # The documented install command (README), next to the stock wpad-basic-mbedtls.
 # --allow-untrusted only because CI builds are unsigned.
-if vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-add.log" 2>&1; then
+if apk_install "$logs/apk-add.log" "/tmp/orbo-apk/$apk_file"; then
   pass "apk add orbo"
 else
   fail "apk add orbo (see apk-add.log)"
@@ -308,7 +330,7 @@ vm "grep -q orbo-apps /etc/crontabs/root" && fail "apps cron line removed" || pa
 vm "[ ! -e /tmp/orbo/apps ] && [ ! -e /usr/libexec/orbo-apps ]" && pass "apps collector and RAM data removed" || fail "apps collector and RAM data removed"
 
 feed_check "after removal"
-vm "apk add --allow-untrusted /tmp/orbo-apk/$apk_file" >"$logs/apk-readd.log" 2>&1 && pass "reinstall" || fail "reinstall (see apk-readd.log)"
+apk_install "$logs/apk-readd.log" "/tmp/orbo-apk/$apk_file" && pass "reinstall" || fail "reinstall (see apk-readd.log)"
 expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
 expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
