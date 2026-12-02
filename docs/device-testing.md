@@ -66,6 +66,7 @@ Mark each OK / issue. Use real devices for clients.
 - [ ] **Topology**: the phone and laptop are drawn on the right band/port.
 - [ ] **Clients**: rename a device, give it a fixed IP (renew its lease: it gets it), block it (it loses Internet), unblock, limit speed, Wake-on-LAN a wired PC if you have one.
 - [ ] **Internet**: uplink status and IP correct; Dynamic DNS form saves (with a test account if you have one); IPv6 status matches the ISP.
+- [ ] **Captive portal** (hotel, café or station Wi-Fi with a sign-in page): in **Internet**, join it as a Wi-Fi uplink, apply and keep. Orbo says it needs a sign-in. If a WAN cable is plugged in too, unplug it first. On a phone or laptop behind the router, press **Open the sign-in page**, sign in, come back to Orbo: it says this Wi-Fi gives Internet access. A second device behind the router has Internet without signing in. Note the message Orbo shows if any step fails ([troubleshooting](troubleshooting.md#a-hotel-or-café-wi-fi-is-connected-but-there-is-no-internet)).
 - [ ] **LAN & VLANs**: change the DHCP range, apply, keep; add a fixed address.
 - [ ] **Wi-Fi**: change the password and join again with the QR code; turn a band off and on; run the channel advisor (scan finds the neighbours) and apply its advice; guest network isolates guests (a guest cannot reach `R:8888`).
 - [ ] **Firewall**: add a port forward to the laptop and test it from outside; toggle UPnP; LuCI-made rules are shown read-only.

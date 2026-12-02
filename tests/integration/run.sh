@@ -7,7 +7,8 @@
 #   tests/integration/run.sh <openwrt-version> <apk-dir>
 #
 # - image cached in .cache/images, sha256-verified
-# - TCG on x86_64 (no KVM), HVF on Apple Silicon
+# - KVM on arm64 Linux when /dev/kvm is writable (CI's arm64 runner), HVF on
+#   Apple Silicon, TCG emulation otherwise
 # - LAN (eth0) forwarded to random 127.0.0.1 ports; WAN (eth1) has internet
 #   through QEMU's user network, so `apk add` resolves dependencies from the
 #   official feeds

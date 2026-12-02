@@ -291,7 +291,9 @@
       {#each shown as r (r.mac)}{@render card(r)}{/each}
     </div>
   {:else}
-    <div class="table-wrap">
+    <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="table-wrap" tabindex="0" role="region" aria-label={caption}>
       <table>
         <caption class="sr-only">{caption}</caption>
         <thead>
