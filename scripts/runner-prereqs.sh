@@ -2,7 +2,7 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Host packages the self-hosted runners (Ubuntu/Debian x86_64) need for the
+# Host packages the CI runners (Ubuntu; x86_64 for the SDK, arm64 for QEMU) need for the
 # OpenWrt SDK build and the QEMU integration suite.
 #   runner-prereqs.sh check   [sdk|qemu|all]   list what is missing, exit 1 if anything is
 #   runner-prereqs.sh install [sdk|qemu|all]   apt-get install the missing packages

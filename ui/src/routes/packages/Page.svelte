@@ -329,7 +329,9 @@
     </div>
     {#if listError}<p class="error" role="alert">{listError}</p>{/if}
     {#if list.length}
-      <div class="table-wrap">
+      <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="table-wrap" tabindex="0" role="region" aria-label={t('pkg.all.title')}>
         <table class="pk" aria-busy={listLoading}>
           <thead>
             <tr>
