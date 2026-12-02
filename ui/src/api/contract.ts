@@ -24,6 +24,8 @@ import type {
   NetworkInterface,
   PackageJob,
   PendingChange,
+  PortalAccess,
+  PortalCheck,
   PortInfo,
   PortRoles,
   Session,
@@ -301,6 +303,18 @@ export interface Backend {
     detect(device: string): R<WanDetect>;
     /** Scan for upstream Wi-Fi networks to join as an uplink (takes a few seconds). `radio` defaults to all. */
     wwanScan(radio?: string): R<WwanScanResult[]>;
+    /**
+     * Look for a captive portal on the Wi-Fi uplink (takes up to 15 s). The router sends one request to
+     * the check URL: call it only when the user asked for it or just joined a network.
+     */
+    portalCheck(): R<PortalCheck>;
+    /**
+     * Give the device using Orbo direct access through the Wi-Fi uplink, with the hotspot's DNS, for a few
+     * minutes. Runtime only. `conflict`: no Wi-Fi uplink; `not-found`: the device is not on the local network.
+     */
+    portalOpen(): R<PortalAccess>;
+    /** End the direct access of every device. */
+    portalClose(): R<{ closed: boolean }>;
   };
 
   /* traffic (#41) */

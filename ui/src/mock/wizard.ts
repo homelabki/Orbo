@@ -19,7 +19,7 @@ import type {
   WizardValidation,
   WizardWifiNetwork,
 } from '../api/types';
-import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS } from './fixtures';
+import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
 
 /** VLAN per bridged role (docs/api.md › UCI mapping). */
@@ -123,7 +123,8 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
     const s = cfg.network?.[id];
     if (!s || opt(s, 'disabled') === '1') return;
     const device = opt(s, 'device');
-    const live = id === 'wwan' ? undefined : UPLINKS[id];
+    // The Wi-Fi uplink gets an address from the network it joined (repeater mode, #182).
+    const live = id === 'wwan' ? (cfg.wireless?.wwan ? WWAN_UPLINK : undefined) : UPLINKS[id];
     const proto = (opt(s, 'proto') ?? 'dhcp') as WanStatus['proto'];
     const name = opt(cfg.orbo?.[id], 'name');
     const port = PORTS.find((p) => p.device === device)?.label;
@@ -744,10 +745,46 @@ export function planOps(plan: WizardPlan, cfg: Configs): ChangeOp[] {
   return o.ops;
 }
 
-/** The ops `ports setRoles` makes. */
+/* ── repeater mode (#182) ────────────────────────────────────────────── */
+
+/** An enabled Wi-Fi uplink (`wireless.wwan` sta + `network.wwan`): `setRoles` then needs no `wan` port. */
+export function hasWwan(cfg: Configs): boolean {
+  const w = cfg.wireless?.wwan;
+  const n = cfg.network?.wwan;
+  return !!w && opt(w, 'mode') === 'sta' && opt(w, 'disabled') !== '1' && !!n && opt(n, 'disabled') !== '1';
+}
+
+const wiredIn = (roles: PortRoles) => Object.values(roles).some((r) => r === 'wan' || r === 'wan2');
+
+/** orbo.wan `single_ops`: mwan3 on one uplink only (policy `single`, `last_resort default`). */
+function singleOps(o: Ops, cfg: Configs, id: 'wan' | 'wan2' | 'wwan') {
+  if (!cfg.mwan3) return;
+  for (const x of ['wan', 'wan2', 'wwan'])
+    if (x !== id && cfg.mwan3[x]?.['.type'] === 'interface') o.set('mwan3', x, { enabled: '0' });
+  o.ensure('mwan3', 'interface', id, {
+    enabled: '1',
+    family: 'ipv4',
+    reliability: '1',
+    ...(cfg.mwan3[id] ? {} : { track_ip: ['1.1.1.1', '9.9.9.9'] }),
+  });
+  o.ensure('mwan3', 'member', `${id}_m1_w1`, { interface: id, metric: '1', weight: '1' });
+  o.ensure('mwan3', 'policy', 'single', { use_member: [`${id}_m1_w1`], last_resort: 'default' });
+  for (const r of ['default_rule_v4', 'default_rule_v6', 'https'])
+    if (cfg.mwan3[r]) o.set('mwan3', r, { use_policy: 'single' });
+}
+
+/**
+ * The ops `ports setRoles` makes. Repeater mode: when the last wired uplink loses its port, mwan3 keeps
+ * the Wi-Fi uplink alone; when a port gets `wan` back, that uplink becomes the single one again.
+ */
 export function roleOps(roles: PortRoles, cfg: Configs): ChangeOp[] {
   const o = new Ops(cfg);
   portOps(o, cfg, roles);
+  const before = wiredIn(rolesOf(cfg));
+  const after = wiredIn(roles);
+  if (o.ops.length && before && !after && hasWwan(cfg)) singleOps(o, cfg, 'wwan');
+  else if (o.ops.length && !before && after)
+    singleOps(o, cfg, Object.values(roles).includes('wan') ? 'wan' : 'wan2');
   return o.ops;
 }
 

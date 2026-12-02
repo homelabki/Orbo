@@ -15,8 +15,8 @@ permissions:
 
 jobs:
   analyze:
-    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, Linux, X64]
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
     permissions:
       security-events: write
       actions: read

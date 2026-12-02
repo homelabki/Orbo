@@ -265,6 +265,57 @@ test('validate_roles', () => {
 	eq(P.validate_roles(ports, 'wan', null), { roles: 'required' });
 });
 
+test('validate_roles: no wan port with a Wi-Fi uplink (repeater mode, #182)', () => {
+	const ports = P.board_ports(BOARDS.home.board);
+	const all_lan = { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'iot', lan5: 'guest' };
+
+	eq(P.validate_roles(ports, all_lan, null), { roles: 'no-wan' });
+	eq(P.validate_roles(ports, all_lan, null, true), null);
+	eq(P.validate_roles(ports, { ...all_lan, lan2: 'off' }, 'lan2', true), { roles: 'request-port' }, 'the request-port guard stays');
+	eq(P.validate_roles(ports, { ...all_lan, lan1: 'wan', lan2: 'wan' }, null, true), { 'roles.lan2': 'too-many' });
+});
+
+test('has_wwan: an enabled sta interface and network.wwan, committed or staged', () => {
+	const net = config([['interface', 'wwan', { proto: 'dhcp', metric: '30' }]]);
+	const wl = config([['wifi-iface', 'wwan', { device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Up' }]]);
+
+	ok(P.has_wwan({ network: net, wireless: wl }));
+	ok(!P.has_wwan({ network: net, wireless: null }), 'no wireless config');
+	ok(!P.has_wwan({ network: {}, wireless: wl }), 'no network.wwan');
+	ok(!P.has_wwan(null));
+
+	const off = clone(wl);
+
+	off.wwan.disabled = '1';
+	ok(!P.has_wwan({ network: net, wireless: off }), 'sta disabled');
+
+	const ap = clone(wl);
+
+	ap.wwan.mode = 'ap';
+	ok(!P.has_wwan({ network: net, wireless: ap }), 'not a client');
+
+	const ndis = clone(net);
+
+	ndis.wwan.disabled = '1';
+	ok(!P.has_wwan({ network: ndis, wireless: wl }), 'network.wwan disabled');
+});
+
+test('wired_uplink: a wan/wan2 port, or a 4G uplink that is not on a port', () => {
+	const ports = P.board_ports(BOARDS.dsa5.board), net = BOARDS.dsa5.cfg.network;
+	const lan = { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
+
+	ok(P.wired_uplink(ports, net, { ...lan, wan: 'wan' }));
+	ok(P.wired_uplink(ports, net, { ...lan, lan2: 'wan2' }));
+	ok(!P.wired_uplink(ports, net, lan));
+
+	const modem = clone(net);
+
+	modem.wan2 = { '.type': 'interface', '.name': 'wan2', proto: 'modemmanager', device: '/sys/devices/usb1/1-1' };
+	ok(P.wired_uplink(ports, modem, lan), 'a 4G modem stays');
+	modem.wan2.disabled = '1';
+	ok(!P.wired_uplink(ports, modem, lan), 'unless it is disabled');
+});
+
 /* ── roles → UCI ─────────────────────────────────────────────────────── */
 
 function staged(b, roles) {
@@ -360,6 +411,33 @@ test('role_ops: moving WAN keeps its VLAN, wan6 follows, wan2 joins the wan zone
 
 	eq(after2.network.wan2.disabled, '1');
 	eq(P.roles_of(ports, after2.network), back);
+});
+
+test('role_ops: repeater mode, every port LAN; wan6 follows wan through @wan', () => {
+	const r = staged('dsa5', { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
+	const n = r.after.network;
+	const br = filter(values(n), (s) => s.name == 'br-lan')[0];
+
+	eq(br.ports, ['lan1', 'lan2', 'lan3', 'lan4', 'wan'], 'the Internet port joins the bridge');
+	eq([n.wan.disabled, n.wan6.device, n.wan6.disabled], ['1', '@wan', null]);
+
+	// A port gets the Internet role back: wan comes back, wan6 stays on the alias.
+	const ports = P.board_ports(BOARDS.dsa5.board);
+	const roles = { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'wan' };
+	const ops = P.role_ops(ports, r.after, roles);
+
+	stageable(r.after, ops);
+
+	const back = apply(r.after, ops);
+
+	eq([back.network.wan.device, back.network.wan.disabled, back.network.wan6.device], ['lan4', null, '@wan']);
+	eq(P.roles_of(ports, back.network), roles);
+
+	// wan6 on another device (set up by hand) is left alone.
+	const cfg = clone(BOARDS.dsa5.cfg);
+
+	cfg.network.wan6.device = 'lan4';
+	eq(apply(cfg, P.role_ops(ports, cfg, { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' })).network.wan6.device, 'lan4');
 });
 
 test('role_ops: off and back', () => {

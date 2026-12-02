@@ -7,13 +7,17 @@ import {
   ddnsErrors,
   ddnsOps,
   dualOps,
+  hasWired,
+  hasWwan,
   healthErrors,
+  isRepeater,
   ipv6Ops,
   readDdns,
   readDual,
   readIpv6,
   readUplink,
   removeWwanOps,
+  repeaterRoles,
   uciText,
   uplinkErrors,
   uplinkOps,
@@ -229,6 +233,42 @@ describe('Wi-Fi uplink', () => {
     expect(left.firewall!.orbo_wwan).toBeUndefined();
     expect(readDual(left)!.members.map((m) => m.interface)).toEqual(['wan', 'wan2']);
     expect(Object.values(left.mwan3!).some((x) => x.interface === 'wwan')).toBe(false);
+  });
+
+  it('repeater mode (#182): Wi-Fi only, no mwan3 change from the dialog', () => {
+    const c = cfg();
+    expect([hasWwan(c), hasWired(c), isRepeater(c)]).toEqual([false, true, false]);
+    const ops = build(c, (o) => wwanOps(o, w, null));
+    expect(ops.some((op) => op.config === 'mwan3')).toBe(false);
+    const joined = replay(c as never, [{ ops }]) as Configs;
+    expect([hasWwan(joined), isRepeater(joined)]).toEqual([true, false]);
+    // setRoles then disables the wired uplinks: the router is a repeater.
+    for (const id of ['wan', 'wan2']) joined.network![id]!.disabled = '1';
+    expect(isRepeater(joined)).toBe(true);
+    joined.wireless!.wwan!.disabled = '1';
+    expect(isRepeater(joined)).toBe(false);
+  });
+
+  it('repeaterRoles turns the Internet ports into LAN ports', () => {
+    expect(repeaterRoles({ wan: 'wan', lan1: 'wan2', lan2: 'lan', lan4: 'iot', lan5: 'off' })).toEqual({
+      wan: 'lan',
+      lan1: 'lan',
+      lan2: 'lan',
+      lan4: 'iot',
+      lan5: 'off',
+    });
+  });
+
+  it('re-enables a disabled network.wwan', () => {
+    const c = cfg();
+    const joined = replay(c as never, [{ ops: build(c, (o) => wwanOps(o, w, null)) }]) as Configs;
+    joined.network!.wwan!.disabled = '1';
+    expect(build(joined, (o) => wwanOps(o, w, null))).toContainEqual({
+      op: 'set',
+      config: 'network',
+      section: 'wwan',
+      values: { disabled: '' },
+    });
   });
 
   it('validates the password', () => {

@@ -23,9 +23,14 @@
     model: string;
     /** Network name per role, for the line under each port. */
     netName: (p: PortInfo) => string;
+    /**
+     * Name of the Wi-Fi uplink when the router has one (repeater mode, #182): no port needs to be
+     * Internet then, `ports.setRoles` accepts it.
+     */
+    wwan?: string;
   }
 
-  let { ports, suggested, model, netName }: Props = $props();
+  let { ports, suggested, model, netName, wwan }: Props = $props();
 
   const uid = $props.id();
   let editing = $state(false);
@@ -36,7 +41,7 @@
 
   const here = $derived(ports.find((p) => p.is_request_port));
   const changed = $derived(ports.some((p) => (roles[p.device] ?? p.role) !== p.role));
-  const noWan = $derived(!ports.some((p) => (roles[p.device] ?? p.role) === 'wan'));
+  const noWan = $derived(!ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined);
   const panel = $derived<Port[]>(
     ports.map((p) => ({
       label: p.label,
@@ -104,7 +109,7 @@
         {model}
         bind:issues
         issuesId="{uid}-issues"
-        noWanText={t('lan.ports.noWan')}
+        noWanText={wwan === undefined ? t('lan.ports.noWan') : t('lan.ports.noWanRepeater', { ssid: wwan })}
       />
       {#if failure}
         <div id="{uid}-issues" tabindex="-1">

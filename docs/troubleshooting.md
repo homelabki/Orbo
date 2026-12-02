@@ -41,6 +41,17 @@ After installing Orbo, sessions opened before the install need a new sign-in.
 Press **Install** on the screen (or in Packages). The router needs Internet access and free flash.
 Over SSH: `apk update && apk add <package>`.
 
+## A hotel or café Wi-Fi is connected but there is no internet
+
+It probably has a sign-in page (captive portal). In **Internet**, press **Check for a sign-in page**,
+then **Open the sign-in page** and sign in. Every device behind the router then has access.
+
+- The page does not open: turn off any VPN and "secure DNS" in the browser or on the device, then open
+  it again. Use a device on the router's own Wi-Fi or an Ethernet port.
+- Orbo stops answering while you sign in: open it by its address (for example `http://192.168.1.1:8888`)
+  instead of its name. This ends when you finish or after 10 minutes.
+- The sign-in expires after a while on many networks: check again.
+
 ## Something else
 
 Logs › System log, or `logread` over SSH. Open an issue with what you did, what you expected and the
