@@ -10,7 +10,7 @@
 
 ## OpenWrt 25.12 arm64 in QEMU
 
-CI (x86_64, TCG, no KVM) and maintainers' Apple Silicon Macs (HVF) boot the same official `armsr/armv8` image:
+Maintainers' Apple Silicon Macs boot the official `armsr/armv8` image with HVF. CI boots the official `x86/64` image with KVM on an x86_64 runner (`ORBO_VM_ARCH=x86_64`, same `.apk`, see [docs/ci.md](ci.md#runners)); set it locally on an x86_64 Linux host with KVM.
 
 ```sh
 scripts/build-apk.sh 25.12.6                    # build/apk/orbo-*.apk (needs ui/dist)

@@ -2,13 +2,13 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Boot the official OpenWrt armsr/armv8 image in QEMU, install the built
+# Boot the official OpenWrt armsr/armv8 image (x86/64 with ORBO_VM_ARCH=x86_64) in QEMU, install the built
 # orbo .apk the way a user would, and check it from the outside.
 #   tests/integration/run.sh <openwrt-version> <apk-dir>
 #
 # - image cached in .cache/images, sha256-verified
-# - KVM on arm64 Linux when /dev/kvm is writable (CI's arm64 runner), HVF on
-#   Apple Silicon, TCG emulation otherwise
+# - KVM when /dev/kvm is writable and the host has the VM's architecture (CI:
+#   x86/64 on an x86_64 runner), HVF on Apple Silicon, TCG emulation otherwise
 # - LAN (eth0) forwarded to random 127.0.0.1 ports; WAN (eth1) has internet
 #   through QEMU's user network, so `apk add` resolves dependencies from the
 #   official feeds
@@ -21,7 +21,7 @@ version=$1
 apkdir=$(cd "$2" && pwd)
 . "$(dirname "$0")/lib.sh"
 
-need_tools qemu-system-aarch64 curl gzip sha256sum e2fsck resize2fs debugfs truncate ssh ssh-keygen python3
+need_tools "$QEMU" curl gzip sha256sum e2fsck resize2fs debugfs truncate ssh ssh-keygen python3
 ls "$apkdir"/orbo-*.apk >/dev/null 2>&1 || die "no orbo-*.apk in $apkdir"
 
 logs="$root/build/integration-logs"
@@ -81,9 +81,9 @@ log "ports: ssh $p_ssh, 8888 -> $p_http, 8889 -> $p_https, 80 -> $p_luci"
 
 args=$(qemu_args "$work/rootfs.img" "$p_ssh-192.168.1.1:22" "$p_http-192.168.1.1:8888" \
   "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80")
-log "qemu-system-aarch64 $args"
+log "$QEMU $args"
 eval "set -- $args"
-qemu-system-aarch64 "$@" -serial "file:$logs/console.log" -monitor none -display none \
+"$QEMU" "$@" -serial "file:$logs/console.log" -monitor none -display none \
   -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
 st_pid=
@@ -151,7 +151,7 @@ done
 
 # --- install, the way a user with a Wi-Fi image does ----------------------------
 # Stock Wi-Fi images ship wpad-basic-mbedtls, and orbo must install next to it.
-# armsr has no Wi-Fi, so put it there first.
+# The VM has no Wi-Fi, so put it there first.
 
 vm 'apk add wpad-basic-mbedtls' >"$logs/apk-wpad-basic.log" 2>&1 || die "cannot install wpad-basic-mbedtls"
 

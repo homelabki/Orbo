@@ -2,7 +2,7 @@
 
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | PR, push to `main` | `ubuntu-24.04`; QEMU on `ubuntu-24.04-arm` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `integration`: QEMU arm64 integration on the built `.apk` (artifact `apk`) |
+| `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`) |
 | `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
 | `pages.yml` | push to `main`; manual | `ubuntu-24.04`, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
 | `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
@@ -28,7 +28,7 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 
 ## Runners
 
-All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt SDK only runs on x86_64, so the `apk` job builds on `ubuntu-24.04` and uploads the package as the artifact `apk` (3-day retention). The `integration` job downloads it on `ubuntu-24.04-arm` and boots the OpenWrt armsr/armv8 image there. `tests/integration/lib.sh` uses KVM when `/dev/kvm` is writable (the job's *KVM* step says whether the runner has it) and falls back to TCG emulation otherwise. Maintainers on Apple Silicon run the same image under QEMU with HVF (see `docs/testing.md`).
+All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt SDK only runs on x86_64, so the `apk` job builds there and uploads the package as the artifact `apk` (3-day retention). The `integration` job boots the OpenWrt **x86/64** image with KVM on `ubuntu-24.04` (`ORBO_VM_ARCH=x86_64`). GitHub's arm64 runners have no `/dev/kvm`, and emulating `armsr/armv8` there took about 28 minutes. Orbo is `PKGARCH:=all` (ucode, shell and static files), so the same `.apk` is tested; `armsr/armv8` stays the default for local runs, and maintainers on Apple Silicon run it under QEMU with HVF (see `docs/testing.md`). The job's *KVM* step says whether KVM is available; without it QEMU falls back to TCG emulation.
 
 Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install sdk` and `install qemu` apt-get whatever the runner image lacks (hosted runners have passwordless sudo):
 

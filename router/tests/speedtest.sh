@@ -115,10 +115,14 @@ check "no upload payload left in /tmp" [ ! -e "$DIR/up.bin" ]
 
 # --- cancel ------------------------------------------------------------------------------
 
+# Long enough to still be running when cancelled at any VM speed: with KVM the link does several
+# Gbit/s, so the 200 MB cap above ends a run in under a second. 10000 MB is the maximum.
 uci set orbo.speedtest.duration=10
+uci set orbo.speedtest.limit_mb=10000
 uci commit orbo
 ubus call orbo.speedtest start >/dev/null
-sleep 7
+sleep 3
+check "still running when cancelled" [ "$(st | field '@.state')" = running ]
 check "cancel answers" sh -c "ubus call orbo.speedtest cancel >/dev/null"
 wait_done
 check "the run ends cancelled" [ "$(st | field '@.state')" = cancelled ]
