@@ -2,10 +2,10 @@
 
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | PR, push to `main` | self-hosted `[self-hosted, Linux, X64]`; forks: `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key), QEMU arm64 integration |
-| `release.yml` | push of a `v*` tag; manual (dry run) | self-hosted | on a tag: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
-| `pages.yml` | push to `main`; manual | self-hosted, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
-| `codeql.yml` | PR, `main`, weekly | self-hosted | JavaScript/TypeScript and Actions code scanning |
+| `ci.yml` | PR, push to `main` | `ubuntu-24.04`; QEMU on `ubuntu-24.04-arm` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `integration`: QEMU arm64 integration on the built `.apk` (artifact `apk`) |
+| `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
+| `pages.yml` | push to `main`; manual | `ubuntu-24.04`, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
+| `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
 
 Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) skip with a notice, so the skeleton is green from the first commit.
@@ -13,8 +13,8 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 ## Fork safety
 
 - Triggers are `pull_request` and `push` only, never `pull_request_target`.
-- Every self-hosted job has `if: github.event.pull_request.head.repo.full_name == github.repository` (or is not a PR), so fork code never runs on our machines.
-- Fork PRs run one job, `fork-checks`, on GitHub-hosted runners, and only after a maintainer approves the run (repository setting: require approval for all outside collaborators).
+- Every job runs on GitHub-hosted runners: there is no maintainer machine for fork code to reach.
+- Fork PRs run the same jobs as our own, only after a maintainer approves the run (repository setting: require approval for all outside collaborators). `pull_request` runs from forks get no secrets; no CI job uses one.
 
 ## Secrets
 
@@ -28,9 +28,9 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 
 ## Runners
 
-QEMU arm64 runs without KVM on the x86_64 runners, so the integration suite stays short (boot, install, a handful of flows). For fast local work, maintainers on Apple Silicon run the same image under QEMU with HVF (see `docs/testing.md`).
+All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt SDK only runs on x86_64, so the `apk` job builds on `ubuntu-24.04` and uploads the package as the artifact `apk` (3-day retention). The `integration` job downloads it on `ubuntu-24.04-arm` and boots the OpenWrt armsr/armv8 image there. `tests/integration/lib.sh` uses KVM when `/dev/kvm` is writable (the job's *KVM* step says whether the runner has it) and falls back to TCG emulation otherwise. Maintainers on Apple Silicon run the same image under QEMU with HVF (see `docs/testing.md`).
 
-Host packages (Debian/Ubuntu names) are listed in `scripts/runner-prereqs.sh`. The `apk` job runs `scripts/runner-prereqs.sh install sdk` (and `qemu` for the integration suite), which installs whatever is missing when the runner user is root or has passwordless sudo, and otherwise fails with the `apt-get install` line to run once by hand:
+Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install sdk` and `install qemu` apt-get whatever the runner image lacks (hosted runners have passwordless sudo):
 
 - SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils`
 - QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
@@ -39,7 +39,7 @@ The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache
 
 ## Artifacts
 
-The account's Actions artifact storage is small while the repo is private, so no job depends on another job's artifact: the `apk` job builds the UI itself and runs the QEMU suite in the same job. Uploads (Playwright report on failure, built `.apk` and integration logs) are best-effort (`continue-on-error`) with 3-day retention.
+`apk` (the built package, read by `integration`) and `integration-logs` are kept 3 days; the Playwright report is uploaded on failure only. The logs and report uploads are best-effort (`continue-on-error`).
 
 ## Releases
 
@@ -73,7 +73,7 @@ Releases are cut by hand from a tag. No workflow opens pull requests, so the rep
    git push origin vX.Y.Z
    ```
 
-5. The tag starts `release.yml`, in one job on the self-hosted runners:
+5. The tag starts `release.yml`, in one job on `ubuntu-24.04`:
    1. It fails before building anything if the tag is not `v` + `PKG_VERSION` from the Makefile, if `CHANGELOG.md` has no section for that version, or if `APK_SIGNING_KEY` is not set.
    2. It builds the `.apk` exactly like CI (`scripts/build-apk.sh`, UI and package budgets with `scripts/check-size.sh`), signs it (`scripts/sign-apk.sh`), builds and checks the feed (`scripts/build-feed.sh`, `scripts/check-feed.sh`) and writes the installed size, checksums and key fingerprint (`scripts/release-notes.sh`).
    3. It creates the GitHub Release `vX.Y.Z` (marked latest) whose notes are the `CHANGELOG.md` section (`scripts/changelog-section.sh`) followed by that assets section, with `orbo-X.Y.Z-r1.apk` and `SHA256SUMS` attached.
@@ -81,7 +81,7 @@ Releases are cut by hand from a tag. No workflow opens pull requests, so the rep
 
 Re-running the workflow on the same tag (Actions > the failed run > Re-run) is safe: if the release exists, its assets are replaced (`--clobber`) and its notes rewritten. A wrong tag that has not produced a release can be deleted (`git push origin :refs/tags/vX.Y.Z`) and pushed again.
 
-Everything runs in one job on the self-hosted runners; nothing goes through Actions artifacts.
+Everything runs in one job; nothing goes through Actions artifacts.
 
 **No unsigned release, ever.** Without `APK_SIGNING_KEY` the tag build fails at its first check, before building, and creates no release. Add the secret (see [Signing key](#signing-key)) and re-run the failed workflow. `scripts/signing-key.sh` also refuses a key that is not an ECDSA P-256 PEM private key or that does not match the committed `keys/orbo.pem`.
 

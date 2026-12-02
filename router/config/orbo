@@ -20,7 +20,7 @@ config traffic 'traffic'
 # filtering is on, or a group uses it. See docs/api.md › orbo.dns.
 
 # speed test (#61): runs only when you start it in Orbo; nothing schedules it.
-# The server below is the ONE exception to "no runtime external requests": Orbo contacts it
+# Like the captive portal check below, an exception to "no runtime external requests": Orbo contacts it
 # only during a test you started. Any server with the same two endpoints works: a GET that
 # returns {bytes} bytes and a POST that accepts any body. Latency is measured with ping.
 config speedtest 'speedtest'
@@ -35,3 +35,8 @@ config speedtest 'speedtest'
 	option persist '0'
 	# A file name under /etc/orbo/ (kept across sysupgrade); other paths are ignored.
 	option db '/etc/orbo/speedtest.json'
+
+# captive portal (#185): one plain HTTP request, sent through the Wi-Fi uplink only after you join a
+# network on the Internet screen or press "Check". The page must answer 204 (no content); http:// only.
+config portal 'portal'
+	option url 'http://cp.cloudflare.com/generate_204'

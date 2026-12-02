@@ -262,6 +262,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
           }),
           (d) => d.results,
         ),
+      portalCheck: () => call('orbo.wan', 'portalCheck', {}, { timeoutMs: 30_000 }),
+      portalOpen: () => call('orbo.wan', 'portalOpen'),
+      portalClose: () => call('orbo.wan', 'portalClose'),
     },
 
     /* traffic (#41) */

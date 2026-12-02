@@ -1,13 +1,15 @@
 // Copyright 2026 The Orbo authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// rpcd ucode plugin: ubus object `orbo.wan` (#28, docs/api.md). Read-only: uplinks are configured
+// rpcd ucode plugin: ubus object `orbo.wan` (#28, docs/api.md). Changes no config: uplinks are configured
 // through `orbo.wizard stage`, which builds its ops with the generators of 'orbo.wan' (the pure
 // module router/lib/orbo/wan.uc) and stages them through the safe-apply engine.
 //
 //   status    netifd's interface dump + mwan3track's STATUS files + ModemManager (mmcli), when present
 //   detect    a DHCP discover (udhcpc with a print-only script) and a PPPoE discovery on one port
 //   wwanScan  `iwinfo scan` per radio, merged by SSID
+//   portalCheck, portalOpen, portalClose  captive portal sign-in on the Wi-Fi uplink (#185),
+//             runtime state only ('orbo.portal')
 //
 // netifd is a separate daemon, so its calls are synchronous. `iwinfo` is served by rpcd itself
 // (rpcd-mod-iwinfo): a blocking call from here would wait on itself, so scans are deferred.
@@ -18,6 +20,9 @@ import * as fs from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as W from 'orbo.wan';
+import * as P from 'orbo.portal';
+import { tcp_peers, arp_parse } from 'orbo.ports';
+import { listen_ports } from 'orbo.safeapply';
 
 const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe';
 const MWAN3TRACK = '/var/run/mwan3track';
@@ -296,10 +301,176 @@ function m_wwan_scan(ctx, args) {
 	scan_next(ctx, (radio != null && radio != '') ? [radio] : sort(radios), [], 0);
 }
 
+/* ── captive portal (#185) ───────────────────────────────────────────── */
+
+const PORTAL_NFT = '/tmp/orbo/portal.nft';
+const DNS_MS = 2000;
+const HTTP_MS = 3000;
+
+/**
+ * A socket that leaves through the Wi-Fi uplink whatever mwan3 decides, like `mwan3 use`: bound to
+ * the device and marked with mwan3's "default" mark (all its bits), so the main table's route over
+ * that device is used. Null when it cannot be made.
+ */
+function uplink_socket(S, kind, device, timeout) {
+	const mask = hex(cursor().get('mwan3', 'globals', 'mmx_mask') ?? '0x3F00');
+	const s = S.create(S.AF_INET, kind);
+
+	if (!s)
+		return null;
+
+	const tv = { sec: int(timeout / 1000), usec: (timeout % 1000) * 1000 };
+
+	if (!s.setopt(S.SOL_SOCKET, S.SO_BINDTODEVICE, device) ||
+	    !s.setopt(S.SOL_SOCKET, S.SO_MARK, type(mask) == 'int' ? mask : 0x3F00) ||
+	    !s.setopt(S.SOL_SOCKET, S.SO_RCVTIMEO, tv) ||
+	    !s.setopt(S.SOL_SOCKET, S.SO_SNDTIMEO, tv)) {
+		warn(`orbo.wan: portal socket: ${S.error()}\n`);
+		s.close();
+		return null;
+	}
+
+	return s;
+}
+
+/** The check host's address according to the hotspot's DNS (two servers at most), or null. */
+function portal_resolve(S, up, host) {
+	if (P.is_ipv4(host))
+		return host;
+
+	for (let server in slice(up.dns, 0, 2)) {
+		const id = (clock(true)[1] >> 6) & 0xffff;
+		const query = P.dns_query(id, host);
+		const s = query ? uplink_socket(S, S.SOCK_DGRAM, up.device, DNS_MS) : null;
+
+		if (!s)
+			continue;
+
+		const address = s.connect(server, 53) && s.send(query) ? P.dns_answer(s.recv(1500), id) : null;
+
+		s.close();
+
+		if (address)
+			return address;
+	}
+
+	return null;
+}
+
+/** Response headers of the check request (8 KiB at most), or null without an answer. */
+function portal_fetch(S, up, address, u) {
+	const s = uplink_socket(S, S.SOCK_STREAM, up.device, HTTP_MS);
+	let head = '';
+
+	if (!s)
+		return null;
+
+	if (s.connect(address, u.port) && s.send(P.http_request(u))) {
+		// Each recv() waits up to HTTP_MS; the deadline stops a server that sends byte by byte.
+		const end = clock(true)[0] + 2 * HTTP_MS / 1000;
+
+		while (index(head, '\r\n\r\n') < 0 && length(head) < 8192 && clock(true)[0] < end) {
+			const data = s.recv(2048);
+
+			if (!length(data))
+				break;
+
+			head += data;
+		}
+	}
+
+	s.close();
+	return length(head) ? head : null;
+}
+
+/** Blocks rpcd for a few seconds at worst (like `detect`), and only runs when the user asks. */
+function m_portal_check(ctx) {
+	const up = P.uplink(call_or_null('network.interface', 'dump'));
+
+	if (!up)
+		return respond(ctx, { state: 'not-connected' });
+
+	const url = P.check_url({ orbo: cursor().get_all('orbo') });
+	const u = P.parse_url(url);
+	let S = null;
+
+	try {
+		S = require('socket');
+	}
+	catch (e) {
+		return fail(ctx, 'unknown', 'ucode-mod-socket is not installed');
+	}
+
+	const address = portal_resolve(S, up, u.host);
+
+	if (!address)
+		return respond(ctx, { state: 'offline', reason: 'dns' });
+
+	respond(ctx, P.classify(portal_fetch(S, up, address, u), url));
+}
+
+/** Orbo's uhttpd ports, to find the connection of the device that is calling. */
+function ui_ports() {
+	const c = cursor();
+	const out = [...listen_ports(c.get('uhttpd', 'orbo', 'listen_http')), ...listen_ports(c.get('uhttpd', 'orbo', 'listen_https'))];
+
+	return length(out) ? out : [8888, 8889];
+}
+
+function command(cmd) {
+	const p = fs.popen(`( ${cmd} ) 2>&1`, 'r');
+	const out = p?.read('all');
+
+	return p?.close() == 0 ? null : (trim(out ?? '') || 'failed');
+}
+
+function m_portal_open(ctx) {
+	const dump = call_or_null('network.interface', 'dump');
+	const up = P.uplink(dump);
+
+	if (!up || !length(up.dns))
+		return fail(ctx, 'conflict', 'the Wi-Fi uplink is not connected', { wwan: 'not-found' });
+
+	const ports = ui_ports();
+	const peers = [...tcp_peers(fs.readfile('/proc/net/tcp'), ports), ...tcp_peers(fs.readfile('/proc/net/tcp6'), ports)];
+	const client = P.caller(peers, arp_parse(fs.readfile('/proc/net/arp')), P.neigh6(run('ip -6 neigh show 2>/dev/null')));
+
+	if (!client)
+		return fail(ctx, 'not-found', 'the device using Orbo was not found on the local network', { client: 'not-found' });
+
+	fs.mkdir('/tmp/orbo', 0755);
+	fs.writefile(PORTAL_NFT, P.nft_ruleset(up.dns[0]));
+
+	const err = command(P.route_command(up)) ?? command(`nft -f ${PORTAL_NFT}`) ?? command(P.client_command(client.mac));
+
+	fs.unlink(PORTAL_NFT);
+
+	if (err) {
+		command(P.close_command());
+		return fail(ctx, 'unknown', err);
+	}
+
+	const r = { client: client.ip, seconds: P.OPEN_SECONDS };
+	const router = P.lan_address(dump);
+
+	if (router)
+		r.router = router;
+
+	respond(ctx, r);
+}
+
+function m_portal_close(ctx) {
+	command(P.close_command());
+	respond(ctx, { closed: true });
+}
+
 return {
 	'orbo.wan': {
 		status: { args: {}, call: handler(m_status) },
 		detect: { args: { device: '' }, call: handler(m_detect) },
 		wwanScan: { args: { radio: '' }, call: handler(m_wwan_scan) },
+		portalCheck: { args: {}, call: handler(m_portal_check) },
+		portalOpen: { args: {}, call: handler(m_portal_open) },
+		portalClose: { args: {}, call: handler(m_portal_close) },
 	},
 };

@@ -293,7 +293,9 @@
         {:else if devices.length === 0}
           <p class="muted small">{t('traffic.top.empty')}</p>
         {:else}
-          <div class="table-wrap">
+          <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="table-wrap" tabindex="0" role="region" aria-label={t('traffic.top.title')}>
             <table class="devices">
               <thead>
                 <tr>

@@ -1,7 +1,8 @@
 <!--
   @component
   "Join a Wi-Fi network": scan for upstream Wi-Fi (`orbo.wan wwanScan`), pick one, type its password, and
-  stage it as an uplink (the last backup when dual WAN is set up).
+  stage it as an uplink (the last backup when dual WAN is set up), or as a repeater (#182): the Wi-Fi is the
+  only uplink and the Internet port becomes a LAN port (`ports.setRoles`, in the same safe-apply session).
 -->
 <script lang="ts">
   import { backend, type WwanScanResult } from '$api';
@@ -16,6 +17,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import {
     build,
+    hasWired,
     withUplink,
     wwanErrors,
     wwanOps,
@@ -23,8 +25,9 @@
     type DualSettings,
     type WwanSettings,
   } from './ops';
+  import { rememberJoin } from './portal';
   import SecretField from './SecretField.svelte';
-  import { fieldError, stage } from './stage';
+  import { fieldError, stage, stageRepeaterPorts } from './stage';
 
   interface Props {
     cfg: Configs;
@@ -41,6 +44,9 @@
   let errors = $state<Record<string, string>>({});
   let failure = $state<string | null>(null);
   let busy = $state(false);
+  // Backup next to a wired uplink, or repeater: Wi-Fi only, every Ethernet port LAN.
+  const wired = $derived(hasWired(cfg));
+  let use = $state<'backup' | 'repeater'>('backup');
 
   const supported = (n: WwanScanResult) => ['sae-mixed', 'sae', 'psk2', 'none'].includes(n.encryption);
   const rowId = (n: WwanScanResult) => n.ssid ?? n.bssid;
@@ -67,11 +73,24 @@
     if (!choice.ssid) w.bssid = choice.bssid;
     errors = wwanErrors(w);
     if (Object.keys(errors).length) return;
-    const ops = build(cfg, (o) => wwanOps(o, w, withUplink(cfg, dual, 'wwan')));
+    const ssid = w.ssid || w.bssid || '';
     busy = true;
-    failure = await stage(ops, t('internet.label.wwan', { ssid: w.ssid || w.bssid || '' }));
+    if (wired && use === 'repeater') {
+      // The Wi-Fi uplink first (setRoles accepts no Internet port once it is staged), then the ports.
+      failure = await stage(
+        build(cfg, (o) => wwanOps(o, w, null)),
+        t('internet.label.repeater', { ssid }),
+      );
+      if (!failure) failure = await stageRepeaterPorts();
+    } else {
+      const ops = build(cfg, (o) => wwanOps(o, w, withUplink(cfg, dual, 'wwan')));
+      failure = await stage(ops, t('internet.label.wwan', { ssid }));
+    }
     busy = false;
-    if (!failure) onclose();
+    if (!failure) {
+      rememberJoin(ssid);
+      onclose();
+    }
   }
 </script>
 
@@ -147,9 +166,29 @@
         maxlength={32}
         placeholder={t('internet.uplink.wwan')}
       />
-      <p class="muted small">
-        {t(dual || withUplink(cfg, null, 'wwan') ? 'internet.wwan.backup' : 'internet.wwan.only')}
-      </p>
+      {#if wired}
+        <fieldset>
+          <legend class="legend">{t('internet.wwan.use')}</legend>
+          <div class="list">
+            {#each ['backup', 'repeater'] as const as u (u)}
+              <label class={['net', use === u && 'on']}>
+                <input type="radio" name="wwan-use" value={u} bind:group={use} />
+                <span class="text">
+                  <strong>{t(`internet.wwan.use.${u}`)}</strong>
+                  <span class="muted small">
+                    {t(u === 'backup' ? 'internet.wwan.backup' : 'internet.wwan.use.repeaterHint')}
+                  </span>
+                </span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+        {#if use === 'repeater'}
+          <Banner tone="info" flat>{t('internet.wwan.repeaterNote')}</Banner>
+        {/if}
+      {:else}
+        <p class="muted small">{t('internet.wwan.repeaterOnly')}</p>
+      {/if}
     {/if}
     {#if failure}<Banner tone="danger" flat>{failure}</Banner>{/if}
   </form>

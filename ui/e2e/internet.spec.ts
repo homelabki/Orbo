@@ -54,6 +54,40 @@ test('join a Wi-Fi network as a backup uplink', async ({ page }) => {
   await expect(page.getByText('Wi-Fi uplink Neighbour-5G')).toBeVisible();
 });
 
+test('repeater mode: Wi-Fi only, the Internet ports become LAN ports (#182)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('Neighbour-5G').click();
+  await dialog.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await dialog.getByRole('radio', { name: /Repeater: Wi-Fi only/ }).check();
+  await expect(dialog.getByText(/two changes in one review/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  const review = page.getByRole('dialog');
+  await expect(review.getByText('Repeater mode: internet from Neighbour-5G')).toBeVisible();
+  await expect(review.getByText('Port roles')).toBeVisible();
+  await review.getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Repeater mode: internet from Neighbour-5G' }),
+  ).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Fiber' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Online on/ })).toBeVisible();
+
+  // The way back starts on the LAN screen: every port is LAN, and saving without an Internet port is allowed.
+  await page.getByRole('link', { name: 'Set an Internet port' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('LAN & VLANs');
+  await page.getByRole('button', { name: 'Edit port roles' }).click();
+  await expect(page.getByText(/internet over Wi-Fi from Neighbour-5G/)).toBeVisible();
+});
+
 test('install ddns-scripts, then set up Dynamic DNS', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: /Install ddns-scripts/ }).click();
@@ -77,4 +111,33 @@ test('touch targets are at least 44 px on phones', async ({ page, isMobile }) =>
   }
   const edit = await page.getByRole('button', { name: 'Edit Fiber' }).boundingBox();
   expect(edit!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('captive portal: checked after joining, signed in, online again (#185)', async ({ page, context }) => {
+  await context.route('**/login.cafelibre.example/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<title>Welcome</title>' }),
+  );
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('CafeLibre').click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+
+  // No click needed: the check runs once for the network that was just joined.
+  await expect(page.getByText('CafeLibre needs you to sign in')).toBeVisible({ timeout: 15_000 });
+  const popup = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'Open the sign-in page' }).click();
+  await expect(await popup).toHaveTitle('Welcome');
+
+  await expect(page.getByRole('link', { name: 'Sign-in page' })).toHaveAttribute(
+    'href',
+    'http://login.cafelibre.example/welcome',
+  );
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText('CafeLibre gives internet access')).toBeVisible();
 });

@@ -15,7 +15,10 @@
 //   roles_of(ports, network)               → PortRoles read back from `network`
 //   suggested_of(ports)                    → PortRoles of the board default
 //   check_roles(ports, roles, prefix, o)   → { errors, warnings } (wizard; o: wan_optional, request_port)
-//   validate_roles(ports, roles, here)     → null or { "roles.<device>" | "roles": code } (setRoles)
+//   validate_roles(ports, roles, here, wo) → null or { "roles.<device>" | "roles": code } (setRoles;
+//                                            wo: no `wan` port needed, see has_wwan)
+//   has_wwan(cfgs)                         → an enabled Wi-Fi uplink (`wireless.wwan` sta + `network.wwan`)
+//   wired_uplink(ports, network, roles)    → some wired (or 4G) uplink is left with these roles
 //   role_ops(ports, cfgs, roles)           → ChangeOp[] for orbo.apply stage (cfgs: { network, dhcp, firewall })
 //   port_ops(b, ports, roles, used)        → the same, into an orbo.uciops builder (wizard stage)
 //   live(ports, readfile, lsdir, listen)   → { arp, behind, here } from /proc and sysfs
@@ -27,7 +30,9 @@
 //                  (lan 1, iot 30, guest 40, `<port>:u*`). VLANs are only introduced when a port
 //                  becomes guest or iot; `lan` then moves from `br-lan` to `br-lan.1`.
 //   wan/wan2       network.wan/wan2 `device` = the port (a VLAN suffix `.<vid>` is kept),
-//                  `disabled` removed; an uplink role nobody has → `disabled 1`.
+//                  `disabled` removed; an uplink role nobody has → `disabled 1`, and its DHCPv6
+//                  sibling (`wan6` on the same port) moves to the alias `@wan` so it follows `wan`
+//                  instead of running on a port that is now in the bridge (repeater mode, #182).
 //   off            out of the bridge, `device` section for the port with `enabled 0`
 //                  (named `orbo_port_<device>` when Orbo creates it). Sections Orbo creates
 //                  are `orbo_`-prefixed so a user's own sections are never clobbered.
@@ -342,12 +347,13 @@ function check_roles(ports, roles, prefix, opts) {
 /**
  * `setRoles` arguments. `here` is the caller's port (or null). null when valid, else fields as in
  * docs/api.md: `roles.<device>` (required, not-found, bad-value, too-many) and `roles` (required,
- * no-wan, request-port when the caller's port would be `off`).
+ * no-wan, request-port when the caller's port would be `off`). `wan_optional`: a map without a `wan`
+ * port is fine (the router has a Wi-Fi uplink, see has_wwan).
  */
-function validate_roles(ports, roles, here) {
+function validate_roles(ports, roles, here, wan_optional) {
 	const f = {};
 
-	for (let x in check_roles(ports, roles, 'roles.', { request_port: here }).errors) {
+	for (let x in check_roles(ports, roles, 'roles.', { request_port: here, wan_optional }).errors) {
 		if (x.code == 'request-port')
 			f.roles = 'request-port';
 		else if (x.field != 'roles' || f.roles == null)
@@ -355,6 +361,39 @@ function validate_roles(ports, roles, here) {
 	}
 
 	return length(f) ? f : null;
+}
+
+/**
+ * The router has a Wi-Fi uplink (repeater mode, #182): `wireless.wwan` is a `sta` interface that is
+ * not disabled and `network.wwan` exists and is not disabled. `cfgs` holds `wireless` and `network`
+ * (committed plus staged), so a Wi-Fi uplink staged in the same session counts.
+ */
+function has_wwan(cfgs) {
+	const w = cfgs?.wireless?.wwan, n = cfgs?.network?.wwan;
+
+	return type(w) == 'object' && opt(w, 'mode') == 'sta' && opt(w, 'disabled') != '1' &&
+		type(n) == 'object' && n['.type'] == 'interface' && opt(n, 'disabled') != '1';
+}
+
+/**
+ * Some wired (or 4G) uplink is left with these roles: a port is `wan` or `wan2`, or `network.wan`/
+ * `wan2` is an enabled interface on something that is not a board port (a USB modem).
+ */
+function wired_uplink(ports, network, roles) {
+	const devices = devset(ports);
+
+	for (let p in ports)
+		if (roles?.[p.device] in UPLINKS)
+			return true;
+
+	for (let w in UPLINKS) {
+		const s = network?.[w];
+
+		if (s?.['.type'] == 'interface' && opt(s, 'disabled') != '1' && !port_of(devices, opt(s, 'device')))
+			return true;
+	}
+
+	return false;
 }
 
 /* ── roles → UCI ─────────────────────────────────────────────────────── */
@@ -549,8 +588,16 @@ function role_ops(ports, cfgs, roles) {
 					o.set('firewall', z['.name'], { network: [...list(z, 'network'), 'wan2'] });
 			}
 		}
-		else if (!dev && had && s)
+		else if (!dev && had && s) {
 			o.set('network', w, { disabled: '1' });
+
+			// Its DHCPv6 sibling on the same port would keep running on a bridge member: the alias
+			// `@<w>` follows the uplink instead (down now, up again when a port gets the role back).
+			const w6 = network[`${w}6`];
+
+			if (w6 && opt(w6, 'device') != null && opt(w6, 'device') == opt(s, 'device'))
+				o.set('network', `${w}6`, { device: `@${w}` });
+		}
 	}
 
 	// off: a disabled `device` section; leaving off removes it (ours) or its `enabled 0`.
@@ -896,6 +943,8 @@ export {
 	roles_of,
 	check_roles,
 	validate_roles,
+	has_wwan,
+	wired_uplink,
 	role_ops,
 	port_ops,
 	tcp_peers,

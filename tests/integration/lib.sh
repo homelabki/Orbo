@@ -73,13 +73,16 @@ qemu_args() {
   img=$1; shift
   fwd=
   for f in "$@"; do fwd="$fwd,hostfwd=tcp:127.0.0.1:$f"; done
+  machine=virt
   accel="-accel tcg,thread=multi -cpu cortex-a72"
   if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
     accel="-accel hvf -cpu host"
   elif [ -w /dev/kvm ] && [ "$(uname -m)" = aarch64 ]; then
+    # GICv3-only hosts (most arm64 servers) cannot give the guest the default GICv2.
+    machine=virt,gic-version=host
     accel="-accel kvm -cpu host"
   fi
-  echo "-M virt $accel -smp 2 -m 512 -no-reboot" \
+  echo "-M $machine $accel -smp 2 -m 512 -no-reboot" \
     "-kernel $KERNEL -append 'root=/dev/vda rootfstype=ext4 rootwait console=ttyAMA0 noinitrd'" \
     "-drive file=$img,if=none,format=raw,id=hd0 -device virtio-blk-pci,drive=hd0" \
     "-netdev user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100$fwd" \

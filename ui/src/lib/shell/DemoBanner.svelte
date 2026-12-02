@@ -4,7 +4,8 @@
   (restores the fixtures and signs out). Signed in, it also offers "Try safe apply", which stages a harmless
   labelled Wi-Fi change so the apply flow can be tried. Links (#74): how to install Orbo (the landing page's
   install section, one level up on GitHub Pages) and the source code. Plain links: nothing is fetched.
-  On phones only the install link shows, and only before sign-in.
+  On phones only the install link shows, and only before sign-in; below 420 px, signed in, "Restart demo"
+  shows its icon only.
 -->
 <script lang="ts">
   import { t } from '$i18n';
@@ -20,6 +21,17 @@
   let { onRestart, onTryApply }: Props = $props();
 
   const REPO = 'https://github.com/homelabki/Orbo';
+
+  // Below 420 px, signed in, both buttons do not fit next to the title with every font: "Restart demo"
+  // keeps its name for assistive tech but shows only its icon.
+  let narrow = $state(false);
+  $effect(() => {
+    const mq = window.matchMedia('(max-width: 419.98px)');
+    const update = () => (narrow = mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  });
 </script>
 
 <div class="demo" class:signed={!!onTryApply} role="region" aria-label={t('demo.label')}>
@@ -30,7 +42,16 @@
   {#if onTryApply}
     <Button size="sm" variant="ghost" icon="check" onclick={onTryApply}>{t('demo.tryApply')}</Button>
   {/if}
-  <Button size="sm" variant="ghost" icon="refresh" onclick={onRestart}>{t('demo.restart')}</Button>
+  <Button
+    size="sm"
+    variant="ghost"
+    icon="refresh"
+    iconOnly={narrow && !!onTryApply}
+    title={narrow && onTryApply ? t('demo.restart') : undefined}
+    onclick={onRestart}
+  >
+    {t('demo.restart')}
+  </Button>
 </div>
 
 <style>

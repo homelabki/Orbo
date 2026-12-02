@@ -19,7 +19,10 @@
   import DdnsCard from './DdnsCard.svelte';
   import { activeUplink, headline, ordered, uplinkName } from './format';
   import Ipv6Card from './Ipv6Card.svelte';
-  import { build, readDual, removeWwanOps, uciText, WIRED, type Configs } from './ops';
+  import { href } from '$lib/router.svelte';
+  import Banner from '$lib/components/Banner.svelte';
+  import PortalCard from './PortalCard.svelte';
+  import { build, isRepeater, opt, readDual, removeWwanOps, uciText, WIRED, type Configs } from './ops';
   import PolicyCard from './PolicyCard.svelte';
   import { stage } from './stage';
   import UplinkCard from './UplinkCard.svelte';
@@ -119,6 +122,29 @@
     </div>
     <Button variant="primary" icon="plus" onclick={toAdd}>{t('internet.add.title')}</Button>
   </div>
+
+  {#if isRepeater(c)}
+    <Banner
+      tone="info"
+      icon="wifi"
+      title={t('internet.repeater.title', {
+        ssid: opt(c.wireless?.wwan, 'ssid') ?? opt(c.wireless?.wwan, 'bssid') ?? '',
+      })}
+    >
+      {t('internet.repeater.body')}
+      {#snippet actions()}
+        <a class="link" href={href('/lan')}>{t('internet.repeater.ports')}</a>
+      {/snippet}
+    </Banner>
+  {/if}
+
+  {#if c.network?.wwan && c.wireless?.wwan}
+    {@const wwan = ov.uplinks.find((u) => u.interface === 'wwan')}
+    {@const ssid = opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? ''}
+    {#if wwan?.up}
+      {#key ssid}<PortalCard {ssid} settled={apply.state === 'idle'} />{/key}
+    {/if}
+  {/if}
 
   {#if wan.error}
     <ErrorBanner error={wan.error} what={t('internet.what')} onRetry={wan.reload} retrying={wan.refreshing} />
@@ -229,6 +255,17 @@
   .muted {
     color: var(--ink-muted);
     margin: 0;
+  }
+  .link {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .link:hover {
+    color: var(--accent-hover);
   }
   .small {
     font-size: 13px;
