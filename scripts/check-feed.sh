@@ -20,7 +20,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
-# apk only creates a database as root unless told it runs as a normal user (hosted CI runners).
+# apk only creates a database as root unless told it runs as a normal user (hosted CI runners);
+# only `add --initdb` takes the option.
 usermode=
 [ "$(id -u)" -eq 0 ] || usermode=--usermode
 
@@ -33,8 +34,7 @@ newroot() { # <root>
 }
 fetch() { # <root> <out>
   mkdir -p "$2"
-  # shellcheck disable=SC2086
-  "$apk" $usermode --root "$1" --arch aarch64 --no-interactive --no-cache \
+  "$apk" --root "$1" --arch aarch64 --no-interactive --no-cache \
     --repository "$feed/packages.adb" fetch --output "$2" orbo
 }
 
