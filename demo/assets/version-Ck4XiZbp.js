@@ -1,0 +1,1 @@
+var e=`orbo.signOutAfter`,t=[3600,14400,43200,86400,604800],n=1800,r=43200;function i(){try{let n=Number(localStorage.getItem(e));return t.includes(n)?n:null}catch{return null}}function a(t){try{localStorage.setItem(e,String(t))}catch{}}function o(e){let t=i();return t===null?e?r:n:e?Math.max(t,r):t}var s=`1.0.1`;export{o as a,i,n,a as o,t as r,s as t};
