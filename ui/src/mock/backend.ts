@@ -134,6 +134,8 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** terminal (#202): the open session's start (clock ms), if any. */
+  terminalAt?: number;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -1671,6 +1673,40 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.storage.folders', () =>
           storageMock.folders(storageSt(), storageCtx(), path, 'orbo.storage.folders'),
         ),
+    },
+
+    /* terminal (#202): no router behind the demo, so no shell; open and close follow the plugin. */
+    terminal: {
+      open: (o) =>
+        call('orbo.terminal.open', (t) => {
+          const name = 'orbo.terminal.open';
+          if (typeof o?.tls !== 'boolean')
+            return err('invalid', 'tls must be true or false', { call: name, fields: { tls: 'bad-value' } });
+          if (!state.installed.terminal)
+            return err('not-found', 'ttyd is not installed', {
+              call: name,
+              code: 4,
+              fields: { package: 'not-found' },
+            });
+          state.terminalAt = t;
+          const secret = Array.from({ length: 4 }, (_, i) =>
+            (hash(`${state.seed}:terminal:${t}:${i}`) >>> 0).toString(16).padStart(8, '0'),
+          ).join('');
+          return ok({
+            port: 8890,
+            path: `/${secret}/`,
+            tls: o.tls,
+            address: '192.168.1.1',
+            expires: Math.floor(t / 1000) + 60,
+            idle_timeout: 1800,
+          });
+        }),
+      close: () =>
+        call('orbo.terminal.close', () => {
+          const closed = state.terminalAt !== undefined;
+          delete state.terminalAt;
+          return ok({ closed });
+        }),
     },
   };
 }

@@ -29,6 +29,9 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
+	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
+	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
+	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */

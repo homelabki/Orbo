@@ -153,6 +153,8 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'dlna',
   }),
+  // terminal (#202)
+  p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */

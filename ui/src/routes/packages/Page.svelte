@@ -46,6 +46,7 @@
     storage: { icon: 'storage', route: '/storage' },
     smb: { icon: 'storage', route: '/storage' },
     dlna: { icon: 'storage', route: '/storage' },
+    terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
   };
 
   const status = resource(() => backend.packages.status());

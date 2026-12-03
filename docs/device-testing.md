@@ -77,6 +77,7 @@ Mark each OK / issue. Use real devices for clients.
 - [ ] **QoS & speed test**: run the speed test (numbers close to the line), turn on SQM, bufferbloat grade improves.
 - [ ] **Apps**: if netifyd is installed, apps appear after browsing; otherwise the screen offers the install.
 - [ ] **Storage (USB)**: plug a stick, mount, share it over SMB (reach it from the laptop with the SMB user), DLNA folder visible on a TV/app, eject.
+- [ ] **Terminal** (#202): install ttyd from the Terminal page, type `uptime` over HTTP (8888) and HTTPS (8889; Firefox: Open in a new tab once to accept the certificate), Close, then `curl http://<router>:8890/` from the laptop is refused; from the WAN side nothing answers on 8890.
 - [ ] **Logs**: events for what you did today; the live system log scrolls.
 - [ ] **Settings**: change the password; SSH key-only (only after adding a key!); Force HTTPS (from the HTTPS page); router name; time zone; theme; language (French).
 - [ ] **Maintenance**: download a backup, restore it; firmware upgrade (see 7); scheduled restart saves; restart.

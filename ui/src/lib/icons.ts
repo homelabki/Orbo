@@ -56,6 +56,8 @@ export const ICONS = {
   apps: 'M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   // storage (#77): a drive
   storage: 'M4 13h16v7H4zM6 13l2.5-9h7l2.5 9M8 16.5h.01M12 16.5h4',
+  // terminal (#202): a prompt in a window
+  terminal: 'M3 5h18v14H3zM7 10l3 2.5L7 15M12.5 15H17',
 } as const;
 
 export type IconName = keyof typeof ICONS;

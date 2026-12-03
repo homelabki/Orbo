@@ -209,6 +209,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 409_600,
     version: '1.3.3-r4',
   },
+  // terminal (#202): not installed, so the Terminal screen shows its install card.
+  {
+    id: 'terminal',
+    installed: false,
+    packages: ['ttyd'],
+    size: 1_210_000,
+    installed_size: 2_830_000,
+    version: '1.7.7-r1',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */

@@ -323,6 +323,8 @@ vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "p
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.
 vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
+# terminal (#202): the watchdog goes with the package; no ttyd of Orbo's is left listening.
+vm "[ ! -e /usr/libexec/orbo-terminal ] && ! grep -q ':22BA 00000000:0000 0A' /proc/net/tcp" && pass "terminal watchdog removed, nothing on 8890" || fail "terminal watchdog removed, nothing on 8890"
 # procd (#141): procd's respawn retry is back to its default (only Orbo's value goes).
 [ -z "$(vm "uci -q show system | grep 'respawn_retry'" || true)" ] && pass "respawn retry removed" || fail "respawn retry removed"
 # apps (#78): removal takes the collector's cron line and RAM counters with it.

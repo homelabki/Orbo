@@ -105,6 +105,8 @@ define Package/orbo/install
 	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
+	# terminal (#202): the per-session ttyd watchdog orbo.terminal open launches (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
