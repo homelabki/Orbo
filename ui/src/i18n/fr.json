@@ -3302,7 +3302,7 @@
   "nav.tailscale": "Tailscale",
   "feature.tailscale.name": "Tailscale",
   "feature.tailscale.about": "tailscale relie le routeur à votre tailnet : accédez à la maison de partout, partagez votre réseau domestique avec vos autres appareils ou utilisez le routeur comme nœud de sortie.",
-  "feature.tailscale.note": "C'est un gros paquet (des dizaines de Mo sur la flash, et 30 à 50 Mo de mémoire quand il tourne).",
+  "feature.tailscale.note": "C'est un gros paquet : environ 28 Mo de flash pour celui d'OpenWrt, environ 6 Mo pour la version allégée d'Orbo (choisie sous 30 Mo libres), et 30 à 50 Mo de mémoire quand il tourne.",
   "search.setting.tailscale": "Tailscale",
   "search.kw.tailscale": "tailscale, tailnet, vpn, wireguard, accès à distance, nœud de sortie, exit node, routeur de sous-réseau, magicdns, headscale",
   "ts.title": "Tailscale",
