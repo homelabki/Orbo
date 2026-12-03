@@ -13,7 +13,17 @@ import {
 import { apply } from '$lib/apply/apply.svelte';
 import { quick } from '$lib/dashboard/quick.svelte';
 import { backend, resetDemo } from '../../mock/backend';
-import { RateMeter, bits, guestWifi, health, seriesMbps, summary, uplinkState } from './model';
+import {
+  RateMeter,
+  bits,
+  guestWifi,
+  health,
+  mbpsPair,
+  seriesMbps,
+  shownUplinks,
+  summary,
+  uplinkState,
+} from './model';
 import Page from './Page.svelte';
 
 beforeEach(async () => {
@@ -95,6 +105,13 @@ describe('an uplink not in use (#199)', () => {
       'internet.state.offline',
     );
   });
+  it('is left out while down and another uplink carries the traffic, never in dual WAN', () => {
+    const names = (o: WanOverview) => shownUplinks(o).map((u) => u.interface);
+    expect(names(ov(wired('disabled'), wwan))).toEqual(['wwan']);
+    expect(names(ov({ ...wired('disabled'), up: true }, wwan))).toEqual(['wan', 'wwan']);
+    expect(names(ov(wired('disabled')))).toEqual(['wan']);
+    expect(names(ov(wired('offline'), wwan))).toEqual(['wan', 'wwan']);
+  });
   it('does not make the status sentence say the internet is down', () => {
     const s = summary(ov(wired('disabled'), wwan), devs(3));
     expect(s.tone).toBe('success');
@@ -103,6 +120,41 @@ describe('an uplink not in use (#199)', () => {
 });
 
 describe('live values', () => {
+  it('report no rate for devices without counters, not 0 bit/s (#199)', () => {
+    const m = new RateMeter();
+    expect(m.update({}, ['phy0-sta0'], 1000)).toBeNull();
+    expect(m.update({}, ['phy0-sta0'], 3000)).toBeNull();
+    expect(mbpsPair({ down: 54e6, up: 3.4e6 })).toBe('54 / 3.4');
+  });
+  it('stay sane through restarts, device changes, re-polls and glitches (#214)', () => {
+    const st = (rx: number, tx: number, speed?: string) =>
+      ({ statistics: { rx_bytes: rx, tx_bytes: tx }, ...(speed ? { speed } : {}) }) as DeviceStatus;
+    const m = new RateMeter();
+    const a = { wan: st(1e9, 1e8), 'phy0-sta0': st(0, 0) };
+    expect(m.update(a, ['wan', 'phy0-sta0'], 0)).toBeNull();
+    // The same poll again a second later (another resource refreshed): skipped, base kept.
+    expect(m.update(a, ['wan', 'phy0-sta0'], 1900)).toBeNull();
+    // wan restarted (counters back near 0) while the Wi-Fi uplink moved 2.5 MB in 2 s: only that counts.
+    const b = { wan: st(10, 10), 'phy0-sta0': st(2_500_000, 500_000) };
+    expect(m.update(b, ['wan', 'phy0-sta0'], 2000)).toEqual({ down: 10_000_000, up: 2_000_000 });
+    // Too soon after: skipped.
+    expect(m.update({ ...b }, ['wan', 'phy0-sta0'], 2300)).toBeNull();
+    // A device that just appeared (wan↔wwan switch) has no base: left out.
+    const c = { 'phy0-sta0': st(5_000_000, 1_000_000), wwan2: st(9e12, 9e12) };
+    expect(m.update(c, ['phy0-sta0', 'wwan2'], 4000)).toEqual({ down: 10_000_000, up: 2_000_000 });
+    // 13 Gbit/s on Wi-Fi: over MAX_RATE, a glitch → no rate rather than a spike.
+    expect(
+      m.update({ 'phy0-sta0': st(5_000_000 + 3_250_000_000, 1_000_000) }, ['phy0-sta0'], 6000),
+    ).toBeNull();
+    // Over the link speed (100 Mbit/s): dropped too.
+    const w = new RateMeter();
+    expect(w.update({ wan: st(0, 0, '100F') }, ['wan'], 0)).toBeNull();
+    expect(w.update({ wan: st(100_000_000, 0, '100F') }, ['wan'], 2000)).toBeNull();
+    expect(w.update({ wan: st(100_000_000 + 25_000_000, 0, '100F') }, ['wan'], 4000)).toEqual({
+      down: 100_000_000,
+      up: 0,
+    });
+  });
   it('turn WAN byte counters into bit/s and start over on a reset', () => {
     const m = new RateMeter();
     const d = (rx: number, tx: number) =>
@@ -124,6 +176,8 @@ describe('live values', () => {
       up: [0, 0],
     };
     expect(seriesMbps(s, 90).down).toEqual([1, 1]);
+    // 2 s into the minute: a quarter of the step at least, not a 30× spike (#214).
+    expect(seriesMbps({ ...s, down: [7.5e6, 1.875e6] }, 62).down).toEqual([1, 1]);
   });
 
   it('read router health', () => {
@@ -158,19 +212,44 @@ describe('Dashboard screen', () => {
     expect(await screen.findByText('Fiber went down. Switched to the backup connection.')).toBeTruthy();
   });
 
-  it('shows an unplugged wired uplink not in use as muted, next to the Wi-Fi uplink (#199)', async () => {
+  it('shows the Wi-Fi uplink alone, with live speeds, when the wired one is unplugged and unused (#199)', async () => {
     vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(ov(wired('disabled'), wwan)));
+    const real = backend.network.devices.bind(backend.network);
+    // The demo has no Wi-Fi uplink device: give it the counters of the demo's WAN port.
+    vi.spyOn(backend.network, 'devices').mockImplementation(async () => {
+      const r = await real();
+      return r.ok ? ok({ ...r.data, 'phy0-sta0': r.data.wan! }) : r;
+    });
+    const { container } = render(Page);
+    expect(await screen.findByText('1 uplink')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/^Wi-Fi uplink · ↓ .+ \/ ↑ .+/)).toBeTruthy(), {
+      timeout: 6000,
+    });
+    expect(screen.queryByText(/^Internet ·/)).toBeNull();
+    expect(container.querySelector('.map .link.down')).toBeNull();
+    await waitFor(
+      () => expect(container.querySelector('.map .lbl.lan')?.textContent).toMatch(/↓ .+ \/ ↑ .+/),
+      {
+        timeout: 6000,
+      },
+    );
+    const card = (await screen.findByRole('heading', { name: 'Internet' })).closest('section')!;
+    expect(within(card).queryByText(/Port/)).toBeNull();
+    expect(within(card).getByText(/^\d+(\.\d)? \/ \d+(\.\d)?$/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Everything is running smoothly' })).toBeTruthy();
+    vi.restoreAllMocks();
+  }, 10_000);
+
+  it('says "No cable" for an unplugged uplink in use (#199)', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(ov(wired('offline'), wwan)));
     const ports = unwrap(await backend.ports.list()).map((p) =>
       p.device === 'wan' ? { ...p, carrier: false } : p,
     );
     vi.spyOn(backend.ports, 'list').mockResolvedValue(ok(ports));
     const { container } = render(Page);
     expect(await screen.findByText('Internet · no cable')).toBeTruthy();
-    expect(screen.getByText('Wi-Fi uplink · online')).toBeTruthy();
-    expect(container.querySelector('.map .link.idle')).toBeTruthy();
-    expect(container.querySelector('.map .link.down')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Everything is running smoothly' })).toBeTruthy();
     expect(screen.getByText('No cable')).toBeTruthy();
+    expect(container.querySelector('.map .link.down')).toBeTruthy();
     vi.restoreAllMocks();
   });
 

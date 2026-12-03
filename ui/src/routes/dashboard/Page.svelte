@@ -31,9 +31,11 @@
     health as readHealth,
     hourLabels,
     linkSpeed,
+    mbpsPair,
     mib,
     portUse,
     seriesMbps,
+    shownUplinks,
     summary,
     uplinkName,
     uplinkState,
@@ -63,11 +65,36 @@
   const wanDevices = $derived(
     (wan.data ? activeUplinks(wan.data) : []).map((u) => u.device).filter((d): d is string => !!d),
   );
+  // Per uplink and on the LAN side, for the network map and the uplink card (#199).
+  const meters: Record<string, RateMeter> = {}; // not reactive: written in the effect
+  const lanMeter = new RateMeter();
+  let rates = $state.raw<Record<string, { down: number; up: number }>>({});
+  let lanRate = $state.raw<{ down: number; up: number } | null>(null);
+  const lanIface = $derived(lan.data?.find((i) => i.interface === 'lan'));
+  // The bridge counts every home network on it; else the LAN interface's own device.
+  const lanDevice = $derived(
+    devices.data?.['br-lan']?.statistics ? 'br-lan' : (lanIface?.l3_device ?? lanIface?.device),
+  );
+  const perUplink: Record<string, { down: number; up: number }> = {};
   $effect(() => {
     const d = devices.data;
-    if (d && wanDevices.length) {
-      const r = meter.update(d, wanDevices, Date.now());
+    if (!d) return;
+    const at = Date.now();
+    if (wanDevices.length) {
+      const r = meter.update(d, wanDevices, at);
       if (r) rate = r;
+    }
+    for (const u of wan.data?.uplinks ?? []) {
+      if (!u.device) continue;
+      const r = (meters[u.interface] ??= new RateMeter()).update(d, [u.device], at);
+      if (r) perUplink[u.interface] = r;
+      else if (!d[u.device]?.statistics) delete perUplink[u.interface];
+    }
+    rates = { ...perUplink };
+    if (lanDevice) {
+      // Seen from the router: what it sends on the LAN (tx) is what devices download.
+      const r = lanMeter.update(d, [lanDevice], at);
+      if (r) lanRate = { down: r.up, up: r.down };
     }
   });
   // Until two readings exist, the per-minute rate from the traffic counters.
@@ -97,11 +124,17 @@
   });
 
   // ── map strip ──
-  const uplinks = $derived(wan.data?.uplinks ?? []);
+  const uplinks = $derived(wan.data ? shownUplinks(wan.data) : []);
+  /** Live rate of one uplink: its own counters, else the total when it is the only active one. */
+  const rateOf = (u: WanStatus) => {
+    if (rates[u.interface]) return rates[u.interface]!;
+    const act = wan.data ? activeUplinks(wan.data) : [];
+    return act.length === 1 && act[0] === u ? live : null;
+  };
   const online = $derived(clients.data?.filter((c) => c.online) ?? []);
   const wifiN = $derived(online.filter((c) => c.connection.type === 'wifi').length);
   const wiredN = $derived(online.filter((c) => c.connection.type === 'wired').length);
-  const lanIp = $derived(lan.data?.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address);
+  const lanIp = $derived(lanIface?.['ipv4-address']?.[0]?.address);
   const roleOf = (u: WanStatus): Role => (u.interface === 'wan2' ? 'wan2' : 'wan');
   const stateOf = (u: WanStatus) => uplinkState(u, ports.data);
   // An uplink not in use (the setup chose another one) is a muted line, not a red one (#199).
@@ -112,12 +145,8 @@
   };
   const lineLabel = (u: WanStatus) => {
     const st = stateOf(u);
-    if (st.tone === 'success' && u.speed)
-      return t('dashboard.map.uplinkSpeed', {
-        name: uplinkName(u),
-        down: Math.round(u.speed.down / 1e6),
-        up: Math.round(u.speed.up / 1e6),
-      });
+    const r = st.tone === 'success' ? rateOf(u) : null;
+    if (r) return t('dashboard.map.uplinkRate', { name: uplinkName(u), down: bits(r.down), up: bits(r.up) });
     return t('dashboard.map.uplinkState', { name: uplinkName(u), state: t(st.key).toLowerCase() });
   };
 
@@ -225,7 +254,14 @@
       </span>
     </span>
   </div>
-  <div class="links short"><div class="link solid plain"><span class="line"></span></div></div>
+  <div class="links short">
+    <div class="link solid plain">
+      <span class="lbl lan">
+        {lanRate ? t('dashboard.map.lanRate', { down: bits(lanRate.down), up: bits(lanRate.up) }) : ' '}
+      </span>
+      <span class="line"></span>
+    </div>
+  </div>
   <a class="node" href={href('/clients')}>
     <span class="round"><Icon name="clients" size={22} /></span>
     <span class="col">
@@ -280,7 +316,7 @@
               <span>{t('dashboard.wan.ip')}<br /><strong class="num">{u.ipv4?.address ?? '—'}</strong></span>
               <span>
                 {t('dashboard.wan.speed')}<br /><strong class="num">
-                  {u.speed ? `${Math.round(u.speed.down / 1e6)} / ${Math.round(u.speed.up / 1e6)}` : '—'}
+                  {st.tone === 'success' && rateOf(u) ? mbpsPair(rateOf(u)!) : '—'}
                 </strong>
               </span>
               <span>
@@ -557,6 +593,9 @@
     height: 0;
     border-top: 3px solid var(--c);
     border-radius: 3px;
+  }
+  .lbl.lan {
+    color: var(--ink-muted);
   }
   .plain .line {
     border-top-width: 2px;

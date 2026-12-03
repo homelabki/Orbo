@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { unwrap } from '$api';
+import { unwrap, type WanStatus } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
 import { build, headline, nodeOrder, step } from './model';
 import Page from './Page.svelte';
@@ -46,17 +46,19 @@ describe('topology model', () => {
     expect(headline(tp)).toBe('2 uplinks, 3 Wi-Fi bands and 24 devices');
   });
 
-  it('draws an uplink not in use as muted, not as down (#199)', () => {
-    const tp = build({
-      wan: {
-        uplinks: [
-          { interface: 'wan', proto: 'dhcp', up: false, dns: [], mwan3: 'disabled' },
-          { interface: 'wwan', proto: 'dhcp', up: true, dns: [], mwan3: 'online' },
-        ],
-        modems: [],
-      },
+  it('leaves out an unplugged uplink not in use, draws a live one as muted (#199)', () => {
+    const wwan: WanStatus = { interface: 'wwan', proto: 'dhcp', up: true, dns: [], mwan3: 'online' };
+    const wan = (up: boolean): WanStatus => ({
+      interface: 'wan',
+      proto: 'dhcp',
+      up,
+      dns: [],
+      mwan3: 'disabled',
     });
-    expect(tp.uplinks.map((u) => [u.name, u.state, u.style])).toEqual([
+    const names = (up: boolean) =>
+      build({ wan: { uplinks: [wan(up), wwan], modems: [] } }).uplinks.map((u) => [u.name, u.state, u.style]);
+    expect(names(false)).toEqual([['Wi-Fi uplink', 'online', 'active']]);
+    expect(names(true)).toEqual([
       ['Internet', 'disabled', 'idle'],
       ['Wi-Fi uplink', 'online', 'active'],
     ]);

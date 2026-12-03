@@ -4,6 +4,7 @@
 import type { Client, PortInfo, WanOverview, WanStatus, WifiBand, WirelessStatus } from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
+import { shownUplinks } from '../dashboard/model';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
 /** `idle`: an uplink not in use (mwan3 disabled), muted rather than red (#199). */
@@ -96,7 +97,8 @@ export function build(input: {
     ...(c.ipv4 ? { ip: c.ipv4 } : {}),
   });
 
-  const uplinks: UplinkNode[] = (input.wan?.uplinks ?? []).map((u) => {
+  // Like the dashboard: an unplugged uplink not in use beside an active one is left out (#199).
+  const uplinks: UplinkNode[] = (input.wan ? shownUplinks(input.wan) : []).map((u) => {
     const state = uplinkState(u);
     return {
       kind: 'uplink',
