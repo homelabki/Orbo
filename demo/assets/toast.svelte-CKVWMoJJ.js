@@ -1,1 +1,0 @@
-import{ft as e}from"./i18n-Mcxpy1cH.js";var t=e([]),n=0,r=3;function i(e,i=5e3){let o=++n;return t.push({id:o,...e}),t.length>r&&t.splice(0,t.length-r),i>0&&setTimeout(()=>a(o),i),o}function a(e){let n=t.findIndex(t=>t.id===e);n>=0&&t.splice(n,1)}export{i as n,t as r,a as t};
