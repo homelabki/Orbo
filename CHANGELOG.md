@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.1.0 (2026-12-03)
+
+[Compare v1.0.1...v1.1.0](https://github.com/homelabki/Orbo/compare/v1.0.1...v1.1.0)
+
+First round of fixes from testing on a real router (Netgear RBR350, Wi-Fi as the Internet uplink). New: a Wi-Fi to Ethernet bridge mode, Tailscale (with a slim `orbo-tailscale` package for small flash), a Terminal page, updates of Orbo from Settings › About, and a storage warning before any install.
+
+**Updating from 1.0.x:** the Orbo feed and key are now installed by the package itself. From 1.0.x, update once by hand (`apk update && apk upgrade orbo` with the feed set up, or `apk add ./orbo-1.1.0-r1.apk`); later updates are a button in Settings › About.
+
+**Not yet tried on a real router:** bridge mode's DHCP relay, Tailscale and `orbo-tailscale`, the Terminal in Firefox/Safari, and the AP + client radio check. **Known issue:** toggling a setting back and forth still adds a pending change per click (the result is right; #245, next release).
+
+### Features
+
+- **ui:** Terminal page, a root shell on the router through a one-shot ttyd ([#202](https://github.com/homelabki/Orbo/pull/202)) ([#231](https://github.com/homelabki/Orbo/pull/231))
+- **router:** Wi-Fi to Ethernet bridge mode with relayd ([#232](https://github.com/homelabki/Orbo/pull/232)) ([#235](https://github.com/homelabki/Orbo/pull/235))
+- **ui:** Tailscale: install, sign in, status, options and firewall zone ([#209](https://github.com/homelabki/Orbo/pull/209)) ([#227](https://github.com/homelabki/Orbo/pull/227))
+- **packaging:** orbo-tailscale, slim Tailscale for small flash ([#233](https://github.com/homelabki/Orbo/pull/233))
+- **ui:** one Internet everywhere unless dual WAN ([#234](https://github.com/homelabki/Orbo/pull/234))
+- **packaging:** add the Orbo feed at install, update Orbo from Settings › About ([#225](https://github.com/homelabki/Orbo/pull/225)) ([#229](https://github.com/homelabki/Orbo/pull/229))
+- **ui:** warn before an install that would fill storage to 90% or more ([#216](https://github.com/homelabki/Orbo/pull/216))
+- **ui:** let the user reorder the ports ([#212](https://github.com/homelabki/Orbo/pull/212)) ([#219](https://github.com/homelabki/Orbo/pull/219))
+- **ui:** network map with real SVG connectors and arrows ([#215](https://github.com/homelabki/Orbo/pull/215)) ([#224](https://github.com/homelabki/Orbo/pull/224))
+- **ui:** dashboard memory and storage like LuCI's status page ([#208](https://github.com/homelabki/Orbo/pull/208)) ([#213](https://github.com/homelabki/Orbo/pull/213))
+- **setup:** optional Wi-Fi, upstream band choice, no AP on a radio that cannot (#196, #197, #198) ([#203](https://github.com/homelabki/Orbo/pull/203))
+
+### Fixes
+
+- **ci:** caches saved only from pushes to main; CodeQL alerts ([#243](https://github.com/homelabki/Orbo/pull/243))
+- **router:** netifyd running check by executable, not cmdline or pidof ([#244](https://github.com/homelabki/Orbo/pull/244))
+- **router:** process liveness by /proc exe everywhere ([#246](https://github.com/homelabki/Orbo/pull/246))
+- **router:** one-time reconnect token instead of the session id in the link ([#237](https://github.com/homelabki/Orbo/pull/237)) ([#239](https://github.com/homelabki/Orbo/pull/239))
+- **ui:** quick toggles chosen in Settings reach the dashboard ([#211](https://github.com/homelabki/Orbo/pull/211))
+- **router:** apply events say what changed, with singular and plural ([#223](https://github.com/homelabki/Orbo/pull/223))
+- **ui:** one internet item with live speeds, sane live rates (#199, #214) ([#207](https://github.com/homelabki/Orbo/pull/207))
+- **ui:** hide LuCI links when LuCI is not installed, use its real ports ([#222](https://github.com/homelabki/Orbo/pull/222)) ([#226](https://github.com/homelabki/Orbo/pull/226))
+- **router:** detect LuCI by its own files, not uhttpd on port 80 ([#201](https://github.com/homelabki/Orbo/pull/201)) ([#206](https://github.com/homelabki/Orbo/pull/206))
+- **packaging:** UI shows the release version, not 0.0.0 ([#200](https://github.com/homelabki/Orbo/pull/200)) ([#205](https://github.com/homelabki/Orbo/pull/205))
+
+### Other
+
+- **ui:** win back bundle budget ([#238](https://github.com/homelabki/Orbo/pull/238)) ([#240](https://github.com/homelabki/Orbo/pull/240))
+- Tailscale under 10 MB, options and measurements ([#228](https://github.com/homelabki/Orbo/pull/228))
+
 ## 1.0.1 (2026-12-03)
 
 [Compare v1.0.0...v1.0.1](https://github.com/homelabki/Orbo/compare/v1.0.0...v1.0.1)
