@@ -101,7 +101,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - id: cache1
+        uses: actions/cache/restore@v6
         with:
           path: .cache/ucode-host
           key: ucode-host-${{ runner.os }}-${{ runner.arch }}-hosted-${{ hashFiles('scripts/ucode-host.sh') }}
@@ -111,6 +112,12 @@ jobs:
         run: router/tests/unit/run.sh .cache/ucode-host/bin/ucode
       - name: OUI vendor table size budget
         run: scripts/check-size.sh oui router/lib/orbo/oui.uc 60
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache1.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/ucode-host
+          key: ucode-host-${{ runner.os }}-${{ runner.arch }}-hosted-${{ hashFiles('scripts/ucode-host.sh') }}
 
   # The OpenWrt SDK only runs on x86_64 hosts: the package is built here, then booted on an
   # arm64 runner by the `integration` job.
@@ -157,7 +164,8 @@ jobs:
         working-directory: ui
         run: npm ci && npm run build
       - if: steps.detect.outputs.ready == 'true'
-        uses: actions/cache@v6
+        id: cache2
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
@@ -199,6 +207,12 @@ jobs:
           name: apk
           path: build/apk/*.apk
           retention-days: 3
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: steps.detect.outputs.ready == 'true' && github.event_name == 'push' && steps.cache2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
 
   # orbo-tailscale (#230): the slim Tailscale package (package/orbo-tailscale/tailscale.env pins the
   # release, Go and the feature profile), built for every aarch64 architecture, checked, and put in
@@ -224,14 +238,16 @@ jobs:
         with:
           go-version: ${{ steps.pins.outputs.go }}
           cache: false
-      - uses: actions/cache@v6
+      - id: cache3
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
             .cache/tailscale
           key: orbo-tailscale-${{ runner.os }}-${{ hashFiles('package/orbo-tailscale/tailscale.env') }}
-      - uses: actions/cache@v6
+      - id: cache4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
@@ -253,6 +269,21 @@ jobs:
             echo
             scripts/check-size.sh report build/tailscale
           } >> "$GITHUB_STEP_SUMMARY"
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            .cache/tailscale
+          key: orbo-tailscale-${{ runner.os }}-${{ hashFiles('package/orbo-tailscale/tailscale.env') }}
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache4.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
 
   # OpenWrt x86/64 in QEMU with KVM on an x86_64 runner: GitHub's arm64 runners have no
   # /dev/kvm, and emulating armsr/armv8 takes ~28 min. Orbo is PKGARCH:=all (ucode, shell and
@@ -272,7 +303,8 @@ jobs:
         with:
           name: apk
           path: build/apk
-      - uses: actions/cache@v6
+      - id: cache5
+        uses: actions/cache/restore@v6
         with:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-${{ env.ORBO_VM_ARCH }}-v3
@@ -296,3 +328,9 @@ jobs:
           name: integration-logs
           path: build/integration-logs/
           retention-days: 3
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache5.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/images
+          key: openwrt-image-${{ env.OPENWRT_VERSION }}-${{ env.ORBO_VM_ARCH }}-v3

@@ -36,7 +36,7 @@ Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install
 - SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
 - QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
 
-The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`. Building `orbo` takes about 20 s once the SDK is cached.
+The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`: every job restores (`actions/cache/restore`), and only pushes to `main` save (`actions/cache/save`), so a pull request can never write a cache that `main` or a release later restores (CodeQL `actions/cache-poisoning`). `release.yml` only restores. Building `orbo` takes about 20 s once the SDK is cached.
 
 ## Artifacts
 
