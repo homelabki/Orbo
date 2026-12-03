@@ -190,6 +190,22 @@ test('list and getRoles without board.json or orbo config', () => {
 	eq(call('getRoles', {}, A).data, { roles: {}, suggested: {} });
 });
 
+test('list: the user order from orbo.main.port_order (#212), staged in the session first', () => {
+	reset();
+	global.FAKE.committed.orbo.main = { '.type': 'orbo', '.name': 'main', port_order: ['lan3', 'gone', 'wan'] };
+
+	const devs = (sid) => map(call('list', {}, sid).data.ports, (p) => [p.device, p.index]);
+
+	eq(devs(A), [['lan3', 0], ['wan', 1], ['lan1', 2], ['lan2', 3], ['lan4', 4]]);
+	eq(call('list', {}, A).data.ports[1].label, '1', 'labels follow their port');
+
+	const order = ['lan1', 'lan2', 'lan3', 'lan4', 'wan'];
+
+	eq(invoke(apply, 'stage', { ops: [{ op: 'set', config: 'orbo', section: 'main', values: { port_order: order } }], label: 'Port order' }, A).data.state, 'staged');
+	eq(map(devs(A), (x) => x[0]), order, 'this session sees its staged order');
+	eq(map(devs(), (x) => x[0]), ['lan3', 'wan', 'lan1', 'lan2', 'lan4'], 'without a session: committed order');
+});
+
 test('getRoles', () => {
 	reset();
 	eq(call('getRoles', {}, A), { code: 0, data: { roles: ROLES, suggested: ROLES } });

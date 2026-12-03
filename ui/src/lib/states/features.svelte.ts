@@ -3,6 +3,10 @@
 // nlbwmon, which stays optional. One list call is shared by every <FeatureGate /> on the page.
 import { backend, type ApiError, type Backend, type Feature, type FeatureId, type PackageJob } from '$api';
 import { connection as globalConnection, type Connection } from './connection.svelte';
+import { checkInstallSpace, type SpaceCheck } from './install-space'; // install space (#210)
+
+/** The calls the store makes; `packages.estimate` is optional (install space, #210). */
+type FeatureApi = Pick<Backend, 'features'> & Partial<Pick<Backend, 'packages'>>;
 
 /** How often a running install is polled, ms. */
 export const JOB_POLL_MS = 1000;
@@ -26,11 +30,11 @@ export class FeatureStore {
   error = $state.raw<ApiError | null>(null);
   installs = $state<Partial<Record<FeatureId, InstallState>>>({});
 
-  #api: Pick<Backend, 'features'>;
+  #api: FeatureApi;
   #opts: FeatureStoreOptions;
   #pending: Promise<void> | null = null;
 
-  constructor(api: Pick<Backend, 'features'>, opts: FeatureStoreOptions = {}) {
+  constructor(api: FeatureApi, opts: FeatureStoreOptions = {}) {
     this.#api = api;
     this.#opts = opts;
   }
@@ -77,6 +81,11 @@ export class FeatureStore {
     return this.#follow(id, r.data);
   }
 
+  /** install space (#210): what installing the feature would take on the flash. */
+  checkSpace(id: FeatureId): Promise<SpaceCheck> {
+    return checkInstallSpace(this.#api, { feature: id });
+  }
+
   /** Clear a failed install so the card offers Install again. */
   dismiss(id: FeatureId): void {
     delete this.installs[id];
@@ -105,7 +114,7 @@ export class FeatureStore {
   }
 }
 
-export function createFeatureStore(api: Pick<Backend, 'features'>, opts?: FeatureStoreOptions): FeatureStore {
+export function createFeatureStore(api: FeatureApi, opts?: FeatureStoreOptions): FeatureStore {
   return new FeatureStore(api, opts);
 }
 

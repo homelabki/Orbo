@@ -66,3 +66,26 @@ test('installing an optional feature asks first and shows its size (#48)', async
   await expect(page.getByText('nlbwmon installed')).toBeVisible({ timeout: 15_000 });
   await expect(row.getByRole('link', { name: 'Open Traffic per device' })).toBeVisible();
 });
+
+// install space (#210): installs that would fill the flash to 90% ask first; ones that do not fit are blocked.
+test('warns before an install that fills the storage, blocks one that does not fit', async ({ page }) => {
+  await start(page);
+  await page.getByRole('radio', { name: 'Available' }).click();
+  const search = page.getByRole('textbox', { name: 'Search packages' });
+  await search.fill('node');
+  await page.getByRole('button', { name: 'Install node' }).click();
+  const blocked = page.getByRole('dialog', { name: 'Install node?' });
+  await expect(blocked).toContainText('Not enough free storage');
+  await expect(blocked.getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
+  await blocked.getByRole('button', { name: 'Got it' }).click();
+  await expect(blocked).toHaveCount(0);
+
+  await search.fill('python3');
+  await page.getByRole('button', { name: 'Install python3' }).click();
+  const warn = page.getByRole('dialog', { name: 'Install python3?' });
+  await expect(warn).toContainText(/Storage will be 9\d% full/);
+  await expect(warn).toContainText('Free afterwards');
+  await warn.getByRole('button', { name: 'Install anyway' }).click();
+  await expect(page.getByRole('heading', { name: 'Installing python3' })).toBeVisible();
+  await expect(page.getByText('python3 installed')).toBeVisible({ timeout: 15_000 });
+});

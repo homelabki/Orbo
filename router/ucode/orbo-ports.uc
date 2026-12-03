@@ -184,7 +184,7 @@ function m_list(ctx) {
 	const base = board_ports();
 
 	configs(ctx, ['network', 'orbo'], (cfg) => {
-		const ports = P.with_names(base, cfg.orbo);
+		const ports = P.ordered(P.with_names(base, cfg.orbo), cfg.orbo);
 		const roles = P.roles_of(ports, cfg.network);
 		const o = observe(ports);
 		const neigh = P.arp_by_dev(o.arp);

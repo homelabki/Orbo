@@ -6,7 +6,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { t } from '$i18n';
-  import { luciUrl } from '$lib/luci';
+  import { loadLuci, luci } from '$lib/luci-status.svelte';
   import { href } from '$lib/router.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -39,6 +39,8 @@
     id = 'side',
     large = false,
   }: Props = $props();
+  // luci links (#222): the link only shows when LuCI is installed.
+  loadLuci();
 </script>
 
 <nav class={['side', collapsed && 'collapsed', large && 'large']} aria-label={t('shell.nav')} {id}>
@@ -73,17 +75,17 @@
   </div>
   {#if footer}<div class="extra">{@render footer()}</div>{/if}
   <div class="foot">
-    <a
-      class="luci"
-      href={luciUrl()}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={collapsed ? t('shell.openLuci') : undefined}
-    >
-      {#if collapsed}<Icon name="external" size={18} /><span class="sr-only">{t('shell.openLuci')}</span>
-      {:else}{t('shell.openLuci')}<Icon name="external" size={13} />{/if}
-      <span class="sr-only">{t('shell.newTab')}</span>
-    </a>
+    {#if luci.installed}<a
+        class="luci"
+        href={luci.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={collapsed ? t('shell.openLuci') : undefined}
+      >
+        {#if collapsed}<Icon name="external" size={18} /><span class="sr-only">{t('shell.openLuci')}</span>
+        {:else}{t('shell.openLuci')}<Icon name="external" size={13} />{/if}
+        <span class="sr-only">{t('shell.newTab')}</span>
+      </a>{/if}
     {#if onToggle}
       <Button
         size="sm"

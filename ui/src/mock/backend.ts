@@ -1038,6 +1038,33 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.packages.update', (t) =>
           pkStart('orbo.packages.update', t, 'update', [], () => null, true),
         ),
+      // install space (#210)
+      estimate: (target) =>
+        call('orbo.packages.estimate', () => {
+          const name = 'orbo.packages.estimate';
+          let names: string[];
+          let extra: Record<string, number> = {};
+          if ('feature' in target) {
+            const f = FEATURES.find((x) => x.id === target.feature);
+            if (!f)
+              return err('invalid', `Unknown feature "${target.feature}"`, {
+                call: name,
+                code: 2,
+                fields: { feature: 'unknown' },
+              });
+            names = f.packages;
+            // A feature package outside the demo catalogue (miniupnpd-nftables): the feature's size.
+            if (state.installed[f.id]) names = [];
+            else if (f.packages.length === 1) extra = { [f.packages[0]!]: f.installed_size ?? 0 };
+          } else {
+            const bad = pk.namesIssue(target.packages);
+            if (bad) return err(bad.kind, bad.message, { call: name, code: 2, fields: bad.fields ?? {} });
+            names = target.packages;
+          }
+          const e = pk.estimate(pkSt(), state.installed, names, extra);
+          if ('fits' in e) return ok(e);
+          return err(e.kind, e.message, { call: name, code: 2, ...(e.fields ? { fields: e.fields } : {}) });
+        }),
       job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
     },
 
