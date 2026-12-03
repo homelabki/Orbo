@@ -7,7 +7,7 @@
 // orbo.ports against the real rpcd, netifd and board.json. The armsr VM has two NICs
 // (eth0 = LAN, eth1 = WAN), so this checks what it has: the layout, link state, roles read from
 // the stock config, validation over /ubus, and setRoles staging through orbo.apply with the
-// roles → UCI → roles round trip in the session delta, and repeater mode (no WAN port once a
+// roles → UCI → roles round trip in the session delta, the user's port order (#212), and repeater mode (no WAN port once a
 // Wi-Fi uplink is staged, #182). Nothing is applied (any role change on a
 // two-port VM cuts the LAN the test runs over); tests/integration/run.sh checks "You are here"
 // from the host.
@@ -128,6 +128,16 @@ check('staged: lan on br-lan.1', staged.lan?.device == 'br-lan.1', staged.lan);
 apply(A, 'discard');
 check('discarded', apply(A, 'status')?.state == 'idle');
 check('roles back to stock', same(ports(A, 'getRoles')?.roles, STOCK));
+
+/* port order (#212): orbo.main.port_order, staged like any orbo.main preference ── */
+
+const po = apply(A, 'stage', { label: 'Port order', ops: [{ op: 'set', config: 'orbo', section: 'main', values: { port_order: ['eth0', 'eth1'] } }] });
+check('port order: staged', po?.state == 'staged', po);
+check('port order: list in the staged order, indexes renumbered',
+	same(map(ports(A, 'list')?.ports ?? [], (p) => [p.device, p.index]), [['eth0', 0], ['eth1', 1]]), ports(A, 'list'));
+check('port order: without a session, board order', same(map(ports(null, 'list')?.ports ?? [], (p) => p.device), ['eth1', 'eth0']));
+apply(A, 'discard');
+check('port order: discarded, board order again', same(map(ports(A, 'list')?.ports ?? [], (p) => p.device), ['eth1', 'eth0']));
 
 /* repeater mode (#182): no WAN port once a Wi-Fi uplink is staged ───── */
 

@@ -19,7 +19,7 @@
   import Select from '$lib/components/Select.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
-  import { luciUrl } from '$lib/luci';
+  import { loadLuci, luci } from '$lib/luci-status.svelte';
   import { href } from '$lib/router.svelte';
   import { getSignOutAfter, setSignOutAfter, SIGN_OUT_CHOICES, DEFAULT_SHORT } from '$lib/signout';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
@@ -60,6 +60,8 @@
   const cfg = resource(loadConfigs);
   const admin = resource(() => backend.admin.status());
   const board = resource(() => backend.system.board());
+  // luci (#201, #222): only shown when LuCI itself is installed, not merely uhttpd on port 80.
+  loadLuci();
   const info = resource(() => backend.system.info(), { poll: 30_000 });
   const zones = resource(() => backend.wizard.timezones());
 
@@ -476,14 +478,17 @@
           <dd>{t('settings.about.ports')}</dd>
           <dt>{t('settings.about.license')}</dt>
           <dd>Apache-2.0</dd>
-          <dt>LuCI</dt>
-          <dd>
-            {t('settings.about.luci')}
-            <a href={luciUrl()} target="_blank" rel="noopener noreferrer">
-              {t('settings.about.openLuci')}
-              <Icon name="external" size={14} />
-            </a>
-          </dd>
+          {#if luci.installed}
+            {@const port = luci.status?.http_port ?? null}
+            <dt>LuCI</dt>
+            <dd>
+              {port == null ? t('settings.about.luciNoPort') : t('settings.about.luci', { port })}
+              <a href={luci.url} target="_blank" rel="noopener noreferrer">
+                {t('settings.about.openLuci')}
+                <Icon name="external" size={14} />
+              </a>
+            </dd>
+          {/if}
         </dl>
         <p class="note ok">
           <Icon name="check" size={18} />

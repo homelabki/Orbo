@@ -1,9 +1,10 @@
 // Settings (#64): ops for safe apply (hostname/time zone, Force HTTPS on Orbo's instance only, quick
 // toggles), the sign-out preference, the admin mock, and the page staging Force HTTPS.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { unwrap } from '$api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ok, unwrap } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
+import { resetLuci } from '$lib/luci-status.svelte';
 import { loginTimeout, setSignOutAfter } from '$lib/signout';
 import { backend, resetDemo } from '../../mock/backend';
 import { hostnameError, httpsOps, quickOf, quickOps, routerOps, toggleQuick } from './model';
@@ -84,13 +85,42 @@ describe('admin (mock)', () => {
 describe('Settings page', () => {
   beforeEach(async () => {
     resetDemo();
+    resetLuci();
     await backend.session.login('root', 'demo');
     await apply.refresh();
   });
   afterEach(() => {
     cleanup();
     document.body.innerHTML = '';
+    vi.restoreAllMocks();
   });
+
+  // luci (#201)
+  it('shows LuCI with the port of uhttpd.main when it is installed', async () => {
+    const { default: Page } = await import('./Page.svelte');
+    const real = unwrap(await backend.maintenance.status());
+    vi.spyOn(backend.maintenance, 'status').mockResolvedValue(
+      ok({ ...real, luci: { installed: true, http_port: 8080, https_port: null } }),
+    );
+    render(Page);
+    expect(await screen.findByText(/Also installed, on port 8080\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open LuCI/ })).toBeTruthy();
+  });
+
+  it('hides LuCI when only uhttpd is there, without LuCI', async () => {
+    const { default: Page } = await import('./Page.svelte');
+    const real = unwrap(await backend.maintenance.status());
+    const spy = vi
+      .spyOn(backend.maintenance, 'status')
+      .mockResolvedValue(ok({ ...real, luci: { installed: false, http_port: null, https_port: null } }));
+    render(Page);
+    await screen.findByRole('switch', { name: /Force HTTPS/ });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByText(/Also installed/)).toBeNull();
+    expect(screen.queryByText('LuCI')).toBeNull();
+  });
+  // /luci (#201)
 
   it('stages Force HTTPS through safe apply', async () => {
     const { default: Page } = await import('./Page.svelte');
