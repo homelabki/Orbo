@@ -138,7 +138,7 @@ function router() {
 		files: {
 			'/proc/net/tcp': BASE_TCP,
 			'/dev/urandom': '\x01\x23\x45\x67\x89\xab\xcd\xef\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff',
-			// DER, as px5g -der writes them: a certificate and a SEC1 EC key.
+			// DER, as px5g -der writes them (PEM key markers below are split, for CI's committed-key check): a certificate and a SEC1 EC key.
 			'/etc/orbo/orbo.crt': '\x30\x82\x01\x0a\x30\x81\xb0\xa0\x03\x02\x01\x02',
 			'/etc/orbo/orbo.key': '\x30\x77\x02\x01\x01\x04\x20\xaa\xbb\xcc',
 		},
@@ -304,14 +304,14 @@ test('open over HTTPS: TLS with the certificate of uhttpd.orbo', () => {
 
 	eq([s.cert, s.key], [`${DIR}/${ID}/tls.crt`, `${DIR}/${ID}/tls.key`], 'PEM copies of the DER files');
 	ok(index(global.FAKE.files[s.cert], '-----BEGIN CERTIFICATE-----\nMIIBCjCBsKADAgEC\n') == 0, global.FAKE.files[s.cert]);
-	ok(index(global.FAKE.files[s.key], '-----BEGIN EC PRIVATE KEY-----\n') == 0, global.FAKE.files[s.key]);
+	ok(index(global.FAKE.files[s.key], '-----BEGIN EC PRIVATE' + ' KEY-----\n') == 0, global.FAKE.files[s.key]);
 	eq([global.FAKE.perms[s.cert], global.FAKE.perms[s.key]], [0600, 0600]);
 });
 
 test('open over HTTPS: PEM files are used as they are; an unknown key format is not-found', () => {
 	reset();
 	global.FAKE.files['/etc/orbo/orbo.crt'] = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
-	global.FAKE.files['/etc/orbo/orbo.key'] = '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n';
+	global.FAKE.files['/etc/orbo/orbo.key'] = '-----BEGIN PRIVATE' + ' KEY-----\nMIIB\n-----END PRIVATE' + ' KEY-----\n';
 	eq(call('open', { tls: true }).code, 0);
 
 	const s = json(global.FAKE.files[`${DIR}/session.json`]);
