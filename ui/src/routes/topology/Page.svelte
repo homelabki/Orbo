@@ -6,7 +6,8 @@
   buttons: Tab reaches the map, arrow keys, Home and End move between nodes.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { bits, RateMeter } from '../dashboard/model';
   import { backend, ok, type Result, type WirelessStatus } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
@@ -36,8 +37,10 @@
     type Device,
     type Filter,
     type PortNode,
+    type LinkStyle,
     type UplinkNode,
   } from './model';
+  import { wire, type Box, type Route } from './links';
 
   const POLL = 10_000;
   const clients = resource(() => backend.clients.list(), { poll: POLL });
@@ -63,6 +66,7 @@
     return ok({ status: s.data, channels });
   }
   const radios = resource(loadRadios, { poll: 60_000, connection: null });
+  const devices = resource(() => backend.network.devices(), { poll: 5000, connection: null });
 
   const tp = $derived(
     build({
@@ -142,6 +146,145 @@
       .join(' · ');
   const policy = $derived(wan.data?.policy ? t(`topology.policy.${wan.data.policy}`) : '');
   const days = (s: number) => Math.floor(s / 86400);
+
+  // ── live rate per uplink (byte counters between two polls, as on the dashboard) ──
+  const meters: Record<string, RateMeter> = {};
+  let rates = $state.raw<Record<string, { down: number; up: number }>>({});
+  $effect(() => {
+    const d = devices.data;
+    if (!d) return;
+    const next: Record<string, { down: number; up: number }> = {};
+    const prevAll = untrack(() => rates);
+    for (const u of untrack(() => tp.links)) {
+      const dev = u.uplink.device;
+      if (!dev || u.state !== 'online') continue;
+      const m = (meters[u.id] ??= new RateMeter());
+      const r = m.update(d, [dev], Date.now());
+      const prev = prevAll[u.id];
+      if (r) next[u.id] = r;
+      else if (prev) next[u.id] = prev;
+    }
+    rates = next;
+  });
+  const linkSub = (u: UplinkNode) => {
+    const r = rates[u.id];
+    if (r) return t('topology.rate', { down: bits(r.down), up: bits(r.up) });
+    return u.noCable && u.state === 'offline' ? t('topology.state.noCable') : uplinkSub(u);
+  };
+
+  // ── connectors ──
+  /** Below this width the map is one column; above, Ethernet and Wi-Fi sit side by side. */
+  const WIDE = 640;
+  let mapWidth = $state(0);
+  const stack = $derived(mapWidth < WIDE);
+
+  interface Edge {
+    id: string;
+    from: string;
+    to: string;
+    route: Route;
+    style: LinkStyle;
+    role?: string;
+    flow: boolean;
+  }
+  const devKey = (col: string, k: string) => `${col}>${k}`;
+  const showChips = (p: PortNode) =>
+    p.devices.length > 1 || (p.devices.length === 1 && p.devices[0]!.name !== p.name);
+  const chipKeys = (devs: Device[]) => (names ? devs.map((d) => d.mac) : byNet(devs).map((g) => g.net));
+
+  const edges = $derived.by(() => {
+    const e: Edge[] = [];
+    const add = (from: string, to: string, route: Route, style: LinkStyle, role?: string, leaf = false) =>
+      e.push({
+        id: `${from}~${to}`,
+        from,
+        to,
+        route,
+        style,
+        ...(role ? { role } : {}),
+        flow: !leaf && (style === 'active' || style === 'wired' || style === 'wifi'),
+      });
+    for (const u of tp.links) {
+      add('internet', u.id, 'curve', u.style, u.role);
+      add(u.id, 'router', 'curve', u.style, u.role);
+    }
+    if (!tp.links.length) {
+      add('internet', 'uplink:none', 'curve', 'down');
+      add('uplink:none', 'router', 'curve', 'down');
+    }
+    const branch = (hub: string, style: LinkStyle, cols: { id: string; devs: Device[] }[]) => {
+      add('router', hub, stack ? 'elbow' : 'curve', style);
+      for (const c of cols) {
+        add(hub, c.id, 'elbow', style);
+        for (const k of chipKeys(c.devs)) add(c.id, devKey(c.id, k), 'elbow', style, undefined, true);
+      }
+    };
+    if (filter !== 'wifi')
+      branch(
+        'hub:wired',
+        'wired',
+        tp.ports.map((p) => ({ id: p.id, devs: showChips(p) ? p.devices : [] })),
+      );
+    if (filter !== 'wired')
+      branch(
+        'hub:wifi',
+        'wifi',
+        tp.bands.map((b) => ({ id: b.id, devs: b.devices })),
+      );
+    return e;
+  });
+
+  let canvasEl = $state<HTMLElement>();
+  let boxes = $state.raw<Record<string, Box>>({});
+  function measure() {
+    if (!canvasEl || !mapEl) return;
+    mapWidth = mapEl.clientWidth;
+    const base = canvasEl.getBoundingClientRect();
+    const next: Record<string, Box> = {};
+    for (const el of canvasEl.querySelectorAll<HTMLElement>('[data-anchor]')) {
+      const r = el.getBoundingClientRect();
+      next[el.dataset.anchor!] = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+    }
+    boxes = next;
+  }
+  let frame = 0;
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measure);
+  };
+  $effect(() => {
+    if (!canvasEl || !mapEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(schedule);
+    ro.observe(mapEl);
+    ro.observe(canvasEl);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
+  $effect(() => {
+    void edges;
+    void rates;
+    tick().then(schedule);
+  });
+
+  const wires = $derived(
+    edges.flatMap((e) => {
+      const a = boxes[e.from],
+        b = boxes[e.to];
+      if (!a || !b || !a.w || !b.w) return [];
+      const hot = e.to === selected;
+      return [{ ...e, hot, ...wire(a, b, e.route) }];
+    }),
+  );
+  const legend = $derived<LinkStyle[]>([
+    'active',
+    'standby',
+    'down',
+    ...(tp.links.some((u) => u.style === 'idle') ? (['idle'] as const) : []),
+    'wired',
+    'wifi',
+  ]);
 </script>
 
 {#snippet chipsFor(devices: Device[])}
@@ -160,11 +303,19 @@
   {/if}
 {/snippet}
 
-{#snippet node(id: string, title: string, sub: string, icon?: 'internet' | 'wifi' | 'lan', extra = '')}
+{#snippet node(
+  id: string,
+  title: string,
+  sub: string,
+  icon?: 'internet' | 'wifi' | 'lan',
+  extra = '',
+  kicker = '',
+)}
   <button
     type="button"
     class={['node', extra, selected === id && 'sel']}
     data-node={id}
+    data-anchor={id}
     aria-pressed={selected === id}
     tabindex={selected === id ? 0 : -1}
     onclick={() => (selected = id)}
@@ -175,9 +326,42 @@
       <span class={['ico', icon === 'internet' && 'round']}><Icon name={icon} size={18} /></span>
     {/if}
     <span class="ntext">
+      {#if kicker}<span class="kicker">{kicker}</span>{/if}
       <strong>{title}</strong>{#if sub}<span class="sub">{sub}</span>{/if}
     </span>
   </button>
+{/snippet}
+
+{#snippet leaves(col: string, devs: Device[], style: LinkStyle)}
+  {#if devs.length}
+    <ul class={['leaves', style]}>
+      {#if names}
+        {#each devs as d (d.mac)}
+          <li>
+            <a class="dev" href={href(`/clients/${d.mac}`)} title={d.name} data-anchor={devKey(col, d.mac)}>
+              <span class="dot {d.net}"></span><span class="dn">{d.name}</span>
+            </a>
+          </li>
+        {/each}
+      {:else}
+        {#each byNet(devs) as g (g.net)}
+          <li>
+            <span class="dev" data-anchor={devKey(col, g.net)}>
+              <span class="dot {g.net}"></span>{netLabel(g.net)}
+              {g.devices.length}
+            </span>
+          </li>
+        {/each}
+      {/if}
+    </ul>
+  {/if}
+{/snippet}
+
+{#snippet swatch(style: LinkStyle)}
+  <svg class={['sw', 'w', style]} width="34" height="10" viewBox="0 0 34 10" aria-hidden="true">
+    <path class="line" d="M1 5H27" />
+    <path class="arrow" d="M27 1.4L27 8.6L33 5Z" />
+  </svg>
 {/snippet}
 
 {#if clients.status === 'loading'}
@@ -226,111 +410,131 @@
             bind:this={mapEl}
             onkeydown={onKey}
           >
-            <div class="tier">
-              {@render node(
-                'internet',
-                t('topology.internet'),
-                [
-                  policy,
-                  tp.uplinks.length === 1
-                    ? t('topology.uplinkOne')
-                    : t('topology.uplinks', { n: tp.uplinks.length }),
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-                'internet',
-              )}
-            </div>
-            <div class="uplinks">
-              {#each tp.uplinks as u (u.id)}
-                <div class={['up', u.style, u.role]}>
-                  <span class="vline" aria-hidden="true"></span>
+            <div class={['canvas', stack ? 'stack' : 'wide']} bind:this={canvasEl}>
+              <svg class="wires" aria-hidden="true">
+                {#each wires as w (w.id)}
+                  <g class={['w', w.style, w.role, w.hot && 'hot']}>
+                    <path class="line" d={w.d} />
+                    {#if w.flow}<path class="flow" d={w.d} />{/if}
+                    <path class="arrow" d={w.arrow} />
+                  </g>
+                {/each}
+              </svg>
+              <div class="tier">
+                {@render node(
+                  'internet',
+                  t('topology.internet'),
+                  [
+                    policy,
+                    tp.links.length === 1
+                      ? t('topology.uplinkOne')
+                      : t('topology.uplinks', { n: tp.links.length }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                  'internet',
+                  'internet',
+                )}
+              </div>
+              <div class="uplinks">
+                {#each tp.links as u (u.id)}
                   <button
                     type="button"
-                    class={['up-lbl', selected === u.id && 'sel']}
+                    class={['up', u.style, u.role, selected === u.id && 'sel']}
                     data-node={u.id}
+                    data-anchor={u.id}
                     aria-pressed={selected === u.id}
                     tabindex={selected === u.id ? 0 : -1}
                     onclick={() => (selected = u.id)}
                   >
                     <span class="row"><RoleTag role={u.role} /><strong>{uplinkTitle(u)}</strong></span>
-                    <span class="sub num">{uplinkSub(u)}</span>
+                    <span class="sub num">{linkSub(u)}</span>
                   </button>
-                  <span class="vline" aria-hidden="true"></span>
-                </div>
-              {:else}
-                <div class="up down">
-                  <span class="vline"></span><span class="sub">{t('topology.noUplink')}</span><span
-                    class="vline"
-                  ></span>
-                </div>
-              {/each}
-            </div>
-            <div class="tier">
-              {@render node(
-                'router',
-                board.data?.model ?? t('topology.router'),
-                [lanIp, t('topology.thisRouter')].filter(Boolean).join(' · '),
-                undefined,
-                'router',
-              )}
-            </div>
-            <span class="stem" aria-hidden="true"></span>
-            <div class="branches">
-              {#if filter !== 'wifi'}
-                <div class="branch wired">
-                  <span class="cap">{t('topology.ethernet')}</span>
-                  <div class="kids">
-                    {#each tp.ports as p (p.id)}
-                      <div class="kid">
-                        <span class="pcap">{t('topology.port', { label: p.label })}</span>
-                        {@render node(p.id, p.name, portSub(p), 'lan', `port ${p.devices[0]?.net ?? ''}`)}
-                        {#if p.devices.length > 1 || (p.devices.length === 1 && p.devices[0]!.name !== p.name)}
-                          {@render chipsFor(p.devices)}
-                        {/if}
-                      </div>
-                    {:else}
-                      <p class="muted small">{t('topology.noPorts')}</p>
-                    {/each}
-                  </div>
-                  {#if tp.emptyPorts}<span class="muted tiny">
-                      {t('topology.emptyPorts', { n: tp.emptyPorts })}
-                    </span>{/if}
-                </div>
-              {/if}
-              {#if filter !== 'wired'}
-                <div class="branch wifi">
-                  <span class="cap">{t('topology.wifi')}</span>
-                  <div class="kids">
-                    {#each tp.bands as b (b.id)}
-                      <div class="kid">
-                        {@render node(b.id, bandLabel(b.band), bandSub(b), 'wifi', 'band')}
-                        {@render chipsFor(b.devices)}
-                      </div>
-                    {:else}
-                      <p class="muted small">{t('topology.noWifi')}</p>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-            </div>
-            {#if tp.other.length && filter === 'all'}
-              <div class="other">
-                <span class="cap">{t('topology.other')}</span>
-                {@render chipsFor(tp.other)}
+                {:else}
+                  <span class="up down" data-anchor="uplink:none">
+                    <span class="sub">{t('topology.noUplink')}</span>
+                  </span>
+                {/each}
               </div>
-            {/if}
+              <div class="tier">
+                {@render node(
+                  'router',
+                  board.data?.model ?? t('topology.router'),
+                  [lanIp, t('topology.thisRouter')].filter(Boolean).join(' · '),
+                  undefined,
+                  'router',
+                )}
+              </div>
+              <div class="groups">
+                {#if filter !== 'wifi'}
+                  <section class="group wired" aria-label={t('topology.ethernet')}>
+                    <span class="hub" data-anchor="hub:wired">
+                      <Icon name="lan" size={14} /><span>{t('topology.ethernet')}</span><span class="n">
+                        {devicesText(tp.ports.reduce((n, p) => n + p.seen, 0))}
+                      </span>
+                    </span>
+                    <div class="cols">
+                      {#each tp.ports as p (p.id)}
+                        <div class="col">
+                          {@render node(
+                            p.id,
+                            p.name,
+                            portSub(p),
+                            'lan',
+                            `port ${p.devices[0]?.net ?? ''}`,
+                            t('topology.port', { label: p.label }),
+                          )}
+                          {@render leaves(p.id, showChips(p) ? p.devices : [], 'wired')}
+                        </div>
+                      {:else}
+                        <p class="muted small empty">{t('topology.noPorts')}</p>
+                      {/each}
+                    </div>
+                    {#if tp.emptyPorts}<span class="muted tiny note">
+                        {t('topology.emptyPorts', { n: tp.emptyPorts })}
+                      </span>{/if}
+                  </section>
+                {/if}
+                {#if filter !== 'wired'}
+                  <section class="group wifi" aria-label={t('topology.wifi')}>
+                    <span class="hub" data-anchor="hub:wifi">
+                      <Icon name="wifi" size={14} /><span>{t('topology.wifi')}</span><span class="n">
+                        {devicesText(tp.bands.reduce((n, b) => n + b.devices.length, 0))}
+                      </span>
+                    </span>
+                    <div class="cols">
+                      {#each tp.bands as b (b.id)}
+                        <div class="col">
+                          {@render node(
+                            b.id,
+                            bandLabel(b.band),
+                            bandSub(b),
+                            'wifi',
+                            'band',
+                            b.ssids.join(', '),
+                          )}
+                          {@render leaves(b.id, b.devices, 'wifi')}
+                        </div>
+                      {:else}
+                        <p class="muted small empty">{t('topology.noWifi')}</p>
+                      {/each}
+                    </div>
+                  </section>
+                {/if}
+              </div>
+              {#if tp.other.length && filter === 'all'}
+                <div class="other">
+                  <span class="cap">{t('topology.other')}</span>
+                  {@render chipsFor(tp.other)}
+                </div>
+              {/if}
+            </div>
           </div>
           <div class="legend">
             <span class="overline">{t('topology.legend.lines')}</span>
-            <span class="key"><span class="sw active"></span>{t('topology.legend.active')}</span>
-            <span class="key"><span class="sw standby"></span>{t('topology.legend.standby')}</span>
-            <span class="key"><span class="sw down"></span>{t('topology.legend.down')}</span>
-            {#if tp.uplinks.some((u) => u.style === 'idle')}
-              <span class="key"><span class="sw idle"></span>{t('topology.legend.idle')}</span>
-            {/if}
-            <span class="key"><span class="sw wired"></span>{t('topology.legend.wired')}</span>
-            <span class="key"><span class="sw wifi"></span>{t('topology.legend.wifi')}</span>
+            {#each legend as s (s)}
+              <span class="key">{@render swatch(s)}{t(`topology.legend.${s}`)}</span>
+            {/each}
             <span class="sep" aria-hidden="true"></span>
             <span class="overline">{t('topology.legend.networks')}</span>
             {#each ['lan', 'guest', 'iot'] as const as n (n)}
@@ -343,7 +547,7 @@
               <strong>{t('topology.internet')}</strong>
               {#if policy}<span class="muted"> · {policy}</span>{/if}
               <ul>
-                {#each tp.uplinks as u (u.id)}
+                {#each tp.links as u (u.id)}
                   <li>
                     <RoleTag role={u.role} /> <strong>{uplinkTitle(u)}</strong>
                     <span class="muted">· {uplinkSub(u)}</span>
@@ -396,7 +600,7 @@
           {#each tp.uplinks as u (u.id)}
             <button type="button" class="pick" onclick={() => (selected = u.id)}>
               <RoleTag role={u.role} /> <span class="grow">{uplinkTitle(u)}</span><span class="muted small">
-                {t(`topology.state.${u.state}`)}
+                {u.noCable ? t('topology.state.noCable') : t(`topology.state.${u.state}`)}
               </span>
             </button>
           {/each}
@@ -649,14 +853,101 @@
 
   /* ── map ── */
   .map {
-    container: map / inline-size;
-    --line: var(--border-strong);
+    padding: 4px 0 8px;
+    overflow-x: auto;
+  }
+  .canvas {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 8px 0;
-    overflow-x: auto;
+    padding: 4px 2px 8px;
+    min-width: min-content;
   }
+  .canvas > :not(.wires) {
+    position: relative;
+  }
+  .wires {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  /* Lines: style by meaning, colour by role. */
+  .w {
+    --c: var(--border-strong);
+    color: var(--c);
+  }
+  .w.wan {
+    --c: var(--role-wan);
+  }
+  .w.wan2 {
+    --c: var(--role-wan2);
+  }
+  .w.down {
+    --c: var(--danger);
+  }
+  .w.idle {
+    --c: var(--border-strong);
+  }
+  .w.hot {
+    --c: var(--accent);
+  }
+  .w .line,
+  .w .flow {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .w .line {
+    stroke-width: 2;
+  }
+  .w.active .line {
+    stroke-width: 3;
+  }
+  .w.standby .line {
+    stroke-dasharray: 7 5;
+    stroke-linecap: butt;
+  }
+  .w.down .line,
+  .w.idle .line {
+    stroke-dasharray: 0.5 5;
+  }
+  .w.wifi .line {
+    stroke-dasharray: 5 4;
+    stroke-linecap: butt;
+  }
+  .w .arrow {
+    fill: currentColor;
+  }
+  /* Traffic flowing from the Internet towards the devices. */
+  .w .flow {
+    stroke-width: 3;
+    stroke-dasharray: 0.1 18;
+    color: var(--accent);
+    animation: flow 1.4s linear infinite;
+  }
+  .w.active .flow {
+    stroke-width: 2;
+    color: var(--surface);
+  }
+  .w.wifi .flow {
+    animation-duration: 1.8s;
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -18.1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .w .flow {
+      display: none;
+    }
+  }
+
   .tier {
     display: flex;
     justify-content: center;
@@ -670,21 +961,35 @@
     background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-1);
     font: inherit;
     color: var(--ink);
     text-align: left;
     cursor: pointer;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+  .node:hover,
+  .up:hover {
+    border-color: var(--accent);
+  }
+  .node.internet {
+    border-radius: var(--radius-pill);
+    padding: 8px 18px 8px 10px;
   }
   .node.router {
-    border-color: var(--accent);
+    border: 1px solid var(--accent);
     padding: 12px 14px;
     min-width: 240px;
   }
   .node.sel,
-  .up-lbl.sel {
-    border: 2px solid var(--accent);
+  .up.sel {
+    border-color: var(--accent);
     background: var(--accent-tint);
-    box-shadow: 0 0 0 4px var(--accent-tint);
+    box-shadow:
+      0 0 0 1px var(--accent),
+      0 0 0 5px var(--accent-tint);
   }
   .ntext {
     display: flex;
@@ -694,6 +999,15 @@
   .ntext strong {
     font-size: 14px;
     line-height: 18px;
+  }
+  .kicker {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .sub {
     font-size: 12px;
@@ -716,7 +1030,7 @@
     background: var(--accent-tint);
     color: var(--accent-ink);
   }
-  .node.lan .ico,
+  .node.port .ico,
   .node.port.lan .ico {
     color: var(--role-lan);
   }
@@ -726,146 +1040,124 @@
   .node.port.guest .ico {
     color: var(--role-guest);
   }
+  .node.band .ico {
+    color: var(--accent);
+  }
+
+  /* Uplinks sit on their link, between the Internet and the router. */
   .uplinks {
     display: flex;
     justify-content: center;
     gap: 24px;
+    margin: 36px 0;
   }
   .up {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
     --c: var(--role-wan);
-  }
-  .up.wan2 {
-    --c: var(--role-wan2);
-  }
-  .vline {
-    display: block;
-    width: 0;
-    height: 22px;
-    border-left: 3px solid var(--c);
-  }
-  .up.standby .vline {
-    border-left: 2px dashed var(--c);
-  }
-  .up.down .vline {
-    border-left: 2px dotted var(--danger);
-  }
-  .up.idle .vline {
-    border-left: 2px dotted var(--border-strong);
-  }
-  .up-lbl {
     display: flex;
     flex-direction: column;
     gap: 3px;
     align-items: center;
-    padding: 6px 10px;
-    border: 1px solid transparent;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: transparent;
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
     font: inherit;
     color: var(--ink);
     cursor: pointer;
   }
-  .up-lbl strong {
+  .up.wan2 {
+    --c: var(--role-wan2);
+  }
+  .up strong {
     font-size: 13px;
     color: var(--c);
   }
-  .up.down .up-lbl strong {
+  .up.down strong,
+  .up.down .sub {
     color: var(--danger);
   }
-  .up.idle .up-lbl strong {
+  .up.idle strong {
     color: var(--ink-muted);
   }
-  .stem {
-    width: 0;
-    height: 20px;
-    border-left: 2px solid var(--line);
-  }
-  .branches {
+
+  .groups {
     display: flex;
     gap: 32px;
     align-items: flex-start;
     justify-content: center;
+    margin-top: 44px;
     width: 100%;
   }
-  .branch {
+  .group {
+    flex: 1 1 0;
+    max-width: 420px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 8px;
+    align-items: flex-start;
     min-width: 0;
   }
-  .cap,
-  .pcap {
+  .hub {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
     font-size: 11px;
-    line-height: 14px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--ink-muted);
+    white-space: nowrap;
   }
-  .pcap {
-    text-transform: none;
+  .hub .n {
+    font-weight: 500;
     letter-spacing: 0;
-    font-weight: 600;
+    text-transform: none;
   }
-  .kids {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    position: relative;
-    padding-top: 18px;
-  }
-  .kid {
-    position: relative;
+  .cols {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: 120px;
-    padding-top: 2px;
+    align-self: stretch;
+    gap: 10px;
+    margin-top: 10px;
+    padding-left: 32px;
   }
-  /* Tree connectors: a bar across the top of the siblings and a drop to each node. */
-  .kid::before {
-    content: '';
-    position: absolute;
-    top: -18px;
-    left: -6px;
-    right: -6px;
-    border-top: 2px solid var(--line);
+  .col {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
   }
-  .kid:first-child::before {
-    left: 50%;
-  }
-  .kid:last-child::before {
-    right: 50%;
-  }
-  .kid:only-child::before {
-    display: none;
-  }
-  .kid::after {
-    content: '';
-    position: absolute;
-    top: -18px;
-    left: 50%;
-    height: 18px;
-    border-left: 2px solid var(--line);
-  }
-  .wifi .kid::before {
-    border-top-style: dashed;
-  }
-  .wifi .kid::after {
-    border-left-style: dashed;
-  }
-  .kid .node {
+  .col > .node {
     width: 100%;
     padding: 8px 10px;
     gap: 8px;
   }
-  .kid .ntext strong {
+  .col .ntext strong {
     overflow-wrap: anywhere;
+  }
+  .leaves {
+    list-style: none;
+    margin: 0;
+    padding: 10px 0 0 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .leaves .dev {
+    max-width: 100%;
+  }
+  .dn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .empty,
+  .note {
+    margin: 8px 0 0;
   }
   .devs {
     display: flex;
@@ -914,13 +1206,64 @@
   .dot.iot {
     background: var(--role-iot);
   }
+  .cap {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
   .other {
-    margin-top: 16px;
+    margin-top: 20px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
   }
+
+  /* Stacked: one column, links run down a rail on the left (phones, narrow cards, many ports). */
+  .stack {
+    align-items: stretch;
+    min-width: 0;
+  }
+  .stack .node,
+  .stack .up {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .stack .up strong {
+    overflow-wrap: anywhere;
+  }
+  .stack .tier {
+    justify-content: stretch;
+  }
+  .stack .tier > .node {
+    flex: 1;
+    min-width: 0;
+  }
+  .stack .uplinks {
+    gap: 8px;
+    margin: 28px 0;
+  }
+  .stack .up {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .stack .groups {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    margin-top: 16px;
+    padding-left: 36px;
+  }
+  .stack .group {
+    max-width: none;
+  }
+  .stack .other {
+    align-items: flex-start;
+  }
+
   .legend {
     display: flex;
     flex-wrap: wrap;
@@ -942,27 +1285,11 @@
     gap: 8px;
     font-size: 12px;
   }
-  .sw {
-    width: 28px;
-    height: 0;
-  }
   .sw.active {
-    border-top: 3px solid var(--role-wan);
+    --c: var(--role-wan);
   }
   .sw.standby {
-    border-top: 2px dashed var(--role-wan2);
-  }
-  .sw.down {
-    border-top: 2px dotted var(--danger);
-  }
-  .sw.idle {
-    border-top: 2px dotted var(--border-strong);
-  }
-  .sw.wired {
-    border-top: 2px solid var(--border-strong);
-  }
-  .sw.wifi {
-    border-top: 2px dashed var(--border-strong);
+    --c: var(--role-wan2);
   }
 
   /* ── list ── */
@@ -1023,58 +1350,7 @@
     cursor: pointer;
   }
 
-  @container map (max-width: 819.98px) {
-    .branches {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 20px;
-    }
-    .branch {
-      align-items: stretch;
-    }
-    .kids {
-      flex-direction: column;
-      align-items: stretch;
-      padding-top: 0;
-      padding-left: 18px;
-      gap: 10px;
-      border-left: 2px solid var(--line);
-    }
-    .wifi .kids {
-      border-left-style: dashed;
-    }
-    .kid {
-      width: auto;
-      align-items: flex-start;
-    }
-    .kid::before {
-      display: block;
-      top: 28px;
-      left: -18px;
-      right: auto;
-      width: 16px;
-    }
-    .kid:first-child::before,
-    .kid:last-child::before,
-    .kid:only-child::before {
-      display: block;
-      left: -18px;
-      right: auto;
-    }
-    .kid::after {
-      display: none;
-    }
-    .devs {
-      justify-content: flex-start;
-    }
-    .cap {
-      align-self: flex-start;
-    }
-  }
   @media (max-width: 639.98px) {
-    .uplinks {
-      gap: 8px;
-    }
     .node.router {
       min-width: 0;
     }

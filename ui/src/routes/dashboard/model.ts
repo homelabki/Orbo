@@ -233,34 +233,82 @@ export function portUse(p: PortInfo): string {
   return p.devices > 1 ? t('dashboard.ports.devices', { n: p.devices }) : t('dashboard.ports.plugged');
 }
 
+/** A share of a whole, in bytes. */
+export interface Usage {
+  used: number;
+  total: number;
+  /** What is left (for a disk: what a user can still write). */
+  free: number;
+  /** 0-100, rounded. */
+  pct: number;
+}
+
 export interface Health {
   load: number;
   loadKey: 'relaxed' | 'busy' | 'heavy';
   memPct: number;
   memUsed: number;
   memTotal: number;
+  /** Memory like LuCI's Status › Overview, in bytes. `swap` only when the router has some. */
+  memory: { total: number; available: number; used: number; buffered: number; cached: number; swap?: Usage };
+  /** Root (the overlay you can write to) and /tmp (RAM), when `system info` reports them. */
+  disks: ({ key: 'root' | 'tmp' } & Usage)[];
+  /** The Storage tile: root, or /tmp when root is not reported (initramfs). */
   storagePct?: number;
   storageFree?: number;
   uptime: number;
   since: number;
 }
 
-/** Router health from `system info`. Load is the 1-minute average; memory counts what is not available. */
+const usage = (used: number, total: number, free: number): Usage => ({
+  used,
+  total,
+  free,
+  pct: total ? Math.min(100, Math.round((used / total) * 100)) : 0,
+});
+const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/**
+ * Router health from `system info`. Load is the 1-minute average; memory counts what is not available.
+ * Memory and swap are bytes, `root` and `tmp` KiB (procd). Missing fields read as 0 so the tiles never stay empty.
+ */
 export function health(i: SystemInfo): Health {
-  const load = i.load[0] / 65536;
-  const avail = i.memory.available ?? i.memory.free + (i.memory.buffered ?? 0) + (i.memory.cached ?? 0);
-  const used = Math.max(0, i.memory.total - avail);
+  const load = n(i.load?.[0]) / 65536;
+  const m = i.memory ?? ({} as Partial<SystemInfo['memory']>);
+  const total = n(m.total);
+  const buffered = n(m.buffered);
+  const cached = n(m.cached);
+  const avail = Math.min(total, m.available ?? n(m.free) + buffered + cached);
+  const used = Math.max(0, total - avail);
+  const swapTotal = n(i.swap?.total);
+  const disks = (['root', 'tmp'] as const).flatMap((key) => {
+    const d = i[key];
+    const dt = n(d?.total);
+    if (!d || !dt) return [];
+    const du = n(d.used) || Math.max(0, dt - n(d.free));
+    return [{ key, ...usage(du * 1024, dt * 1024, n(d.avail ?? d.free) * 1024) }];
+  });
+  const storage = disks[0];
   return {
     load,
     loadKey: load < 1 ? 'relaxed' : load < 2 ? 'busy' : 'heavy',
-    memPct: i.memory.total ? Math.round((used / i.memory.total) * 100) : 0,
+    memPct: usage(used, total, avail).pct,
     memUsed: used,
-    memTotal: i.memory.total,
-    ...(i.root?.total
-      ? { storagePct: Math.round((i.root.used / i.root.total) * 100), storageFree: i.root.avail * 1024 }
-      : {}),
-    uptime: i.uptime,
-    since: i.localtime - i.uptime,
+    memTotal: total,
+    memory: {
+      total,
+      available: avail,
+      used,
+      buffered,
+      cached,
+      ...(swapTotal
+        ? { swap: usage(Math.max(0, swapTotal - n(i.swap?.free)), swapTotal, n(i.swap?.free)) }
+        : {}),
+    },
+    disks,
+    ...(storage ? { storagePct: storage.pct, storageFree: storage.free } : {}),
+    uptime: n(i.uptime),
+    since: n(i.localtime) - n(i.uptime),
   };
 }
 

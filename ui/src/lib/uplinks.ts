@@ -1,7 +1,7 @@
 // Which uplinks the UI shows (#199, #217). Pure, no Svelte.
 //
-// Rule: wan, wan2 and wwan are one "Internet" unless the router runs dual WAN (an mwan3 policy with
-// several members, `WanOverview.policy`). Outside dual WAN the UI shows ONE internet item: the uplink
+// Rule: wan, wan2 and wwan are one "Internet" unless the router runs dual WAN (`isDual`: an mwan3
+// policy with several tracked uplinks). Outside dual WAN the UI shows ONE internet item: the uplink
 // carrying the traffic, wired or Wi-Fi, never a second dead one next to it. With dual WAN every
 // uplink is shown, a member that is down included: that is a real problem.
 import type { WanOverview, WanStatus } from '$api';
@@ -13,8 +13,12 @@ export const isOnline = (u: WanStatus) => u.up && u.mwan3 !== 'offline' && u.mwa
 export const activeUplinks = (ov: WanOverview) =>
   ov.uplinks.filter((u) => isOnline(u) && u.mwan3 !== 'standby');
 
-/** Dual WAN: an mwan3 failover or balance policy is in use. */
-export const isDual = (ov: WanOverview) => !!ov.policy;
+/**
+ * Dual WAN: an mwan3 failover or balance policy with at least two uplinks it tracks (not left out).
+ * The stock mwan3 config names a `balanced` policy even on a one-uplink router, hence the count.
+ */
+export const isDual = (ov: WanOverview) =>
+  !!ov.policy && ov.uplinks.filter((u) => u.mwan3 && u.mwan3 !== 'disabled').length >= 2;
 
 /**
  * Uplinks to show. Dual WAN: all. Otherwise one: the active uplink; when none is online, the one

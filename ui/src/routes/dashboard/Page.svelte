@@ -199,9 +199,36 @@
 
   // ── health ──
   const h = $derived(system.data ? readHealth(system.data) : null);
+  type Tone = 'warning' | 'danger' | undefined;
+  const toneOf = (pct: number): Tone => (pct >= 95 ? 'danger' : pct >= 80 ? 'warning' : undefined);
+  /** LuCI's Status › Overview memory rows, each as a share of the total. */
+  const memRows = (x: NonNullable<typeof h>): { key: string; value: number; total: number; tone: Tone }[] => {
+    const m = x.memory;
+    const pct = (v: number) => (m.total ? (v / m.total) * 100 : 0);
+    return [
+      { key: 'available', value: m.available, total: m.total, tone: undefined },
+      { key: 'used', value: m.used, total: m.total, tone: toneOf(pct(m.used)) },
+      { key: 'buffered', value: m.buffered, total: m.total, tone: undefined },
+      { key: 'cached', value: m.cached, total: m.total, tone: undefined },
+      ...(m.swap ? [{ key: 'swap', value: m.swap.used, total: m.swap.total, tone: toneOf(m.swap.pct) }] : []),
+    ];
+  };
   const sinceDate = (s: number) =>
     new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 </script>
+
+{#snippet use(label: string, value: number, total: number, tone?: 'warning' | 'danger')}
+  {@const pct = total ? Math.round((value / total) * 100) : 0}
+  <div class="use">
+    <div class="row small">
+      <span>{label}</span>
+      <span class="muted num push">
+        {t('dashboard.router.usage', { used: mib(value), total: mib(total), pct })}
+      </span>
+    </div>
+    <Meter value={pct} {label} {tone} />
+  </div>
+{/snippet}
 
 <section class="status" aria-label={t('dashboard.status.label')}>
   <div class="status-text">
@@ -414,6 +441,25 @@
           sub={h ? t('dashboard.router.since', { date: sinceDate(h.since) }) : ' '}
         />
       </div>
+      {#if h}
+        <div class="usage">
+          <h3 class="h3 row">
+            {t('dashboard.router.memory')}
+            <span class="muted small num push">
+              {t('dashboard.router.total', { v: mib(h.memory.total) })}
+            </span>
+          </h3>
+          {#each memRows(h) as r (r.key)}
+            {@render use(t(`dashboard.router.mem.${r.key}`), r.value, r.total, r.tone)}
+          {/each}
+          {#if h.disks.length}
+            <h3 class="h3">{t('dashboard.router.storage')}</h3>
+            {#each h.disks as d (d.key)}
+              {@render use(t(`dashboard.router.disk.${d.key}`), d.used, d.total, toneOf(d.pct))}
+            {/each}
+          {/if}
+        </div>
+      {/if}
       <h3 class="h3">{t('dashboard.alerts.title')}</h3>
       {#if events.data?.alerts.length}
         <ul class="alerts">
@@ -702,6 +748,19 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .usage {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .use {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .use .push {
+    white-space: nowrap;
   }
   .h3 {
     margin: 4px 0 0;

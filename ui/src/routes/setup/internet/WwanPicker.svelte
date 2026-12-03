@@ -2,10 +2,19 @@
   Pick an upstream Wi-Fi to use as the uplink (`wan.wwanScan`, W4 "Join a Wi-Fi network"; W4b reuses it as
   the "Backup over Wi-Fi" in dual mode, #27): networks in range with their signal, then the password.
   Enterprise and WEP networks are listed but cannot be joined. "Other network" joins a hidden one by name.
+  A network heard on several bands offers "Connect on" (the radio of that band); a radio whose driver cannot
+  also serve an access point (`ap_sta: false`) says so, as the Wi-Fi step turns that band off.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { backend, type WifiBand, type WifiEncryption, type WizardWwan, type WwanScanResult } from '$api';
+  import {
+    backend,
+    type WifiBand,
+    type WifiEncryption,
+    type WizardStatus,
+    type WizardWwan,
+    type WwanScanResult,
+  } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -31,7 +40,7 @@
   let results: WwanScanResult[] | undefined = $state();
   let failed = $state(false);
   let scanning = $state(false);
-  let radios: { radio: string; band: WifiBand }[] = $state([]);
+  let radios: WizardStatus['radios'] = $state([]);
   /** "Other network" is picked: the name is typed in (hidden network). */
   let other = $state(false);
   $effect.pre(() => {
@@ -86,6 +95,19 @@
     onChange({ radio: hiddenRadio, ssid: '', hidden: true, encryption: 'psk2', backup });
   }
   const hiddenValue = $derived(value?.hidden ? value : undefined);
+
+  /** The radio serving each band (the first one, as the router picks for its access points). */
+  const radioOf = (b: WifiBand) => radios.find((r) => r.band === b);
+  const BANDS: WifiBand[] = ['2g', '5g', '6g'];
+  /** Bands the picked network can be joined on: those it was heard on (any band for a hidden one). */
+  const joinBands = $derived.by(() => {
+    if (!value) return [];
+    const row = value.hidden ? undefined : results?.find((n) => n.ssid === value.ssid);
+    const heard = value.hidden ? BANDS : (row?.bands ?? []);
+    return BANDS.filter((b) => heard.includes(b) && radioOf(b));
+  });
+  const joinBand = $derived(radios.find((r) => r.radio === value?.radio)?.band);
+  const noAp = $derived(radios.find((r) => r.radio === value?.radio)?.ap_sta === false);
 
   function sub(n: WwanScanResult): string {
     const sec = t(`setup.internet.wwan.enc.${n.encryption}`);
@@ -206,6 +228,25 @@
       error={err('internet.wwan.key')}
       oninput={(e) => onChange({ ...value, key: e.currentTarget.value })}
     />
+  {/if}
+  {#if value && joinBands.length > 1}
+    <Select
+      label={t('setup.internet.wwan.band')}
+      id={fieldId('internet.wwan.radio')}
+      options={joinBands.map((b) => ({ value: b, label: t(`setup.wifi.band.${b}`) }))}
+      value={joinBand ?? ''}
+      hint={t('setup.internet.wwan.bandHint')}
+      error={err('internet.wwan.radio')}
+      onchange={(e) => {
+        const r = radioOf(e.currentTarget.value as WifiBand);
+        if (r && value) onChange({ ...value, radio: r.radio });
+      }}
+    />
+  {/if}
+  {#if value?.ssid && noAp && joinBand}
+    <p class="muted" role="note">
+      {t('setup.internet.wwan.noAp', { band: t(`setup.wifi.band.${joinBand}`) })}
+    </p>
   {/if}
   {@render footer?.()}
 </section>

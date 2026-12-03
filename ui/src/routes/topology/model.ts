@@ -7,7 +7,6 @@ import type { Role } from '$lib/components/RoleTag.svelte';
 import { shownUplinks } from '$lib/uplinks';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
-/** `idle`: an uplink not in use (mwan3 disabled), muted rather than red (#199). */
 export type LinkStyle = 'active' | 'standby' | 'down' | 'idle' | 'wired' | 'wifi';
 export type Filter = 'all' | 'wired' | 'wifi';
 
@@ -26,6 +25,8 @@ export interface UplinkNode {
   port?: string;
   style: LinkStyle;
   state: 'online' | 'standby' | 'offline' | 'disabled';
+  /** Wired uplink whose port has no cable (carrier down). */
+  noCable: boolean;
   uplink: WanStatus;
 }
 
@@ -52,7 +53,10 @@ export interface BandNode {
 }
 
 export interface Topology {
+  /** Every uplink (the Internet panel lists them all). */
   uplinks: UplinkNode[];
+  /** The uplinks the map draws as Internet links: `shownUplinks` (`$lib/uplinks`). The Internet panel lists all. */
+  links: UplinkNode[];
   ports: PortNode[];
   /** LAN-side ports with nothing plugged in. */
   emptyPorts: number;
@@ -97,9 +101,10 @@ export function build(input: {
     ...(c.ipv4 ? { ip: c.ipv4 } : {}),
   });
 
-  // One internet item outside dual WAN, like the dashboard (#199, #217).
-  const uplinks: UplinkNode[] = (input.wan ? shownUplinks(input.wan) : []).map((u) => {
+  const shown = input.wan ? shownUplinks(input.wan) : [];
+  const uplinks: UplinkNode[] = (input.wan?.uplinks ?? []).map((u) => {
     const state = uplinkState(u);
+    const port = (input.ports ?? []).find((p) => p.device === u.device || (!!u.port && p.label === u.port));
     return {
       kind: 'uplink',
       id: `uplink:${u.interface}`,
@@ -115,6 +120,7 @@ export function build(input: {
               ? 'idle'
               : 'down',
       state,
+      noCable: !!port && !port.carrier && state !== 'online',
       uplink: u,
     };
   });
@@ -176,6 +182,8 @@ export function build(input: {
     .sort(byName);
   return {
     uplinks,
+    // One link outside dual WAN, the same rule as the dashboard (`$lib/uplinks`, #199, #217).
+    links: uplinks.filter((n) => shown.includes(n.uplink)),
     ports,
     emptyPorts: lanPorts.filter((p) => !p.carrier).length,
     bands,
@@ -210,8 +218,7 @@ export const devicesText = (n: number) => (n === 1 ? t('topology.devOne') : t('t
 /** Headline: "2 uplinks, 3 Wi-Fi bands and 25 devices". */
 export function headline(tp: Topology): string {
   return t('topology.headline', {
-    uplinks:
-      tp.uplinks.length === 1 ? t('topology.uplinkOne') : t('topology.uplinks', { n: tp.uplinks.length }),
+    uplinks: tp.links.length === 1 ? t('topology.uplinkOne') : t('topology.uplinks', { n: tp.links.length }),
     bands: tp.bands.length === 1 ? t('topology.bandOne') : t('topology.bands', { n: tp.bands.length }),
     devices: devicesText(tp.online),
   });
@@ -221,7 +228,7 @@ export function headline(tp: Topology): string {
 export function nodeOrder(tp: Topology, filter: Filter): string[] {
   return [
     'internet',
-    ...tp.uplinks.map((u) => u.id),
+    ...tp.links.map((u) => u.id),
     'router',
     ...(filter === 'wifi' ? [] : tp.ports.map((p) => p.id)),
     ...(filter === 'wired' ? [] : tp.bands.map((b) => b.id)),

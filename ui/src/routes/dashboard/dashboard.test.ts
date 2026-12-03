@@ -199,6 +199,66 @@ describe('live values', () => {
     expect(h.storagePct).toBe(69);
   });
 
+  it('read memory and storage like LuCI from a real procd reply', () => {
+    // `ubus call system info` on a 25.12 SNAPSHOT router: memory and swap in bytes, root/tmp in KiB.
+    const h = health({
+      localtime: 1_764_700_000,
+      uptime: 3600,
+      load: [8192, 4096, 2048],
+      memory: {
+        total: 503_000_000,
+        free: 350_000_000,
+        shared: 1_000_000,
+        buffered: 4_000_000,
+        available: 380_000_000,
+        cached: 40_000_000,
+      },
+      root: { total: 81_920, free: 61_440, used: 20_480, avail: 57_344 },
+      tmp: { total: 245_760, free: 243_712, used: 2_048, avail: 243_712 },
+      swap: { total: 0, free: 0 },
+    });
+    expect(h.memory).toEqual({
+      total: 503_000_000,
+      available: 380_000_000,
+      used: 123_000_000,
+      buffered: 4_000_000,
+      cached: 40_000_000,
+    });
+    expect(h.disks.map((d) => [d.key, d.pct, d.used, d.free])).toEqual([
+      ['root', 25, 20_480 * 1024, 57_344 * 1024],
+      ['tmp', 1, 2_048 * 1024, 243_712 * 1024],
+    ]);
+    expect(h.storagePct).toBe(25);
+    expect(h.storageFree).toBe(57_344 * 1024);
+  });
+
+  it('never leave the tiles empty: no root, no available, some swap', () => {
+    const h = health({
+      localtime: 10,
+      uptime: 5,
+      load: [0, 0, 0],
+      memory: {
+        total: 256 * 1048576,
+        free: 100 * 1048576,
+        shared: 0,
+        buffered: 6 * 1048576,
+        cached: 30 * 1048576,
+      },
+      tmp: { total: 1024, free: 768, used: 256, avail: 768 },
+      swap: { total: 64 * 1048576, free: 48 * 1048576 },
+    } as SystemInfo);
+    expect(h.memory.available).toBe(136 * 1048576);
+    expect(h.memPct).toBe(47);
+    expect(h.memory.swap).toEqual({ used: 16 * 1048576, total: 64 * 1048576, free: 48 * 1048576, pct: 25 });
+    expect(h.disks.map((d) => d.key)).toEqual(['tmp']);
+    expect(h.storagePct).toBe(25);
+    // Empty root (initramfs) is skipped too.
+    const r = health({ ...({} as SystemInfo), memory: { total: 0 } } as SystemInfo);
+    expect(r.memPct).toBe(0);
+    expect(r.disks).toEqual([]);
+    expect(r.storagePct).toBeUndefined();
+  });
+
   it('find the guest Wi-Fi of the demo', async () => {
     const g = guestWifi(unwrap(await backend.uci.get('wireless')));
     expect(g).toEqual({ sections: ['guest_2g', 'guest_5g'], ssid: 'Orbo-Guest', on: true });
@@ -256,6 +316,17 @@ describe('Dashboard screen', () => {
     expect(screen.getByText('No cable')).toBeTruthy();
     expect(container.querySelector('.map .link.down')).toBeTruthy();
     vi.restoreAllMocks();
+  });
+
+  it('shows memory and storage like LuCI, with bars', async () => {
+    render(Page);
+    expect(await screen.findByRole('meter', { name: 'Disk (overlay)' })).toBeTruthy();
+    expect(screen.getByRole('meter', { name: 'Temporary (/tmp)' })).toBeTruthy();
+    for (const name of ['Available', 'Used', 'Buffered', 'Cached'])
+      expect(screen.getByRole('meter', { name })).toBeTruthy();
+    expect(screen.queryByRole('meter', { name: 'Swap' })).toBeNull();
+    expect(screen.getByText('512 MB total')).toBeTruthy();
+    expect(screen.getByText('22 MB / 32 MB · 69%')).toBeTruthy();
   });
 
   it('a quick toggle stages into safe apply', async () => {
