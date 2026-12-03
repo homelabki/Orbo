@@ -4,7 +4,7 @@
 // rpcd ucode plugin: ubus object `orbo.system` (#66, docs/api.md): backups (`sysupgrade -b`),
 // chunked uploads of a backup or a firmware image into RAM, the image check (`sysupgrade -T`),
 // sysupgrade with or without settings, the weekly or daily reboot (one busybox crond line),
-// restarting Wi-Fi and the factory reset.
+// restarting Wi-Fi and the factory reset, and the dashboard's quick toggles (#204).
 //
 // No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started
 // detached after a short delay, so the reply reaches the browser first. Restoring a backup is not
@@ -342,6 +342,29 @@ function m_set_schedule(req, args) {
 	return schedule_view(s);
 }
 
+/* quick toggles (#204) */
+
+// The dashboard's quick toggles are a UI preference, not a network change: written directly
+// (like `setSchedule`), not through safe apply.
+function m_set_quick(req, args) {
+	const bad = S.quick_issues(args.quick);
+
+	if (length(bad))
+		return fail(req, 'invalid', 'Bad quick toggles', bad);
+
+	const c = cursor();
+
+	if (c.get('orbo', 'main') != 'orbo')
+		c.set('orbo', 'main', 'orbo');
+
+	c.set('orbo', 'main', 'quick', length(args.quick) ? args.quick : [S.QUICK_NONE]);
+
+	if (!c.commit('orbo'))
+		return fail(req, 'unknown', 'cannot save /etc/config/orbo');
+
+	return { quick: args.quick };
+}
+
 function m_restart_wifi(req) {
 	system('(sleep 1; /sbin/wifi down; /sbin/wifi up) </dev/null >/dev/null 2>&1 &');
 	return { restarting: true };
@@ -365,6 +388,7 @@ return {
 		firmwareCheck: { args: {}, call: guard(m_firmware_check) },
 		sysupgrade: { args: { wipe: false }, call: guard(m_sysupgrade) },
 		setSchedule: { args: { enabled: false, day: '', time: '' }, call: guard(m_set_schedule) },
+		setQuick: { args: { quick: [] }, call: guard(m_set_quick) },
 		restartWifi: { args: {}, call: guard(m_restart_wifi) },
 		factoryReset: { args: { confirm: '' }, call: guard(m_factory_reset) },
 	},

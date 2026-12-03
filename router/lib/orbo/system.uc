@@ -210,7 +210,36 @@ function sh_quote(s) {
 	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
+/* quick toggles (#204) */
+
+/** At most this many quick toggles on the dashboard. */
+const QUICK_MAX = 4;
+/** Stored in `orbo.main.quick` when none is chosen (UCI has no empty list). */
+const QUICK_NONE = 'none';
+
+/** Problems with a quick toggle list from the UI: { quick: code }, empty when fine. */
+function quick_issues(list) {
+	if (type(list) != 'array')
+		return { quick: 'required' };
+
+	if (length(list) > QUICK_MAX)
+		return { quick: 'too-many' };
+
+	const seen = {};
+
+	for (let id in list) {
+		if (type(id) != 'string' || seen[id] ||
+		    !match(id, /^(guest-wifi|adblock|vpn-server|pause:([A-Za-z0-9_]+|\*))$/))
+			return { quick: 'bad-value' };
+
+		seen[id] = true;
+	}
+
+	return {};
+}
+
 export {
+	QUICK_MAX, QUICK_NONE, quick_issues,
 	DIR, UPLOAD, STATE, CHUNK_MAX, BACKUP_MAX, RAM_HEADROOM, BACKUP_SEND_MAX, DAYS, CRON_TAG, REBOOT_CMD,
 	schedule, schedule_issues, cron_line, crontab_merge, next_run, mem_available, upload_max,
 	start_issues, chunk_issues, is_gzip, check_result, backup_name, upload_view, sh_quote

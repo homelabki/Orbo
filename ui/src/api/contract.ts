@@ -457,6 +457,12 @@ export interface Backend {
     /** Flashes the checked image; the router goes offline. Settings are kept unless `keep: false`. */
     sysupgrade(opts: { keep: boolean }): R<SystemUpload>;
     setSchedule(s: Omit<RebootSchedule, 'next'>): R<RebootSchedule>;
+    /* quick toggles (#204) */
+    /**
+     * The dashboard's quick toggles (`orbo.main.quick`), saved right away (a UI preference, not
+     * staged). Ids: `guest-wifi`, `adblock`, `vpn-server`, `pause:<group>` / `pause:*`; at most 4.
+     */
+    setQuick(quick: string[]): R<{ quick: string[] }>;
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;

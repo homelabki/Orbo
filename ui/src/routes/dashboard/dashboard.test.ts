@@ -9,7 +9,7 @@ import {
   type WanStatus,
 } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
-import { quick } from '$lib/dashboard/quick.svelte';
+import { normalize, quick, quickOf } from '$lib/dashboard/quick.svelte';
 import { backend, resetDemo } from '../../mock/backend';
 import { RateMeter, bits, guestWifi, health, seriesMbps, summary } from './model';
 import Page from './Page.svelte';
@@ -17,7 +17,7 @@ import Page from './Page.svelte';
 beforeEach(async () => {
   resetDemo();
   localStorage.clear();
-  quick.reset();
+  quick.forget();
   await backend.session.login('root', 'demo');
   await apply.refresh();
 });
@@ -130,10 +130,63 @@ describe('Dashboard screen', () => {
     const dialog = screen.getByRole('dialog', { name: 'Quick toggles' });
     await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VPN server' }));
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'VPN server' })).toBeNull());
-    expect(JSON.parse(localStorage.getItem('orbo.dashboard.quick')!)).toEqual([
-      'guest-wifi',
-      'pause:kids',
+    await waitFor(async () =>
+      expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
+        'guest-wifi',
+        'pause:kids',
+        'adblock',
+      ]),
+    );
+    expect(unwrap(await backend.apply.diff())).toEqual([]); // a preference, not staged
+  });
+});
+
+describe('quick toggles store (#204)', () => {
+  it('reads orbo.main.quick, translating the ids Settings wrote before', () => {
+    expect(quickOf(undefined)).toBeNull();
+    expect(quickOf(['none'])).toEqual([]);
+    expect(quickOf(['pause-kids', 'ad-blocking', 'smart-queue', 'wifi', 'vpn-server'])).toEqual([
+      'pause:*',
       'adblock',
+      'vpn-server',
     ]);
+    expect(normalize(['adblock', 'ad-blocking', 'pause:kids', 'guest-wifi', 'vpn-server'])).toEqual([
+      'adblock',
+      'pause:kids',
+      'guest-wifi',
+      'vpn-server',
+    ]);
+  });
+
+  it("moves this browser's old choice to the router when the router has none", async () => {
+    localStorage.setItem('orbo.dashboard.quick', JSON.stringify(['vpn-server', 'adblock']));
+    await quick.load();
+    expect(quick.ids).toEqual(['vpn-server', 'adblock']);
+    expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual(['vpn-server', 'adblock']);
+    expect(localStorage.getItem('orbo.dashboard.quick')).toBeNull();
+  });
+
+  it("the router's choice wins over this browser's old one", async () => {
+    unwrap(await backend.maintenance.setQuick(['guest-wifi']));
+    localStorage.setItem('orbo.dashboard.quick', JSON.stringify(['vpn-server']));
+    await quick.load();
+    expect(quick.ids).toEqual(['guest-wifi']);
+    expect(localStorage.getItem('orbo.dashboard.quick')).toBeNull();
+  });
+
+  it('the router refuses unknown ids and more than four', async () => {
+    const bad = await backend.maintenance.setQuick(['wifi']);
+    expect(!bad.ok && bad.error.fields).toEqual({ quick: 'bad-value' });
+    const many = await backend.maintenance.setQuick([
+      'guest-wifi',
+      'adblock',
+      'vpn-server',
+      'pause:*',
+      'pause:x',
+    ]);
+    expect(!many.ok && many.error.fields).toEqual({ quick: 'too-many' });
+    await quick.load();
+    const r = await quick.set(['pause:x', 'pause:x']);
+    expect(r.ok && r.data.quick).toEqual(['pause:x']);
   });
 });

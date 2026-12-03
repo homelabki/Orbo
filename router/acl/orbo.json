@@ -48,7 +48,7 @@
         "orbo.vpn": ["addPeer", "importClient", "removeClient", "removePeer", "renewPeer", "setServer", "updateClient", "updatePeer"],
         "orbo.speedtest": ["cancel", "configure", "start"],
         "orbo.admin": ["setPassword", "setSsh"],
-        "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
+        "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setQuick", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
         "orbo.upnp": ["clear"],
         "orbo.apps": ["reset", "setEnabled"],
         "orbo.storage": ["eject", "mount"]
