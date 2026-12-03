@@ -32,6 +32,7 @@ import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
+import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import * as machine from './apply';
 import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
@@ -67,6 +68,7 @@ import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
+import * as tsMock from './tailscale'; // tailscale (#209)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -134,6 +136,8 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
+  tailscale?: tsMock.MockTailscale;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -462,6 +466,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (j.feature === 'netifyd') state.apps = { enabled: false, offAt: t, resetAt: t }; // apps (#78): installed off, no data
       if (j.feature === 'smb') state.committed.ksmbd ??= ksmbdConfig(); // storage (#77)
       if (j.feature === 'dlna') state.committed.minidlna ??= minidlnaConfig(); // storage (#77)
+      if (j.feature === 'tailscale') state.tailscale = { enabled: true, signedIn: false }; // tailscale (#209)
     }
     return {
       id,
@@ -1714,6 +1719,94 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok(appsMock.status(st, !!state.installed.netifyd, t, state.seed));
         }),
     },
+
+    /* tailscale (#209): installed and signed in in the demo home; see mock/tailscale.ts. */
+    tailscale: (() => {
+      const st = () => (state.tailscale ??= {});
+      const view = (t: number) => tsMock.status(st(), !!state.installed.tailscale, current(), t);
+      const notInstalled = (name: string) =>
+        err('not-found', 'tailscale is not installed', {
+          call: name,
+          code: 4,
+          fields: { package: 'not-found' },
+        });
+      const notRunning = (name: string) =>
+        err('conflict', 'Tailscale is not running: turn it on first', {
+          call: name,
+          fields: { enabled: 'required' },
+        });
+      return {
+        status: () => call('orbo.tailscale.status', (t) => ok(view(t))),
+        setEnabled: (enabled: boolean) =>
+          call('orbo.tailscale.setEnabled', (t) => {
+            const name = 'orbo.tailscale.setEnabled';
+            if (typeof enabled !== 'boolean')
+              return err('invalid', 'enabled must be true or false', {
+                call: name,
+                fields: { enabled: 'required' },
+              });
+            if (!state.installed.tailscale) return notInstalled(name);
+            st().enabled = enabled;
+            if (!enabled) delete st().login;
+            return ok(view(t));
+          }),
+        login: (authKey?: string) =>
+          call('orbo.tailscale.login', (t) => {
+            const name = 'orbo.tailscale.login';
+            if (authKey && !tsMock.isAuthKey(authKey))
+              return err('invalid', 'not a Tailscale auth key (tskey-…)', {
+                call: name,
+                fields: { auth_key: 'bad-value' },
+              });
+            if (!state.installed.tailscale) return notInstalled(name);
+            const v = view(t);
+            if (!v.running) return notRunning(name);
+            if (v.state === 'running') return err('conflict', 'already signed in', { call: name });
+            if (!st().login || authKey) st().login = { at: t, key: !!authKey };
+            return ok(view(t));
+          }),
+        logout: () =>
+          call('orbo.tailscale.logout', (t) => {
+            const name = 'orbo.tailscale.logout';
+            if (!state.installed.tailscale) return notInstalled(name);
+            if (!view(t).running) return notRunning(name);
+            delete st().login;
+            st().logoutAt = t;
+            return ok(view(t));
+          }),
+        setOptions: (o: Partial<TailscaleOptions>) =>
+          call('orbo.tailscale.setOptions', (t) => {
+            const name = 'orbo.tailscale.setOptions';
+            const bad = tsMock.optionsIssue(o);
+            if (bad) return toError(bad as ApiError, name);
+            if (!state.installed.tailscale) return notInstalled(name);
+            const v = view(t);
+            if (!v.running) return notRunning(name);
+            if (o.lan_routes && !v.lan_subnets.length)
+              return err('invalid', 'no LAN subnet to advertise', {
+                call: name,
+                fields: { lan_routes: 'not-found' },
+              });
+            st().options = { ...v.options!, ...o };
+            return ok(view(t));
+          }),
+        setFirewall: (enabled: boolean) =>
+          call<ApplyStatus>('orbo.tailscale.setFirewall', (t) => {
+            const name = 'orbo.tailscale.setFirewall';
+            if (typeof enabled !== 'boolean')
+              return err('invalid', 'enabled must be true or false', {
+                call: name,
+                fields: { enabled: 'required' },
+              });
+            if (enabled && tsMock.firewallState(current()) === 'custom')
+              return err('invalid', 'a firewall zone for Tailscale already exists (set up by hand)', {
+                call: name,
+                fields: { firewall: 'custom' },
+              });
+            return vpnStage(name, 'Tailscale', tsMock.firewallOps(current(), enabled), t);
+          }),
+      };
+    })(),
 
     /* storage (#77): one USB drive; ksmbd runs while installed, minidlna while enabled. */
     storage: {

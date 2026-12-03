@@ -48,6 +48,7 @@
     storage: { icon: 'storage', route: '/storage' },
     smb: { icon: 'storage', route: '/storage' },
     dlna: { icon: 'storage', route: '/storage' },
+    tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
   };
 
   const status = resource(() => backend.packages.status());

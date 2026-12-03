@@ -329,7 +329,8 @@ export type FeatureId =
   | /* apps (#78) */ 'netifyd'
   | /* storage (#77) */ 'storage'
   | 'smb'
-  | 'dlna';
+  | 'dlna'
+  | /* tailscale (#209) */ 'tailscale';
 
 export interface Feature {
   id: FeatureId;
@@ -340,6 +341,13 @@ export interface Feature {
   size?: number;
   /** Installed size in bytes, when the index is available. */
   installed_size?: number;
+  /**
+   * tailscale (#209): which Tailscale: `small` is Orbo's build `orbo-tailscale` (what install adds),
+   * `stock` the OpenWrt package `tailscale` when that one is installed.
+   */
+  variant?: 'stock' | 'small';
+  /** `false`: apk cannot find the package in the configured feeds (not published there yet). */
+  available?: false;
 }
 
 export interface PackageJob {
@@ -1690,4 +1698,89 @@ export interface StorageStatus {
 export interface StorageFolders {
   path: string;
   folders: string[];
+}
+
+/* ── tailscale (#209): Tailscale on the router (orbo.tailscale) ─────────── */
+
+/**
+ * `stopped` (tailscaled not running, or `tailscale down`), `needs-login`, `needs-approval` (an admin
+ * must approve the device in the Tailscale admin console), `starting`, `running`, `unknown`.
+ */
+export type TailscaleState =
+  'stopped' | 'needs-login' | 'needs-approval' | 'starting' | 'running' | 'unknown';
+
+export interface TailscalePeer {
+  /** Tailscale's node id. */
+  id: string;
+  name: string;
+  /** MagicDNS name, without the final dot. */
+  dns_name?: string;
+  os?: string;
+  ips: string[];
+  online: boolean;
+  /** Unix seconds; absent when Tailscale does not know (or the peer is online now). */
+  last_seen?: number;
+  /** The router sends its internet traffic through this peer. */
+  exit_node: boolean;
+  /** This peer offers itself as an exit node. */
+  exit_node_option: boolean;
+  rx: number;
+  tx: number;
+  /** Subnet routes it shares (approved), without the exit node's 0.0.0.0/0 and ::/0. */
+  routes: string[];
+}
+
+/** Tailscale's own settings (`tailscale set`), not UCI. */
+export interface TailscaleOptions {
+  /** Offer the router as an exit node (`--advertise-exit-node`). */
+  exit_node: boolean;
+  /** Share the home network: advertise `lan_subnets` (`--advertise-routes`). */
+  lan_routes: boolean;
+  /** Use the routes other devices share (`--accept-routes`). */
+  accept_routes: boolean;
+}
+
+export interface TailscaleStatus {
+  /** `/usr/sbin/tailscale` exists (feature `tailscale`). */
+  installed: boolean;
+  /** Starts at boot (`/etc/rc.d/S??tailscale`). */
+  enabled: boolean;
+  /** tailscaled answers `tailscale status`. */
+  running: boolean;
+  state: TailscaleState;
+  /** Where the status came from: tailscaled's LocalAPI socket, or the `tailscale` CLI. */
+  source?: 'localapi' | 'cli';
+  /** Tailscale's BackendState, as it said it. */
+  backend_state?: string;
+  /** While signed out: the page to open to sign in (`https://login.tailscale.com/a/…`). */
+  auth_url?: string;
+  /** A sign-in or sign-out started by Orbo is still running. */
+  pending?: 'login' | 'logout';
+  /** The last sign-in failed (its last output line), while still signed out. */
+  error?: string;
+  version?: string;
+  /** Tailnet name (usually the account's e-mail or organisation). */
+  tailnet?: string;
+  hostname?: string;
+  dns_name?: string;
+  /** The router's Tailscale addresses (100.x.y.z, fd7a:…). */
+  ips: string[];
+  online: boolean;
+  /** Unix seconds when the device key expires. */
+  key_expiry?: number;
+  /** Online first, then by name; at most 100. */
+  peers: TailscalePeer[];
+  /** Tailscale's warnings, as it words them (at most 10). */
+  health: string[];
+  /** null while tailscaled does not answer. */
+  options: TailscaleOptions | null;
+  /** Whether the admin console approved what the router advertises. */
+  approved: { exit_node: boolean; lan_routes: boolean };
+  /** IPv4 networks of the `lan` firewall zone, which `lan_routes` advertises. */
+  lan_subnets: string[];
+  /**
+   * The firewall zone for tailscale0 (committed + staged): `orbo` (Orbo's `tailscale` zone),
+   * `custom` (one set up by hand: Orbo leaves it alone), `none`.
+   */
+  firewall: 'orbo' | 'custom' | 'none';
 }

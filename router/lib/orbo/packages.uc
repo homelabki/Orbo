@@ -29,6 +29,10 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
+	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
+	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
+	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
+	{ id: 'tailscale', packages: ['orbo-tailscale'], stock: ['tailscale'] },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
@@ -354,22 +358,49 @@ function view_package(name, db, world, rom_world, upgradable) {
 	return out;
 }
 
-/** The feature list: installed or not, with packages and sizes when known. */
-function features(db, sizes) {
+const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] == null)) == 0;
+
+/**
+ * tailscale (#209): the packages of a feature: { packages, variant? }. A feature with a `stock`
+ * alternative reports variant 'small' (Orbo's build, what install adds) or 'stock' (installed).
+ */
+function feature_packages(f, db) {
+	if (!f.stock)
+		return { packages: [...f.packages] };
+
+	if (!all_in(db, f.packages) && all_in(db, f.stock))
+		return { packages: [...f.stock], variant: 'stock' };
+
+	return { packages: [...f.packages], variant: 'small' };
+}
+
+/**
+ * The feature list: installed or not, with packages and sizes when known. `unavailable`: ids whose
+ * packages apk could not find in the configured feeds (simulated install refused): `available: false`.
+ */
+function features(db, sizes, unavailable) {
 	return map(FEATURES, (f) => {
-		const out = { id: f.id, installed: !!length(f.packages) && length(filter(f.packages, (p) => db[p] == null)) == 0, packages: [...f.packages] };
+		const pk = feature_packages(f, db);
+		const out = { id: f.id, installed: all_in(db, pk.packages), packages: pk.packages };
+
+		if (pk.variant)
+			out.variant = pk.variant;
 
 		if (out.installed) {
 			let total = 0;
 
-			for (let p in f.packages)
+			for (let p in pk.packages)
 				total += db[p].installed_size ?? 0;
 
 			if (total)
 				out.installed_size = total;
 		}
-		else if (sizes?.[f.id] != null) {
-			out.installed_size = sizes[f.id];
+		else {
+			if (sizes?.[f.id] != null)
+				out.installed_size = sizes[f.id];
+
+			if (unavailable?.[f.id])
+				out.available = false;
 		}
 
 		return out;
@@ -513,7 +544,7 @@ export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
-	features, feature, tail, progress, job_view, sh_quote,
+	features, feature, feature_packages, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,
