@@ -113,3 +113,45 @@ test('the reconnect guide shows the new address and Wi-Fi', async ({ page }) => 
   await expect(page.getByRole('link', { name: 'http://192.168.2.1:8888' })).toBeVisible();
   await expect(page.getByText('Press Keep changes')).toBeVisible();
 });
+
+test('reconnect token (#237): Keep from the new address before signing in, then the wizard finishes', async ({
+  page,
+}) => {
+  await openReview(page, {
+    ...answers,
+    lan: {
+      address: '192.168.2.1',
+      mask: 24,
+      dhcp: { start: '192.168.2.100', end: '192.168.2.249', leasetime: 12 },
+      domain: 'home.lan',
+      dns: { mode: 'encrypted' },
+    },
+  });
+  await applyButton(page).click();
+  const link = page.getByRole('link', { name: 'http://192.168.2.1:8888' });
+  await expect(link).toHaveAttribute('href', /#orbo-reconnect=[0-9a-f]{32}&to=\/setup$/);
+  const hash = new URL((await link.getAttribute('href'))!).hash;
+
+  // The new address is a new origin: no session there, no wizard draft. The demo has one origin, so drop both.
+  await page.evaluate(() => {
+    const s = JSON.parse(sessionStorage.getItem('orbo.demo')!) as { session: unknown };
+    s.session = null;
+    sessionStorage.setItem('orbo.demo', JSON.stringify(s));
+    sessionStorage.removeItem('orbo.session');
+    sessionStorage.removeItem('orbo.setup.draft');
+  });
+  await page.goto('about:blank');
+  await page.goto(`./${hash}`);
+  await expect(page).toHaveURL(/#\/setup$/); // the token left the address bar
+  await expect(page.getByText('Your changes are waiting')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept.')).toBeVisible();
+
+  await page.reload(); // used up: no banner again
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Your changes are waiting')).toHaveCount(0);
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Your router is ready.')).toBeVisible();
+});

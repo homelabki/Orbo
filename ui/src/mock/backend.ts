@@ -150,6 +150,8 @@ export interface MockState {
   vpnSeq?: number;
   // v0.2 First run
   wizard: MockWizard;
+  /** reconnect token (#237): the one-time token, bound to the change set applied at `appliedAt`. */
+  reconnect?: { token: string; appliedAt: number; fails: number };
 }
 
 /** What `orbo.wizard` keeps outside UCI: the root password and SSH settings. */
@@ -741,8 +743,6 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
-      // bridge mode (#232): the demo never changes address.
-      handoff: () => null,
     },
 
     system: {
@@ -810,6 +810,49 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           }),
         ),
       revert: () => step('orbo.apply.revert', (t) => machine.revert(state.apply, t)),
+      // reconnect token (#237): like router/lib/orbo/reconnect.uc (single use, expires with the countdown).
+      reconnectToken: () =>
+        call('orbo.apply.reconnectToken', (t) => {
+          const a = state.apply;
+          if (a.phase !== 'confirming' || a.foreign || a.appliedAt === undefined)
+            return err('conflict', 'nothing is waiting for confirmation', {
+              call: 'orbo.apply.reconnectToken',
+            });
+          state.sessionSeq++;
+          const token = sessionId();
+          state.reconnect = { token, appliedAt: a.appliedAt, fails: 0 };
+          return ok({
+            token,
+            expires_in: Math.max(0, Math.round(a.appliedAt / 1000 + (a.timeout ?? 60) - t / 1000)),
+          });
+        }),
+      reconnect: (token, action) =>
+        call<ApplyStatus>(
+          'orbo.apply.reconnect',
+          (t) => {
+            const name = 'orbo.apply.reconnect';
+            const r = state.reconnect;
+            const a = state.apply;
+            const valid = !!r && a.phase === 'confirming' && !a.foreign && r.appliedAt === a.appliedAt;
+            if (!valid || r.token !== token) {
+              if (valid && ++r.fails >= 5) delete state.reconnect;
+              else if (!valid) delete state.reconnect;
+              return err('permission-denied', 'reconnect token refused', {
+                call: name,
+                fields: { token: 'invalid' },
+              });
+            }
+            delete state.reconnect;
+            const e =
+              action === 'keep'
+                ? machine.keep(a, t, (sets) => {
+                    state.committed = replay(state.committed, sets);
+                  })
+                : machine.revert(a, t);
+            return e ? toError(e, name) : status(t);
+          },
+          { auth: false },
+        ),
     },
 
     network: {

@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { backend } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import { navigate, route } from '$lib/router.svelte';
@@ -74,6 +75,13 @@
   $effect(() => {
     if (apply.state === 'confirming' && !apply.foreign && !isRestoring(wizard.sections.welcome))
       untrack(() => goTo('review'));
+  });
+
+  // reconnect token (#237): kept from the reconnect banner before signing in at the new address, so the
+  // wizard has not finished yet: the review step finishes it (Review.svelte › load).
+  $effect(() => {
+    if (apply.state === 'idle' && apply.status?.last?.outcome === 'kept' && wizard.current !== 'review')
+      untrack(() => void backend.wizard.status().then((s) => s.ok && s.data.pending && goTo('review')));
   });
 
   $effect(() => {

@@ -3461,5 +3461,10 @@
   "bridge.modal.goOn": "Passer en pont et appliquer",
   "bridge.modal.goOff": "Revenir et appliquer",
   "bridge.where": "Orbo sera à {address} sur le réseau de la box, sous le nom « {hostname} ».",
-  "bridge.where.fromBox": "une adresse de la box"
+  "bridge.where.fromBox": "une adresse de la box",
+  "reconnect.title": "Vos modifications attendent",
+  "reconnect.body": "Conservez-les ou annulez-les ici. Connectez-vous pour tout le reste.",
+  "reconnect.kept": "Modifications conservées.",
+  "reconnect.reverted": "Modifications annulées.",
+  "reconnect.failed": "Ce lien ne fonctionne plus. Connectez-vous pour vérifier vos modifications."
 }

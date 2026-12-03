@@ -84,6 +84,13 @@ if (sid) {
 	conn.call('session', 'destroy', { ubus_rpc_session: sid });
 }
 
+// reconnect token (#237): the null session (no sign-in) may call orbo.apply reconnect, nothing else of ours.
+const NULL_SID = '00000000000000000000000000000000';
+const anon = (object, fn) => conn.call('session', 'access', { ubus_rpc_session: NULL_SID, scope: 'ubus', object, function: fn })?.access === true;
+check('unauthenticated: orbo.apply reconnect', anon('orbo.apply', 'reconnect'));
+for (let fn in ['status', 'keep', 'revert', 'reconnectToken', 'apply'])
+	check(`unauthenticated denied: orbo.apply ${fn}`, !anon('orbo.apply', fn));
+
 uci.delete('rpcd', SECTION);
 uci.commit('rpcd');
 

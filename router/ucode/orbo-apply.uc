@@ -24,6 +24,8 @@ import * as L from 'orbo.safeapply';
 import * as fs from 'fs';
 import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
+// reconnect token (#237): Keep/Revert from the router's new address without a session.
+import * as R from 'orbo.reconnect';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -329,6 +331,14 @@ function poll_confirming(ctx, s, then) {
 		s.checks = r.checks;
 
 		if (!r.failed) {
+			// reconnect token (#237): issued or tried while the probe was out; keep the file's copy.
+			const cur = load();
+
+			if (cur.started == s.started) {
+				s.reconnect = cur.reconnect;
+				s.reconnect_locked = cur.reconnect_locked;
+			}
+
 			save(s);
 			return then(s);
 		}
@@ -536,6 +546,34 @@ function m_apply(ctx, args) {
 	});
 }
 
+/** `uci confirm` / `uci rollback` of the waiting change set `s` with session `sid`, then the status. */
+function conclude(ctx, s, method, outcome, sid) {
+	busy = method;
+
+	ucall(ctx, method, { ubus_rpc_session: sid }, (rc) => {
+		busy = null;
+
+		if (rc == UBUS_STATUS_NO_DATA) {
+			// Too late: rpcd's timer already rolled back.
+			const v = L.vanished(s, mono());
+
+			save(L.finish(s, v[0], v[1], time()));
+			return fail(ctx, 'conflict', 'the change set was already rolled back');
+		}
+
+		if (rc == UBUS_STATUS_PERMISSION_DENIED)
+			return fail(ctx, 'conflict', 'the change set belongs to another session');
+
+		if (rc != UBUS_STATUS_OK)
+			return fail_rc(ctx, method, rc);
+
+		const s2 = L.finish(s, outcome, null, time());
+
+		save(s2);
+		reply_status(ctx, s2);
+	});
+}
+
 /** keep (`uci confirm`) and revert (`uci rollback`). */
 function finisher(method, outcome) {
 	return (ctx) => {
@@ -550,31 +588,63 @@ function finisher(method, outcome) {
 		if (s.state != 'confirming')
 			return fail(ctx, 'conflict', 'nothing is waiting for confirmation');
 
-		busy = method;
-
-		ucall(ctx, method, { ubus_rpc_session: ctx.sid }, (rc) => {
-			busy = null;
-
-			if (rc == UBUS_STATUS_NO_DATA) {
-				// Too late: rpcd's timer already rolled back.
-				const v = L.vanished(s, mono());
-
-				save(L.finish(s, v[0], v[1], time()));
-				return fail(ctx, 'conflict', 'the change set was already rolled back');
-			}
-
-			if (rc == UBUS_STATUS_PERMISSION_DENIED)
-				return fail(ctx, 'conflict', 'the change set belongs to another session');
-
-			if (rc != UBUS_STATUS_OK)
-				return fail_rc(ctx, method, rc);
-
-			const s2 = L.finish(s, outcome, null, time());
-
-			save(s2);
-			reply_status(ctx, s2);
-		});
+		conclude(ctx, s, method, outcome, ctx.sid);
 	};
+}
+
+/* ── reconnect token (#237) ──────────────────────────────────────────── */
+
+/** reconnectToken: the session that applied gets a one-time token for its waiting change set. */
+function m_reconnect_token(ctx) {
+	if (!need_session(ctx))
+		return;
+
+	const s = load();
+
+	if (s.state != 'confirming')
+		return fail(ctx, 'conflict', 'nothing is waiting for confirmation');
+
+	if (s.owner != ctx.sid)
+		return fail(ctx, 'conflict', 'the change set belongs to another session');
+
+	const token = R.issue(s, readfile('/dev/urandom', 16));
+
+	if (!token)
+		return fail(ctx, 'unknown', 'no random bytes');
+
+	save(s);
+	respond(ctx, { token, expires_in: max(0, s.deadline - mono()) });
+}
+
+/**
+ * reconnect: open to rpcd's `unauthenticated` group. A valid token keeps or reverts the change set it
+ * was issued for, with the applying session; it is used up either way. Anything else is
+ * permission-denied, counted, and burns the token after R.MAX_FAILS tries.
+ */
+function m_reconnect(ctx, args) {
+	const action = args.action;
+
+	if (action != 'keep' && action != 'revert')
+		return fail(ctx, 'invalid', 'action must be keep or revert', { action: 'bad-value' });
+
+	if (busy)
+		return fail(ctx, 'conflict', `busy: ${busy}`);
+
+	ctx.sid = null;	// the caller's own session (often none) has no part in this
+
+	const s = load();
+	const r = R.check(s, args.token, mono());
+
+	if (s.state == 'confirming')
+		save(s);	// token used, expired or one more wrong try
+
+	if (r != 'ok')
+		return fail(ctx, 'permission-denied', 'reconnect token refused', { token: r });
+
+	if (action == 'keep')
+		conclude(ctx, s, 'confirm', 'kept', s.owner);
+	else
+		conclude(ctx, s, 'rollback', 'reverted', s.owner);
 }
 
 return {
@@ -586,5 +656,8 @@ return {
 		status: { args: {}, call: handler(m_status) },
 		keep: { args: {}, call: handler(finisher('confirm', 'kept')) },
 		revert: { args: {}, call: handler(finisher('rollback', 'reverted')) },
+		// reconnect token (#237)
+		reconnectToken: { args: {}, call: handler(m_reconnect_token) },
+		reconnect: { args: { token: '', action: '' }, call: handler(m_reconnect) },
 	},
 };

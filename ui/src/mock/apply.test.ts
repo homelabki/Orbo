@@ -283,3 +283,39 @@ describe('safe apply', () => {
     expect(await channel()).toBe('44');
   });
 });
+
+describe('reconnect token (#237)', () => {
+  const refused = { kind: 'permission-denied', fields: { token: 'invalid' } };
+
+  it('is issued only while confirming, keeps once without a session', async () => {
+    expect((await b.apply.reconnectToken()).ok).toBe(false);
+    unwrap(await b.apply.stage([channel44]));
+    unwrap(await b.apply.apply());
+    const { token, expires_in } = unwrap(await b.apply.reconnectToken());
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    expect(expires_in).toBe(60);
+    unwrap(await b.session.logout());
+
+    const r = await b.apply.reconnect('f'.repeat(32), 'keep');
+    expect(r.ok ? null : r.error).toMatchObject(refused);
+    expect(unwrap(await b.apply.reconnect(token, 'keep'))).toMatchObject({
+      state: 'idle',
+      last: { outcome: 'kept' },
+    });
+    const again = await b.apply.reconnect(token, 'keep');
+    expect(again.ok ? null : again.error).toMatchObject(refused);
+  });
+
+  it('reverts, and expires with the countdown', async () => {
+    unwrap(await b.apply.stage([channel44]));
+    unwrap(await b.apply.apply());
+    const first = unwrap(await b.apply.reconnectToken()).token;
+    expect(unwrap(await b.apply.reconnect(first, 'revert'))).toMatchObject({ last: { outcome: 'reverted' } });
+
+    unwrap(await b.apply.apply());
+    const second = unwrap(await b.apply.reconnectToken()).token;
+    expect((await b.apply.reconnect(first, 'keep')).ok).toBe(false); // an earlier change set's token
+    sec(61);
+    expect((await b.apply.reconnect(second, 'keep')).ok).toBe(false);
+  });
+});

@@ -21,6 +21,7 @@
   import { apply } from '$lib/apply/apply.svelte';
   import ApplyLayer from '$lib/apply/ApplyLayer.svelte';
   import ApplyPill from '$lib/apply/ApplyPill.svelte';
+  import ReconnectKeep from '$lib/apply/ReconnectKeep.svelte'; // reconnect token (#237)
   import { tryDemoApply } from '$lib/apply/demo';
   import { load, resolve } from './routes';
   import { redirectIfUnconfigured } from './routes/setup/status';
@@ -94,6 +95,12 @@
     onTryApply={session.phase === 'app' ? () => void tryDemoApply() : undefined}
   />
 {/if}
+
+<ReconnectKeep
+  onDone={() => {
+    if (session.phase === 'app') void apply.refresh();
+  }}
+/>
 
 {#if session.phase === 'boot'}
   <div class="boot" aria-busy="true">

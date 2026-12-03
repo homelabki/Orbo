@@ -9,12 +9,13 @@
 //   1. stage → diff (labels) → apply → status → revert (changes come back staged) → apply → keep
 //   2. the browser goes away: the session is destroyed while confirming, rpcd's timer rolls back
 //   3. a health check fails (dnsmasq moved off port 53): rollback before the timer, reason check:dns
+//   4. reconnect token (#237): Keep / Revert over /ubus with no session, only with the one-time token
 // Sessions are created with `session create` + `session grant` (as the UI would get from the
 // orbo ACL group), so no password is needed.
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { popen, writefile, unlink } from 'fs';
+import { popen, readfile, writefile, unlink } from 'fs';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -160,6 +161,50 @@ check('rolled-back change is staged again', s?.state == 'staged', s);
 
 api(B, 'discard');
 check('discarded', api(B, 'status')?.state == 'idle');
+
+/* 4. reconnect token (#237) ─────────────────────────────────────────── */
+
+const NULL_SID = '00000000000000000000000000000000';
+const anon = (method, args) => http_call(NULL_SID, 'orbo.apply', method, args ?? {});
+
+h = anon('status');
+check('over /ubus, no session: status is denied (only reconnect is open)', h?.error?.code == -32002, h);
+h = anon('keep');
+check('over /ubus, no session: keep is denied', h?.error?.code == -32002, h);
+
+api(B, 'stage', { ops: set_desc('orbo-reconnect'), label: 'Router description' });
+api(B, 'apply', { timeout: 60 });
+const C = session();
+check('another session gets no token', api(C, 'reconnectToken') == null);
+conn.call('session', 'destroy', { ubus_rpc_session: C });
+
+let tk = api(B, 'reconnectToken');
+check('token issued to the applying session', match(tk?.token, /^[0-9a-f]{32}$/) && tk?.expires_in > 50, tk);
+check('the state file holds only its hash', index(readfile('/var/run/orbo/apply.json') ?? '', tk?.token ?? '-') < 0);
+
+h = anon('reconnect', { token: 'ffffffffffffffffffffffffffffffff', action: 'keep' });
+check('over /ubus, no session: a wrong token is refused', h?.result?.[0] == 6 && h?.result?.[1]?.error?.fields?.token == 'invalid', h);
+h = anon('reconnect', { token: tk?.token, action: 'keep' });
+check('over /ubus, no session: the token keeps the change set', h?.result?.[0] == 0 && h?.result?.[1]?.last?.outcome == 'kept', h);
+check('kept by token: committed', committed('system', sys, 'description') == 'orbo-reconnect');
+h = anon('reconnect', { token: tk?.token, action: 'keep' });
+check('single use', h?.result?.[0] == 6, h);
+
+api(B, 'stage', { ops: set_desc('orbo-reconnect-2') });
+api(B, 'apply', { timeout: 60 });
+check('an earlier token does not work for a new change set', anon('reconnect', { token: tk?.token, action: 'keep' })?.result?.[0] == 6);
+tk = api(B, 'reconnectToken');
+h = anon('reconnect', { token: tk?.token, action: 'revert' });
+check('over /ubus, no session: the token reverts', h?.result?.[0] == 0 && h?.result?.[1]?.last?.outcome == 'reverted', h);
+check('reverted by token: back as before', committed('system', sys, 'description') == 'orbo-reconnect');
+
+api(B, 'discard');
+api(B, 'stage', { ops: before == null
+	? [{ op: 'delete', config: 'system', section: sys, options: ['description'] }]
+	: set_desc(before) });
+api(B, 'apply', { timeout: 30 });
+api(B, 'keep');
+check('description restored', committed('system', sys, 'description') == before);
 conn.call('session', 'destroy', { ubus_rpc_session: B });
 
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
