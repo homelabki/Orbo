@@ -6,7 +6,7 @@
 <script lang="ts">
   import { t } from '$i18n';
   import type { IconName } from '$lib/icons';
-  import { luciUrl } from '$lib/luci';
+  import { loadLuci, luci } from '$lib/luci-status.svelte';
   import { href } from '$lib/router.svelte';
   import Button from '$lib/components/Button.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -19,15 +19,21 @@
   }
 
   let { kind, name = '', icon }: Props = $props();
+  // luci links (#222): offered only when LuCI is installed.
+  $effect(() => {
+    if (kind === 'soon') loadLuci();
+  });
 </script>
 
 <div class="wrap">
   {#if kind === 'soon'}
     <EmptyState icon={icon ?? 'info'} title={t('route.soon.title', { name })} body={t('route.soon.body')}>
       {#snippet action()}
-        <Button href={luciUrl()} target="_blank" rel="noopener noreferrer" iconEnd="external">
-          {t('route.soon.luci')}
-        </Button>
+        {#if luci.installed}
+          <Button href={luci.url} target="_blank" rel="noopener noreferrer" iconEnd="external">
+            {t('route.soon.luci')}
+          </Button>
+        {/if}
       {/snippet}
     </EmptyState>
   {:else}
