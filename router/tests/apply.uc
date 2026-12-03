@@ -10,6 +10,7 @@
 //   2. the browser goes away: the session is destroyed while confirming, rpcd's timer rolls back
 //   3. a health check fails (dnsmasq moved off port 53): rollback before the timer, reason check:dns
 //   4. reconnect token (#237): Keep / Revert over /ubus with no session, only with the one-time token
+//   5. idempotent staging (#245): on/off/on, lists, add then delete, against rpcd's real delta files
 // Sessions are created with `session create` + `session grant` (as the UI would get from the
 // orbo ACL group), so no password is needed.
 
@@ -129,6 +130,58 @@ api(A, 'stage', { ops: before == null
 	: set_desc(before) });
 api(A, 'apply', { timeout: 30 });
 api(A, 'keep');
+
+/* 5. idempotent staging (#245) ─────────────────────────────────────── */
+
+{
+	const B = session();
+	const back = before == null
+		? [{ op: 'delete', config: 'system', section: sys, options: ['description'] }]
+		: set_desc(before);
+	const raw = () => length(conn.call('uci', 'changes', { ubus_rpc_session: B })?.changes?.system ?? []);
+
+	s = api(B, 'stage', { ops: set_desc('orbo-245'), label: 'Router description' });
+	check('#245: staged one change', s?.changes == 1, s);
+	check('#245: rpcd keeps the session delta where orbo.apply edits it', readfile(`/var/run/rpcd/uci-${B}/system`) != null);
+
+	s = api(B, 'stage', { ops: back, label: 'Router description' });
+	check('#245: back to the committed value → nothing pending', s?.state == 'idle' && s?.changes == 0, s);
+	check('#245: rpcd delta is empty too', raw() == 0, conn.call('uci', 'changes', { ubus_rpc_session: B }));
+
+	for (let v in ['orbo-on', 'orbo-off', 'orbo-on', 'orbo-off', 'orbo-on'])
+		s = api(B, 'stage', { ops: set_desc(v), label: 'Router description' });
+	check('#245: toggling five times → one change', s?.changes == 1 && raw() == 1, s);
+	const d = api(B, 'diff')?.changes;
+	check('#245: diff shows the last value once', length(d) == 1 && d[0].value == 'orbo-on' && d[0].label == 'Router description', d);
+
+	// A list option (system.ntp.server): reorder, then back to the committed order.
+	const ntp = first_section('system', 'timeserver');
+	const servers = ntp ? committed('system', ntp, 'server') : null;
+
+	if (type(servers) == 'array' && length(servers) > 1) {
+		const list = (v) => [{ op: 'set', config: 'system', section: ntp, values: { server: v } }];
+
+		api(B, 'stage', { ops: list(reverse([...servers])) });
+		s = api(B, 'stage', { ops: list(reverse([...servers])) });
+		const l = filter(api(B, 'diff')?.changes ?? [], (c) => c.option == 'server');
+		check('#245: a list staged twice is one line with the whole list', s?.changes == 2 && length(l) == 1 && l[0].op == 'set' && l[0].value?.[0] == servers[length(servers) - 1], l);
+		s = api(B, 'stage', { ops: list(servers) });
+		check('#245: the committed list again → only the description is pending', s?.changes == 1, s);
+	}
+	else
+		check('#245: system.ntp.server list present in the image', false, servers);
+
+	// An anonymous section added then deleted cancels out.
+	api(B, 'stage', { ops: [{ op: 'add', config: 'dhcp', type: 'host', values: { name: 'orbo-245', ip: '192.168.1.245' } }] });
+	const added = filter(api(B, 'diff')?.changes ?? [], (c) => c.config == 'dhcp' && c.op == 'add');
+	check('#245: host added', length(added) == 1, added);
+	s = api(B, 'stage', { ops: [{ op: 'delete', config: 'dhcp', section: added[0]?.section ?? 'x' }] });
+	check('#245: deleting it again leaves nothing for dhcp', s?.changes == 1 && !length(conn.call('uci', 'changes', { ubus_rpc_session: B })?.changes?.dhcp ?? []), s);
+
+	api(B, 'discard');
+	check('#245: discard', api(B, 'status')?.changes == 0);
+	conn.call('session', 'destroy', { ubus_rpc_session: B });
+}
 
 /* 2. browser gone: rpcd's timer rolls back ──────────────────────────── */
 

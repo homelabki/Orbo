@@ -16,7 +16,7 @@
 
 'use strict';
 
-import { open, readfile, rename, mkdir } from 'fs';
+import { open, readfile, rename, mkdir } from 'fs';	// idempotent staging (#245) edits rpcd's delta files too
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
@@ -369,6 +369,54 @@ function m_status(ctx) {
 	reply_status(ctx, s);
 }
 
+/* idempotent staging (#245): the session's delta files, kept by rpcd (uci.c RPC_UCI_SAVEDIR_PREFIX). */
+const RPCD_UCI_DIR = getenv('ORBO_RPCD_UCI_DIR') ?? '/var/run/rpcd';
+
+function delta_path(sid, config) {
+	// rpcd session ids are hex; anything else never reaches a path.
+	return match(sid, /^[A-Za-z0-9]+$/) ? `${RPCD_UCI_DIR}/uci-${sid}/${config}` : null;
+}
+
+function write_delta(path, text) {
+	const tmp = `${path}.orbo-tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	return rename(tmp, path);
+}
+
+/**
+ * Drops the pending delta of what `ops` target from the session's delta files (rpcd has no
+ * per-option revert). Synchronous file edits between two rpcd calls: rpcd loads and unloads the
+ * delta on every `uci` call, and this plugin runs in rpcd's own event loop. Returns the text each
+ * delta file of `configs` had ({ config: text }), to put back if staging fails.
+ */
+function drop_pending(sid, ops, configs) {
+	const saved = {}, targets = L.revert_targets(ops);
+
+	for (let config in configs) {
+		const path = delta_path(sid, config);
+		const text = path ? readfile(path) : null;
+
+		if (text == null)
+			continue;
+
+		saved[config] = text;
+
+		const next = targets[config] ? L.filter_delta(text, targets[config]) : null;
+
+		if (next != null)
+			write_delta(path, next);
+	}
+
+	return saved;
+}
+
 function m_stage(ctx, args) {
 	if (!need_session(ctx))
 		return;
@@ -386,6 +434,7 @@ function m_stage(ctx, args) {
 
 	const configs = L.configs_of(ops);
 	const sid = ctx.sid;
+	const gets = map(configs, (c) => ['get', { config: c, ubus_rpc_session: sid }]);
 
 	busy = 'staging';
 
@@ -395,7 +444,7 @@ function m_stage(ctx, args) {
 	};
 
 	// 1. Sections that exist for this session (committed + staged), per config.
-	seq(ctx, map(configs, (c) => ['get', { config: c, ubus_rpc_session: sid }]), (rc, got, at) => {
+	seq(ctx, gets, (rc, got, at) => {
 		if (rc != UBUS_STATUS_OK) {
 			const denied = rc == UBUS_STATUS_PERMISSION_DENIED, fields = {};
 
@@ -418,30 +467,56 @@ function m_stage(ctx, args) {
 		ucall(ctx, 'changes', { ubus_rpc_session: sid }, (rc, before) => {
 			const dirty = keys(before?.changes ?? {});
 
-			// 3. The ops themselves.
-			seq(ctx, map(ops, (op) => L.op_call(op, sid)), (rc, out, at) => {
-				if (rc != UBUS_STATUS_OK) {
-					const undo = filter(configs, (c) => !(c in dirty));
+			// 3. Idempotent staging (#245): drop the targets' pending delta, then read the view again.
+			const saved = drop_pending(sid, ops, configs);
 
-					const fields = {};
+			const undo = (then) => {
+				for (let c, text in saved)
+					write_delta(delta_path(sid, c), text);
 
-					fields[`ops.${at}`] = 'rejected';
+				const calls = map(filter(configs, (c) => !(c in dirty) && saved[c] == null), (c) => ['revert', { config: c, ubus_rpc_session: sid }]);
 
-					return seq(ctx, map(undo, (c) => ['revert', { config: c, ubus_rpc_session: sid }]), () => {
-						done('invalid', `uci ${ops[at].op} rejected by rpcd (ubus status ${rc})`, fields);
+				seq(ctx, calls, then);
+			};
+
+			seq(ctx, gets, (rc, view) => {
+				if (rc != UBUS_STATUS_OK)
+					return undo(() => done('unknown', `uci get failed (ubus status ${rc})`));
+
+				const base = {};
+
+				for (let i = 0; i < length(configs); i++)
+					base[configs[i]] = view[i]?.values ?? {};
+
+				const net = L.net_ops(ops, base);
+
+				// 4. What still differs.
+				seq(ctx, map(net.ops, (op) => L.op_call(op, sid)), (rc, out, at) => {
+					if (rc != UBUS_STATUS_OK) {
+						const fields = {};
+
+						fields[`ops.${net.index[at]}`] = 'rejected';
+
+						return undo(() => done('invalid', `uci ${net.ops[at].op} rejected by rpcd (ubus status ${rc})`, fields));
+					}
+
+					const keys_ = [];
+
+					for (let i = 0; i < length(net.ops); i++)
+						push(keys_, L.label_key(net.ops[i], out[i]?.section));
+
+					// 5. Labels of what is still pending only.
+					ucall(ctx, 'changes', { ubus_rpc_session: sid }, (rc, after) => {
+						let s2 = L.remember_labels(load(), sid, keys_, label);
+
+						if (rc == UBUS_STATUS_OK)
+							s2 = L.prune_labels(s2, sid, after?.changes);
+
+						save(s2);
+						busy = null;
+						respond(ctx, L.view(s2, null, rc == UBUS_STATUS_OK ? L.count_changes(after?.changes) : 0, mono()));
 					});
-				}
-
-				const keys_ = [];
-
-				for (let i = 0; i < length(ops); i++)
-					push(keys_, L.label_key(ops[i], out[i]?.section));
-
-				const s2 = L.remember_labels(load(), sid, keys_, label);
-
-				save(s2);
-				busy = null;
-				reply_status(ctx, s2);
+				});
 			});
 		});
 	});

@@ -304,7 +304,8 @@ test('clients: import, devices with kill switch, remove', () => {
 	eq(call('updateClient', { id: 'orbo_vpnc1', devices: [{ mac: 'aa:bb:cc:dd:ee:ff' }] }, A).data.error.fields, { 'devices.0.ip': 'required' });
 	eq(call('updateClient', { id: 'x' }, A).data.error.fields, { id: 'not-found' });
 
-	eq(call('removeClient', { id: 'orbo_vpnc1' }, A).data.state, 'staged');
+	// #245: the client was only staged, so removing it cancels its sections out: nothing left.
+	eq(call('removeClient', { id: 'orbo_vpnc1' }, A).data.state, 'idle');
 	eq(call('status', {}, A).data.clients, []);
 });
 

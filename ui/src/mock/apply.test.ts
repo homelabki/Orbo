@@ -21,6 +21,71 @@ const channel = async () => unwrap(await b.uci.section('wireless', 'radio1')).ch
 const runningChannel = async () => unwrap(await b.wireless.status()).radio1!.config.channel;
 
 describe('safe apply', () => {
+  describe('idempotent staging (#245)', () => {
+    const ch = (v: string): ChangeOp => ({
+      op: 'set',
+      config: 'wireless',
+      section: 'radio1',
+      values: { channel: v },
+    });
+
+    it('on → off → on leaves one change; back to the committed value leaves none', async () => {
+      expect(unwrap(await b.apply.stage([ch('36')], 'Channel')).changes).toBe(1);
+      expect(unwrap(await b.apply.stage([ch('44')], 'Channel'))).toMatchObject({ state: 'idle', changes: 0 });
+      for (const v of ['36', '44', '36', '100']) unwrap(await b.apply.stage([ch(v)], 'Channel'));
+      expect(unwrap(await b.apply.status()).changes).toBe(1);
+      expect(unwrap(await b.apply.diff())).toEqual([
+        {
+          config: 'wireless',
+          op: 'set',
+          section: 'radio1',
+          option: 'channel',
+          value: '100',
+          label: 'Channel',
+        },
+      ]);
+    });
+
+    it('keeps the other options of an earlier change set', async () => {
+      unwrap(
+        await b.apply.stage([
+          { op: 'set', config: 'wireless', section: 'radio1', values: { channel: '36', txpower: '20' } },
+        ]),
+      );
+      unwrap(await b.apply.stage([ch('44')]));
+      expect(unwrap(await b.apply.diff()).map((c) => [c.option, c.value])).toEqual([['txpower', '20']]);
+    });
+
+    it('a list back to its committed value, a deleted option set again', async () => {
+      unwrap(
+        await b.apply.stage([{ op: 'delete', config: 'wireless', section: 'radio1', options: ['htmode'] }]),
+      );
+      expect(unwrap(await b.apply.status()).changes).toBe(1);
+      unwrap(
+        await b.apply.stage([
+          { op: 'set', config: 'wireless', section: 'radio1', values: { htmode: 'HE80' } },
+        ]),
+      );
+      expect(unwrap(await b.apply.status()).changes).toBe(0);
+    });
+
+    it('a section added then deleted cancels out', async () => {
+      unwrap(
+        await b.apply.stage([
+          { op: 'add', config: 'dhcp', type: 'host', name: 'tv', values: { ip: '192.168.1.50' } },
+        ]),
+      );
+      unwrap(
+        await b.apply.stage([{ op: 'set', config: 'dhcp', section: 'tv', values: { ip: '192.168.1.51' } }]),
+      );
+      expect(unwrap(await b.apply.status()).changes).toBe(2);
+      expect(unwrap(await b.apply.stage([{ op: 'delete', config: 'dhcp', section: 'tv' }]))).toMatchObject({
+        state: 'idle',
+        changes: 0,
+      });
+    });
+  });
+
   it('starts idle with no checks', async () => {
     expect(unwrap(await b.apply.status())).toEqual({ state: 'idle', changes: 0, checks: [] });
   });

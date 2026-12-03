@@ -292,10 +292,300 @@ function label_key(op, added_section) {
 	}
 }
 
+/* ── idempotent staging (#245) ───────────────────────────────────────── */
+
+// Staging is idempotent per option: before an op is staged, the session's pending delta lines for
+// what it targets are dropped, and only what still differs from the session view is staged. So
+// on → off → on leaves one pending change, and back to the committed value leaves none.
+
+const DELTA_KEY = /^([-+@^|~]?)([^.=\n]+)\.([^.=\n]+)(\.([^.=\n]+))?(=|$)/;
+
+/**
+ * Entries of a libuci delta file (rpcd keeps one per config in /var/run/rpcd/uci-<session>/), as
+ * `[{ text, cmd, section, option }]`. libuci writes `[cmd]config.section[.option][='value']` with
+ * `'` escaped as `'\''`; a value may span lines. `cmd` is the prefix ('' set, '-' remove, '+' add,
+ * '|' list-add, '~' list-del, '@' rename, '^' order). Unparsable lines are kept with section null.
+ */
+function delta_entries(text) {
+	const out = [];
+	const lines = split(text ?? '', '\n');
+
+	for (let i = 0; i < length(lines); i++) {
+		let line = lines[i];
+
+		if (line == '' && i == length(lines) - 1)
+			break;
+
+		const m = match(line, DELTA_KEY);
+
+		if (!m) {
+			push(out, { text: line, cmd: null, section: null, option: null });
+			continue;
+		}
+
+		// A quoted value ends with an unescaped quote; until then, the next lines belong to it.
+		if (m[6] == '=') {
+			const rest = substr(line, length(m[0]));
+
+			if (substr(rest, 0, 1) == "'") {
+				let v = substr(rest, 1);
+
+				while (index(replace(v, "'\\''", ''), "'") < 0 && i + 1 < length(lines)) {
+					i++;
+					line += '\n' + lines[i];
+					v += '\n' + lines[i];
+				}
+			}
+		}
+
+		push(out, { text: line, cmd: m[1], section: m[3], option: m[5] });
+	}
+
+	return out;
+}
+
+/**
+ * Drops from a delta file the entries matching any of `targets` (`{ section, option?, cmd? }`):
+ * an option's entries, a whole section's (option null), or only one kind (cmd, e.g. '^' order).
+ * Returns the new text, or null when nothing matched.
+ */
+function filter_delta(text, targets) {
+	const keep = [];
+	let dropped = 0;
+
+	for (let e in delta_entries(text)) {
+		let hit = false;
+
+		for (let t in targets) {
+			if (e.section == null || e.section != t.section)
+				continue;
+
+			if (t.option != null && e.option != t.option)
+				continue;
+
+			if (t.cmd != null && e.cmd != t.cmd)
+				continue;
+
+			hit = true;
+			break;
+		}
+
+		if (hit)
+			dropped++;
+		else
+			push(keep, e.text);
+	}
+
+	if (!dropped)
+		return null;
+
+	return length(keep) ? join('\n', keep) + '\n' : '';
+}
+
+/** For each config, what to drop from the session delta before staging `ops`: { config: [target] }. */
+function revert_targets(ops) {
+	const out = {};
+
+	for (let op in ops) {
+		const t = out[op.config] ??= [];
+
+		switch (op.op) {
+		case 'set':
+			for (let k in keys(op.values))
+				push(t, { section: op.section, option: k });
+
+			break;
+
+		case 'delete':
+			if (op.options != null)
+				for (let k in op.options)
+					push(t, { section: op.section, option: k });
+			else
+				push(t, { section: op.section });
+
+			break;
+
+		case 'order':
+			for (let s in op.sections)
+				push(t, { section: s, cmd: '^' });
+
+			break;
+		}
+	}
+
+	for (let c in keys(out))
+		if (!length(out[c]))
+			delete out[c];
+
+	return out;
+}
+
+/** UCI value as rpcd stores it: '' and [] delete the option (null). */
+function norm(v) {
+	if (v == null || v == '' || (type(v) == 'array' && !length(v)))
+		return null;
+
+	return v;
+}
+
+function same_value(a, b) {
+	a = norm(a);
+	b = norm(b);
+
+	if (type(a) == 'array' && type(b) == 'array') {
+		if (length(a) != length(b))
+			return false;
+
+		for (let i = 0; i < length(a); i++)
+			if (`${a[i]}` != `${b[i]}`)
+				return false;
+
+		return true;
+	}
+
+	if (type(a) == 'array' || type(b) == 'array')
+		return false;
+
+	return a == null ? b == null : (b != null && `${a}` == `${b}`);
+}
+
+/**
+ * The ops still worth staging once the targets' pending delta was dropped. `base` is the session
+ * view after that drop (`{ config: rpcd get values }`). Within one call the last write of an option
+ * wins; an option set to the value it already has, a delete of what is not there and an order that
+ * changes nothing are left out. Returns `{ ops, index }`: index[i] is the original op index.
+ */
+function net_ops(ops, base) {
+	const sim = {}, last = {}, out = [], index = [];
+
+	for (let c, values in base ?? {})
+		sim[c] = json(sprintf('%J', values ?? {}));
+
+	for (let i = 0; i < length(ops); i++) {
+		const op = ops[i];
+
+		if (op.op == 'set')
+			for (let k in keys(op.values))
+				last[`${op.config}.${op.section}.${k}`] = i;
+		else if (op.op == 'delete' && op.options != null)
+			for (let k in op.options)
+				last[`${op.config}.${op.section}.${k}`] = i;
+	}
+
+	const emit = (i, op) => {
+		push(out, op);
+		push(index, i);
+	};
+
+	for (let i = 0; i < length(ops); i++) {
+		const op = ops[i], cfg = sim[op.config] ??= {}, sec = cfg[op.section];
+		const mine = (k) => last[`${op.config}.${op.section}.${k}`] == i;
+
+		switch (op.op) {
+		case 'set': {
+			const values = {};
+
+			for (let k, v in op.values) {
+				if (!mine(k))
+					continue;
+
+				if (sec == null || !same_value(sec[k], v))
+					values[k] = v;
+
+				if (sec != null)
+					sec[k] = norm(v);
+			}
+
+			if (length(values))
+				emit(i, { ...op, values });
+
+			break;
+		}
+
+		case 'delete':
+			if (op.options != null) {
+				const options = filter(op.options, (k) => mine(k) && (sec == null || sec[k] != null));
+
+				for (let k in options)
+					if (sec != null)
+						sec[k] = null;
+
+				if (length(options))
+					emit(i, { ...op, options });
+			}
+			else if (sec != null) {
+				delete cfg[op.section];
+				emit(i, op);
+			}
+
+			break;
+
+		case 'add':
+			if (op.name != null) {
+				cfg[op.name] = { '.type': op.type };
+
+				for (let k, v in op.values ?? {})
+					cfg[op.name][k] = norm(v);
+			}
+
+			emit(i, op);
+			break;
+
+		case 'order': {
+			let moved = false;
+
+			for (let j = 0; j < length(op.sections); j++)
+				if (cfg[op.sections[j]]?.['.index'] != j)
+					moved = true;
+
+			if (moved)
+				emit(i, op);
+
+			break;
+		}
+
+		default:
+			emit(i, op);
+		}
+	}
+
+	return { ops: out, index };
+}
+
+/** Drops the session's labels whose config.section (or config, for order) has no pending change left. */
+function prune_labels(s, sid, changes) {
+	const mine = s?.labels?.[sid];
+
+	if (mine == null)
+		return s;
+
+	for (let k in keys(mine)) {
+		const p = split(k, '.', 2);
+		const list = changes?.[p[0]] ?? [];
+		let used = false;
+
+		for (let c in list)
+			if (length(p) == 1 || c?.[1] == p[1])
+				used = true;
+
+		if (!used)
+			delete mine[k];
+	}
+
+	if (!length(mine))
+		delete s.labels[sid];
+
+	return s;
+}
+
 /**
  * Converts rpcd `uci changes` output (`{ config: [[op, section, option?, value?], ...] }`)
  * into PendingChange objects. A 3-element entry carries an option for `remove`, and a
  * value for section-level `add`/`set`/`rename`/`order`.
+ *
+ * One line per option (#245): an option's `remove`, `set` and list entries are folded into its
+ * final value (`set`, or `remove` when it ends up deleted), at the place of its first entry. List
+ * entries on an option whose earlier value is unknown (no set or remove before them) stay as they are.
  */
 function parse_changes(changes, labels) {
 	const out = [];
@@ -303,6 +593,8 @@ function parse_changes(changes, labels) {
 	labels ??= {};
 
 	for (let config in sort(keys(changes ?? {}))) {
+		const rows = [], folds = {};
+
 		for (let c in changes[config]) {
 			if (type(c) != 'array' || length(c) < 2)
 				continue;
@@ -320,30 +612,79 @@ function parse_changes(changes, labels) {
 					e.value = `${c[2]}`;
 			}
 
-			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
-			// storage (#170): nor the NT hash of an SMB user's password.
-			if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
-				e.value = REDACTED;
+			if (e.option == null || !(e.op in ['set', 'remove', 'list-add', 'list-del'])) {
+				push(rows, e);
+				continue;
+			}
 
-			const label = labels[`${config}.${c[1]}`] ?? labels[config];
+			const k = `${e.section}.${e.option}`;
+			let f = folds[k];
 
-			if (label != null)
-				e.label = label;
+			if (f == null) {
+				f = folds[k] = { e: { config, op: 'set', section: e.section, option: e.option }, known: false, value: null, raw: [] };
+				push(rows, f);
+			}
 
-			push(out, e);
+			switch (e.op) {
+			case 'set':
+			case 'remove':
+				f.known = true;
+				f.value = e.op == 'set' ? e.value : null;
+				f.raw = [];
+				break;
+
+			case 'list-add':
+				if (f.known)
+					f.value = [...(type(f.value) == 'array' ? f.value : f.value == null ? [] : [f.value]), e.value];
+				else
+					push(f.raw, e);
+
+				break;
+
+			case 'list-del':
+				if (f.known)
+					f.value = filter(type(f.value) == 'array' ? f.value : f.value == null ? [] : [f.value], (x) => x != e.value);
+				else
+					push(f.raw, e);
+
+				break;
+			}
+		}
+
+		for (let r in rows) {
+			let list = [r];
+
+			if (r.e != null) {
+				if (!r.known)
+					list = r.raw;
+				else if (norm(r.value) == null)
+					list = [{ ...r.e, op: 'remove' }];
+				else
+					list = [{ ...r.e, value: r.value }];
+			}
+
+			for (let e in list) {
+				// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
+				// storage (#170): nor the NT hash of an SMB user's password.
+				if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
+					e.value = REDACTED;
+
+				const label = labels[`${config}.${e.section}`] ?? labels[config];
+
+				if (label != null)
+					e.label = label;
+
+				push(out, e);
+			}
 		}
 	}
 
 	return out;
 }
 
+/** Number of pending changes as the review lists them (one per option, see parse_changes). */
 function count_changes(changes) {
-	let n = 0;
-
-	for (let config, list in changes ?? {})
-		n += length(list ?? []);
-
-	return n;
+	return length(parse_changes(changes));
 }
 
 /** Validated rollback timeout in seconds, or null when out of range. */
@@ -687,6 +1028,12 @@ export {
 	validate_against,
 	op_call,
 	label_key,
+	delta_entries,
+	filter_delta,
+	revert_targets,
+	same_value,
+	net_ops,
+	prune_labels,
 	parse_changes,
 	count_changes,
 	normalize_timeout,

@@ -313,6 +313,71 @@ function make() {
 		};
 	};
 
+	/*
+	 * idempotent staging (#245): the session delta as libuci files under /var/run/rpcd/uci-<sid>/,
+	 * one line per entry: `[cmd]config.section[.option][='value']`, the value JSON-encoded so
+	 * arrays and ints survive the round trip (the plugin only reads the keys).
+	 */
+	const PREFIX = { set: '', add: '+', remove: '-', order: '^', 'list-add': '|', 'list-del': '~', rename: '@' };
+	const CMD = { '': 'set', '+': 'add', '-': 'remove', '^': 'order', '|': 'list-add', '~': 'list-del', '@': 'rename' };
+	const DELTA = /^\/var\/run\/rpcd\/uci-([^\/]+)\/([^\/]+)$/;
+
+	function to_text(config, list) {
+		let t = '';
+
+		for (let e in list) {
+			const opt = length(e) == 4 || (length(e) == 3 && e[0] == 'remove');
+			const val = length(e) == 4 ? e[3] : (length(e) == 3 && e[0] != 'remove' ? e[2] : null);
+
+			t += `${PREFIX[e[0]]}${config}.${e[1]}${opt ? '.' + e[2] : ''}`;
+			t += val != null ? `='${replace(sprintf('%J', val), "'", "'\\''")}'\n` : '\n';
+		}
+
+		return t;
+	}
+
+	function from_text(text) {
+		const out = [];
+
+		for (let line in split(text, '\n')) {
+			const m = match(line, /^([-+@^|~]?)[^.=]+\.([^.=]+)(\.([^.=]+))?(='(.*)')?$/);
+
+			if (!m)
+				continue;
+
+			const e = [CMD[m[1]], m[2]];
+
+			if (m[4] != null)
+				push(e, m[4]);
+
+			if (m[5] != null)
+				push(e, json(replace(m[6], "'\\''", "'")));
+
+			push(out, e);
+		}
+
+		return out;
+	}
+
+	F.vfs = {
+		read: (path) => {
+			const m = match(path, DELTA);
+			const list = m ? F.delta[m[1]]?.[m[2]] : null;
+
+			return list != null ? to_text(m[2], list) : null;
+		},
+		write: (path, text) => {
+			const m = match(path, DELTA);
+
+			if (!m)
+				return false;
+
+			F.delta[m[1]] ??= {};
+			F.delta[m[1]][m[2]] = from_text(text ?? '');
+			return true;
+		},
+	};
+
 	F.flush = () => {
 		while (length(F.queue))
 			shift(F.queue)();

@@ -189,6 +189,137 @@ test('parse_changes hides an SMB user\'s password hash (#170)', () => {
 	eq(map(d, (c) => c.value), ['(hidden)', 'anna']);
 });
 
+/* ── idempotent staging (#245) ─────────────────────────────────────── */
+
+const DELTA = "orbo.dns.filtering='1'\n" +
+	"-dhcp.cfg00cd3a.serversfile\n" +
+	"+dhcp.cfg0b1c2d='host'\n" +
+	"dhcp.cfg0b1c2d.name='it'\\''s\n" +
+	"two lines'\n" +
+	"|dhcp.lan.dhcp_option='6,1.1.1.1'\n" +
+	"^dhcp.lan='0'\n" +
+	"garbage\n";
+
+test('delta_entries reads libuci delta files, multi-line values included', () => {
+	eq(map(L.delta_entries(DELTA), (e) => [e.cmd, e.section, e.option]), [
+		['', 'dns', 'filtering'],
+		['-', 'cfg00cd3a', 'serversfile'],
+		['+', 'cfg0b1c2d', null],
+		['', 'cfg0b1c2d', 'name'],
+		['|', 'lan', 'dhcp_option'],
+		['^', 'lan', null],
+		[null, null, null],
+	]);
+	eq(L.delta_entries(DELTA)[3].text, "dhcp.cfg0b1c2d.name='it'\\''s\ntwo lines'");
+	eq(L.delta_entries(''), []);
+	eq(L.delta_entries(null), []);
+});
+
+test('filter_delta drops an option, a section or one kind of entry', () => {
+	eq(L.filter_delta(DELTA, [{ section: 'dns', option: 'filtering' }, { section: 'cfg0b1c2d' }]),
+		"-dhcp.cfg00cd3a.serversfile\n|dhcp.lan.dhcp_option='6,1.1.1.1'\n^dhcp.lan='0'\ngarbage\n");
+	eq(L.filter_delta(DELTA, [{ section: 'lan', cmd: '^' }]),
+		replace(DELTA, "^dhcp.lan='0'\n", ''));
+	eq(L.filter_delta(DELTA, [{ section: 'nope' }, { section: 'dns', option: 'nope' }]), null, 'nothing matched');
+	eq(L.filter_delta("orbo.dns.filtering='1'\n", [{ section: 'dns', option: 'filtering' }]), '');
+});
+
+test('revert_targets', () => {
+	eq(L.revert_targets([
+		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1', blocklist: ['a'] } },
+		{ op: 'delete', config: 'dhcp', section: 'x', options: ['serversfile'] },
+		{ op: 'delete', config: 'dhcp', section: 'y' },
+		{ op: 'add', config: 'firewall', type: 'rule' },
+		{ op: 'order', config: 'network', sections: ['wan', 'lan'] },
+	]), {
+		orbo: [{ section: 'dns', option: 'filtering' }, { section: 'dns', option: 'blocklist' }],
+		dhcp: [{ section: 'x', option: 'serversfile' }, { section: 'y' }],
+		network: [{ section: 'wan', cmd: '^' }, { section: 'lan', cmd: '^' }],
+	});
+});
+
+test('same_value: empty means unset, lists compare in order', () => {
+	ok(L.same_value(null, ''));
+	ok(L.same_value(null, []));
+	ok(L.same_value('1', '1'));
+	ok(!L.same_value('1', '0'));
+	ok(!L.same_value(null, '0'));
+	ok(L.same_value(['a', 'b'], ['a', 'b']));
+	ok(!L.same_value(['a', 'b'], ['b', 'a']));
+	ok(!L.same_value(['a'], 'a'), 'a list is not an option');
+});
+
+test('net_ops keeps what differs from the session view', () => {
+	const base = {
+		orbo: { dns: { '.type': 'dns', '.index': 0, filtering: '1', blocklist: ['a', 'b'] } },
+		network: { lan: { '.index': 0 }, wan: { '.index': 1 } },
+	};
+	const r = L.net_ops([
+		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1', blocklist: ['a', 'b'], mode: 'strict' } },
+		{ op: 'delete', config: 'orbo', section: 'dns', options: ['nope', 'filtering'] },
+		{ op: 'order', config: 'network', sections: ['lan', 'wan'] },
+		{ op: 'order', config: 'network', sections: ['wan'] },
+		{ op: 'delete', config: 'network', section: 'gone' },
+		{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } },
+		{ op: 'set', config: 'network', section: 'guest', values: { proto: 'static', ipaddr: '10.0.0.1' } },
+		{ op: 'delete', config: 'network', section: 'wan' },
+	], base);
+
+	eq(r.ops, [
+		{ op: 'set', config: 'orbo', section: 'dns', values: { mode: 'strict' } },
+		{ op: 'delete', config: 'orbo', section: 'dns', options: ['filtering'] },
+		{ op: 'order', config: 'network', sections: ['wan'] },
+		{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } },
+		{ op: 'set', config: 'network', section: 'guest', values: { ipaddr: '10.0.0.1' } },
+		{ op: 'delete', config: 'network', section: 'wan' },
+	]);
+	eq(r.index, [0, 1, 3, 5, 6, 7]);
+	eq(base.orbo.dns.filtering, '1', 'base is not modified');
+
+	eq(L.net_ops([
+		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '0' } },
+		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1' } },
+	], base).ops, [], 'last write of an option wins within one call');
+});
+
+test('prune_labels keeps the labels of what is still pending', () => {
+	const s = { labels: { [ 'aa' ]: { 'orbo.dns': 'Ad blocking', 'dhcp.x': 'Ad blocking', network: 'Order' }, bb: { 'orbo.dns': 'B' } } };
+
+	eq(L.prune_labels(s, 'aa', { dhcp: [['set', 'x', 'serversfile', '/a']] }).labels,
+		{ aa: { 'dhcp.x': 'Ad blocking' }, bb: { 'orbo.dns': 'B' } });
+	eq(L.prune_labels(s, 'aa', {}).labels, { bb: { 'orbo.dns': 'B' } });
+	eq(L.prune_labels(s, 'zz', {}).labels, { bb: { 'orbo.dns': 'B' } }, 'no labels: unchanged');
+});
+
+test('parse_changes folds an option\'s entries into one line', () => {
+	const changes = {
+		dhcp: [
+			['set', 'lan', 'start', '100'],
+			['remove', 'lan', 'dhcp_option'],
+			['list-add', 'lan', 'dhcp_option', '6,1.1.1.1'],
+			['list-add', 'lan', 'dhcp_option', '3,192.168.1.1'],
+			['set', 'lan', 'start', '120'],
+			['list-add', 'wan', 'dhcp_option', 'x'],
+			['set', 'lan', 'leasetime', '12h'],
+			['remove', 'lan', 'leasetime'],
+			['set', 'cfg01', 'server', '1.1.1.1'],
+			['list-add', 'cfg01', 'server', '9.9.9.9'],
+			['list-del', 'cfg01', 'server', '1.1.1.1'],
+			['remove', 'lan'],
+		],
+	};
+
+	eq(L.parse_changes(changes, { 'dhcp.lan': 'DHCP' }), [
+		{ config: 'dhcp', op: 'set', section: 'lan', option: 'start', value: '120', label: 'DHCP' },
+		{ config: 'dhcp', op: 'set', section: 'lan', option: 'dhcp_option', value: ['6,1.1.1.1', '3,192.168.1.1'], label: 'DHCP' },
+		{ config: 'dhcp', op: 'list-add', section: 'wan', option: 'dhcp_option', value: 'x' },
+		{ config: 'dhcp', op: 'remove', section: 'lan', option: 'leasetime', label: 'DHCP' },
+		{ config: 'dhcp', op: 'set', section: 'cfg01', option: 'server', value: ['9.9.9.9'] },
+		{ config: 'dhcp', op: 'remove', section: 'lan', label: 'DHCP' },
+	]);
+	eq(L.count_changes(changes), 6);
+});
+
 test('timeouts', () => {
 	eq(L.normalize_timeout(null), 60);
 	eq(L.normalize_timeout(30), 30);
