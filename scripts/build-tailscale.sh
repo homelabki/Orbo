@@ -137,9 +137,9 @@ fi
 host=$root/.cache/sdk/sdk/staging_dir/host/bin
 apk=$host/apk
 [ -x "$apk" ] || die "apk host tool not found at $apk"
-if [ -x "$host/fakeroot" ]; then fakeroot=$host/fakeroot
-elif command -v fakeroot >/dev/null 2>&1; then fakeroot=fakeroot
-else die "fakeroot not found (SDK or host)"; fi
+# The host's fakeroot (scripts/runner-prereqs.sh): the SDK's needs its preload library set up.
+command -v fakeroot >/dev/null 2>&1 || die "fakeroot not found (scripts/runner-prereqs.sh install sdk)"
+fakeroot=fakeroot
 
 # What package-pack.mk adds: the file list and the conffiles with their default checksums.
 meta=$tree/lib/apk/packages
