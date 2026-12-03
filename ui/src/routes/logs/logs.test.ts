@@ -1,8 +1,8 @@
 // Logs & events (#62): event kinds and day groups, logd lines parsed and filtered, the bounded log
 // buffer at 10 000 lines, the windowed rendering, and the page on the mock backend.
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { unwrap, type LogEntry, type RouterEvent } from '$api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ok, unwrap, type LogEntry, type RouterEvent } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
 import { badgeOf, byDay, filterLines, kindOf, merge, services, stamp, toLine, windowOf } from './model';
 
@@ -111,5 +111,43 @@ describe('Logs page', () => {
     expect(log.getAttribute('aria-label')).toMatch(/System log, 1862 lines/);
     // Windowed: far fewer rows in the DOM than lines.
     expect(log.querySelectorAll('.line').length).toBeLessThan(100);
+  });
+
+  it('hides an unused uplink going down and names uplinks by use (#217)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const e = (id: string, iface: string, key: string): RouterEvent => ({
+      id,
+      ts: now - 60,
+      type: 'interface',
+      severity: 'warning',
+      key,
+      params: { iface },
+      iface,
+    });
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(
+      ok({
+        uplinks: [
+          { interface: 'wan', proto: 'dhcp', up: false, dns: [], mwan3: 'disabled' },
+          { interface: 'wwan', proto: 'dhcp', up: true, dns: [], mwan3: 'online' },
+        ],
+        modems: [],
+      }),
+    );
+    vi.spyOn(backend.events, 'list').mockResolvedValue(
+      ok({
+        events: [
+          e('r1', 'wan', 'events.iface.down'),
+          e('r2', 'wan6', 'events.iface.down'),
+          e('r3', 'wwan', 'events.iface.up'),
+        ],
+        more: false,
+      }),
+    );
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByText('Wi-Fi uplink is connected.')).toBeTruthy();
+    expect(screen.queryByText(/disconnected/)).toBeNull();
+    expect(screen.getByRole('heading', { name: /^1 event today/ })).toBeTruthy();
+    vi.restoreAllMocks();
   });
 });

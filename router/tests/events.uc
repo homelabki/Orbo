@@ -180,8 +180,9 @@ sh("logger -p daemon.info -t dnsmasq-dhcp 'DHCPACK(br-lan) 192.168.1.61 d4:3a:2c
 const fw = find({ type: ['firewall-block'], since }, (e) => e.params?.src == '203.0.113.9');
 check('3 firewall drops → one event with count 3', fw?.count == 3 && fw?.params?.port == 23 && fw?.key == 'events.firewall.blocked', fw);
 
-const wan = find({ type: ['wan-failover'], since }, (e) => e.key == 'events.wan.offline');
-check('mwan3track offline → events.wan.offline', wan?.iface == 'wan' && wan?.severity == 'warning', wan);
+// One uplink (no dual WAN): there is no backup, so the event says the Internet was lost (#217).
+const wan = find({ type: ['wan-failover'], since }, (e) => e.key in ['events.wan.offline', 'events.wan.lost']);
+check('mwan3track offline → events.wan.offline or .lost', wan?.iface == 'wan' && wan?.severity == 'warning', wan);
 
 check('logd events are not copied into the buffer', index(readfile(`${DIR}/log`) ?? '', '203.0.113.9') < 0);
 

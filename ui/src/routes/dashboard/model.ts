@@ -12,39 +12,24 @@ import type {
   WanStatus,
 } from '$api';
 import { t } from '$i18n';
-import { activeUplinks, isOnline as online, shownOverview, shownUplinks } from '$lib/uplinks';
+import {
+  activeUplinks,
+  isOnline as online,
+  quietEvent,
+  shownOverview,
+  shownUplinks,
+  unplugged,
+  eventText,
+  ifaceName,
+  uplinkState,
+} from '$lib/uplinks';
 
 export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 
 export const uplinkName = (u: WanStatus) => u.name || t(`internet.uplink.${u.interface}`);
 
-/**
- * A wired uplink that is down because no cable is plugged into its port, from `ports.list` (#199).
- * False when the ports are unknown or the uplink is not wired.
- */
-export function unplugged(u: WanStatus, ports?: PortInfo[]): boolean {
-  if (u.up || u.interface === 'wwan' || u.proto === 'modem' || !u.device || !ports) return false;
-  const dev = u.device.split('.')[0];
-  return ports.find((p) => p.device === dev)?.carrier === false;
-}
-
-/**
- * Badge of one uplink: online, standby, offline, no cable or not in use. An uplink mwan3 does not use
- * (the setup chose another one, e.g. the Wi-Fi uplink) is neutral, never red: the internet is not down
- * because of it (#199).
- */
-export function uplinkState(u: WanStatus, ports?: PortInfo[]): { tone: Tone; key: string } {
-  const cable = unplugged(u, ports);
-  if (u.mwan3 === 'disabled')
-    return { tone: 'neutral', key: cable ? 'internet.state.unplugged' : 'internet.state.disabled' };
-  if (!u.up || u.mwan3 === 'offline')
-    return { tone: 'danger', key: cable ? 'internet.state.unplugged' : 'internet.state.offline' };
-  if (u.mwan3 === 'standby') return { tone: 'warning', key: 'internet.state.standby' };
-  return { tone: 'success', key: 'internet.state.online' };
-}
-
 // Shared with the other screens (#217): one internet item outside dual WAN.
-export { activeUplinks, shownUplinks };
+export { activeUplinks, eventText, ifaceName, quietEvent, shownUplinks, unplugged, uplinkState };
 
 /** "12 / 3.4": a live rate in Mbit/s for the uplink card. */
 export function mbpsPair(r: { down: number; up: number }): string {
@@ -364,13 +349,6 @@ export function when(ts: number, now: number): string {
   y.setDate(y.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return t('dashboard.yesterday', { time });
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-}
-
-/** Text of an event, with interface names by use ("Fiber went down…"). */
-export function eventText(e: RouterEvent, ov?: WanOverview): string {
-  const iface = String(e.params.iface ?? '');
-  const u = ov?.uplinks.find((x) => x.interface === iface);
-  return t(e.key, { ...e.params, ...(iface ? { iface: u ? uplinkName(u) : iface } : {}) });
 }
 
 /** "1,204" */

@@ -26,6 +26,7 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { activeUplinks } from '$lib/uplinks';
   import { toast } from '$lib/toast.svelte';
   import {
     WEEK,
@@ -315,7 +316,8 @@
     return t('clients.detail.access.always');
   });
 
-  const uplink = $derived(wan.data?.uplinks.find((u) => u.up && u.speed && u.mwan3 !== 'standby'));
+  // The uplink carrying the traffic (one Internet outside dual WAN, #217), with a measured speed.
+  const uplink = $derived(wan.data ? activeUplinks(wan.data).find((u) => u.speed) : undefined);
   const usage = $derived(history.data ? usageDays(history.data, range) : null);
   const usageLine = $derived(
     usage
@@ -642,7 +644,7 @@
               ? t('clients.detail.limit.line', {
                   down: Math.round(uplink.speed.down / 1e6),
                   up: Math.round(uplink.speed.up / 1e6),
-                  name: uplink.name ?? t(`internet.uplink.${uplink.interface}`),
+                  name: uplink.name || t(`internet.uplink.${uplink.interface}`),
                 })
               : t('clients.detail.limit.lineNoSpeed')}
           </span>

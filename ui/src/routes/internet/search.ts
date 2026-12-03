@@ -5,7 +5,7 @@ import type { SearchModule } from '$lib/search/registry';
 
 export const entries: SearchModule['entries'] = () => [
   setting('internet', 'failover', { title: 'search.setting.failover', keywords: 'search.kw.failover' }),
-  setting('internet', 'uplink-wan', { title: 'search.setting.uplink', keywords: 'search.kw.uplink' }),
+  setting('internet', 'uplink', { title: 'search.setting.uplink', keywords: 'search.kw.uplink' }),
   setting('internet', 'ddns', { title: 'search.setting.ddns', keywords: 'search.kw.ddns' }),
   setting('internet', 'ipv6', { title: 'search.setting.ipv6', keywords: 'search.kw.ipv6' }),
   {
