@@ -52,6 +52,22 @@ describe('luciUrl', () => {
     expect(luciUrl({ protocol: 'http:', hostname: 'fd00::1' }, false)).toBe('http://[fd00::1]/cgi-bin/luci/');
   });
 
+  // luci (#201)
+  it('uses the ports of uhttpd.main', () => {
+    const http = { protocol: 'http:', hostname: '192.168.1.1' };
+    const https = { protocol: 'https:', hostname: '192.168.1.1' };
+    expect(luciUrl(http, false, { http_port: 80, https_port: 443 })).toBe('http://192.168.1.1/cgi-bin/luci/');
+    expect(luciUrl(http, false, { http_port: 8080, https_port: null })).toBe(
+      'http://192.168.1.1:8080/cgi-bin/luci/',
+    );
+    expect(luciUrl(https, false, { http_port: 80, https_port: 8443 })).toBe(
+      'https://192.168.1.1:8443/cgi-bin/luci/',
+    );
+    expect(luciUrl(https, false, { http_port: 80, https_port: null })).toBe(
+      'http://192.168.1.1/cgi-bin/luci/',
+    );
+  });
+
   it('links to the LuCI docs in the demo', () => {
     expect(luciUrl({ protocol: 'https:', hostname: 'example.org' }, true)).toMatch(
       /^https:\/\/openwrt\.org\//,

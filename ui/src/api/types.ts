@@ -1509,6 +1509,17 @@ export interface SystemStatus {
   backup_max: number;
   upload: SystemUpload | null;
   reboot: RebootSchedule;
+  /** luci (#201): whether LuCI is installed, and its ports from `uhttpd.main`. */
+  luci: LuciStatus;
+}
+
+/** luci (#201): `installed` comes from LuCI's own files (/www/cgi-bin/luci), not from uhttpd. */
+export interface LuciStatus {
+  installed: boolean;
+  /** First `uhttpd.main` `listen_http` port; null when LuCI is missing or unknown. */
+  http_port: number | null;
+  /** First `uhttpd.main` `listen_https` port. */
+  https_port: number | null;
 }
 
 export interface SystemBackup {

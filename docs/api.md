@@ -651,7 +651,7 @@ File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. N
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on). |
+| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on), `luci` (#201: `{ installed, http_port, https_port }`; `installed` from `/www/cgi-bin/luci`, since the stock `uhttpd.main` serves `/www` on port 80 without LuCI too; the ports are the first `listen_http`/`listen_https` of `uhttpd.main`, read only, null when LuCI is missing). |
 | `backup` | | `SystemBackup` `{ name, size, data }`: `sysupgrade -k -b` (falls back to `-b`), base64, file deleted right away. Name `backup-<hostname>-<YYYY-MM-DD>.tar.gz`. `unknown` above 700 KiB (ubus message limit). |
 | `uploadStart` | `kind: "backup" \| "firmware"`, `size` (bytes) | `SystemUpload` (`state: "receiving"`). Drops any earlier upload. `invalid` with `fields: { size: "too-long" }` and `params.max` when `size` is above `upload_max` (backups: also above `backup_max`), `kind: "bad-value"`, `size: "required"`. |
 | `uploadChunk` | `offset`, `data` (base64, at most `chunk_max` characters) | `SystemUpload`. `offset` must equal `received` (`bad-value`, `params.received` says where to resume). The last chunk sets `state: "complete"` and `sha256`; a backup that is not gzip is dropped (`data: "bad-value"`). `conflict` with `upload: "none"` when nothing is receiving. |
