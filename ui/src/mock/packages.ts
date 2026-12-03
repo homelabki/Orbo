@@ -154,7 +154,7 @@ export const FEATURE_PKGS: Pkg[] = [
     feature: 'dlna',
   }),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
-  p('tailscale', '1.86.2-r1', 24576, 'Tailscale: a private network between your devices', {
+  p('tailscale', '1.104.6-r1', 27690, 'Tailscale: a private network between your devices', {
     world: true,
     feature: 'tailscale',
   }),

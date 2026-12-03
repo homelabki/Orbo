@@ -181,4 +181,16 @@ test('firewall: Orbo zone, zone set up by hand, ops', () => {
 	eq(T.firewall_state({ firewall: { z: { '.type': 'zone', name: 'vpn', device: 'tailscale0' } } }), 'custom');
 });
 
+test('LocalAPI: request and responses (length, chunked, until the end)', () => {
+	ok(index(T.localapi_request('status'), 'GET /localapi/v0/status HTTP/1.1\r\n') == 0);
+	ok(index(T.localapi_request('status'), 'Connection: close\r\n\r\n') > 0);
+	eq(T.http_body('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}xx'), { status: 200, body: '{}' });
+	eq(T.http_body('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{"a"\r\n3;x=y\r\n:1}\r\n0\r\n\r\n'), { status: 200, body: '{"a":1}' });
+	eq(T.http_body('HTTP/1.1 403 Forbidden\r\n\r\nno'), { status: 403, body: 'no' });
+	eq(T.http_body('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort'), null, 'cut short');
+	eq(T.http_body('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n'), null);
+	eq(T.http_body('garbage'), null);
+	eq(T.http_body(null), null);
+});
+
 done();

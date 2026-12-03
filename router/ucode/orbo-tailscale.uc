@@ -4,7 +4,8 @@
 // tailscale (#209): rpcd ucode plugin, ubus object `orbo.tailscale` (docs/api.md › orbo.tailscale).
 // Tailscale (package `tailscale`, optional feature `tailscale`, not a dependency of orbo) is
 // installed through `orbo.packages install`; this plugin drives its CLI:
-// - status: `tailscale status --json` + `tailscale debug prefs` (short local calls to tailscaled);
+// - status: LocalAPI `status` and `prefs` over tailscaled's Unix socket (ucode-mod-socket), else
+//   `tailscale status --json` + `tailscale debug prefs`;
 // - setEnabled: the init script (enable + start / stop + disable);
 // - login / logout: `tailscale login` / `tailscale logout` started detached (they wait on
 //   Tailscale's servers), with their pid, log and exit code in /var/run/orbo/tailscale; the login
@@ -18,7 +19,7 @@
 
 'use strict';
 
-import { readfile, open, mkdir, unlink, popen, lsdir, access, chmod } from 'fs';
+import { readfile, open, mkdir, unlink, popen, lsdir, access, chmod, readlink } from 'fs';
 import { connect } from 'ubus';
 import * as T from 'orbo.tailscale';
 
@@ -156,7 +157,8 @@ function run(cmd) {
 	return [out, p.close()];
 }
 
-const installed = () => !!access(`${ROOT}${CLI}`);
+// orbo-tailscale (#230) links /usr/sbin/tailscale into /tmp at boot: a link counts before it is unpacked.
+const installed = () => !!access(`${ROOT}${CLI}`) || readlink(`${ROOT}${CLI}`) != null;
 
 function enabled() {
 	for (let n in lsdir(`${ROOT}/etc/rc.d`) ?? [])
@@ -214,13 +216,80 @@ function start_job(action, args) {
 	system(`sh -c ${T.sh_quote(`${cmd} </dev/null >"$0/job.log" 2>&1 & echo $! >"$0/job.pid"; wait $!; echo $? >"$0/job.rc"; rm -f "$0/authkey"`)} ${T.sh_quote(DIR)} </dev/null >/dev/null 2>&1 &`);
 }
 
+/** Where the last status came from: 'localapi' (the socket) or 'cli'. */
+let source = null;
+
+/**
+ * GET /localapi/v0/<name> over tailscaled's Unix socket (rpcd runs as root: full access): the body,
+ * or null (no socket, no answer, not 200). Cheaper than starting the CLI on every poll.
+ */
+function localapi(name) {
+	if (!access(`${ROOT}${T.SOCKET}`))
+		return null;
+
+	let S;
+
+	try {
+		S = require('socket');
+	}
+	catch (e) {
+		return null;
+	}
+
+	const unix = S.AF_UNIX ?? 1;
+	const s = S.create(unix, S.SOCK_STREAM);
+
+	if (!s)
+		return null;
+
+	const tv = { sec: 2, usec: 0 };
+	let raw = '';
+
+	s.setopt(S.SOL_SOCKET, S.SO_RCVTIMEO, tv);
+	s.setopt(S.SOL_SOCKET, S.SO_SNDTIMEO, tv);
+
+	if (s.connect({ family: unix, path: `${ROOT}${T.SOCKET}` }) && s.send(T.localapi_request(name))) {
+		// Connection: close, so the end of the answer is the end of the stream (4 MiB at most).
+		const end = clock(true)[0] + 5;
+
+		while (length(raw) < 4194304 && clock(true)[0] < end) {
+			const data = s.recv(65536);
+
+			if (!length(data))
+				break;
+
+			raw += data;
+		}
+	}
+
+	s.close();
+
+	const r = T.http_body(raw);
+
+	return r?.status == 200 ? r.body : null;
+}
+
 function live() {
+	let st = T.parse_status(localapi('status'));
+
+	if (st) {
+		source = 'localapi';
+		return st;
+	}
+
+	source = 'cli';
+
 	const r = run(`${CLI} status --json 2>/dev/null`);
 
 	return T.parse_status(r[0]);
 }
 
 function prefs() {
+	const p = T.parse_prefs(localapi('prefs'));
+
+	if (p)
+		return p;
+
 	const r = run(`${CLI} debug prefs 2>/dev/null`);
 
 	return r[1] == 0 ? T.parse_prefs(r[0]) : null;
@@ -240,6 +309,9 @@ function status_of(cfg) {
 
 	delete out.primary_routes;
 	delete out.allowed_ips;
+
+	if (st)
+		out.source = source;
 	out.options = p ? { exit_node: p.exit_node, lan_routes: p.lan_routes, accept_routes: p.accept_routes } : null;
 	out.approved = T.approved(st, p);
 	out.lan_subnets = subnets;

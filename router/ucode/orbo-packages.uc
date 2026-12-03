@@ -254,26 +254,32 @@ function upgradable() {
 }
 
 /** Installed size of each missing feature (simulated install), cached. */
-function feature_sizes(d) {
+function feature_sizes(d, free) {
 	const c = load(`${DIR}/sizes.json`);
+	// tailscale (#209): sizes are cached per variant chosen (stock / small), not per free byte.
+	const key = join(',', map(filter(P.FEATURES, (f) => f.small), (f) => P.feature_packages(f, d, free).packages[0]));
 
-	if (c != null && time() - c.at < SIZES_TTL)
+	if (c != null && time() - c.at < SIZES_TTL && (c.key ?? '') == key)
 		return c.sizes;
 
 	const sizes = {};
 
-	for (let f in P.FEATURES)
-		if (length(filter(f.packages, (p) => d[p] == null))) {
-			const r = run(`${APK} add --simulate -v ${quote_all(f.packages)} 2>/dev/null`);
+	for (let f in P.FEATURES) {
+		// tailscale (#209): the variant the flash calls for.
+		const pkgs = P.feature_packages(f, d, free).packages;
+
+		if (length(filter(pkgs, (p) => d[p] == null))) {
+			const r = run(`${APK} add --simulate -v ${quote_all(pkgs)} 2>/dev/null`);
 			const sim = r[1] == 0 ? P.parse_simulate(r[0]) : null;
 
 			if (sim?.delta != null && sim.delta > 0)
 				sizes[f.id] = sim.delta;
 		}
+	}
 
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
-	save(`${DIR}/sizes.json`, { at: time(), sizes });
+	save(`${DIR}/sizes.json`, { at: time(), key, sizes });
 
 	return sizes;
 }
@@ -282,8 +288,9 @@ function feature_sizes(d) {
 
 function m_features(req) {
 	const d = db();
+	const free = flash()?.free;
 
-	return { features: P.features(d, feature_sizes(d)) };
+	return { features: P.features(d, feature_sizes(d, free), free) };
 }
 
 function m_status(req) {
@@ -397,14 +404,16 @@ function m_install(req, args) {
 	if (busy(req))
 		return;
 
-	const bad = space_check('add', f.packages);
+	// tailscale (#209): the variant the free flash calls for (stock or Orbo's slim build).
+	const pkgs = P.feature_packages(f, db(), flash()?.free).packages;
+	const bad = space_check('add', pkgs);
 
 	if (bad)
 		return fail(req, bad[0], bad[1], { feature: bad[2].packages });
 
 	unlink(`${DIR}/sizes.json`);
 	// apps (#78): some features are added without their package scripts (FEATURES no_scripts).
-	return start_job('install', f.packages, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(f.packages)}${quote_all(f.packages)}`);
+	return start_job('install', pkgs, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pkgs)}`);
 }
 
 function m_add(req, args) {

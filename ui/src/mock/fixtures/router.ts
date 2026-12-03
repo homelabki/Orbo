@@ -215,9 +215,11 @@ export const FEATURES: (Feature & { version: string })[] = [
     id: 'tailscale',
     installed: true,
     packages: ['tailscale'],
-    size: 9_437_184,
-    installed_size: 25_165_824,
-    version: '1.86.2-r1',
+    size: 10_719_374,
+    installed_size: 28_354_048,
+    variant: 'stock',
+    min_free: 30_000_000,
+    version: '1.104.6-r1',
   },
 ];
 

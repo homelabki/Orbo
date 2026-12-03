@@ -305,4 +305,46 @@ test('setFirewall: staged through safe apply, a zone set up by hand is left alon
 	eq(call('status', {}, A).data.firewall, 'custom');
 });
 
+test('status over the LocalAPI socket when it answers, the CLI otherwise', () => {
+	reset();
+
+	const F = global.FAKE;
+
+	F.ts.backend = 'Running';
+	F.files['/var/run/tailscale/tailscaled.sock'] = '';
+	F.peer = (address, port, data) => {
+		push(F.asked ??= [], [address?.path, split(data, ' ')[1]]);
+
+		const body = index(data, '/localapi/v0/status') > 0
+			? sprintf('%J', { BackendState: 'Running', TailscaleIPs: ['100.70.0.9'], Self: { HostName: 'from-socket', Online: true } })
+			: sprintf('%J', { RouteAll: true, AdvertiseRoutes: [] });
+
+		// chunked, as Go's net/http sends a long reply
+		return `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n${sprintf('%x', length(body))}\r\n${body}\r\n0\r\n\r\n`;
+	};
+	F.cmds = [];
+
+	let s = call('status', {}, A).data;
+
+	eq([s.source, s.hostname, s.ips, s.options.accept_routes], ['localapi', 'from-socket', ['100.70.0.9'], true]);
+	eq(F.asked, [['/var/run/tailscale/tailscaled.sock', '/localapi/v0/status'], ['/var/run/tailscale/tailscaled.sock', '/localapi/v0/prefs']]);
+	eq(length(filter(F.cmds, (c) => index(c, 'status --json') >= 0)), 0, 'no CLI');
+
+	F.peer = () => 'HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno';
+	s = call('status', {}, A).data;
+	eq([s.source, s.hostname], ['cli', 'orbo'], 'refused: the CLI');
+});
+
+test('orbo-tailscale: a link not unpacked yet counts as installed', () => {
+	reset();
+	delete global.FAKE.files['/usr/sbin/tailscale'];
+	global.FAKE.links = { '/usr/sbin/tailscale': '/tmp/orbo-tailscale/tailscaled' };
+	global.FAKE.ts.backend = null;
+
+	const s = call('status', {}, A).data;
+
+	eq([s.installed, s.running], [true, false]);
+	delete global.FAKE.links;
+});
+
 done();

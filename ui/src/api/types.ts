@@ -339,6 +339,13 @@ export interface Feature {
   size?: number;
   /** Installed size in bytes, when the index is available. */
   installed_size?: number;
+  /**
+   * tailscale (#209): a feature with a slim alternative. `stock`: the OpenWrt package; `small`: Orbo's
+   * slim build (`orbo-tailscale`), chosen when less than `min_free` bytes are free (or installed).
+   */
+  variant?: 'stock' | 'small';
+  /** Bytes of free flash below which the slim build is installed. */
+  min_free?: number;
 }
 
 export interface PackageJob {
@@ -1695,6 +1702,8 @@ export interface TailscaleStatus {
   /** tailscaled answers `tailscale status`. */
   running: boolean;
   state: TailscaleState;
+  /** Where the status came from: tailscaled's LocalAPI socket, or the `tailscale` CLI. */
+  source?: 'localapi' | 'cli';
   /** Tailscale's BackendState, as it said it. */
   backend_state?: string;
   /** While signed out: the page to open to sign in (`https://login.tailscale.com/a/…`). */

@@ -3286,12 +3286,12 @@
   "ts.headline.paused": "Tailscale is paused",
   "ts.headline.starting": "Tailscale is starting",
   "ts.space.bigTitle": "Tailscale is a large package",
-  "ts.space.big": "It needs about {need} of storage; this router has {free} free.",
+  "ts.space.big": "Orbo installs the OpenWrt package, since this router has at least {threshold} free ({free}): it needs about {need} of storage.",
   "ts.space.bigNoSize": "It needs tens of MB of storage: check the free space on the Packages screen first.",
   "ts.space.ram": "It also uses 30 to 50 MB of memory while it runs.",
   "ts.space.noFitTitle": "Tailscale does not fit on this router",
   "ts.space.noFit": "It needs about {need} of storage and only {free} is free, so the router will refuse to install it.",
-  "ts.space.howTo": "Add a USB drive and move the package storage to it (extroot), or use a firmware build that includes a smaller Tailscale.",
+  "ts.space.howTo": "Free some space, move the package storage to a USB drive (extroot), or use the WireGuard VPN on the VPN screen, which needs no extra space.",
   "ts.space.extroot": "Using a USB drive for packages",
   "ts.card.title": "Tailscale on this router",
   "ts.card.version": "Version {version}",
@@ -3359,5 +3359,12 @@
   "ts.fw.remove": "Remove the zone",
   "ts.fw.staged": "Firewall zone ready to apply",
   "ts.fw.removeStaged": "Zone removal ready to apply",
-  "ts.fw.stagedBody": "Apply it from the banner at the top: it is undone by itself if the router stops answering."
+  "ts.fw.stagedBody": "Apply it from the banner at the top: it is undone by itself if the router stops answering.",
+  "ts.space.smallTitle": "Orbo installs its slim build of Tailscale",
+  "ts.space.small": "This router has less than {threshold} free ({free}), so Orbo installs {pkg}: an unofficial, smaller build of the open-source Tailscale client (about {need} on the flash), with the same sign-in and options. It leaves out Tailscale SSH, Taildrop and Funnel.",
+  "ts.space.smallRam": "It keeps the program compressed on the flash and unpacks it into memory at each start (about 16 MB of RAM).",
+  "ts.space.noFitSmall": "Even Orbo's slim build needs about {need} of storage, and only {free} is free.",
+  "ts.space.wireguard": "Use the WireGuard VPN instead",
+  "ts.card.stock": "OpenWrt package",
+  "ts.card.small": "Orbo's slim build"
 }

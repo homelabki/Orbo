@@ -29,8 +29,10 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
-	// tailscale (#209): optional, not a dependency of orbo (large: tens of MB installed).
-	{ id: 'tailscale', packages: ['tailscale'] },
+	// tailscale (#209): optional, not a dependency of orbo. The stock package installs a 28 MB binary;
+	// with less than `min_free` bytes free on the flash, Orbo's slim build `orbo-tailscale` (#230,
+	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is installed instead.
+	{ id: 'tailscale', packages: ['tailscale'], small: ['orbo-tailscale'], min_free: 30000000 },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
@@ -305,15 +307,41 @@ function view_package(name, db, world, rom_world, upgradable) {
 	return out;
 }
 
-/** The feature list: installed or not, with packages and sizes when known. */
-function features(db, sizes) {
+const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] == null)) == 0;
+
+/**
+ * tailscale (#209): the packages a feature installs: { packages, variant? } where variant is
+ * 'stock' or 'small' for features with a slim alternative. The installed one wins; else the small
+ * one when the flash has less than `min_free` bytes free (`free` null: unknown, the stock one).
+ */
+function feature_packages(f, db, free) {
+	if (!f.small)
+		return { packages: [...f.packages] };
+
+	if (all_in(db, f.small))
+		return { packages: [...f.small], variant: 'small' };
+
+	if (all_in(db, f.packages) || free == null || free >= f.min_free)
+		return { packages: [...f.packages], variant: 'stock' };
+
+	return { packages: [...f.small], variant: 'small' };
+}
+
+/** The feature list: installed or not, with packages and sizes when known (`free`: flash bytes free). */
+function features(db, sizes, free) {
 	return map(FEATURES, (f) => {
-		const out = { id: f.id, installed: !!length(f.packages) && length(filter(f.packages, (p) => db[p] == null)) == 0, packages: [...f.packages] };
+		const pk = feature_packages(f, db, free);
+		const out = { id: f.id, installed: all_in(db, pk.packages), packages: pk.packages };
+
+		if (pk.variant) {
+			out.variant = pk.variant;
+			out.min_free = f.min_free;
+		}
 
 		if (out.installed) {
 			let total = 0;
 
-			for (let p in f.packages)
+			for (let p in pk.packages)
 				total += db[p].installed_size ?? 0;
 
 			if (total)
@@ -397,6 +425,6 @@ export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
-	features, feature, tail, progress, job_view, sh_quote,
+	features, feature, feature_packages, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags
 };

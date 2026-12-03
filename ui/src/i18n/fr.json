@@ -3286,12 +3286,12 @@
   "ts.headline.paused": "Tailscale est en pause",
   "ts.headline.starting": "Tailscale démarre",
   "ts.space.bigTitle": "Tailscale est un gros paquet",
-  "ts.space.big": "Il demande environ {need} de stockage ; ce routeur a {free} de libre.",
+  "ts.space.big": "Orbo installe le paquet OpenWrt, puisque ce routeur a au moins {threshold} de libre ({free}) : il demande environ {need} de stockage.",
   "ts.space.bigNoSize": "Il demande des dizaines de Mo de stockage : vérifiez d'abord l'espace libre dans l'écran Paquets.",
   "ts.space.ram": "Il utilise aussi 30 à 50 Mo de mémoire quand il tourne.",
   "ts.space.noFitTitle": "Tailscale ne tient pas sur ce routeur",
   "ts.space.noFit": "Il demande environ {need} de stockage et seulement {free} est libre : le routeur refusera de l'installer.",
-  "ts.space.howTo": "Ajoutez une clé ou un disque USB et déplacez-y le stockage des paquets (extroot), ou utilisez un firmware qui inclut un Tailscale plus léger.",
+  "ts.space.howTo": "Libérez de l'espace, déplacez le stockage des paquets sur un disque USB (extroot), ou utilisez le VPN WireGuard de l'écran VPN, qui ne demande pas d'espace en plus.",
   "ts.space.extroot": "Utiliser un disque USB pour les paquets",
   "ts.card.title": "Tailscale sur ce routeur",
   "ts.card.version": "Version {version}",
@@ -3359,5 +3359,12 @@
   "ts.fw.remove": "Retirer la zone",
   "ts.fw.staged": "Zone de pare-feu prête à appliquer",
   "ts.fw.removeStaged": "Retrait de la zone prêt à appliquer",
-  "ts.fw.stagedBody": "Appliquez-la depuis le bandeau en haut : elle est annulée d'elle-même si le routeur ne répond plus."
+  "ts.fw.stagedBody": "Appliquez-la depuis le bandeau en haut : elle est annulée d'elle-même si le routeur ne répond plus.",
+  "ts.space.smallTitle": "Orbo installe sa version allégée de Tailscale",
+  "ts.space.small": "Ce routeur a moins de {threshold} de libre ({free}) : Orbo installe donc {pkg}, une version allégée et non officielle du client libre Tailscale (environ {need} sur la flash), avec la même connexion et les mêmes options. Elle laisse de côté Tailscale SSH, Taildrop et Funnel.",
+  "ts.space.smallRam": "Elle garde le programme compressé sur la flash et le décompresse en mémoire à chaque démarrage (environ 16 Mo de RAM).",
+  "ts.space.noFitSmall": "Même la version allégée d'Orbo demande environ {need} de stockage, et seulement {free} est libre.",
+  "ts.space.wireguard": "Utiliser plutôt le VPN WireGuard",
+  "ts.card.stock": "Paquet OpenWrt",
+  "ts.card.small": "Version allégée d'Orbo"
 }

@@ -30,13 +30,31 @@ export interface SpaceNote {
   fits: boolean | null;
   need?: string;
   free?: string;
+  /** Which Tailscale the router installs: the OpenWrt package, or Orbo's slim build (#230). */
+  variant: 'stock' | 'small';
+  /** The package `apk add` installs. */
+  pkg: string;
+  /** "30 MB": below this much free flash the slim build is chosen. */
+  threshold: string;
 }
+
+/** Orbo's slim build keeps about 6.1 MB on the flash (docs/research/tailscale-small.md). */
+export const SMALL_ESTIMATE = 6_100_000;
 
 /** Will the package fit on the flash? From the feature's size and `packages.status().flash`. */
 export function spaceNote(info: Feature | undefined, flash: PackagesStatus['flash'] | undefined): SpaceNote {
-  const need = info?.installed_size ?? info?.size;
-  if (!need || !flash) return { fits: null, ...(need ? { need: formatSize(need) } : {}) };
-  return { fits: need * SPACE_MARGIN <= flash.free, need: formatSize(need), free: formatSize(flash.free) };
+  const variant = info?.variant ?? 'stock';
+  const pkg = info?.packages[0] ?? 'tailscale';
+  const threshold = `${Math.round((info?.min_free ?? 30_000_000) / 1e6)} MB`;
+  const need = info?.installed_size ?? info?.size ?? (variant === 'small' ? SMALL_ESTIMATE : undefined);
+  const base = { variant, pkg, threshold };
+  if (!need || !flash) return { ...base, fits: null, ...(need ? { need: formatSize(need) } : {}) };
+  return {
+    ...base,
+    fits: need * SPACE_MARGIN <= flash.free,
+    need: formatSize(need),
+    free: formatSize(flash.free),
+  };
 }
 
 /** "Online", "Last seen 2 days ago", "Offline". */

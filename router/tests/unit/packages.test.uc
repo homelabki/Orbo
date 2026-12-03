@@ -331,4 +331,35 @@ test('netifyd is added with --no-scripts', () => {
 	ok(length(apk()) == 3 && index(apk()[2], 'no-scripts') < 0, 'other packages keep their scripts');
 });
 
+// tailscale (#209): the stock package with 30 MB free, Orbo's slim build below, the installed one wins.
+test('tailscale: stock or slim build by free flash', () => {
+	const f = P.feature('tailscale');
+
+	eq(P.feature_packages(f, {}, 40000000), { packages: ['tailscale'], variant: 'stock' });
+	eq(P.feature_packages(f, {}, 20000000), { packages: ['orbo-tailscale'], variant: 'small' });
+	eq(P.feature_packages(f, {}, null), { packages: ['tailscale'], variant: 'stock' }, 'free unknown');
+	eq(P.feature_packages(f, { tailscale: {} }, 1000), { packages: ['tailscale'], variant: 'stock' }, 'installed');
+	eq(P.feature_packages(f, { 'orbo-tailscale': {} }, 90000000), { packages: ['orbo-tailscale'], variant: 'small' }, 'installed');
+	eq(P.feature_packages(P.feature('nlbwmon'), {}, 1), { packages: ['nlbwmon'] });
+
+	const ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
+
+	eq([ts.packages, ts.variant, ts.min_free, ts.installed], [['orbo-tailscale'], 'small', 30000000, false], '10 MB free');
+
+	global.FAKE.sim['orbo-tailscale'] = '(1/2) Installing kmod-tun (6.12.47-r1)\n(2/2) Installing orbo-tailscale (1.106.3-r1)\nAfter this operation, 6 MiB of additional disk space will be used.\n';
+	for (let d in keys(global.FAKE.dirs))
+		if (match(d, /\/jobs\/j[0-9]+$/))
+			global.FAKE.files[`${d}/rc`] ??= '0\n';
+
+	const r = call('install', { feature: 'tailscale' });
+	const j = r.data;
+
+	eq(j.error, null, 'started');
+
+	eq(j.packages, ['orbo-tailscale']);
+	ok(index(global.FAKE.system[-1], "add '\\''orbo-tailscale'\\''") >= 0, 'apk adds the slim build');
+	delete global.FAKE.sim['orbo-tailscale'];
+	global.FAKE.files[`/tmp/orbo/packages/jobs/${j.id}/rc`] = '0\n';
+});
+
 done();

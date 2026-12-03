@@ -170,21 +170,34 @@
 </div>
 
 {#if missing}
-  <!-- Before the install: Tailscale is large. -->
+  <!-- Before the install: which Tailscale, and will it fit. -->
   {#if space.fits === false}
     <Banner tone="danger" title={t('ts.space.noFitTitle')}>
-      {t('ts.space.noFit', { need: space.need ?? '', free: space.free ?? '' })}
+      {space.variant === 'small'
+        ? t('ts.space.noFitSmall', { need: space.need ?? '', free: space.free ?? '' })
+        : t('ts.space.noFit', { need: space.need ?? '', free: space.free ?? '' })}
       {t('ts.space.howTo')}
       {#snippet actions()}
+        <Button variant="ghost" href="#/vpn">{t('ts.space.wireguard')}</Button>
         <Button variant="ghost" iconEnd="external" href={EXTROOT} target="_blank">
           {t('ts.space.extroot')}
         </Button>
       {/snippet}
     </Banner>
+  {:else if space.variant === 'small'}
+    <Banner tone="info" title={t('ts.space.smallTitle')}>
+      {t('ts.space.small', {
+        pkg: space.pkg,
+        threshold: space.threshold,
+        need: space.need ?? '',
+        free: space.free ?? '?',
+      })}
+      {t('ts.space.smallRam')}
+    </Banner>
   {:else}
     <Banner tone="warning" title={t('ts.space.bigTitle')}>
       {space.need && space.free
-        ? t('ts.space.big', { need: space.need, free: space.free })
+        ? t('ts.space.big', { need: space.need, free: space.free, threshold: space.threshold })
         : t('ts.space.bigNoSize')}
       {t('ts.space.ram')}
     </Banner>

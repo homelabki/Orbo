@@ -35,10 +35,35 @@ describe('tailscale model', () => {
       fits: false,
       need: '24 MB',
       free: '20 MB',
+      variant: 'stock',
+      pkg: 'tailscale',
+      threshold: '30 MB',
     });
     expect(spaceNote(feature(24 * MB), { total: 256 * MB, used: 100 * MB, free: 27 * MB }).fits).toBe(true);
-    expect(spaceNote(feature(24 * MB), undefined)).toEqual({ fits: null, need: '24 MB' });
-    expect(spaceNote(undefined, { total: 1, used: 0, free: 1 })).toEqual({ fits: null });
+    expect(spaceNote(feature(24 * MB), undefined)).toMatchObject({ fits: null, need: '24 MB' });
+    expect(spaceNote(undefined, { total: 1, used: 0, free: 1 })).toMatchObject({
+      fits: null,
+      variant: 'stock',
+    });
+  });
+
+  it('the slim build below 30 MB free (#230), sized from the estimate until the feed has it', () => {
+    const small: Feature = {
+      ...feature(0),
+      packages: ['orbo-tailscale'],
+      variant: 'small',
+      min_free: 30_000_000,
+    };
+    delete small.installed_size;
+    const n = spaceNote(small, { total: 128 * MB, used: 108 * MB, free: 20 * MB });
+    expect([n.variant, n.pkg, n.fits, n.need, n.threshold]).toEqual([
+      'small',
+      'orbo-tailscale',
+      true,
+      '5.8 MB',
+      '30 MB',
+    ]);
+    expect(spaceNote(small, { total: 128 * MB, used: 124 * MB, free: 4 * MB }).fits).toBe(false);
   });
 
   it('words the state and the peers', async () => {
@@ -141,6 +166,22 @@ describe('tailscale page', () => {
     await fireEvent.click(btn);
     const link = await screen.findByRole('link', { name: /Open the sign-in page/ });
     expect(link.getAttribute('href')).toBe('https://login.tailscale.com/a/1e7d4c2b9a73');
+  });
+
+  it('not installed, little flash: says it installs the slim build', async () => {
+    features.list = features.list!.map((f) =>
+      f.id === 'tailscale'
+        ? {
+            ...f,
+            installed: false,
+            packages: ['orbo-tailscale'],
+            variant: 'small' as const,
+            installed_size: 6_200_000,
+          }
+        : f,
+    );
+    render(Page);
+    expect(await screen.findByText('Orbo installs its slim build of Tailscale')).toBeTruthy();
   });
 
   it('not installed: says it will not fit before the install card', async () => {

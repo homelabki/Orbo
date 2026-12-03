@@ -288,7 +288,7 @@ function options_issues(args) {
 
 /**
  * A route shared by a peer that overlaps a LAN subnet, or null. With accept-routes Tailscale's table
- * (52, rule 5270) comes before `main`: such a route would take the router's traffic to its own LAN
+ * (52, ip rule 1370 in 1.104) comes before `main`: such a route would take the router's traffic to its own LAN
  * (and the UI) into the tunnel, so setOptions refuses accept_routes then.
  */
 function lan_overlap(peers, subnets) {
@@ -375,13 +375,89 @@ function stopped() {
 	return { state: 'stopped', ips: [], online: false, peers: [], health: [] };
 }
 
+/* ── LocalAPI (tailscaled's Unix socket) ─────────────────────────────── */
+
+/** tailscaled's LocalAPI socket (Linux default; the stock init script and orbo-tailscale keep it). */
+const SOCKET = '/var/run/tailscale/tailscaled.sock';
+
+/** HTTP/1.1 request for a LocalAPI GET (`status`, `prefs`). */
+function localapi_request(name) {
+	return `GET /localapi/v0/${name} HTTP/1.1\r\nHost: local-tailscaled.sock\r\nSec-Tailscale: localapi\r\nAccept: application/json\r\nConnection: close\r\n\r\n`;
+}
+
+/** A whole HTTP/1.1 response → { status, body } (Content-Length, chunked, or up to the end); null if unreadable. */
+function http_body(raw) {
+	if (type(raw) != 'string')
+		return null;
+
+	const end = index(raw, '\r\n\r\n');
+
+	if (end < 0)
+		return null;
+
+	const head = split(substr(raw, 0, end), '\r\n');
+	const m = match(head[0], /^HTTP\/1\.[01] ([0-9]{3})/);
+
+	if (!m)
+		return null;
+
+	const hdr = {};
+
+	for (let i = 1; i < length(head); i++) {
+		const h = match(head[i], /^([^:]+):[ \t]*(.*)$/);
+
+		if (h)
+			hdr[lc(h[1])] = trim(h[2]);
+	}
+
+	let body = substr(raw, end + 4);
+
+	if (index(lc(hdr['transfer-encoding'] ?? ''), 'chunked') >= 0) {
+		let out = '', pos = 0;
+
+		for (;;) {
+			const nl = index(substr(body, pos), '\r\n');
+
+			if (nl < 0)
+				return null;
+
+			const n = hex(trim(split(substr(body, pos, nl), ';')[0]));
+
+			if (type(n) != 'int' || n < 0)
+				return null;
+
+			if (n == 0)
+				break;
+
+			pos += nl + 2;
+			out += substr(body, pos, n);
+			pos += n + 2;
+
+			if (pos > length(body))
+				return null;
+		}
+
+		body = out;
+	}
+	else if (hdr['content-length'] != null) {
+		const n = +hdr['content-length'];
+
+		if (type(n) != 'int' || length(body) < n)
+			return null;
+
+		body = substr(body, 0, n);
+	}
+
+	return { status: +m[1], body };
+}
+
 /** Shell-quotes a string. */
 function sh_quote(s) {
 	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
 export {
-	DEVICE, ZONE, LABEL, DIR, MAX_PEERS, EXIT_ROUTES, SECTIONS,
+	DEVICE, ZONE, LABEL, DIR, MAX_PEERS, EXIT_ROUTES, SECTIONS, SOCKET, localapi_request, http_body,
 	is_auth_key, clean_url, url_in_log, iso_time, state_of, parse_status, parse_prefs, approved,
 	lan_subnets, merged_options, options_issues, lan_overlap, set_args, firewall_state, firewall_ops, stopped,
 	sh_quote

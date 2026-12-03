@@ -95,7 +95,10 @@ check('not committed yet', cursor().get('firewall', 'orbo_ts') == null);
 apply_keep('Tailscale zone');
 check('zone committed', cursor().get('firewall', 'orbo_ts', 'name') == 'tailscale');
 wait_until('fw4 has the tailscale zone', () => index(sh('nft list chain inet fw4 forward_tailscale'), 'forward_tailscale') >= 0, 20);
-check('lan → tailscale forwarding', index(sh('nft list chain inet fw4 forward_lan'), 'accept_to_tailscale') >= 0);
+{
+	const rules = sh('nft list ruleset');
+	check('lan → tailscale forwarding', index(rules, 'lan to tailscale') >= 0 || index(rules, 'accept_to_tailscale') >= 0, sh('nft list chain inet fw4 forward_lan'));
+}
 
 /* 2. with the package ─────────────────────────────────────────────────── */
 
@@ -116,6 +119,7 @@ else {
 			check('status: installed, on at boot', s.installed === true && s.enabled === true, s);
 			check('status: a known state', index(['needs-login', 'starting', 'running', 'stopped', 'needs-approval'], s.state) >= 0, s.state);
 			check('status: options read from the prefs', type(s.options) == 'object', s.options);
+			check('status read over the LocalAPI socket', s.source == 'localapi', s.source);
 
 			let o = ts('setOptions', { accept_routes: true });
 			check('setOptions: accept routes on', o?.options?.accept_routes === true, o);

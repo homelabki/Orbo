@@ -178,7 +178,7 @@ export function status(st: MockTailscale, installed: boolean, cfg: Configs, t: n
     installed: true,
     enabled: true,
     running: true,
-    version: '1.86.2',
+    version: '1.104.6',
     options,
     lan_subnets,
     firewall,
