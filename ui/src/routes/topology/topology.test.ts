@@ -46,19 +46,17 @@ describe('topology model', () => {
     expect(headline(tp)).toBe('2 uplinks, 3 Wi-Fi bands and 24 devices');
   });
 
-  it('leaves out an unplugged uplink not in use, draws a live one as muted (#199)', () => {
+  it('one internet item outside dual WAN; a member not in use is muted in dual WAN (#199, #217)', () => {
     const wwan: WanStatus = { interface: 'wwan', proto: 'dhcp', up: true, dns: [], mwan3: 'online' };
-    const wan = (up: boolean): WanStatus => ({
-      interface: 'wan',
-      proto: 'dhcp',
-      up,
-      dns: [],
-      mwan3: 'disabled',
-    });
-    const names = (up: boolean) =>
-      build({ wan: { uplinks: [wan(up), wwan], modems: [] } }).uplinks.map((u) => [u.name, u.state, u.style]);
-    expect(names(false)).toEqual([['Wi-Fi uplink', 'online', 'active']]);
-    expect(names(true)).toEqual([
+    const wan: WanStatus = { interface: 'wan', proto: 'dhcp', up: true, dns: [], mwan3: 'disabled' };
+    const names = (policy?: 'failover') =>
+      build({ wan: { uplinks: [wan, wwan], modems: [], ...(policy ? { policy } : {}) } }).uplinks.map((u) => [
+        u.name,
+        u.state,
+        u.style,
+      ]);
+    expect(names()).toEqual([['Wi-Fi uplink', 'online', 'active']]);
+    expect(names('failover')).toEqual([
       ['Internet', 'disabled', 'idle'],
       ['Wi-Fi uplink', 'online', 'active'],
     ]);

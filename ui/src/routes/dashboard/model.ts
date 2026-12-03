@@ -12,12 +12,11 @@ import type {
   WanStatus,
 } from '$api';
 import { t } from '$i18n';
+import { activeUplinks, isOnline as online, shownOverview, shownUplinks } from '$lib/uplinks';
 
 export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 
 export const uplinkName = (u: WanStatus) => u.name || t(`internet.uplink.${u.interface}`);
-
-const online = (u: WanStatus) => u.up && u.mwan3 !== 'offline' && u.mwan3 !== 'disabled';
 
 /**
  * A wired uplink that is down because no cable is plugged into its port, from `ports.list` (#199).
@@ -44,20 +43,8 @@ export function uplinkState(u: WanStatus, ports?: PortInfo[]): { tone: Tone; key
   return { tone: 'success', key: 'internet.state.online' };
 }
 
-/** Uplinks carrying traffic now (online and not standby). */
-export const activeUplinks = (ov: WanOverview) =>
-  ov.uplinks.filter((u) => online(u) && u.mwan3 !== 'standby');
-
-/**
- * Uplinks worth a line on the dashboard: all of them, except one that is not in use (mwan3 disabled)
- * and down while another uplink carries the traffic, e.g. the unplugged WAN port of a router whose
- * internet comes from the Wi-Fi uplink. It then reads as one internet connection, not a dead one
- * next to it (#199). Real dual WAN members are never hidden.
- */
-export function shownUplinks(ov: WanOverview): WanStatus[] {
-  const active = activeUplinks(ov);
-  return ov.uplinks.filter((u) => !(u.mwan3 === 'disabled' && !u.up && active.some((a) => a !== u)));
-}
+// Shared with the other screens (#217): one internet item outside dual WAN.
+export { activeUplinks, shownUplinks };
 
 /** "12 / 3.4": a live rate in Mbit/s for the uplink card. */
 export function mbpsPair(r: { down: number; up: number }): string {
@@ -89,6 +76,7 @@ export function summary(
       title: t('dashboard.status.checkingTitle'),
       text: devices,
     };
+  ov = shownOverview(ov);
   const active = activeUplinks(ov);
   const standby = ov.uplinks.filter((u) => online(u) && u.mwan3 === 'standby');
   const down = ov.uplinks.filter((u) => !online(u) && u.mwan3 !== 'disabled');

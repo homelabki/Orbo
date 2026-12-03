@@ -48,11 +48,12 @@ const up = (i: WanStatus['interface'], name: string, mwan3: WanStatus['mwan3'], 
   mwan3,
 });
 const ov = (...u: WanStatus[]): WanOverview => ({ uplinks: u, modems: [] });
+const dual = (...u: WanStatus[]): WanOverview => ({ uplinks: u, modems: [], policy: 'failover' });
 const devs = (n: number) => Array.from({ length: n }, () => ({ online: true }) as Client);
 
 describe('status sentence', () => {
   it('says all is well with the backup ready', () => {
-    const s = summary(ov(up('wan', 'Fiber', 'online'), up('wan2', 'Cable', 'standby')), devs(24));
+    const s = summary(dual(up('wan', 'Fiber', 'online'), up('wan2', 'Cable', 'standby')), devs(24));
     expect(s).toEqual({
       tone: 'success',
       badge: 'All systems normal',
@@ -61,7 +62,7 @@ describe('status sentence', () => {
     });
   });
   it('warns when running on the backup, and says when the internet is down', () => {
-    const s = summary(ov(up('wan', 'Fiber', 'offline', false), up('wan2', 'Cable', 'online')), devs(1));
+    const s = summary(dual(up('wan', 'Fiber', 'offline', false), up('wan2', 'Cable', 'online')), devs(1));
     expect(s.tone).toBe('warning');
     expect(s.text).toBe('Fiber is down, so traffic goes through Cable. 1 device is online.');
     expect(summary(ov(up('wan', 'Fiber', 'offline', false)), []).tone).toBe('danger');
@@ -105,12 +106,16 @@ describe('an uplink not in use (#199)', () => {
       'internet.state.offline',
     );
   });
-  it('is left out while down and another uplink carries the traffic, never in dual WAN', () => {
+  it('one internet item outside dual WAN: the active uplink, wired or Wi-Fi (#217)', () => {
     const names = (o: WanOverview) => shownUplinks(o).map((u) => u.interface);
     expect(names(ov(wired('disabled'), wwan))).toEqual(['wwan']);
-    expect(names(ov({ ...wired('disabled'), up: true }, wwan))).toEqual(['wan', 'wwan']);
+    expect(names(ov({ ...wired('disabled'), up: true }, wwan))).toEqual(['wwan']);
+    expect(names(ov(wired('offline'), wwan))).toEqual(['wwan']);
     expect(names(ov(wired('disabled')))).toEqual(['wan']);
-    expect(names(ov(wired('offline'), wwan))).toEqual(['wan', 'wwan']);
+    // Nothing online: the one mwan3 uses, not the one left out.
+    expect(names(ov(wired('disabled'), { ...wwan, up: false, mwan3: 'offline' }))).toEqual(['wwan']);
+    // Dual WAN: every member, a dead one included.
+    expect(names(dual(wired('offline'), wwan))).toEqual(['wan', 'wwan']);
   });
   it('does not make the status sentence say the internet is down', () => {
     const s = summary(ov(wired('disabled'), wwan), devs(3));
@@ -240,8 +245,8 @@ describe('Dashboard screen', () => {
     vi.restoreAllMocks();
   }, 10_000);
 
-  it('says "No cable" for an unplugged uplink in use (#199)', async () => {
-    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(ov(wired('offline'), wwan)));
+  it('says "No cable" for an unplugged dual WAN member (#199)', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(dual(wired('offline'), wwan)));
     const ports = unwrap(await backend.ports.list()).map((p) =>
       p.device === 'wan' ? { ...p, carrier: false } : p,
     );
