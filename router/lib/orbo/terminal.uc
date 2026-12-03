@@ -146,6 +146,54 @@ function verdict(s) {
 	return s.now - (s.activity ?? s.started) >= s.idle_s ? 'idle' : null;
 }
 
+/* ── TLS: Orbo's certificate is DER (px5g -der); ttyd (OpenSSL) reads PEM ───────────── */
+
+function is_pem(s) {
+	return type(s) == 'string' && index(s, '-----BEGIN ') >= 0;
+}
+
+/**
+ * The PEM label of a DER private key: SEC1 `EC PRIVATE KEY` (version 1), PKCS#8 `PRIVATE KEY`
+ * (version 0, then the algorithm SEQUENCE) or PKCS#1 `RSA PRIVATE KEY` (version 0, then INTEGERs).
+ */
+function der_key_label(der) {
+	if (type(der) != 'string' || length(der) < 8 || ord(der, 0) != 0x30)
+		return null;
+
+	// Skip the outer SEQUENCE header (short or long form length).
+	let i = 2, l = ord(der, 1);
+
+	if (l & 0x80)
+		i += l & 0x7f;
+
+	if (ord(der, i) != 0x02 || ord(der, i + 1) != 1)
+		return null;
+
+	const version = ord(der, i + 2), next = ord(der, i + 3);
+
+	if (version == 1)
+		return 'EC PRIVATE KEY';
+
+	if (version == 0 && next == 0x30)
+		return 'PRIVATE KEY';
+
+	if (version == 0 && next == 0x02)
+		return 'RSA PRIVATE KEY';
+
+	return null;
+}
+
+/** DER bytes as PEM with `label`, base64 in 64-character lines. */
+function pem(der, label) {
+	const b = b64enc(der);
+	const lines = [];
+
+	for (let i = 0; i < length(b); i += 64)
+		push(lines, substr(b, i, 64));
+
+	return `-----BEGIN ${label}-----\n${join('\n', lines)}\n-----END ${label}-----\n`;
+}
+
 /** What `open` returns: where the browser connects, and the limits. */
 function view(sess) {
 	return {
@@ -160,5 +208,6 @@ function view(sess) {
 
 export {
 	DIR, TTYD, PORT, CONNECT_S, IDLE_S, TICK_MS, START_MS,
-	sh_quote, valid_hex, valid_device, valid_file, issues, argv, command, lan, listening, ppid, verdict, view
+	sh_quote, valid_hex, valid_device, valid_file, issues, argv, command, lan, listening, ppid, verdict, view,
+	is_pem, der_key_label, pem
 };

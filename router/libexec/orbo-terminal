@@ -90,7 +90,14 @@ function main(id) {
 	system(`${T.command(T.argv(sess))} </dev/null >${own}/ttyd.log 2>&1 & echo $! >${own}/pid`);
 
 	const pid = int(trim(readfile(`${own}/pid`) ?? ''));
-	let child = null, last = sess.started;
+	let child = null, last = sess.started, end = 'terminal closed';
+
+	// Give the shell's fork a moment to become ttyd.
+	for (let i = 0; i < 20 && !alive(pid); i++)
+		sleep(100);
+
+	if (!alive(pid))
+		end = `ttyd did not start (pid ${pid})`;
 
 	while (alive(pid)) {
 		sleep(T.TICK_MS);
@@ -100,6 +107,7 @@ function main(id) {
 
 		if (load(`${DIR}/session.json`)?.id != id) {
 			stop(pid);
+			end = null;	// closed or replaced: orbo.terminal logged it
 			break;
 		}
 
@@ -116,16 +124,21 @@ function main(id) {
 
 		if (why) {
 			stop(pid);
-			logger(why == 'idle' ? 'terminal closed after being idle' : 'terminal closed: nobody connected');
+			end = why == 'idle' ? 'terminal closed after being idle' : 'terminal closed: nobody connected';
 			break;
 		}
 	}
+
+	if (end)
+		logger(end);
 
 	if (load(`${DIR}/session.json`)?.id == id)
 		unlink(`${DIR}/session.json`);
 
 	unlink(`${own}/pid`);
 	unlink(`${own}/ttyd.log`);
+	unlink(`${own}/tls.crt`);
+	unlink(`${own}/tls.key`);
 	rmdir(own);
 
 	return 0;

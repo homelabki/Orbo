@@ -68,7 +68,7 @@ function listeners(port) {
 
 /** HTTP status of a GET with uclient-fetch (0 when it could not connect). */
 function http_status(url) {
-	const out = sh(`uclient-fetch --no-check-certificate -q -O /dev/null '${url}'; echo "rc=$?"`);
+	const out = sh(`uclient-fetch --no-check-certificate -O /dev/null '${url}'; echo "rc=$?"`);
 	const code = match(out, /HTTP error ([0-9]+)/);
 
 	if (code)
@@ -112,7 +112,7 @@ function watchdogs() {
 	let n = 0;
 
 	for (let p in lsdir('/proc') ?? [])
-		if (match(p, /^[0-9]+$/) && index(readfile(`/proc/${p}/cmdline`) ?? '', 'orbo-terminal\0run') >= 0)
+		if (match(p, /^[0-9]+$/) && index(readfile(`/proc/${p}/stat`) ?? '', '(orbo-terminal)') >= 0)
 			n++;
 
 	return n;
@@ -147,7 +147,7 @@ check('open returns the LAN address', s?.address == lan, [s?.address, lan]);
 check('ttyd listens on the LAN address only', sprintf('%J', listeners(8890)) == sprintf('%J', [lan]), listeners(8890));
 check('the session file is 0600 in a 0700 directory',
 	(stat('/tmp/orbo/terminal/session.json')?.mode & 0777) == 0600 && (stat('/tmp/orbo/terminal')?.mode & 0777) == 0700,
-	sh('ls -la /tmp/orbo/terminal'));
+	sh('ls -la /tmp/orbo/terminal; ps w | grep -e ttyd -e orbo-terminal | grep -v grep; logread | grep orbo-terminal'));
 check('the secret is not in the system log', index(sh('logread | grep orbo-terminal'), substr(s?.path ?? '/x', 1, 32)) < 0);
 
 /* 3. auth ───────────────────────────────────────────────────────────── */

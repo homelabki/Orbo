@@ -127,6 +127,49 @@ function close_current() {
 	return true;
 }
 
+function write_private(path, data) {
+	const f = open(path, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(data);
+	f.close();
+
+	return true;
+}
+
+/**
+ * ttyd reads PEM; Orbo's certificate and key are DER (px5g -der). PEM copies go in the session's
+ * own directory (mode 0600, removed with it); PEM files are used as they are.
+ */
+function pem_files(sess) {
+	const crt = readfile(sess.cert), key = readfile(sess.key);
+
+	if (!length(crt) || !length(key))
+		return false;
+
+	if (!T.is_pem(crt)) {
+		const path = `${DIR}/${sess.id}/tls.crt`;
+
+		if (!write_private(path, T.pem(crt, 'CERTIFICATE')))
+			return false;
+
+		sess.cert = path;
+	}
+
+	if (!T.is_pem(key)) {
+		const label = T.der_key_label(key), path = `${DIR}/${sess.id}/tls.key`;
+
+		if (!label || !write_private(path, T.pem(key, label)))
+			return false;
+
+		sess.key = path;
+	}
+
+	return true;
+}
+
 function log_tail(id) {
 	const lines = filter(split(trim(readfile(`${DIR}/${id}/ttyd.log`) ?? ''), '\n'), (l) => l != '');
 
@@ -186,6 +229,11 @@ function m_open(req, args) {
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
 	mkdir(`${DIR}/${sess.id}`, 0700);
+
+	if (tls && !pem_files(sess)) {
+		rmdir(`${DIR}/${sess.id}`);
+		return fail(req, 'not-found', "Orbo's HTTPS certificate cannot be read", { tls: 'not-found' });
+	}
 
 	if (!save(`${DIR}/session.json`, sess))
 		return fail(req, 'unknown', `cannot write ${DIR}/session.json`);
