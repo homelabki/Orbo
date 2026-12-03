@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 (2026-12-03)
+
+[Compare v1.1.0...v1.1.1](https://github.com/homelabki/Orbo/compare/v1.1.0...v1.1.1)
+
+Turning a setting on and off again no longer piles up pending changes: the review shows one line per option, and nothing when a value is back to what the router has. From 1.1.0, update from Settings › About.
+
+### Fixes
+
+- **router:** staging is idempotent per option ([#247](https://github.com/homelabki/Orbo/pull/247))
+
 ## 1.1.0 (2026-12-03)
 
 [Compare v1.0.1...v1.1.0](https://github.com/homelabki/Orbo/compare/v1.0.1...v1.1.0)
