@@ -406,6 +406,40 @@ test('status helpers', () => {
 	eq(W.op_fields([{ op: 'set', config: 'network', section: 'lan' }], { 'ops.0.section': 'not-found' }), { 'network.lan': 'not-found' });
 });
 
+// A radio that joins an upstream Wi-Fi can serve access points too only if its driver allows both at once.
+const IW_OK = 'Wiphy phy0\n\tSupported interface modes:\n\t\t * managed\n\t\t * AP\n\tvalid interface combinations:\n' +
+	'\t\t * #{ managed } <= 16, #{ AP, mesh point } <= 16,\n\t\t   total <= 16, #channels <= 1, STA/AP BI must match\n\tHT Capability overrides:\n\t\t * MCS: ff\n';
+const IW_ONE = 'Wiphy phy1\n\tvalid interface combinations:\n\t\t * #{ managed, AP } <= 1,\n\t\t   total <= 1, #channels <= 1\n';
+
+test('wifi: client + access point on one radio', () => {
+	eq([
+		W.ap_sta_of_combos([{ limits: [{ types: { managed: true }, max: 1 }, { types: { ap: true, mesh_point: true }, max: 8 }], maxnum: 8 }]),
+		W.ap_sta_of_combos([{ limits: [{ types: { managed: true, ap: true }, max: 2 }], maxnum: 2 }]),
+		W.ap_sta_of_combos([{ limits: [{ types: { managed: true, ap: true }, max: 1 }], maxnum: 1 }]),
+		W.ap_sta_of_combos([{ limits: [{ types: { ap: true }, max: 8 }], maxnum: 8 }]),
+		W.ap_sta_of_combos(null),
+	], [true, true, false, false, false]);
+	eq([W.ap_sta_of_iw(IW_OK), W.ap_sta_of_iw(IW_ONE), W.ap_sta_of_iw('Wiphy phy2\n'), W.ap_sta_of_iw(''), W.ap_sta_of_iw(null)],
+		[true, false, false, null, null]);
+	eq(W.status_radios({ radio0: { config: { band: '2g' } }, radio1: { config: { band: '5g' } } }, {}, { radio0: false }),
+		[{ radio: 'radio0', band: '2g', ap_sta: false }, { radio: 'radio1', band: '5g' }]);
+
+	const p = F.router_plan();
+
+	p.internet = { mode: 'wwan', uplinks: [], wwan: { radio: 'radio0', ssid: 'Cafe', hidden: false, encryption: 'psk2', key: 'cafe-wifi-2026', backup: false } };
+	p.ports.roles.wan = 'lan';
+	eq(W.wwan_blocked(router.cfg, p.internet, { radio0: false }), { radio: 'radio0', band: '2g' });
+	eq(W.wwan_blocked(router.cfg, p.internet, { radio0: true }), null);
+	eq(codes(errors(p, { ...router, ap_sta: { radio0: false } })), {
+		'wifi.networks.0.bands.0': 'wifi:wwan-radio',
+		'wifi.networks.1.bands.0': 'wifi:wwan-radio',
+	}, 'no access point on the upstream radio');
+	eq(codes(errors(p, { ...router, ap_sta: { radio0: true } })), {}, 'the driver allows both');
+
+	p.wifi.networks = [{ ...p.wifi.networks[0], enabled: false }];
+	eq(codes(errors(p, { ...router, ap_sta: { radio0: false } })), {}, 'no Wi-Fi served: nothing to block');
+});
+
 // dns (#56): encrypted DNS also creates the https-dns-proxy instances the servers point at.
 test('lan: encrypted DNS stages the DoH instances when https-dns-proxy has none', () => {
 	const cfg = F.stock_router();

@@ -56,7 +56,7 @@ Releases are cut by hand from a tag. No workflow opens pull requests, so the rep
    scripts/release-prepare.sh X.Y.Z
    ```
 
-   The script sets `PKG_VERSION:=X.Y.Z` (and `PKG_RELEASE:=1`) in `package/orbo/Makefile`, prepends a `## X.Y.Z (date)` section to `CHANGELOG.md` built from the commit subjects since the previous `v*` tag (groups *Features*, *Fixes*, *Other*; PR numbers become links; `chore(release)` commits are skipped) and commits `chore(release): X.Y.Z`. It refuses to run on `main`, with uncommitted changes, or when the tag or the changelog section already exists. It creates no tag and pushes nothing. Edit `CHANGELOG.md` by hand if needed (amend the commit).
+   The script sets `PKG_VERSION:=X.Y.Z` (and `PKG_RELEASE:=1`) in `package/orbo/Makefile` (the single source of the version: the UI build reads it too, so the login screen and Settings › About show it; `ORBO_VERSION=…` overrides it), prepends a `## X.Y.Z (date)` section to `CHANGELOG.md` built from the commit subjects since the previous `v*` tag (groups *Features*, *Fixes*, *Other*; PR numbers become links; `chore(release)` commits are skipped) and commits `chore(release): X.Y.Z`. It refuses to run on `main`, with uncommitted changes, or when the tag or the changelog section already exists. It creates no tag and pushes nothing. Edit `CHANGELOG.md` by hand if needed (amend the commit).
 
    Then regenerate the README screenshots from the demo build and commit them on the same branch ([screenshots.md](screenshots.md)):
 

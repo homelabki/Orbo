@@ -3,12 +3,22 @@ import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
+import { buildVersion } from './src/lib/buildVersion';
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
-  version: string;
+// The version the UI shows (login, Settings › About), #200: ORBO_VERSION, else PKG_VERSION from
+// package/orbo/Makefile (the release version, set by scripts/release-prepare.sh), else package.json
+// (0.0.0, when ui/ is built outside the repository).
+const read = (rel: string): string | undefined => {
+  const path = fileURLToPath(new URL(rel, import.meta.url));
+  return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
 };
+const version = buildVersion(
+  process.env.ORBO_VERSION,
+  read('../package/orbo/Makefile'),
+  read('./package.json'),
+);
 
 // i18n (#175): a translation ships as a plain array of its strings in en.json's key order. English is
 // already in the bundle with its keys, so the other languages need not repeat them (about 16 KB
@@ -54,8 +64,7 @@ export default defineConfig(({ mode }) => {
     },
     define: {
       __ORBO_DEMO__: JSON.stringify(demo),
-      // Shown on the login screen. The package build can pass ORBO_VERSION=$(PKG_VERSION).
-      __ORBO_VERSION__: JSON.stringify(process.env.ORBO_VERSION ?? pkg.version),
+      __ORBO_VERSION__: JSON.stringify(version),
     },
     build: {
       target: 'es2022',

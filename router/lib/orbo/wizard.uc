@@ -205,9 +205,12 @@ function configured(main, has_password) {
 	return !!has_password && U.opt(main, 'finished_at') == null;
 }
 
-/** Radios from `network.wireless status`, falling back to the config's `band`: [{ radio, band }]. */
-function status_radios(wstatus, cfg) {
-	const out = [];
+/**
+ * Radios from `network.wireless status`, falling back to the config's `band`: [{ radio, band }], with
+ * `ap_sta` when `caps` ({ radio0: true }) knows whether the radio can be a client and an access point at once.
+ */
+function status_radios(wstatus, cfg, caps) {
+	let out = [];
 
 	for (let name in sort(keys(wstatus ?? {}))) {
 		const band = wstatus[name]?.config?.band ?? U.opt(cfg?.wireless?.[name], 'band');
@@ -217,9 +220,89 @@ function status_radios(wstatus, cfg) {
 	}
 
 	if (!length(keys(wstatus ?? {})))
-		return radios_of(cfg);
+		out = radios_of(cfg);
+
+	for (let r in out)
+		if (type(caps?.[r.radio]) == 'bool')
+			r.ap_sta = caps[r.radio];
 
 	return out;
+}
+
+/**
+ * The upstream Wi-Fi radio of a plan that cannot also serve an access point (`caps[radio] === false`),
+ * as { radio, band } when the wizard's access points of that band go on it; else null.
+ */
+function wwan_blocked(cfg, inet, caps) {
+	const radio = type(inet) == 'object' && type(inet.wwan) == 'object' && (inet.mode == 'wwan' || inet.wwan.backup) ? inet.wwan.radio : null;
+
+	if (!is_str(radio) || caps?.[radio] !== false)
+		return null;
+
+	for (let band, r in radio_per_band(cfg))
+		if (r == radio)
+			return { radio, band };
+
+	return null;
+}
+
+/**
+ * Whether a radio can join an upstream Wi-Fi (station) and serve an access point at the same time, from
+ * nl80211 `interface_combinations` ([{ limits: [{ types: { managed, ap }, max }], maxnum }]). No
+ * combinations: the driver runs one interface at a time.
+ */
+function ap_sta_of_combos(combos) {
+	for (let c in arr(combos)) {
+		if (type(c) != 'object' || (c.maxnum ?? 0) < 2)
+			continue;
+
+		const limits = filter(arr(c.limits), (l) => type(l) == 'object' && (l.max ?? 0) >= 1);
+
+		for (let a in limits)
+			for (let b in limits)
+				if (a.types?.managed && b.types?.ap && (a != b || a.max >= 2))
+					return true;
+	}
+
+	return false;
+}
+
+/** `ap_sta_of_combos` from the text of `iw phy <phy> info`; null when it is not that output. */
+function ap_sta_of_iw(text) {
+	if (!is_str(text) || index(text, 'Wiphy ') < 0)
+		return null;
+
+	const lines = split(text, '\n');
+	let i = 0;
+
+	while (i < length(lines) && index(lines[i], 'valid interface combinations:') < 0)
+		i++;
+
+	let body = '';
+
+	for (let j = i + 1; j < length(lines) && substr(lines[j], 0, 2) == '\t\t'; j++)
+		body += ' ' + trim(lines[j]);
+
+	const combos = [];
+
+	for (let part in slice(split(body, '* '), 1)) {
+		const limits = [];
+
+		for (let m in match(part, /#\{([^}]*)\} <= ([0-9]+)/g) ?? []) {
+			const types = {};
+
+			for (let name in split(m[1], ','))
+				types[{ managed: 'managed', AP: 'ap' }[trim(name)] ?? trim(name)] = true;
+
+			push(limits, { types, max: +m[2] });
+		}
+
+		const total = match(part, /total <= ([0-9]+)/);
+
+		push(combos, { limits, maxnum: total ? +total[1] : 0 });
+	}
+
+	return ap_sta_of_combos(combos);
 }
 
 function steps_of(radios) {
@@ -804,6 +887,7 @@ function validate_plan(plan, ctx) {
 			e('wifi.country', 'bad-value');
 
 		const bands = map(radios_of(cfg), (r) => r.band);
+		const blocked = wwan_blocked(cfg, plan.internet, ctx.ap_sta);
 		const nets = arr(wifi.networks);
 		const seen = {};
 		let home = null;
@@ -854,6 +938,8 @@ function validate_plan(plan, ctx) {
 					e(`${f}.bands.${j}`, 'no-radio');
 				else if (nb[j] == '6g' && n.encryption == 'none')
 					e(`${f}.bands.${j}`, 'bad-value');
+				else if (nb[j] == blocked?.band && n.enabled !== false)
+					e(`${f}.bands.${j}`, 'wwan-radio', { radio: blocked.radio });
 			}
 
 			for (let b, ssid in (type(n.band_ssids) == 'object' ? n.band_ssids : {})) {
@@ -1140,6 +1226,9 @@ export {
 	password_set,
 	configured,
 	status_radios,
+	ap_sta_of_combos,
+	ap_sta_of_iw,
+	wwan_blocked,
 	steps_of,
 	defaults_of,
 	validate_plan,
