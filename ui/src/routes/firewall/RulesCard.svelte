@@ -8,24 +8,30 @@
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
-  import { luciPage } from '$lib/luci';
+  import { loadLuci, luci } from '$lib/luci-status.svelte';
   import type { RuleRow } from './model';
 
   let { rules, extra }: { rules: RuleRow[]; extra: number } = $props();
 
   const custom = $derived(rules.filter((r) => r.origin === 'custom').length);
-  const link = luciPage(
-    'admin/network/firewall/rules',
-    'https://openwrt.org/docs/guide-user/firewall/firewall_configuration',
+  // luci links (#222): "Edit in LuCI" only when LuCI is installed, on its ports.
+  loadLuci();
+  const link = $derived(
+    luci.page(
+      'admin/network/firewall/rules',
+      'https://openwrt.org/docs/guide-user/firewall/firewall_configuration',
+    ),
   );
   const TONE = { allow: 'success', block: 'danger', other: 'neutral' } as const;
 </script>
 
 <Card title={t('firewall.rules.title')} meta={t('firewall.rules.meta', { count: custom })}>
   {#snippet action()}
-    <Button size="sm" iconEnd="external" href={link} target="_blank">
-      {t('firewall.rules.luci')}
-    </Button>
+    {#if luci.installed}
+      <Button size="sm" iconEnd="external" href={link} target="_blank">
+        {t('firewall.rules.luci')}
+      </Button>
+    {/if}
   {/snippet}
   <p class="muted small">{t('firewall.rules.text')}</p>
   {#if rules.length}

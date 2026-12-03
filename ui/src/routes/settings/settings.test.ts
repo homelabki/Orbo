@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ok, unwrap } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
 import { quick } from '$lib/dashboard/quick.svelte';
+import { resetLuci } from '$lib/luci-status.svelte';
 import { loginTimeout, setSignOutAfter } from '$lib/signout';
 import { backend, resetDemo } from '../../mock/backend';
 import { hostnameError, httpsOps, routerOps } from './model';
@@ -70,6 +71,7 @@ describe('Settings page', () => {
     resetDemo();
     localStorage.clear();
     quick.forget();
+    resetLuci();
     await backend.session.login('root', 'demo');
     await apply.refresh();
   });

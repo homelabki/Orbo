@@ -212,6 +212,18 @@ test('with_names: labels and names from orbo.port_<device>', () => {
 	eq(P.sid_of('lan-1.7'), 'lan_1_7');
 });
 
+test('ordered: orbo.main.port_order first, the rest in board order, index renumbered (#212)', () => {
+	const base = P.board_ports(BOARDS.home.board);
+	const devs = (o) => map(P.ordered(base, o), (p) => p.device);
+
+	eq(devs(null), map(base, (p) => p.device), 'no orbo config: board order');
+	eq(devs({ main: { '.type': 'orbo' } }), map(base, (p) => p.device));
+	eq(devs({ main: { port_order: ['lan5', 'nope', 'lan5', 'wan'] } }), ['lan5', 'wan', 'lan1', 'lan2', 'lan3', 'lan4']);
+	eq(devs({ main: { port_order: 'lan2 lan1' } }), ['lan2', 'lan1', 'wan', 'lan3', 'lan4', 'lan5'], 'a space-separated option');
+	eq(map(P.ordered(base, { main: { port_order: ['lan5'] } }), (p) => p.index), [0, 1, 2, 3, 4, 5]);
+	eq(P.ordered(base, { main: { port_order: ['lan5'] } })[0].label, 'LAN 5');
+});
+
 /* ── UCI → roles ─────────────────────────────────────────────────────── */
 
 test('roles_of: stock configs and the demo home', () => {
