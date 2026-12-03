@@ -143,7 +143,8 @@ api(A, 'keep');
 	s = api(B, 'stage', { ops: set_desc('orbo-245'), label: 'Router description' });
 	check('#245: staged one change', s?.changes == 1, s);
 	if (!check('#245: rpcd keeps the session delta where orbo.apply edits it', readfile(`/var/run/rpcd/uci-${B}/system`) != null)) {
-		const p = popen(`ls -la /var/run/rpcd /tmp/run/rpcd 2>&1; find / \\( -path /proc -o -path /sys \\) -prune -o -name '*${substr(B, 0, 8)}*' -print 2>/dev/null; grep -rl orbo-245 /tmp /var 2>/dev/null`, 'r');
+		print(`    session B = ${B}\n`);
+		const p = popen(`ls -la /var/run/rpcd/uci-* 2>&1; ls -la /var/run/rpcd /tmp/run/rpcd 2>&1; find / \\( -path /proc -o -path /sys \\) -prune -o -name '*${substr(B, 0, 8)}*' -print 2>/dev/null; grep -rl orbo-245 /tmp /var 2>/dev/null`, 'r');
 		print(p.read('all'));
 		p.close();
 	}
