@@ -200,6 +200,60 @@ jobs:
           path: build/apk/*.apk
           retention-days: 3
 
+  # orbo-tailscale (#230): the slim Tailscale package (package/orbo-tailscale/tailscale.env pins the
+  # release, Go and the feature profile), built for every aarch64 architecture, checked, and put in
+  # a signed feed with a throwaway key. The binary is aarch64, so QEMU x86/64 cannot run it: the
+  # host tests cover the boot logic (unpack, checksum, wrappers, init script).
+  tailscale:
+    name: orbo-tailscale (Go build, package, host tests, feed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Host tests (unpack, checksum, wrappers, init script), with dash and BusyBox ash
+        run: |
+          package/orbo-tailscale/tests/run.sh
+          # BusyBox ash is the router's shell.
+          command -v busybox >/dev/null 2>&1 || sudo apt-get install -y -qq busybox
+          ORBO_TEST_SH="busybox sh" busybox sh package/orbo-tailscale/tests/run.sh
+      - id: pins
+        run: |
+          . package/orbo-tailscale/tailscale.env
+          echo "go=$GO_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.pins.outputs.go }}
+          cache: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            .cache/tailscale
+          key: orbo-tailscale-${{ runner.os }}-${{ hashFiles('package/orbo-tailscale/tailscale.env') }}
+      - uses: actions/cache@v6
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
+      - name: Runner prerequisites (SDK)
+        run: scripts/runner-prereqs.sh install sdk
+      - name: Build orbo-tailscale (checks metadata, files and the binary's checksum)
+        run: scripts/build-tailscale.sh "$OPENWRT_VERSION" build/tailscale
+      - name: Signed feed with orbo-tailscale (throwaway key)
+        env:
+          ORBO_KEY_PIN: ""
+        run: |
+          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
+          export APK_SIGNING_KEY
+          scripts/sign-apk.sh build/tailscale
+          scripts/build-feed.sh build/tailscale build/tailscale-feed
+          scripts/check-feed.sh build/tailscale-feed
+          {
+            echo "### orbo-tailscale"
+            echo
+            scripts/check-size.sh report build/tailscale
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # OpenWrt x86/64 in QEMU with KVM on an x86_64 runner: GitHub's arm64 runners have no
   # /dev/kvm, and emulating armsr/armv8 takes ~28 min. Orbo is PKGARCH:=all (ucode, shell and
   # static files), so the same .apk is tested; armsr/armv8 stays the default for local runs

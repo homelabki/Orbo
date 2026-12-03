@@ -5,7 +5,8 @@ name: Release
 #   section for it and that APK_SIGNING_KEY is set (nothing is built or created otherwise),
 #   then builds the .apk the same way CI does (same scripts, same size budgets), signs it,
 #   creates the GitHub Release with the CHANGELOG section, the installed size, checksums and
-#   key fingerprint, attaches the .apk and SHA256SUMS, and publishes the signed apk index to
+#   key fingerprint, attaches the .apk files (orbo, and orbo-tailscale per architecture, #230)
+#   and SHA256SUMS, and publishes the signed apk index to
 #   gh-pages/feed (public repositories only: Pages needs a public repo on the free plan).
 #   Re-running on the same tag updates the release in place.
 # workflow_dispatch: dry run. Builds, checks budgets, signs and indexes if the key is set,
@@ -86,6 +87,20 @@ jobs:
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
       - name: Package size budget
         run: scripts/check-size.sh apk build/apk "$PACKAGE_BUDGET_KB"
+      # orbo-tailscale (#230): built from the release pinned in package/orbo-tailscale/tailscale.env
+      # and shipped with every release (and in the feed). Not counted in the orbo budget above.
+      - id: tspins
+        run: |
+          . package/orbo-tailscale/tailscale.env
+          echo "go=$GO_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.tspins.outputs.go }}
+          cache: false
+      - name: Build orbo-tailscale
+        run: |
+          scripts/build-tailscale.sh "$OPENWRT_VERSION" build/tailscale
+          cp build/tailscale/orbo-tailscale-*.apk build/apk/
       - id: sign
         name: Sign .apk and build the feed index
         env:
