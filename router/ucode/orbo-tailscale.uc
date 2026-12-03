@@ -19,9 +19,12 @@
 
 'use strict';
 
-import { readfile, open, mkdir, unlink, popen, lsdir, access, chmod, readlink } from 'fs';
+import { readfile, open, mkdir, unlink, popen, lsdir, access, chmod, readlink, realpath } from 'fs';
 import { connect } from 'ubus';
 import * as T from 'orbo.tailscale';
+import { proc } from 'orbo.proc';
+
+const P = proc({ readlink, lsdir, realpath });
 
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const DIR = getenv('ORBO_TAILSCALE_DIR') ?? T.DIR;
@@ -184,8 +187,8 @@ function job() {
 
 	const pid = trim(readfile(`${DIR}/job.pid`) ?? '');
 	const rc = readfile(`${DIR}/job.rc`);
-	const alive = rc == null && (pid == '' ? time() - (meta.started ?? 0) < 10
-		: (match(pid, /^[0-9]+$/) && index(readfile(`/proc/${pid}/cmdline`) ?? '', 'tailscale') >= 0));
+	// The CLI's process, by executable (#241): /usr/sbin/tailscale links to tailscaled, or into /tmp (#230).
+	const alive = rc == null && (pid == '' ? time() - (meta.started ?? 0) < 10 : P.pid_running(pid, P.real(`${ROOT}${CLI}`)));
 
 	return { action: meta.action, pid: match(pid, /^[0-9]+$/) ? pid : null, alive: !!alive, rc: rc == null ? null : +trim(rc), log: readfile(`${DIR}/job.log`) };
 }

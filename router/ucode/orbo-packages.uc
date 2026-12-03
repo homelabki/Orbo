@@ -11,8 +11,11 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, unlink, popen, stat, lsdir } from 'fs';
+import { readfile, open, rename, mkdir, unlink, popen, stat, lsdir, readlink, realpath } from 'fs';
 import * as P from 'orbo.packages';
+import { proc } from 'orbo.proc';
+
+const Proc = proc({ readlink, lsdir, realpath });
 
 const DIR = getenv('ORBO_PACKAGES_DIR') ?? P.DIR;
 const JOBS = `${DIR}/jobs`;
@@ -143,10 +146,12 @@ function job_dirs() {
 	return sort(filter(lsdir(JOBS) ?? [], (n) => match(n, /^j[0-9]+$/)));
 }
 
+/**
+ * The job's shell still runs (#241: by executable, not cmdline). The pid file holds the `sh -c` that
+ * runs apk and then writes rc ($$), so the job counts as running until its exit code is written.
+ */
 function alive(dir) {
-	const pid = trim(readfile(`${dir}/pid`) ?? '');
-
-	return pid != '' && index(readfile(`/proc/${pid}/cmdline`) ?? '', 'apk') >= 0;
+	return Proc.pid_running(trim(readfile(`${dir}/pid`) ?? ''), Proc.real('/bin/sh'));
 }
 
 function job_view(id) {

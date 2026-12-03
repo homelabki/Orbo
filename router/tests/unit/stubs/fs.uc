@@ -144,4 +144,15 @@ function readlink(path) {
 	return global.FAKE.links?.[path];
 }
 
-export { readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
+// proc (#241): FAKE.links followed like the kernel would (relative targets from the link's directory).
+function realpath(path) {
+	for (let i = 0; i < 8 && global.FAKE.links?.[path] != null; i++) {
+		const t = global.FAKE.links[path];
+
+		path = substr(t, 0, 1) == '/' ? t : `${replace(path, /\/[^\/]*$/, '')}/${t}`;
+	}
+
+	return path;
+}
+
+export { realpath, readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

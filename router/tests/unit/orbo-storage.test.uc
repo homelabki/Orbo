@@ -26,9 +26,10 @@ function router(pkgs) {
 			'/proc/cmdline': 'root=/dev/vda2',
 		},
 		exec: {},
-		links: { '/sys/block/sda': '../devices/platform/xhci/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda' },
+		links: { '/proc/1/exe': '/sbin/procd', '/usr/sbin/ksmbd.mountd': 'ksmbd.tools', '/sys/block/sda': '../devices/platform/xhci/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block/sda' },
 		system: [],
-		procs: {},
+		// Processes (#241): by executable; ksmbd.mountd is a link to ksmbd-tools' one binary.
+		listings: { '/proc': ['1', 'self'] },
 		busy: {},
 		uciconf: {},
 	};
@@ -40,7 +41,8 @@ function router(pkgs) {
 
 	if (pkgs.smb) {
 		F.exec['/etc/init.d/ksmbd'] = true;
-		F.procs['ksmbd.mountd'] = true;
+		push(F.listings['/proc'], '880');
+		F.links['/proc/880/exe'] = '/usr/sbin/ksmbd.tools';
 	}
 
 	if (pkgs.dlna)
@@ -68,11 +70,6 @@ global.system = (cmd) => {
 
 	push(F.system, cmd);
 
-	let m = match(cmd, /^pidof ([^ ]+) /);
-
-	if (m)
-		return F.procs[m[1]] ? 0 : 1;
-
 	if (cmd == '/sbin/block mount >/dev/null 2>&1') {
 		if (index(F.files['/proc/mounts'], '/dev/sda1 ') < 0)
 			plugged(F);
@@ -80,7 +77,7 @@ global.system = (cmd) => {
 		return 0;
 	}
 
-	m = match(cmd, /^umount '([^']+)'/);
+	const m = match(cmd, /^umount '([^']+)'/);
 
 	if (m) {
 		if (F.busy[m[1]])

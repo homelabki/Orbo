@@ -17,13 +17,25 @@ for (let k, v in {
 const T0 = 1795350000;
 const LEASES = '/var/run/miniupnpd.leases';
 
+function miniupnpd(F, on) {
+	F.listings['/proc'] = filter(F.listings['/proc'], (p) => p != '1234');
+	delete F.links['/proc/1234/exe'];
+
+	if (on) {
+		push(F.listings['/proc'], '1234');
+		F.links['/proc/1234/exe'] = '/usr/sbin/miniupnpd';
+	}
+}
+
 function router(installed) {
 	const F = {
 		wall: T0,
 		files: {},
 		exec: {},
 		system: [],
-		running: false,
+		// Processes (#241): by executable, /proc/<pid>/exe. pid 1 is procd, 1234 miniupnpd when running.
+		listings: { '/proc': ['1', 'self'] },
+		links: { '/proc/1/exe': '/sbin/procd' },
 		uciconf: { upnpd: {} },
 	};
 
@@ -31,7 +43,7 @@ function router(installed) {
 		F.exec['/etc/init.d/miniupnpd'] = true;
 		F.uciconf.upnpd.config = { '.type': 'upnpd', '.name': 'config', enabled: '1', upnp_lease_file: LEASES };
 		F.files[LEASES] = `UDP:3074:192.168.1.38:3074:${T0 + 600}:Xbox\nTCP:3075:192.168.1.38:3075:0:Xbox\n`;
-		F.running = true;
+		miniupnpd(F, true);
 	}
 
 	return F;
@@ -43,14 +55,11 @@ global.system = (cmd) => {
 
 	push(F.system, cmd);
 
-	if (index(cmd, 'pidof miniupnpd') == 0)
-		return F.running ? 0 : 1;
-
 	if (index(cmd, '/etc/init.d/miniupnpd stop') == 0)
-		F.running = false;
+		miniupnpd(F, false);
 
 	if (index(cmd, '/etc/init.d/miniupnpd start') == 0)
-		F.running = true;
+		miniupnpd(F, true);
 
 	return 0;
 };
@@ -98,7 +107,7 @@ test('running: the mappings from the lease file', () => {
 
 test('stopped or off: no mappings in force', () => {
 	global.FAKE = router(true);
-	global.FAKE.running = false;
+	miniupnpd(global.FAKE, false);
 	global.FAKE.uciconf.upnpd.config.enabled = '0';
 	eq(call('status').data, { installed: true, enabled: false, running: false, mappings: [] });
 });
@@ -115,20 +124,30 @@ test('clear: stop, empty the file, flush, start again', () => {
 		'nft flush chain inet fw4 upnp_prerouting >/dev/null 2>&1',
 		'nft flush chain inet fw4 upnp_postrouting >/dev/null 2>&1',
 		'/etc/init.d/miniupnpd start >/dev/null 2>&1',
-		'pidof miniupnpd >/dev/null 2>&1',
 	]);
 });
 
 test('clear while off: not started again, no file created', () => {
 	global.FAKE = router(true);
 	global.FAKE.uciconf.upnpd.config.enabled = '0';
-	global.FAKE.running = false;
+	miniupnpd(global.FAKE, false);
 	delete global.FAKE.files[LEASES];
 	const r = call('clear');
 	eq(r.data.cleared, 0);
 	eq(r.data.running, false);
 	eq(global.FAKE.files[LEASES], null);
 	ok(!length(filter(global.FAKE.system, (c) => index(c, 'start') >= 0)), 'not started');
+});
+
+test('running (#241): by executable from /proc, no pidof', () => {
+	global.FAKE = router(true);
+	global.FAKE.links['/proc/1234/exe'] = '/usr/sbin/miniupnpd (deleted)';
+	eq(call('status').data.running, true, 'binary upgraded while it runs');
+
+	global.FAKE.links['/proc/1234/exe'] = '/bin/busybox';
+	global.FAKE.files['/proc/1234/cmdline'] = '/usr/sbin/miniupnpd\0-f\0';
+	eq(call('status').data.running, false, 'cmdline alone does not count');
+	eq(global.FAKE.system, [], 'nothing run');
 });
 
 test('a custom lease file from the config', () => {

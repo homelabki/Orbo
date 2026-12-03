@@ -106,11 +106,12 @@ global.system = (cmd) => {
 	else if (index(cmd, 'sh -c ') == 0) {
 		// The detached job: running, its pid alive, with what `tailscale login` prints.
 		F.files[`${DIR}/job.pid`] = '4242\n';
-		F.files['/proc/4242/cmdline'] = '/usr/sbin/tailscale\0login\0';
+		F.links ??= {};
+		F.links['/proc/4242/exe'] = '/usr/sbin/tailscale';
 		F.files[`${DIR}/job.log`] = F.ts.log ?? '';
 	}
 	else if (index(cmd, 'kill 4242') == 0)
-		delete F.files['/proc/4242/cmdline'];
+		delete F.links?.['/proc/4242/exe'];
 
 	return 0;
 };
@@ -220,7 +221,7 @@ test('login: detached, URL from the log until the daemon reports it', () => {
 	eq(call('status', {}, A).data.auth_url, 'https://login.tailscale.com/a/fromdaemon');
 
 	// It times out: the error shows while still signed out.
-	delete global.FAKE.files['/proc/4242/cmdline'];
+	delete global.FAKE.links['/proc/4242/exe'];
 	global.FAKE.files[`${DIR}/job.rc`] = '1\n';
 	global.FAKE.files[`${DIR}/job.log`] = 'timeout waiting for Tailscale service to enter a Running state\n';
 	s = call('status', {}, A).data;
@@ -333,6 +334,21 @@ test('status over the LocalAPI socket when it answers, the CLI otherwise', () =>
 	F.peer = () => 'HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno';
 	s = call('status', {}, A).data;
 	eq([s.source, s.hostname], ['cli', 'orbo'], 'refused: the CLI');
+});
+
+test('job liveness (#241): the CLI by executable, through its link', () => {
+	reset();
+	global.FAKE.links = { '/usr/sbin/tailscale': '/tmp/orbo-tailscale/tailscaled' };
+	global.FAKE.files[`${DIR}/job.json`] = sprintf('%J', { action: 'login', started: global.FAKE.wall - 60 });
+	global.FAKE.files[`${DIR}/job.pid`] = '4243\n';
+	global.FAKE.links['/proc/4243/exe'] = '/tmp/orbo-tailscale/tailscaled';
+	eq(call('status', {}, A).data.pending, 'login', 'running');
+
+	global.FAKE.links['/proc/4243/exe'] = '/bin/busybox';
+	global.FAKE.files['/proc/4243/cmdline'] = '/usr/sbin/tailscale\0login\0';
+	eq(call('status', {}, A).data.pending, null, 'pid reused: cmdline alone does not count');
+	delete global.FAKE.files['/proc/4243/cmdline'];
+	delete global.FAKE.links;
 });
 
 test('orbo-tailscale: a link not unpacked yet counts as installed', () => {
