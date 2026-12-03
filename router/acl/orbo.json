@@ -37,7 +37,7 @@
     "write": {
       "ubus": {
         "system": ["reboot"],
-        "orbo.apply": ["apply", "discard", "keep", "revert", "stage"],
+        "orbo.apply": ["apply", "discard", "keep", "reconnectToken", "revert", "stage"],
         "orbo.clients": ["block", "rename", "setFixedIp", "setLimits", "unblock", "wake"],
         "orbo.packages": ["add", "install", "remove", "update", "upgrade"],
         "orbo.wizard": ["finish", "restore", "stage"],
@@ -56,6 +56,14 @@
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
+    }
+  },
+  "unauthenticated": {
+    "description": "Orbo reconnect token (#237): Keep or Revert the waiting change set from the router's new address, with the one-time token only",
+    "read": {
+      "ubus": {
+        "orbo.apply": ["reconnect"]
+      }
     }
   }
 }

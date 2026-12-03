@@ -37,7 +37,7 @@ Staging is not done with raw `uci set`: it goes through `orbo.apply stage` so ev
 
 ## `orbo.apply` (safe apply, #12)
 
-File `router/ucode/orbo-apply.uc`, pure logic in `router/lib/orbo/safeapply.uc` (installed as `/usr/share/ucode/orbo/safeapply.uc`). All methods return `ApplyStatus` unless noted. Every method except `status` and `diff` needs the caller's `ubus_rpc_session` (added by uhttpd-mod-ubus).
+File `router/ucode/orbo-apply.uc`, pure logic in `router/lib/orbo/safeapply.uc` (installed as `/usr/share/ucode/orbo/safeapply.uc`). All methods return `ApplyStatus` unless noted. Every method except `status`, `diff` and `reconnect` needs the caller's `ubus_rpc_session` (added by uhttpd-mod-ubus).
 
 | Method | Arguments | Behaviour |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ File `router/ucode/orbo-apply.uc`, pure logic in `router/lib/orbo/safeapply.uc` 
 | `status` | | Current state. While confirming: `seconds_left` from the router clock and the `checks` (`wan`, `lan`, `ui`, `dns`), evaluated on each call. If a required check fails, the plugin calls `uci rollback` before the timer ends and `last.outcome` becomes `rolled-back` with `reason: "check:<id>"`. |
 | `keep` | | `uci confirm`. `last.outcome = "kept"`. `conflict` when nothing is waiting, when the change set belongs to another session, or when rpcd's timer already rolled it back. |
 | `revert` | | `uci rollback`. `last.outcome = "reverted"`. Same conflicts as `keep`. |
+| `reconnectToken` | | `{ token, expires_in }`: a one-time reconnect token (32 hex digits) for the change set waiting for confirmation, valid until its countdown ends (`expires_in`, seconds). Only the session that applied it; replaces an earlier token. `conflict` when nothing is waiting or the change set belongs to another session. See [Reconnect token](#reconnect-token-237). |
+| `reconnect` | `token: string`, `action: "keep" \| "revert"` | Open to rpcd's `unauthenticated` group (no session needed). With a valid token: `uci confirm` / `uci rollback` of the change set it was issued for, as the session that applied it, then `ApplyStatus` like `keep` / `revert`. The token is used up. Otherwise `permission-denied` with `fields: { token: "invalid" \| "expired" \| "locked" }`; `invalid` with `fields: { action: "bad-value" }` for another action. |
 
 Validation errors from `stage` put one entry per bad option in `fields`, keyed `config.section.option` (or `config.section` / `config` for a missing section or config), with i18n key suffixes as values: `{ "wireless.home_5g.key": "too-short" }`.
 
@@ -63,6 +65,22 @@ Health checks (read-only and cheap: netifd `network.interface dump`, procd `serv
 A check is **required** only if it passed just before apply; one that was already failing is shown as `skipped` with `detail: "down-before"` and never causes a rollback. For the first 5 s every required check is `pending` (services are reloading). A required check that is not ok stays `pending` during its grace period (wan 30 s, lan 20 s, ui 15 s, dns 20 s, capped at `timeout - 5`) and then becomes `fail`, which triggers the rollback. Checks only run while someone polls `status`; with nobody polling, rpcd's timer is the safety net.
 
 The state lives in `/var/run/orbo/apply.json` (mode 0600; it holds the owner's session id) so a page reload or a second tab or session reads it back. If nobody calls `keep`, rpcd's own rollback timer reverts the change; the next `status` finds that rpcd no longer holds the apply (`uci confirm` with a dummy session answers "no data" instead of "denied") and reports `last.outcome = "rolled-back"`, `reason: "timeout"` (or `failed` / `lost` if that happens long before the deadline, e.g. rpcd restarted). There is no daemon: the checks, the rollback on failure and the state updates all happen inside `status` calls.
+
+### Reconnect token (#237)
+
+Some changes move Orbo to another address (bridge mode, a new LAN address in the setup wizard): the browser then opens it as a new origin with no session, and rpcd only lets the session that applied a change set confirm it. The reconnect guide's link carries a one-time token instead of a session: `http://<new address>:8888/#orbo-reconnect=<token>&to=<screen>` (`ui/src/api/handoff.ts`). At startup the app moves the token from the address bar to the tab's sessionStorage and shows Keep / Revert above the sign-in screen (or the app, when this browser is already signed in there). Pressing one calls `reconnect`; anything else needs a normal sign-in.
+
+Design: a keep/revert-by-token call rather than a fresh session. It needs no session plumbing in the plugin (no `session create` / `grant`), the token can do exactly two things to exactly one change set, and the rest of the UI keeps its normal sign-in.
+
+Security notes:
+
+- 128 random bits from `/dev/urandom`, issued only to the session that applied the change set and only while it waits for Keep.
+- Only its SHA-256 is stored, in the confirming state of `/var/run/orbo/apply.json` (0600, RAM), with the change set it is bound to and the confirm deadline as its expiry (at most 300 s). Keep, revert, rollback or the end of the countdown drop the whole state, so the token never outlives its change set; a token for an earlier change set never matches.
+- Single use: `reconnect` deletes it before calling rpcd, whatever the outcome. An expired token is deleted when tried.
+- Five wrong tokens burn the stored one (`locked`): Keep then needs the session that applied it (or the countdown reverts the change, the safe outcome). Brute force is not practical anyway (2^128).
+- It is in the URL fragment, which browsers never send to the server and which the app removes from the address bar and history entry at startup. A leaked link (history, screenshot) is worth at most one Keep or Revert of a change the user is already applying, for a few minutes.
+- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
+- Over plain HTTP (8888) anyone who can read the LAN traffic can read the token, as they could the session id or the password at sign-in; HTTPS (8889) avoids that.
 
 `ApplyStatus`:
 
@@ -364,7 +382,7 @@ A repeater (the Wi-Fi uplink is the only uplink, every Ethernet port LAN, #182) 
 
 A bridged router reads as `isBridge` on the Internet screen (`network.relay` with `proto relay`). The wizard reads it back as `internet.wwan.bridge: true` with `lan` = `orbo.bridge.lan_ipaddr`, and warns `internet.wwan.bridge` `reconnect` when the plan turns bridge mode on or off; `reconnect` then has `bridge: "on" | "off"`, `hostname`, `fallback` (on) and `url` (on: the Wi-Fi uplink's address when it is up, else the fallback).
 
-Turning it on or off moves the browser: the computer keeps its old lease until it asks again. The UI applies these changes with a 300 s rollback (`apply` `timeout: 300`) and shows a reconnect guide: unplug and plug back the cable (or toggle Wi-Fi), open Orbo at the address from the box (or look for the hostname in the box's device list, or use the fallback address with a fixed address on the computer), press Keep. The link carries the session in its fragment (`#orbo-session=<id>&to=<screen>`, `ui/src/api/handoff.ts`; the app stores it and removes it from the address bar at startup), since only the session that applied can `keep`.
+Turning it on or off moves the browser: the computer keeps its old lease until it asks again. The UI applies these changes with a 300 s rollback (`apply` `timeout: 300`) and shows a reconnect guide: unplug and plug back the cable (or toggle Wi-Fi), open Orbo at the address from the box (or look for the hostname in the box's device list, or use the fallback address with a fixed address on the computer), press Keep. While the change waits, the link carries a one-time reconnect token (`#orbo-reconnect=<token>&to=<screen>`, see [Reconnect token](#reconnect-token-237)), since only the session that applied can `keep` and the new address has no session.
 
 Limitations, also listed in the UI: IPv6 is not relayed (IPv4 only for wired devices); multicast discovery (mDNS, AirPlay, Chromecast) may not cross between the box's Wi-Fi and the LAN ports; devices with several addresses (virtual machines) or non-IPv4 protocols may not work; Orbo's per-device features see less, since the box hands out the addresses. QEMU integration covers the staged ops only (relayd needs a Wi-Fi uplink to relay).
 <!-- /bridge mode (#232) -->

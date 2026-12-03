@@ -103,11 +103,6 @@ export interface Backend {
     resume(): R<boolean>;
     /** Register the handler called when any call finds the session expired. */
     onExpired(handler: () => void): void;
-    /**
-     * bridge mode (#232): the session id for a reconnect link to Orbo's new address (`api/handoff.ts`),
-     * so the same session can press Keep there. Null without a session, and in the demo.
-     */
-    handoff(): string | null;
   };
 
   system: {
@@ -139,6 +134,13 @@ export interface Backend {
     keep(): R<ApplyStatus>;
     /** Roll back now (`uci rollback`). */
     revert(): R<ApplyStatus>;
+    /**
+     * reconnect token (#237): a one-time token for the reconnect link (`api/handoff.ts`), for the change set
+     * this session applied and that waits for Keep. Expires with the countdown (`expires_in`, seconds).
+     */
+    reconnectToken(): R<{ token: string; expires_in: number }>;
+    /** reconnect token (#237): Keep or Revert with the token, without a session. Uses the token up. */
+    reconnect(token: string, action: 'keep' | 'revert'): R<ApplyStatus>;
   };
 
   network: {

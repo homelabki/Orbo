@@ -1,39 +1,68 @@
-// Session handoff (#232): when a change moves Orbo to another address (bridge mode), the browser opens the
-// new address as a new origin, with no session there, and only the session that applied the change can press
-// Keep (`uci confirm`). The reconnect link carries the session id in the URL fragment (never sent to the
-// server); the app takes it at startup and removes it from the address bar and history entry.
+// reconnect token (#237): when a change moves Orbo to another address (bridge mode, a new LAN address), the
+// browser opens the new address as a new origin, with no session there. The reconnect link carries a one-time
+// token from `orbo.apply reconnectToken` in the URL fragment (never sent to the server). The app takes it out
+// of the address bar at startup and keeps it for this tab; it can only Keep or Revert that change set
+// (`orbo.apply reconnect`) until the countdown ends. Anything else needs a normal sign-in.
 //
-//   http://192.168.1.37:8888/#orbo-session=<32 hex>&to=/internet
-const RE = /^#orbo-session=([0-9a-f]{32})(?:&to=(\/[A-Za-z0-9/_-]*))?$/;
+//   http://192.168.1.37:8888/#orbo-reconnect=<32 hex>&to=/internet
+const RE = /^#orbo-reconnect=([0-9a-f]{32})(?:&to=(\/[A-Za-z0-9/_-]*))?$/;
+const KEY = 'orbo.reconnect';
 
-/** The session id and the screen in a handoff fragment, or null. */
-export function parseHandoff(hash: string): { sid: string; to: string } | null {
+/** The token and the screen in a reconnect fragment, or null. */
+export function parseReconnect(hash: string): { token: string; to: string } | null {
   const m = RE.exec(hash);
-  return m ? { sid: m[1]!, to: m[2] ?? '/' } : null;
+  return m ? { token: m[1]!, to: m[2] ?? '/' } : null;
 }
 
-/** `url` (e.g. "http://192.168.1.37:8888") with a handoff of session `sid` to screen `to`. */
-export function handoffUrl(url: string, sid: string | null, to = '/'): string {
+/** `url` (e.g. "http://192.168.1.37:8888") opening screen `to`, with the reconnect `token` when there is one. */
+export function reconnectUrl(url: string, token: string | null, to = '/'): string {
   let base = url;
   try {
     base = new URL(url).origin;
   } catch {
     /* not a full URL: used as it is */
   }
-  if (!sid || !/^[0-9a-f]{32}$/.test(sid)) return `${base}/#${to}`;
-  return `${base}/#orbo-session=${sid}&to=${to}`;
+  if (!token || !/^[0-9a-f]{32}$/.test(token)) return `${base}/#${to}`;
+  return `${base}/#orbo-reconnect=${token}&to=${to}`;
 }
 
-/** Take a handoff from the page address: the session id, after putting `#<to>` in its place. */
-export function takeHandoff(
+function keep(token: string | null) {
+  try {
+    if (token) sessionStorage.setItem(KEY, token);
+    else sessionStorage.removeItem(KEY);
+  } catch {
+    /* storage unavailable: the token lives until the next reload */
+  }
+}
+
+let held: string | null = null;
+
+/** At startup: move a reconnect token from the page address to this tab, leaving `#<to>` in its place. */
+export function takeReconnect(
   loc: Pick<Location, 'hash' | 'pathname' | 'search'> | undefined = globalThis.location,
 ): string | null {
-  const h = loc ? parseHandoff(loc.hash) : null;
-  if (!h) return null;
-  try {
-    history.replaceState(history.state, '', `${loc!.pathname}${loc!.search}#${h.to}`);
-  } catch {
-    /* no history API: the fragment stays, the router ignores it */
+  const h = loc ? parseReconnect(loc.hash) : null;
+  if (h) {
+    try {
+      history.replaceState(history.state, '', `${loc!.pathname}${loc!.search}#${h.to}`);
+    } catch {
+      /* no history API: the fragment stays, the router ignores it */
+    }
+    keep(h.token);
   }
-  return h.sid;
+  try {
+    held = h?.token ?? sessionStorage.getItem(KEY);
+  } catch {
+    held = h?.token ?? null;
+  }
+  return held;
+}
+
+/** The reconnect token this tab holds, if any. */
+export const reconnectToken = (): string | null => held;
+
+/** Forget the token (used, refused, or expired). */
+export function dropReconnect(): void {
+  held = null;
+  keep(null);
 }

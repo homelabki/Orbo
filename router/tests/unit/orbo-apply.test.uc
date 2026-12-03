@@ -8,6 +8,7 @@
 
 import { test, eq, ok, done } from 't';
 import { make } from 'fakerpcd';
+import * as R from 'orbo.reconnect';	// reconnect token (#237)
 
 // What rpcd's ucode host puts in the script scope.
 for (let k, v in {
@@ -102,7 +103,8 @@ const WIFI = [
 ];
 
 test('signature: methods and argument types', () => {
-	eq(sort(keys(api)), ['apply', 'diff', 'discard', 'keep', 'revert', 'stage', 'status']);
+	eq(sort(keys(api)), ['apply', 'diff', 'discard', 'keep', 'reconnect', 'reconnectToken', 'revert', 'stage', 'status']);
+	eq(api.reconnect.args, { token: '', action: '' });
 	eq(api.stage.args, { ops: [], label: '' });
 	eq(api.apply.args, { timeout: 60 });
 });
@@ -338,6 +340,133 @@ test('a corrupt state file reads as idle', () => {
 	reset();
 	global.FAKE.files[STATE] = '{ not json';
 	eq(call('status', {}, A).data.state, 'idle');
+});
+
+/* ── reconnect token (#237) ──────────────────────────────────────────── */
+
+const NULL_SID = '00000000000000000000000000000000';
+const RANDOM = 'ABCDEFGHIJKLMNOP';
+const TOKEN = '4142434445464748494a4b4c4d4e4f50';
+
+test('sha256 matches the standard vectors', () => {
+	eq(R.sha256(''), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+	eq(R.sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+	eq(R.sha256('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'),
+		'248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1');
+});
+
+/** Stage and apply WIFI as A (timeout 60); the fake /dev/urandom gives RANDOM. */
+function pending() {
+	reset();
+	global.FAKE.files['/dev/urandom'] = RANDOM;
+	call('stage', { ops: WIFI, label: 'Wi-Fi channel' }, A);
+	call('apply', {}, A);
+}
+
+test('reconnectToken: only the applying session, only while confirming', () => {
+	reset();
+	global.FAKE.files['/dev/urandom'] = RANDOM;
+	eq(call('reconnectToken', {}, A).data.error, { kind: 'conflict', message: 'nothing is waiting for confirmation' });
+	eq(call('reconnectToken').data.error.fields, { ubus_rpc_session: 'required' });
+
+	pending();
+	eq(call('reconnectToken', {}, B).data.error, { kind: 'conflict', message: 'the change set belongs to another session' });
+
+	global.FAKE.now += 10;
+	eq(call('reconnectToken', {}, A), { code: 0, data: { token: TOKEN, expires_in: 50 } });
+
+	const st = state();
+
+	eq(st.reconnect, { hash: R.sha256(TOKEN), set: st.started, expires: st.deadline, fails: 0 }, 'only the hash is stored');
+	ok(index(global.FAKE.files[STATE], TOKEN) < 0, 'the token itself is never written');
+
+	global.FAKE.now += 1;
+	call('status', {}, A);
+	eq(state().reconnect?.hash, R.sha256(TOKEN), 'a status poll keeps the token');
+});
+
+test('reconnect: a valid token keeps the change set with the applying session, once', () => {
+	pending();
+	const tok = call('reconnectToken', {}, A).data.token;
+
+	global.FAKE.wall = 1795350020;
+	eq(call('reconnect', { token: tok, action: 'keep' }, NULL_SID), { code: 0, data: {
+		state: 'idle', changes: 0, checks: [], last: { outcome: 'kept', at: 1795350020, changes: 2, labels: ['Wi-Fi channel'] },
+	} });
+	eq(global.FAKE.apply_sid, null, 'rpcd confirmed');
+	eq(state().reconnect, null, 'token gone with the change set');
+
+	// Single use: the same token, even for a new change set.
+	call('stage', { ops: [WIFI[0]] }, A);
+	call('apply', {}, A);
+	const r = call('reconnect', { token: tok, action: 'keep' });
+
+	eq(r.code, 6);
+	eq(r.data.error, { kind: 'permission-denied', message: 'reconnect token refused', fields: { token: 'invalid' } });
+	ok(global.FAKE.apply_sid, 'the new change set still waits');
+});
+
+test('reconnect: revert by token brings the changes back staged for the applying session', () => {
+	pending();
+	const tok = call('reconnectToken', {}, A).data.token;
+
+	eq(call('reconnect', { token: tok, action: 'revert' }).data.last.outcome, 'reverted');
+	eq(call('status', {}, A).data.state, 'staged');
+});
+
+test('reconnect: a token for an earlier change set is refused', () => {
+	pending();
+	const tok = call('reconnectToken', {}, A).data.token;
+
+	call('keep', {}, A);
+	call('stage', { ops: [WIFI[0]] }, A);
+	call('apply', {}, A);
+	eq(call('reconnect', { token: tok, action: 'keep' }).data.error.fields, { token: 'invalid' });
+
+	// A stored token bound to another change set (state rewritten in between) is dropped.
+	call('reconnectToken', {}, A);
+	const st = state();
+
+	st.reconnect.set = st.started - 1;
+	global.FAKE.files[STATE] = sprintf('%J', st);
+	eq(call('reconnect', { token: TOKEN, action: 'keep' }).data.error.fields, { token: 'invalid' });
+	eq(state().reconnect, null);
+});
+
+test('reconnect: expires with the confirm deadline', () => {
+	pending();
+	const tok = call('reconnectToken', {}, A).data.token;
+
+	global.FAKE.now += 60;
+	eq(call('reconnect', { token: tok, action: 'keep' }).data.error.fields, { token: 'expired' });
+	eq(state().reconnect, null, 'deleted');
+	ok(global.FAKE.apply_sid, 'nothing kept');
+});
+
+test('reconnect: bad tokens are refused, counted, and burn the token', () => {
+	pending();
+	const tok = call('reconnectToken', {}, A).data.token;
+
+	eq(call('reconnect', { token: tok, action: 'delete' }).data.error, { kind: 'invalid', message: 'action must be keep or revert', fields: { action: 'bad-value' } });
+
+	for (let bad in ['ffffffffffffffffffffffffffffffff', uc(tok), substr(tok, 1), null])
+		eq(call('reconnect', { token: bad, action: 'keep' }).data.error.fields, { token: 'invalid' }, `refused: ${bad}`);
+
+	eq(state().reconnect.fails, 4);
+	eq(call('reconnect', { token: '0', action: 'keep' }).data.error.fields, { token: 'locked' });
+	eq(call('reconnect', { token: tok, action: 'keep' }).data.error.fields, { token: 'locked' }, 'even the right one now');
+	ok(global.FAKE.apply_sid, 'nothing kept');
+
+	// The applying session can still keep, or issue a new token.
+	const fresh = call('reconnectToken', {}, A).data.token;
+
+	eq(call('reconnect', { token: fresh, action: 'keep' }).data.last.outcome, 'kept');
+});
+
+test('reconnect: nothing waiting', () => {
+	reset();
+	eq(call('reconnect', { token: TOKEN, action: 'keep' }).data.error.fields, { token: 'invalid' });
+	eq(global.FAKE.files[STATE], null, 'no state written');
 });
 
 done();

@@ -2,7 +2,6 @@
 import type { Backend } from './contract';
 import { map, ok, type Result } from './errors';
 import { NULL_SESSION, Rpc } from './rpc';
-import { takeHandoff } from './handoff'; // bridge mode (#232)
 import type {
   ApplyStatus,
   AssocStation,
@@ -64,10 +63,7 @@ export function eventArgs(f: EventFilter): Record<string, unknown> {
 }
 
 export function createRouterBackend(rpc = new Rpc()): Backend {
-  // Session handoff (#232): a reconnect link to Orbo's new address carries the session.
-  const handed = takeHandoff();
-  if (handed) store(handed);
-  rpc.session = handed ?? stored() ?? NULL_SESSION;
+  rpc.session = stored() ?? NULL_SESSION;
   const call = rpc.call.bind(rpc);
   const expiredHandlers = new Set<() => void>();
   rpc.onSessionExpired = () => {
@@ -110,7 +106,6 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
-      handoff: () => (rpc.session === NULL_SESSION ? null : rpc.session),
     },
 
     system: {
@@ -134,6 +129,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => status('status'),
       keep: () => status('keep'),
       revert: () => status('revert'),
+      // reconnect token (#237)
+      reconnectToken: () => call<{ token: string; expires_in: number }>('orbo.apply', 'reconnectToken'),
+      reconnect: (token, action) =>
+        call<ApplyStatus>('orbo.apply', 'reconnect', { token, action }, { session: NULL_SESSION }),
     },
 
     network: {

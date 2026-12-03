@@ -16,6 +16,8 @@ type Acl = Record<string, { description: string; read?: Scope; write?: Scope }>;
 
 const acl = JSON.parse(repo('router/acl/orbo.json')) as Acl;
 const group = acl.orbo!;
+/** reconnect token (#237): what rpcd gives every session, the null one included. */
+const anon = acl.unauthenticated!;
 
 /** "object method" for every ubus grant in a scope. */
 function grants(scope: Scope | undefined): string[] {
@@ -56,8 +58,10 @@ function usedByBackend(): Set<string> {
 }
 
 describe('rpcd ACL router/acl/orbo.json', () => {
-  it('defines a single "orbo" group with read and write scopes', () => {
-    expect(Object.keys(acl)).toEqual(['orbo']);
+  it('defines the "orbo" group with read and write scopes, and one unauthenticated call (#237)', () => {
+    expect(Object.keys(acl)).toEqual(['orbo', 'unauthenticated']);
+    expect(Object.keys(anon).sort()).toEqual(['description', 'read']);
+    expect(anon.read).toEqual({ ubus: { 'orbo.apply': ['reconnect'] } });
     expect(typeof group.description).toBe('string');
     expect(Object.keys(group).sort()).toEqual(['description', 'read', 'write']);
     for (const scope of [group.read, group.write]) {
@@ -74,13 +78,13 @@ describe('rpcd ACL router/acl/orbo.json', () => {
   });
 
   it('grants exactly the documented ubus calls', () => {
-    const granted = [...grants(group.read), ...grants(group.write)];
+    const granted = [...grants(group.read), ...grants(group.write), ...grants(anon.read)];
     expect(new Set(granted).size).toBe(granted.length); // no call in both read and write
     expect(new Set(granted)).toEqual(documented());
   });
 
   it('covers every call the router backend makes', () => {
-    const granted = new Set([...grants(group.read), ...grants(group.write)]);
+    const granted = new Set([...grants(group.read), ...grants(group.write), ...grants(anon.read)]);
     for (const c of usedByBackend()) expect(granted, c).toContain(c);
   });
 
@@ -92,6 +96,7 @@ describe('rpcd ACL router/acl/orbo.json', () => {
       'orbo.apply apply',
       'orbo.apply keep',
       'orbo.apply revert',
+      'orbo.apply reconnectToken', // reconnect token (#237): only a signed-in session issues one
     ])
       expect(write, c).toContain(c);
   });

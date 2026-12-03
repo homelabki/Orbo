@@ -68,15 +68,17 @@ export class Rpc {
     object: string,
     method: string,
     args: object = {},
-    opts: { timeoutMs?: number } = {},
+    /** `session`: call with this rpcd session instead (reconnect token, #237: the null session). */
+    opts: { timeoutMs?: number; session?: string } = {},
   ): Promise<Result<T>> {
     const call = `${object}.${method}`;
-    const hadSession = this.session !== NULL_SESSION;
+    const sid = opts.session ?? this.session;
+    const hadSession = sid !== NULL_SESSION;
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: ++this.id,
       method: 'call',
-      params: [this.session, object, method, args],
+      params: [sid, object, method, args],
     });
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? this.timeoutMs);

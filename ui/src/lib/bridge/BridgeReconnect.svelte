@@ -2,12 +2,12 @@
   @component
   bridge mode (#232): the reconnect guide after bridge mode is turned on or off. 1. get a new address
   (re-plug the cable), 2. open Orbo at its new address (on: from the box's device list by the router's
-  name, or the fallback address with a fixed address on the computer), 3. press Keep changes. The links
-  carry the session (`api/handoff.ts`) so Keep works at the new address.
+  name, or the fallback address with a fixed address on the computer), 3. press Keep changes. While the
+  change waits, the links carry a one-time reconnect token (#237, `api/handoff.ts`) so Keep works there.
 -->
 <script lang="ts">
   import { backend } from '$api';
-  import { handoffUrl } from '$api/handoff';
+  import { reconnectUrl } from '$api/handoff';
   import { t } from '$i18n';
   import Card from '$lib/components/Card.svelte';
   import { fixedFor, type BridgeTarget } from './bridge';
@@ -22,7 +22,11 @@
 
   let { target, confirming, to = '/' }: Props = $props();
 
-  const link = (url: string) => handoffUrl(url, backend.session.handoff(), to);
+  let token: string | null = $state(null);
+  $effect(() => {
+    if (confirming) void backend.apply.reconnectToken().then((r) => (token = r.ok ? r.data.token : null));
+  });
+  const link = (url: string) => reconnectUrl(url, token, to);
   const fb = $derived(target.fallback);
 </script>
 

@@ -3461,5 +3461,10 @@
   "bridge.modal.goOn": "Switch and apply",
   "bridge.modal.goOff": "Switch back and apply",
   "bridge.where": "Orbo will be at {address} on the box's network, named “{hostname}”.",
-  "bridge.where.fromBox": "an address from the box"
+  "bridge.where.fromBox": "an address from the box",
+  "reconnect.title": "Your changes are waiting",
+  "reconnect.body": "Keep or revert them here. Sign in for anything else.",
+  "reconnect.kept": "Changes kept.",
+  "reconnect.reverted": "Changes reverted.",
+  "reconnect.failed": "This link no longer works. Sign in to check your changes."
 }

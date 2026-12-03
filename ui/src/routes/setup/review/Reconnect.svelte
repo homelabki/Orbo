@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { backend, type WizardValidation } from '$api';
-  import { handoffUrl } from '$api/handoff';
+  import { reconnectUrl } from '$api/handoff';
   import BridgeReconnect from '$lib/bridge/BridgeReconnect.svelte'; // bridge mode (#232)
   import { t } from '$i18n';
   import Button from '$lib/components/Button.svelte';
@@ -41,8 +41,14 @@
       : t(confirming ? 'setup.review.reconnect.titleAddress' : 'setup.review.reconnect.doneAddress'),
   );
 
-  // The link carries the session (#232, `api/handoff.ts`): Keep then works at the new address.
-  const href = $derived(handoffUrl(reconnect.url, backend.session.handoff(), '/setup'));
+  // While the change set waits, the link carries a one-time reconnect token (#237, `api/handoff.ts`): Keep
+  // then works at the new address. The bridge guide fetches its own.
+  let token: string | null = $state(null);
+  $effect(() => {
+    if (confirming && !reconnect.bridge)
+      void backend.apply.reconnectToken().then((r) => (token = r.ok ? r.data.token : null));
+  });
+  const href = $derived(reconnectUrl(reconnect.url, token, '/setup'));
 
   async function copy() {
     try {

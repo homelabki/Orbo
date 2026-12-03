@@ -1,11 +1,11 @@
-// bridge mode (#232): the shared helpers, the Internet screen's readers and the session handoff.
+// bridge mode (#232): the shared helpers, the Internet screen's readers and the reconnect link (#237).
 import { describe, expect, it } from 'vitest';
 import type { BridgeChange, UciSection } from '$api';
-import { handoffUrl, parseHandoff, takeHandoff } from '$api/handoff';
+import { dropReconnect, parseReconnect, reconnectToken, reconnectUrl, takeReconnect } from '$api/handoff';
 import { bridgeFallback, isBridge, routedLan } from '../../routes/internet/ops';
 import { bridgeTarget, fixedFor } from './bridge';
 
-const SID = '0123456789abcdef0123456789abcdef';
+const TOKEN = '0123456789abcdef0123456789abcdef';
 const change: Omit<BridgeChange, 'fallback'> = {
   status: { state: 'staged', changes: 20, checks: [] },
   hostname: 'Orbo-Attic',
@@ -71,21 +71,27 @@ describe('Internet screen readers', () => {
   });
 });
 
-describe('session handoff', () => {
+describe('reconnect link (#237)', () => {
   it('builds and parses the fragment', () => {
-    const url = handoffUrl('http://192.168.1.37:8888', SID, '/internet');
-    expect(url).toBe(`http://192.168.1.37:8888/#orbo-session=${SID}&to=/internet`);
-    expect(parseHandoff(new URL(url).hash)).toEqual({ sid: SID, to: '/internet' });
-    expect(handoffUrl('http://192.168.1.37:8888/', null)).toBe('http://192.168.1.37:8888/#/');
-    expect(handoffUrl('http://10.0.0.1:8888', 'not-a-session')).toBe('http://10.0.0.1:8888/#/');
-    expect(parseHandoff('#/internet')).toBeNull();
-    expect(parseHandoff(`#orbo-session=${SID}&to=javascript:x`)).toBeNull();
+    const url = reconnectUrl('http://192.168.1.37:8888', TOKEN, '/internet');
+    expect(url).toBe(`http://192.168.1.37:8888/#orbo-reconnect=${TOKEN}&to=/internet`);
+    expect(parseReconnect(new URL(url).hash)).toEqual({ token: TOKEN, to: '/internet' });
+    expect(reconnectUrl('http://192.168.1.37:8888/', null)).toBe('http://192.168.1.37:8888/#/');
+    expect(reconnectUrl('http://10.0.0.1:8888', 'not-a-token')).toBe('http://10.0.0.1:8888/#/');
+    expect(parseReconnect('#/internet')).toBeNull();
+    expect(parseReconnect(`#orbo-reconnect=${TOKEN}&to=javascript:x`)).toBeNull();
+    expect(parseReconnect(`#orbo-session=${TOKEN}`)).toBeNull();
   });
 
-  it('takes the session and leaves only the screen in the address', () => {
-    history.replaceState(null, '', `/#orbo-session=${SID}&to=/setup`);
-    expect(takeHandoff(location)).toBe(SID);
+  it('takes the token out of the address, keeps it for this tab until dropped', () => {
+    history.replaceState(null, '', `/#orbo-reconnect=${TOKEN}&to=/setup`);
+    expect(takeReconnect(location)).toBe(TOKEN);
     expect(location.hash).toBe('#/setup');
-    expect(takeHandoff(location)).toBeNull();
+    expect(sessionStorage.getItem('orbo.reconnect')).toBe(TOKEN);
+    expect(takeReconnect(location)).toBe(TOKEN); // a reload
+    expect(reconnectToken()).toBe(TOKEN);
+    dropReconnect();
+    expect(reconnectToken()).toBeNull();
+    expect(takeReconnect(location)).toBeNull();
   });
 });
