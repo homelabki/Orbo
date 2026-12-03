@@ -142,7 +142,11 @@ api(A, 'keep');
 
 	s = api(B, 'stage', { ops: set_desc('orbo-245'), label: 'Router description' });
 	check('#245: staged one change', s?.changes == 1, s);
-	check('#245: rpcd keeps the session delta where orbo.apply edits it', readfile(`/var/run/rpcd/uci-${B}/system`) != null);
+	if (!check('#245: rpcd keeps the session delta where orbo.apply edits it', readfile(`/var/run/rpcd/uci-${B}/system`) != null)) {
+		const p = popen(`ls -la /var/run/rpcd /tmp/run/rpcd 2>&1; find / \\( -path /proc -o -path /sys \\) -prune -o -name '*${substr(B, 0, 8)}*' -print 2>/dev/null; grep -rl orbo-245 /tmp /var 2>/dev/null`, 'r');
+		print(p.read('all'));
+		p.close();
+	}
 
 	s = api(B, 'stage', { ops: back, label: 'Router description' });
 	check('#245: back to the committed value → nothing pending', s?.state == 'idle' && s?.changes == 0, s);
