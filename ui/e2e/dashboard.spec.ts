@@ -21,6 +21,14 @@ test('status, uplinks, ports and alerts', async ({ page }) => {
   await expect(page).toHaveURL(/#\/clients$/);
 });
 
+test('router memory and storage, like LuCI', async ({ page }) => {
+  await start(page);
+  await expect(page.getByRole('meter', { name: 'Disk (overlay)' })).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Temporary (/tmp)' })).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Cached' })).toBeVisible();
+  await expect(page.getByText('512 MB total')).toBeVisible();
+});
+
 test('live values refresh without moving the layout', async ({ page }) => {
   await start(page);
   const stat = page.getByText('Download now').locator('..');
