@@ -350,6 +350,35 @@ describe('FeatureGate', () => {
     });
   });
 
+  // #221: a refusal says why and Technical details carry apk's own message.
+  it('explains an install apk refuses and shows its message', async () => {
+    const message =
+      'ERROR: unable to select packages:\n  netifyd (no such package):\n    required by: world[netifyd]';
+    const api: Pick<Backend, 'features'> = {
+      features: {
+        list: async () => ({ ok: true, data: [{ id: 'netifyd', installed: false, packages: ['netifyd'] }] }),
+        install: async () =>
+          fail('invalid', {
+            message,
+            call: 'orbo.packages.install',
+            code: 2,
+            fields: { feature: 'not-found' },
+          }),
+        job: async () => fail('not-found'),
+      },
+    };
+    const store = createFeatureStore(api, { connection: null });
+    render(FeatureGate, { feature: 'netifyd', store, children: html('<p>Apps</p>') });
+    await fireEvent.click(await screen.findByRole('button', { name: /Install netifyd/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('package feeds do not offer it'),
+    );
+    expect(screen.getByRole('alert').textContent).not.toContain('highlighted');
+    const details = screen.getByText('Technical details').closest('details')!;
+    expect(details.textContent).toContain('netifyd (no such package)');
+  });
+
   it('shows the reason and the installer log when the install fails', async () => {
     const failed: PackageJob = {
       id: 'j1',

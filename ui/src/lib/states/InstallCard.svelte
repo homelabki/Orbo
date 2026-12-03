@@ -13,9 +13,10 @@
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
   import { toast } from '$lib/toast.svelte';
-  import { describeError, errorDetails, formatSize } from './describe';
+  import { errorDetails, formatSize } from './describe';
   import { features as globalFeatures, type FeatureStore } from './features.svelte';
   import InstallConfirm from './InstallConfirm.svelte'; // install space (#210)
+  import { describeInstallError } from './install-space'; // #221
 
   interface Props {
     feature: FeatureId;
@@ -85,7 +86,7 @@
       <pre class="log" aria-label={t('install.log')}>{log.slice(-4).join('\n')}</pre>
     {/if}
   {:else if job?.phase === 'failed'}
-    {@const reason = job.error ? describeError(job.error) : null}
+    {@const reason = job.error ? describeInstallError(job.error) : null}
     <Banner tone="danger" title={t('install.failed', { package: pkg })}>
       {reason ? `${reason.reason} ${reason.fix}` : t('install.failedFix')}
       {#snippet actions()}

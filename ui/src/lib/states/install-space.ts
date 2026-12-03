@@ -2,6 +2,8 @@
 // (`orbo.packages estimate`) and decide whether to go ahead, ask first, or refuse. One helper for
 // every install path (Packages page, InstallCard / FeatureGate, apps); <InstallConfirm> renders it.
 import type { ApiError, Backend, InstallEstimate, InstallTarget } from '$api';
+import { t } from '$i18n';
+import { describeError } from './describe';
 
 /** Ask for confirmation when the install would bring the flash to this percentage or more. */
 export const SPACE_WARN_PCT = 90;
@@ -72,4 +74,19 @@ export async function checkInstallSpace(
   } catch {
     return { level: 'unknown' };
   }
+}
+
+/**
+ * #221: why an install was refused, in plain words. The router answers `invalid` with the field code
+ * `not-found` (apk cannot find the package or one it needs; its own message is in the error, shown
+ * in Technical details) or `no-space`; the generic "check the highlighted values" fits neither.
+ */
+export function describeInstallError(error: ApiError): { reason: string; fix: string } {
+  const code = Object.values(error.fields ?? {})[0];
+  if (error.kind === 'conflict') return { reason: t('pkg.job.busy'), fix: '' };
+  if (code === 'no-space') return { reason: t('install.error.noSpace'), fix: t('install.error.noSpaceFix') };
+  if (code === 'not-found')
+    return { reason: t('install.error.notFound'), fix: t('install.error.notFoundFix') };
+  const d = describeError(error);
+  return { reason: d.reason, fix: d.fix };
 }

@@ -222,13 +222,18 @@ function quote_all(names) {
  * and upgrades it pulls included); without it, `apk info -s` of the packages it would install.
  */
 function estimate_for(verb, names) {
-	const r = run(`${APK} ${verb} --simulate -v ${quote_all(names)} 2>&1`);
+	const cmd = `${APK} ${verb} --simulate -v ${quote_all(names)} 2>&1`;
+	let r = run(cmd);
 
-	if (r[1] != 0) {
-		const lines = P.tail(r[0], 3);
-
-		return [null, ['invalid', length(lines) ? lines[-1] : 'apk refused the change', { packages: 'not-found' }]];
+	// #221: package lists live in RAM (/var/cache/apk) and are gone after a reboot until
+	// `apk update`; then apk cannot find anything. Fetch them once and try again.
+	if (r[1] != 0 && verb == 'add' && lists_at() == null) {
+		run(`${APK} update 2>&1`);
+		r = run(cmd);
 	}
+
+	if (r[1] != 0)
+		return [null, ['invalid', P.apk_error(r[0]), { packages: 'not-found' }]];
 
 	const sim = P.parse_simulate(r[0]);
 	let needed = sim.delta;
@@ -288,10 +293,10 @@ function feature_sizes(d) {
 	for (let f in P.FEATURES)
 		if (length(filter(f.packages, (p) => d[p] == null))) {
 			const r = run(`${APK} add --simulate -v ${quote_all(f.packages)} 2>/dev/null`);
-			const sim = r[1] == 0 ? P.parse_simulate(r[0]) : null;
+			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
 
-			if (sim?.delta != null && sim.delta > 0)
-				sizes[f.id] = sim.delta;
+			if (s?.delta != null && s.delta > 0)
+				sizes[f.id] = s.delta;
 		}
 
 	mkdir('/tmp/orbo', 0700);

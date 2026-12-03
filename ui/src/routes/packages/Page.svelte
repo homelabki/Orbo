@@ -29,7 +29,7 @@
   import { describeError, formatSize } from '$lib/states/describe';
   import { features } from '$lib/states/features.svelte';
   import InstallConfirm from '$lib/states/InstallConfirm.svelte'; // install space (#210)
-  import { checkInstallSpace } from '$lib/states/install-space'; // install space (#210)
+  import { checkInstallSpace, describeInstallError } from '$lib/states/install-space'; // install space (#210)
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -128,14 +128,8 @@
       toast({
         tone: 'danger',
         title: t('pkg.job.refused'),
-        body:
-          r.error.kind === 'conflict'
-            ? t('pkg.job.busy')
-            : code === 'no-space'
-              ? t('pkg.job.noSpace')
-              : code === 'not-found'
-                ? r.error.message
-                : describeError(r.error).reason,
+        // #221: apk's own refusal (its last lines) when it cannot find a package.
+        body: code === 'not-found' ? r.error.message : describeInstallError(r.error).reason,
       });
       return;
     }
@@ -160,7 +154,7 @@
       toast({
         tone: 'danger',
         title: t('install.failed', { package: f.packages[0] ?? f.id }),
-        body: r.error ? describeError(r.error).reason : (r.job?.error ?? t('install.failedFix')),
+        body: r.error ? describeInstallError(r.error).reason : (r.job?.error ?? t('install.failedFix')),
       });
   }
 

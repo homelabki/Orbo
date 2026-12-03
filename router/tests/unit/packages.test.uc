@@ -108,6 +108,17 @@ global.FAKE.popen = (cmd) => {
 	if (index(cmd, '/usr/bin/apk list -v --available') == 0)
 		return { out: "nlbwmon-2025.07.14-r1 aarch64_generic {nlbwmon} (ISC)\n  Lightweight NetLink bandwidth monitor\nhtop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\n", rc: 0 };
 
+	// #221: lists gone after a reboot: `coldpkg` is found only after apk update.
+	if (index(cmd, '/usr/bin/apk update') == 0) {
+		F.updated = true;
+		return { out: 'OK: 9876 distinct packages available\n', rc: 0 };
+	}
+
+	if (index(cmd, "--simulate -v 'coldpkg'") > 0)
+		return F.updated
+			? { out: '(1/1) Installing coldpkg (1.0-r1)\nAfter this operation, 10 KiB of additional disk space will be used.\n', rc: 0 }
+			: { out: 'ERROR: unable to select packages:\n  coldpkg (no such package):\n    required by: world[coldpkg]\n', rc: 1 };
+
 	// install space (#210): the fallback size of packages apk printed no size line for.
 	if (index(cmd, '/usr/bin/apk info -s ') == 0)
 		return { out: "htop-3.4.1-r1 installed size:\n180 KiB\n\n", rc: 0 };
@@ -367,5 +378,23 @@ test('install space: estimate method', () => {
 	global.FAKE.free_kb = 10000;
 });
 /* /install space (#210) */
+
+// #221: apk's whole refusal reaches the UI, and cold package lists are fetched once.
+test('apk refusals: full message, lists fetched when missing', () => {
+	eq(P.apk_error('fetch x\nERROR: unable to select packages:\n  netifyd (no such package):\n    required by: world[netifyd]\n'),
+		'ERROR: unable to select packages:\n  netifyd (no such package):\n    required by: world[netifyd]');
+	eq(P.apk_error(''), 'apk refused the change');
+
+	const e = call('install', { feature: 'nope' });
+	eq(e.data.error.fields, { feature: 'unknown' });
+
+	global.FAKE.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
+	const bad = call('add', { packages: ['nosuch'] }).data.error;
+	ok(index(bad.message, 'nosuch (no such package)') >= 0 && index(bad.message, 'ERROR: unable to select') == 0, bad.message);
+
+	global.FAKE.updated = false;
+	eq(call('estimate', { packages: ['coldpkg'] }).data.needed, 10 * 1024);
+	eq(global.FAKE.updated, true);
+});
 
 done();

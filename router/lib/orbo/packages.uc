@@ -391,6 +391,26 @@ function tail(text, n) {
 	return slice(lines, length(lines) > n ? length(lines) - n : 0);
 }
 
+/**
+ * #221: apk's refusal as one message: its last lines (up to 6, from the first ERROR line when there
+ * is one), e.g. "ERROR: unable to select packages:\n  netifyd (no such package):\n    required by:
+ * world[netifyd]". The last line alone ("required by: …") says nothing.
+ */
+function apk_error(text) {
+	const lines = map(tail(text, 6), (l) => rtrim(l));
+	let first = 0;
+
+	for (let i, l in lines)
+		if (match(l, /^ERROR/)) {
+			first = i;
+			break;
+		}
+
+	const out = slice(lines, first);
+
+	return length(out) ? join('\n', out) : 'apk refused the change';
+}
+
 /** `--progress-fd` output ("done/total" lines) → 0..1, or null. */
 function progress(text) {
 	const lines = filter(split(text ?? '', '\n'), (l) => match(l, /^[0-9]+\/[0-9]+/));
@@ -448,5 +468,6 @@ export {
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
 	features, feature, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,
-	SPACE_WARN_PCT, parse_info_sizes, estimate
+	SPACE_WARN_PCT, parse_info_sizes, estimate,
+	apk_error
 };
