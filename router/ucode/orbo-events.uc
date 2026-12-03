@@ -45,6 +45,18 @@ function fail(req, kind, message, fields) {
 	return null;
 }
 
+/** The uplinks right now (orbo.wan `overview` without modems), or null. */
+function uplinks() {
+	try {
+		const dump = bus().call('network.interface', 'dump');
+
+		return dump ? W.live_overview(fs, cursor(), dump) : null;
+	}
+	catch (e) {
+		return null;
+	}
+}
+
 function log_events() {
 	let reply = null;
 
@@ -64,18 +76,6 @@ function log_events() {
 			return E.for_uplinks(events, uplinks());
 
 	return events;
-}
-
-/** The uplinks right now (orbo.wan `overview` without modems), or null. */
-function uplinks() {
-	try {
-		const dump = bus().call('network.interface', 'dump');
-
-		return dump ? W.live_overview(fs, cursor(), dump) : null;
-	}
-	catch (e) {
-		return null;
-	}
 }
 
 function all_events() {
