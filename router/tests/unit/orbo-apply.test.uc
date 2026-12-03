@@ -233,7 +233,7 @@ test('apply → confirming → keep', () => {
 	eq(call('keep', {}, B).data.error, { kind: 'conflict', message: 'the change set belongs to another session' });
 
 	global.FAKE.wall = 1795350018;
-	eq(call('keep', {}, A), { code: 0, data: { state: 'idle', changes: 0, checks: [], last: { outcome: 'kept', at: 1795350018, changes: 2 } } });
+	eq(call('keep', {}, A), { code: 0, data: { state: 'idle', changes: 0, checks: [], last: { outcome: 'kept', at: 1795350018, changes: 2, labels: ['Wi-Fi channel'] } } });
 	eq(global.FAKE.apply_sid, null);
 	eq(state().labels, {}, 'labels of kept changes are dropped');
 	eq(call('keep', {}, A).data.error, { kind: 'conflict', message: 'nothing is waiting for confirmation' });
@@ -245,9 +245,9 @@ test('revert: the change set comes back as staged', () => {
 	call('apply', { timeout: 30 }, A);
 	global.FAKE.now += 5;
 
-	eq(call('revert', {}, A).data, { state: 'staged', changes: 2, checks: [], last: { outcome: 'reverted', at: 1795350000, changes: 2 } });
+	eq(call('revert', {}, A).data, { state: 'staged', changes: 2, checks: [], last: { outcome: 'reverted', at: 1795350000, changes: 2, labels: ['Wi-Fi channel'] } });
 	eq(call('diff', {}, A).data.changes[0].label, 'Wi-Fi channel');
-	eq(call('discard', {}, A).data, { state: 'idle', changes: 0, checks: [], last: { outcome: 'reverted', at: 1795350000, changes: 2 } });
+	eq(call('discard', {}, A).data, { state: 'idle', changes: 0, checks: [], last: { outcome: 'reverted', at: 1795350000, changes: 2, labels: ['Wi-Fi channel'] } });
 	eq(global.FAKE.delta[A], {});
 });
 
