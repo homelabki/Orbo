@@ -10,14 +10,19 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, rmdir, unlink, stat, access } from 'fs';
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, readlink, lsdir, realpath } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.speedtest';
+import { proc } from 'orbo.proc';
+
+const P = proc({ readlink, lsdir, realpath });
 
 const DIR = getenv('ORBO_SPEEDTEST_DIR') ?? S.DIR;
 const RUNNER = getenv('ORBO_SPEEDTEST_BIN') ?? '/usr/libexec/orbo-speedtest';
 const MWAN3 = '/usr/sbin/mwan3';
+/** The runner is a ucode script: its process runs the interpreter. */
+const UCODE = '/usr/bin/ucode';
 const LIMIT_MAX = S.MAX_HISTORY;
 
 const STATUS = {
@@ -88,8 +93,9 @@ function history(cfg) {
 	return S.check_history(ram ?? (cfg.persist ? load(cfg.db) : null));
 }
 
+/** The pid in the runner's state is a ucode process (#241: by executable, not cmdline). */
 function alive(pid) {
-	return index(readfile(`/proc/${pid}/cmdline`) ?? '', 'orbo-speedtest') >= 0;
+	return P.pid_running(pid, P.real(UCODE));
 }
 
 function lock_time() {

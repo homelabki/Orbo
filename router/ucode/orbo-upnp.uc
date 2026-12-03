@@ -9,13 +9,16 @@
 // - status: installed, enabled (committed config), running, and the mappings from its lease file;
 // - clear: stop miniupnpd, empty the lease file, flush its nftables chains, start it again when enabled.
 // Devices open their ports again when they need them. No daemon of Orbo's own; the only processes
-// started are miniupnpd's init script, `pidof` and `nft`.
+// started are miniupnpd's init script and `nft`.
 
 'use strict';
 
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as U from 'orbo.upnp';
+import { proc } from 'orbo.proc';
+
+const P = proc(fs);
 
 /** miniupnpd's nftables chains (in fw4's table), flushed by clear in case its stop left rules. */
 const CHAINS = ['upnp_forward', 'upnp_prerouting', 'upnp_postrouting'];
@@ -50,7 +53,8 @@ function config() {
 }
 
 const installed = () => !!fs.access(U.INIT);
-const running = () => system('pidof miniupnpd >/dev/null 2>&1') == 0;
+/** A miniupnpd process, by executable (#241: a `pidof` subprocess from rpcd proved unreliable). */
+const running = () => P.find_exe(P.real(U.DAEMON)) != null;
 
 function status() {
 	if (!installed())
