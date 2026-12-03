@@ -249,11 +249,77 @@ function request_port(ports) {
 	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889]).here;
 }
 
+/**
+ * The wiphy of a `wifi-device` section: its `phy` option, else the one under /sys/devices/<path>/ieee80211
+ * (`path` may end in `+N`, the N-th phy of a device). Not `iwinfo phyname`: a synchronous call to rpcd's
+ * own objects from a plugin deadlocks.
+ */
+function phy_of(s) {
+	if (type(s?.phy) == 'string')
+		return s.phy;
+
+	const m = type(s?.path) == 'string' ? match(s.path, /^([^+]+)(\+([0-9]+))?$/) : null;
+
+	if (!m || index(m[1], '..') >= 0)
+		return null;
+
+	return sort(lsdir(`${ROOT}/sys/devices/${m[1]}/ieee80211`) ?? [])[+(m[3] ?? 0)];
+}
+
+/**
+ * Radios that can (true) or cannot (false) join an upstream Wi-Fi and serve an access point at once:
+ * { radio0: true }. From nl80211 (ucode-mod-nl80211, which the wifi scripts need), else `iw phy <phy> info`;
+ * a radio is left out when neither answers.
+ */
+function radio_caps(radios, wireless) {
+	const out = {};
+	let wiphys = null;
+
+	try {
+		const nl = require('nl80211');
+
+		wiphys = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { split_wiphy_dump: true });
+	}
+	catch (e) {
+		wiphys = null;
+	}
+
+	for (let r in radios) {
+		let phy = null, v = null;
+
+		phy = phy_of(wireless?.[r.radio]);
+
+		if (type(phy) != 'string' || !match(phy, /^[A-Za-z0-9_.-]+$/))
+			continue;
+
+		for (let w in (type(wiphys) == 'array' ? wiphys : []))
+			if (w?.wiphy_name == phy)
+				v = W.ap_sta_of_combos(w.interface_combinations);
+
+		if (v == null) {
+			const p = popen(`iw phy ${phy} info 2>/dev/null`, 'r');
+
+			if (p) {
+				v = W.ap_sta_of_iw(p.read('all'));
+				p.close();
+			}
+		}
+
+		if (v != null)
+			out[r.radio] = v;
+	}
+
+	return out;
+}
+
 function plan_ctx() {
 	const ports = board_ports();
+	const cfg = snapshot();
 
 	return {
-		cfg: snapshot(),
+		cfg,
+		// Radios that cannot be the upstream Wi-Fi and an access point at once (wizard: `wwan-radio`).
+		ap_sta: radio_caps(W.radios_of(cfg), cfg?.wireless),
 		ports,
 		password_set: has_password(),
 		zones: ZONES,
@@ -297,7 +363,8 @@ function wizard_status() {
 
 	const c = cursor();
 	const main = c.get_all('orbo', 'main');
-	const radios = W.status_radios(ws, { wireless: c.get_all('wireless') ?? {} });
+	const wireless = c.get_all('wireless') ?? {};
+	const radios = W.status_radios(ws, { wireless }, radio_caps(W.status_radios(ws, { wireless }), wireless));
 	const pw = has_password();
 	const s = {
 		configured: W.configured(main, pw),

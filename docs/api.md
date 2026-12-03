@@ -228,7 +228,7 @@ Contracts for #21–#35. Types (`WizardPlan`, `PortInfo`, `WanStatus`, …) are 
 
 Flow: `wizard status` (show the wizard? "Skip"?) → `wizard defaults` (prefill) → the steps, calling `wizard validate` with the plan so far when leaving a step → `wizard stage` on "Apply" → `apply apply` (60 s) → `apply keep` → `wizard finish`. The plan stays in the browser (sessionStorage) until `stage`; nothing is sent to the router before the review step except reads and probes.
 
-Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment, and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `no-modem`.
+Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment, and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `wwan-radio` (a Wi-Fi network on the band whose radio is the upstream Wi-Fi and cannot also be an access point), `no-modem`.
 
 ## `orbo.wizard` (#35)
 
@@ -236,7 +236,7 @@ File `router/ucode/orbo-wizard.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `status` | | `WizardStatus`: `configured` (`orbo.main.configured = 1`, or a root password exists and the wizard never ran), `password_set` (`/etc/shadow`), `steps`, `radios` (from `network.wireless status`), `pending`, `finished_at`. |
+| `status` | | `WizardStatus`: `configured` (`orbo.main.configured = 1`, or a root password exists and the wizard never ran), `password_set` (`/etc/shadow`), `steps`, `radios` (from `network.wireless status`; `ap_sta` when the driver says whether the radio can join an upstream Wi-Fi and serve an access point at once: nl80211 interface combinations, else `iw phy <phy> info`), `pending`, `finished_at`. |
 | `defaults` | | `{ plan: WizardPlan }` from the current config: roles from `orbo.ports getRoles`, uplinks from `network`, mwan3 policy, LAN, Wi-Fi (`band_ssids` only when the bands differ), system. `admin.password` is absent; `admin.ssh.keys` lists `/etc/dropbear/authorized_keys`. |
 | `timezones` | | `{ zones: TimeZone[] }` sorted by name, from the zoneinfo table shipped with the package (same data as LuCI's `luci.sys.zoneinfo`), always including `UTC`. |
 | `validate` | `plan: WizardPlan` | `WizardValidation`. Never fails for a bad plan: problems are in `errors` (blocking) and `warnings`. `changes` is the `PendingChange` list `stage` would produce, computed on a scratch copy (never touches the session delta). `reconnect` is set when the LAN address, the UI port's role, or the SSID/password of the network the browser is on changes. `invalid` only when `plan` is not an object. |

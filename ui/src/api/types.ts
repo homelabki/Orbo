@@ -860,8 +860,11 @@ export interface WizardStatus {
   password_set: boolean;
   /** Steps this router offers, in order (e.g. no `wifi` without radios). */
   steps: WizardStepId[];
-  /** Detected radios (W1 "3 radios detected"). */
-  radios: { radio: string; band: WifiBand }[];
+  /**
+   * Detected radios (W1 "3 radios detected"). `ap_sta`: whether the radio can join an upstream Wi-Fi and
+   * serve an access point at once (from the driver); absent when the router could not tell.
+   */
+  radios: { radio: string; band: WifiBand; ap_sta?: boolean }[];
   /** A wizard change set is staged or waiting for Keep; `finish` is due after Keep. */
   pending: boolean;
   /** Unix time the wizard last finished. */

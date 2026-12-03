@@ -49,6 +49,18 @@ test('Wi-Fi: password, bands, guest network and QR, kept on reload', async ({ pa
   await expect(page.getByLabel('Network name on 5 GHz')).toHaveValue('Orbo-Home-5G');
 });
 
+test('Wi-Fi: no network at all (#196)', async ({ page }) => {
+  await openWifi(page);
+  await page.getByRole('switch', { name: 'Broadcast a Wi-Fi network' }).click();
+  await expect(page.getByText('No Wi-Fi network.')).toBeVisible();
+  await expect(page.getByLabel('Network name', { exact: true })).toBeHidden();
+  await next(page).click();
+  await expect(heading(page)).toHaveText('Last details');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'Broadcast a Wi-Fi network' })).not.toBeChecked();
+});
+
 test('Wi-Fi fits 360 px with 44 px targets, light and dark', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'mobile only');
   await page.setViewportSize({ width: 360, height: 780 });
