@@ -34,3 +34,14 @@ test('filter Wi-Fi, open a device, list view', async ({ page }) => {
   await page.getByRole('link', { name: 'Kids iPad' }).click();
   await expect(page).toHaveURL(/#\/clients\/3C:22:FB:90:11:AE$/);
 });
+
+test('draws connectors with arrows, no flow animation with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  const map = page.getByRole('group', { name: /Network map of/ });
+  // Internet → 2 uplinks → router, router → 2 groups, 3 ports and 3 bands, and their devices.
+  await expect(map.locator('svg.wires path.arrow')).toHaveCount(4 + 2 + 6 + 3 + 19);
+  await expect(map.locator('svg.wires path.flow').first()).toBeHidden();
+  await page.getByRole('button', { name: /^Wired\s+5$/ }).click();
+  await expect(map.locator('svg.wires path.arrow')).toHaveCount(4 + 1 + 3 + 3);
+});

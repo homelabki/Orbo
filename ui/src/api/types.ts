@@ -558,7 +558,10 @@ export interface PortInfo {
   device: string;
   /** Label printed on the case, e.g. "1", "WAN", "LAN 2". */
   label: string;
-  /** Position on the panel, 0-based, left to right as seen from the back. */
+  /**
+   * Position on the panel, 0-based, left to right as seen from the back: the user's order
+   * (`orbo.main.port_order`, #212) when set, else board order. `ports.list` returns the ports in this order.
+   */
   index: number;
   /** Role in the current config (committed plus this session's staged changes). */
   role: PortRole;

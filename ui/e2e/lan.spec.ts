@@ -69,6 +69,47 @@ test('edit port roles: the browser port asks first, then Port 4 joins Guests', a
   await expect(page.locator('#network-guest')).toContainText('Port 4');
 });
 
+test('reorder the ports (#212): arrows and drag, saved through safe apply, same order on the dashboard', async ({
+  page,
+  isMobile,
+}) => {
+  await start(page);
+  const plugged = page.getByRole('list', { name: 'What is plugged into each port' });
+  const firstTwo = async (list: typeof plugged) =>
+    (await list.getByRole('listitem').allInnerTexts()).slice(0, 2).map((x) => x.match(/Port (\d)/)?.[1]);
+  await expect.poll(() => firstTwo(plugged)).toEqual(['1', '2']);
+
+  await page.getByRole('button', { name: 'Reorder' }).click();
+  const order = page.getByRole('list', { name: 'Ports, left to right' });
+  await expect(order.getByRole('listitem')).toHaveCount(6);
+  await expect(page.getByRole('button', { name: 'Save port order' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Move port 1 left' })).toHaveCount(0);
+
+  // Keyboard: the moved port keeps the focus.
+  await page.getByRole('button', { name: 'Move port 1 right' }).click();
+  await expect(page.getByRole('button', { name: 'Move port 1 right' })).toBeFocused();
+  await expect(page.getByText('Port 1 is now at position 2 of 6')).toBeAttached();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => firstTwo(order)).toEqual(['2', '3']);
+  if (!isMobile) {
+    // Drag port 3 back to the front.
+    await order.getByRole('listitem').nth(1).dragTo(order.getByRole('listitem').nth(0));
+    await expect.poll(() => firstTwo(order)).toEqual(['3', '2']);
+  }
+
+  await page.getByRole('button', { name: 'Save port order' }).click();
+  await applyAndKeep(page);
+  const want = isMobile ? ['2', '3'] : ['3', '2'];
+  await expect.poll(() => firstTwo(plugged)).toEqual(want);
+
+  await page.goto('./#/');
+  const rows = page.locator('.port-rows');
+  await expect(rows).toBeVisible();
+  await expect
+    .poll(async () => (await rows.locator('.pnum').allInnerTexts()).slice(0, 2))
+    .toEqual(want.map((n) => `Port ${n}`));
+});
+
 test('add a fixed address and a tagged VLAN', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Add static lease' }).click();
