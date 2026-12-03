@@ -309,6 +309,7 @@ test('open over HTTPS: TLS with the certificate of uhttpd.orbo', () => {
 });
 
 test('open over HTTPS: PEM files are used as they are; an unknown key format is not-found', () => {
+	// Fake key material; the PEM markers are split so CI's committed-key check does not flag the fixture.
 	reset();
 	global.FAKE.files['/etc/orbo/orbo.crt'] = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n';
 	global.FAKE.files['/etc/orbo/orbo.key'] = '-----BEGIN PRIVATE' + ' KEY-----\nMIIB\n-----END PRIVATE' + ' KEY-----\n';

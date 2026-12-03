@@ -1,5 +1,8 @@
 // Terminal (#202): the URL the page embeds, the errors it explains, the demo's orbo.terminal, and the
 // screen: install card without ttyd, open on mount, iframe on a router, Close / Reconnect, close on leave.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { err, ok, unwrap, type Backend, type TerminalSession } from '$api';
@@ -148,5 +151,25 @@ describe('Terminal', () => {
     expect(await screen.findByRole('img', { name: 'Demo: no router behind this page' })).toBeTruthy();
     expect(screen.queryByTitle('Root shell on the router')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open in a new tab' })).toBeNull();
+  });
+});
+
+describe('CSP and the router keep the same terminal port', () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
+
+  it("frame-src allows exactly ttyd's port (router/lib/orbo/terminal.uc PORT), over http and https", () => {
+    const port = /^const PORT = (\d+);$/m.exec(read('router/lib/orbo/terminal.uc'))?.[1];
+    expect(port).toBe('8890');
+    const csp =
+      /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(read('ui/index.html'))?.[1] ?? '';
+    const frameSrc = csp
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith('frame-src '));
+    expect(frameSrc).toBe(`frame-src http://*:${port} https://*:${port}`);
+    expect(openError({ kind: 'conflict', message: '', fields: { port: 'exists' } })).toContain(
+      `port ${port}`,
+    );
   });
 });
