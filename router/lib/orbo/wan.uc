@@ -184,8 +184,29 @@ function mwan3_states(cfg, track, up) {
 	return out;
 }
 
+/**
+ * `WanStatus.speed` of each uplink: its newest speed test (`SpeedtestResult` list, any order), in
+ * bit/s. An uplink never tested has none (#199).
+ */
+function speeds_of(results) {
+	const out = {}, at = {};
+
+	for (let r in (type(results) == 'array' ? results : [])) {
+		if (type(r) != 'object' || !(r.iface in UPLINKS) || type(r.ts) != 'int' ||
+		    type(r.down_bps) != 'int' || type(r.up_bps) != 'int')
+			continue;
+
+		if (at[r.iface] == null || r.ts > at[r.iface]) {
+			at[r.iface] = r.ts;
+			out[r.iface] = { down: r.down_bps, up: r.up_bps };
+		}
+	}
+
+	return out;
+}
+
 /** `WanStatus` of uplink `id`, or null when it is not configured (no section, or `disabled 1`). */
-function uplink_status(cfg, dump, id, mwan3) {
+function uplink_status(cfg, dump, id, mwan3, speeds) {
 	const s = cfg?.network?.[id];
 
 	if (s == null || s['.type'] != 'interface' || opt(s, 'disabled') == '1')
@@ -245,11 +266,18 @@ function uplink_status(cfg, dump, id, mwan3) {
 	if (mwan3?.[id])
 		st.mwan3 = mwan3[id];
 
+	if (speeds?.[id])
+		st.speed = { ...speeds[id] };
+
 	return st;
 }
 
-/** `WanOverview` from a UCI snapshot, netifd's dump, mwan3track states and the detected modems. */
-function overview(cfg, dump, track, modems) {
+/**
+ * `WanOverview` from a UCI snapshot, netifd's dump, mwan3track states, the detected modems and the
+ * speed test results (`speeds_of`).
+ */
+function overview(cfg, dump, track, modems, results) {
+	const speeds = speeds_of(results);
 	const up = {};
 
 	for (let id in UPLINKS)
@@ -259,7 +287,7 @@ function overview(cfg, dump, track, modems) {
 	const uplinks = [];
 
 	for (let id in UPLINKS) {
-		const st = uplink_status(cfg, dump, id, states);
+		const st = uplink_status(cfg, dump, id, states, speeds);
 
 		if (st)
 			push(uplinks, st);
@@ -759,6 +787,7 @@ export {
 	dump_entry,
 	mwan3_policy,
 	mwan3_states,
+	speeds_of,
 	uplink_status,
 	overview,
 	modem_paths,

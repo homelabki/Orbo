@@ -1,45 +1,104 @@
 // Quick toggles of the dashboard (#36): which four big switches it shows, in order. Chosen in Settings
-// (and from the dashboard's "Customize"), kept in this browser. `pause:<group id>` pauses one parental group.
+// or from the dashboard's "Customize" (the same component), kept on the router in `orbo.main.quick`
+// (#204) so every browser shows the same ones. `pause:<group id>` pauses one parental group.
+import { backend, type Result, type UciValue } from '$api';
+
 export type QuickId = 'guest-wifi' | 'adblock' | 'vpn-server' | `pause:${string}`;
 
 export const MAX_QUICK = 4;
 /** The design's four: Guest Wi-Fi, Pause kids, Ad blocking, VPN server. `pause:*` takes the first group. */
 export const DEFAULT_QUICK: QuickId[] = ['guest-wifi', 'pause:*', 'adblock', 'vpn-server'];
-const KEY = 'orbo.dashboard.quick';
+/** Where this browser kept its choice before #204; moved to the router once, then removed. */
+const LEGACY_KEY = 'orbo.dashboard.quick';
+/** Ids Settings used to write to `orbo.main.quick` before #204. */
+const LEGACY: Record<string, QuickId> = { 'pause-kids': 'pause:*', 'ad-blocking': 'adblock' };
 
 const valid = (s: unknown): s is QuickId =>
   typeof s === 'string' &&
   (s === 'guest-wifi' || s === 'adblock' || s === 'vpn-server' || /^pause:([A-Za-z0-9_]+|\*)$/.test(s));
 
-function read(): QuickId[] {
+/** Known ids in order, old Settings ids translated, unknown ones (and the router's `none`) dropped. */
+export function normalize(list: readonly unknown[]): QuickId[] {
+  const ids = list.map((x) => (typeof x === 'string' ? (LEGACY[x] ?? x) : x)).filter(valid);
+  return ids.filter((x, i) => ids.indexOf(x) === i).slice(0, MAX_QUICK);
+}
+
+/** `orbo.main.quick` → ids, or null when nothing was ever chosen (no option: the defaults). */
+export function quickOf(v: UciValue | boolean | number | undefined): QuickId[] | null {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? [v] : null;
+  return list ? normalize(list) : null;
+}
+
+function legacyLocal(): QuickId[] | null {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as unknown;
-    if (Array.isArray(v)) return [...new Set(v.filter(valid))].slice(0, MAX_QUICK);
+    const v = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null') as unknown;
+    return Array.isArray(v) ? normalize(v) : null;
   } catch {
-    // unavailable or broken: defaults
+    return null;
   }
-  return [...DEFAULT_QUICK];
+}
+
+function dropLegacyLocal(): void {
+  try {
+    localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 class QuickStore {
-  ids = $state<QuickId[]>(read());
+  ids = $state<QuickId[]>([...DEFAULT_QUICK]);
+  /** The router's choice has been read (or could not be: then this browser's or the defaults). */
+  loaded = $state(false);
+  #loading: Promise<void> | null = null;
 
-  set(ids: QuickId[]): void {
-    this.ids = [...new Set(ids.filter(valid))].slice(0, MAX_QUICK);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(this.ids));
-    } catch {
-      // not remembered
-    }
+  /** Read `orbo.main.quick` once per page load; a choice only this browser had is moved to the router. */
+  load(): Promise<void> {
+    this.#loading ??= this.#read();
+    return this.#loading;
   }
 
-  reset(): void {
-    this.ids = [...DEFAULT_QUICK];
-    try {
-      localStorage.removeItem(KEY);
-    } catch {
-      // ignore
+  async #read(): Promise<void> {
+    const r = await backend.uci.get('orbo');
+    if (!r.ok && r.error.kind !== 'not-found') {
+      this.ids = legacyLocal() ?? [...DEFAULT_QUICK];
+      this.loaded = true;
+      this.#loading = null; // read again next time
+      return;
     }
+    const saved = quickOf(r.ok ? r.data.main?.quick : undefined);
+    const local = legacyLocal();
+    if (saved) {
+      this.ids = saved;
+      if (local) dropLegacyLocal();
+    } else if (local) {
+      this.ids = local;
+      if ((await backend.maintenance.setQuick(local)).ok) dropLegacyLocal();
+    } else {
+      this.ids = [...DEFAULT_QUICK];
+    }
+    this.loaded = true;
+  }
+
+  /** Save a new choice on the router; shown right away, put back if the router refuses it. */
+  async set(ids: QuickId[]): Promise<Result<{ quick: string[] }>> {
+    const before = this.ids;
+    const next = normalize(ids);
+    this.ids = next;
+    const r = await backend.maintenance.setQuick(next);
+    if (!r.ok) this.ids = before;
+    return r;
+  }
+
+  reset(): Promise<Result<{ quick: string[] }>> {
+    return this.set([...DEFAULT_QUICK]);
+  }
+
+  /** Forget what was read (tests, and the demo's reset). */
+  forget(): void {
+    this.ids = [...DEFAULT_QUICK];
+    this.loaded = false;
+    this.#loading = null;
   }
 }
 

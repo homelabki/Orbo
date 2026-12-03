@@ -272,6 +272,19 @@ const OUTCOME = {
 };
 
 /**
+ * The key of an apply event: `<base>.labels` naming what changed (`what`: "Internet, DNS"), else
+ * `<base>.one` for a single change, else `<base>` ("4 changes").
+ */
+function apply_key(base, params, what) {
+	if (length(what)) {
+		params.what = join(', ', what);
+		return `${base}.labels`;
+	}
+
+	return params.changes == 1 ? `${base}.one` : base;
+}
+
+/**
  * Events for a transition of the safe-apply state file (`prev` → `next`, as saved by
  * orbo-apply.uc): an apply that starts confirming, and the outcome (kept, reverted, rolled back,
  * failed) when `last` changes. Returns an array (often empty).
@@ -279,9 +292,16 @@ const OUTCOME = {
 function apply_events(prev, next, now) {
 	const out = [];
 
-	if (next?.state == 'confirming' && prev?.state != 'confirming')
-		push(out, ev(now, 'apply', 'info', 'events.apply.started',
-			{ changes: next.changes ?? 0, timeout: next.timeout ?? 0 }));
+	if (next?.state == 'confirming' && prev?.state != 'confirming') {
+		const params = { changes: next.changes ?? 0, timeout: next.timeout ?? 0 };
+		const what = [];
+
+		for (let k, v in (next.labels?.[next.owner] ?? {}))
+			if (type(v) == 'string' && length(v) && !(v in what) && length(what) < 5)
+				push(what, v);
+
+		push(out, ev(now, 'apply', 'info', apply_key('events.apply.started', params, what), params));
+	}
 
 	const l = next?.last, p = prev?.last;
 
@@ -291,7 +311,9 @@ function apply_events(prev, next, now) {
 		if (l.reason != null)
 			params.reason = `${l.reason}`;
 
-		push(out, ev(type(l.at) == 'int' ? l.at : now, 'apply', OUTCOME[l.outcome][0], OUTCOME[l.outcome][1], params));
+		const key = apply_key(OUTCOME[l.outcome][1], params, type(l.labels) == 'array' ? l.labels : []);
+
+		push(out, ev(type(l.at) == 'int' ? l.at : now, 'apply', OUTCOME[l.outcome][0], key, params));
 	}
 
 	return out;

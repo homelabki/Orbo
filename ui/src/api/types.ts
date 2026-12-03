@@ -109,6 +109,8 @@ export interface ApplyStatus {
     /** Why it was reverted or failed, e.g. "check:wan" or "timeout". */
     reason?: string;
     changes: number;
+    /** Labels of the change set ("Internet", "DNS"), each once, at most 5, when they were given. */
+    labels?: string[];
   };
 }
 
@@ -400,6 +402,28 @@ export interface PackageList {
   total: number;
   packages: PackageInfo[];
 }
+
+/* install space (#210) */
+/** What to install: a feature's packages, or packages by name. */
+export type InstallTarget = { feature: FeatureId } | { packages: string[] };
+
+/** `orbo.packages estimate`: the space an install would take on the flash (`df /overlay`). */
+export interface InstallEstimate {
+  /** Packages apk would add, new dependencies included (empty when all are installed). */
+  install: string[];
+  /** Bytes the install adds (installed sizes from the feed index); absent when unknown. */
+  needed?: number;
+  /** Flash in bytes; absent when unknown. */
+  total?: number;
+  used?: number;
+  free?: number;
+  /** used/total in % now and after the install, rounded down. */
+  percent_now?: number;
+  percent_after?: number;
+  /** False when the router would refuse the install (`no-space`: free below needed + 10%). */
+  fits: boolean;
+}
+/* /install space (#210) */
 
 /* ── clients (#40): client inventory (orbo.clients) ──────────────────── */
 

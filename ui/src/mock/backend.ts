@@ -1033,6 +1033,33 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.packages.update', (t) =>
           pkStart('orbo.packages.update', t, 'update', [], () => null, true),
         ),
+      // install space (#210)
+      estimate: (target) =>
+        call('orbo.packages.estimate', () => {
+          const name = 'orbo.packages.estimate';
+          let names: string[];
+          let extra: Record<string, number> = {};
+          if ('feature' in target) {
+            const f = FEATURES.find((x) => x.id === target.feature);
+            if (!f)
+              return err('invalid', `Unknown feature "${target.feature}"`, {
+                call: name,
+                code: 2,
+                fields: { feature: 'unknown' },
+              });
+            names = f.packages;
+            // A feature package outside the demo catalogue (miniupnpd-nftables): the feature's size.
+            if (state.installed[f.id]) names = [];
+            else if (f.packages.length === 1) extra = { [f.packages[0]!]: f.installed_size ?? 0 };
+          } else {
+            const bad = pk.namesIssue(target.packages);
+            if (bad) return err(bad.kind, bad.message, { call: name, code: 2, fields: bad.fields ?? {} });
+            names = target.packages;
+          }
+          const e = pk.estimate(pkSt(), state.installed, names, extra);
+          if ('fits' in e) return ok(e);
+          return err(e.kind, e.message, { call: name, code: 2, ...(e.fields ? { fields: e.fields } : {}) });
+        }),
       job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
     },
 
@@ -1618,6 +1645,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             return err('invalid', 'Bad reboot schedule', { call: 'orbo.system.setSchedule', fields: bad });
           sysSt().reboot = { enabled: sch.enabled, day: sch.day, time: sch.time };
           return ok(sysm.schedule(sysSt(), t));
+        }),
+      // quick toggles (#204): like the router, saved right away in orbo.main.quick (`none` = none chosen).
+      setQuick: (quick) =>
+        call('orbo.system.setQuick', () => {
+          const bad =
+            !Array.isArray(quick) ||
+            quick.length > 4 ||
+            new Set(quick).size !== quick.length ||
+            quick.some((q) => !/^(guest-wifi|adblock|vpn-server|pause:([A-Za-z0-9_]+|\*))$/.test(q));
+          if (bad)
+            return err('invalid', 'Bad quick toggles', {
+              call: 'orbo.system.setQuick',
+              fields: { quick: Array.isArray(quick) && quick.length > 4 ? 'too-many' : 'bad-value' },
+            });
+          const orbo = (state.committed.orbo ??= {});
+          orbo.main = {
+            '.anonymous': false,
+            '.type': 'orbo',
+            '.name': 'main',
+            ...orbo.main,
+            quick: quick.length ? [...quick] : ['none'],
+          };
+          return ok({ quick: [...quick] });
         }),
       restartWifi: () => call('orbo.system.restartWifi', () => ok({ restarting: true })),
       factoryReset: () =>

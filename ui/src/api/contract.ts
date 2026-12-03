@@ -73,6 +73,8 @@ import type { StorageFolders, StorageStatus } from './types';
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// install space (#210)
+import type { InstallEstimate, InstallTarget } from './types';
 // logs (#62)
 import type { LogEntry } from './types';
 // settings (#64)
@@ -211,6 +213,11 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+    /**
+     * install space (#210): what an install would take (simulated, changes nothing). Same errors as
+     * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.
+     */
+    estimate(target: InstallTarget): R<InstallEstimate>;
   };
 
   /* logs (#62) */
@@ -457,6 +464,12 @@ export interface Backend {
     /** Flashes the checked image; the router goes offline. Settings are kept unless `keep: false`. */
     sysupgrade(opts: { keep: boolean }): R<SystemUpload>;
     setSchedule(s: Omit<RebootSchedule, 'next'>): R<RebootSchedule>;
+    /* quick toggles (#204) */
+    /**
+     * The dashboard's quick toggles (`orbo.main.quick`), saved right away (a UI preference, not
+     * staged). Ids: `guest-wifi`, `adblock`, `vpn-server`, `pause:<group>` / `pause:*`; at most 4.
+     */
+    setQuick(quick: string[]): R<{ quick: string[] }>;
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;

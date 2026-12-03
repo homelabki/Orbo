@@ -41,10 +41,13 @@ test('Force HTTPS is staged, theme and quick toggles', async ({ page }) => {
   await expect(page.getByText(/pending changes?:/)).toBeVisible();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Pause kids' }).click();
-  await page.getByRole('button', { name: 'Smart queue' }).click();
-  await expect(page.getByRole('button', { name: 'Smart queue' })).toHaveAttribute('aria-pressed', 'true');
+  // Quick toggles (#204): saved on the router right away, and the dashboard shows the same ones.
+  await page.getByRole('checkbox', { name: 'VPN server' }).uncheck();
+  await expect(page.getByRole('checkbox', { name: 'VPN server' })).not.toBeChecked();
   await expect(page.getByText('No telemetry, no external calls.', { exact: false })).toBeVisible();
+  await page.goto('./#/');
+  await expect(page.getByRole('switch', { name: 'Ad blocking' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'VPN server' })).toHaveCount(0);
 });
 
 test('dark theme at phone width has no horizontal page scroll', async ({ page }) => {
