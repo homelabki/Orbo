@@ -13,7 +13,7 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, unlink, rmdir, access } from 'fs';
+import { readfile, readlink, open, rename, mkdir, unlink, rmdir, access } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as T from 'orbo.terminal';
@@ -86,8 +86,9 @@ function random_hex(bytes) {
 	return type(raw) == 'string' && length(raw) >= bytes ? hexenc(substr(raw, 0, bytes)) : null;
 }
 
+/** The process is ttyd (its executable: reading another process's cmdline proved unreliable on the router). */
 function alive(pid) {
-	return pid > 0 && index(readfile(`/proc/${pid}/cmdline`) ?? '', 'ttyd') >= 0;
+	return pid > 0 && readlink(`/proc/${pid}/exe`) == T.TTYD;
 }
 
 function session_pid(sess) {

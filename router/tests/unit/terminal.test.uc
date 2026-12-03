@@ -170,7 +170,7 @@ global.sleep = (ms) => {
 function ttyd_up(pid) {
 	const F = global.FAKE;
 
-	F.files[`/proc/${pid}/cmdline`] = '/usr/bin/ttyd\0--port\08890\0';
+	F.links[`/proc/${pid}/exe`] = '/usr/bin/ttyd';
 	F.files['/proc/net/tcp'] = TTYD_TCP;
 	F.ttyd = pid;
 }
@@ -178,7 +178,7 @@ function ttyd_up(pid) {
 function ttyd_down(pid) {
 	const F = global.FAKE;
 
-	delete F.files[`/proc/${pid}/cmdline`];
+	delete F.links[`/proc/${pid}/exe`];
 	F.files['/proc/net/tcp'] = BASE_TCP;
 	F.ttyd = null;
 }
@@ -448,7 +448,7 @@ test('open twice: the first ttyd is stopped before the second starts', () => {
 	F.nextpid = 900;
 	F.files['/dev/urandom'] = '\xfe\xdc\xba\x98\x76\x54\x32\x10' + substr(F.files['/dev/urandom'], 8);
 	eq(call('open').code, 0);
-	ok(F.files[`/proc/${first}/cmdline`] == null, 'first ttyd stopped');
+	ok(F.links[`/proc/${first}/exe`] == null, 'first ttyd stopped');
 	eq(F.ttyd, 900);
 	eq(json(F.files[`${DIR}/session.json`]).id, 'fedcba9876543210');
 });

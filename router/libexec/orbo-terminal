@@ -31,8 +31,9 @@ function load(path) {
 	}
 }
 
+/** The process is ttyd (its executable: reading another process's cmdline proved unreliable on the router). */
 function alive(pid) {
-	return pid > 0 && index(readfile(`/proc/${pid}/cmdline`) ?? '', 'ttyd') >= 0;
+	return pid > 0 && readlink(`/proc/${pid}/exe`) == T.TTYD;
 }
 
 function stop(pid) {
