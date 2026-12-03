@@ -1,13 +1,28 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
+import { backend, ok, type LuciStatus, type SystemStatus } from '$api';
+import { resetLuci } from '$lib/luci-status.svelte';
 import AppShell from './AppShell.svelte';
 import Placeholder from './Placeholder.svelte';
 import { search } from './state.svelte';
 
 const content = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
 
+// luci links (#222): LuCI's status comes from `maintenance.status()`.
+function luciIs(luci: LuciStatus) {
+  return vi.spyOn(backend.maintenance, 'status').mockResolvedValue(ok({ luci } as SystemStatus));
+}
+const INSTALLED: LuciStatus = { installed: true, http_port: 80, https_port: 443 };
+const MISSING: LuciStatus = { installed: false, http_port: null, https_port: null };
+
+beforeEach(() => {
+  resetLuci();
+  luciIs(INSTALLED);
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
@@ -34,11 +49,26 @@ describe('AppShell', () => {
     expect(screen.getByText('Page content')).toBeTruthy();
   });
 
-  it('opens LuCI in a new tab', () => {
+  it('opens LuCI in a new tab', async () => {
     render(AppShell, { title: 'x', onLogout: () => {}, children: content });
-    const luci = screen.getByRole('link', { name: /Open LuCI/ });
+    const luci = await screen.findByRole('link', { name: /Open LuCI/ });
     expect(luci.getAttribute('target')).toBe('_blank');
     expect(luci.getAttribute('href')).toMatch(/\/cgi-bin\/luci\/$/);
+  });
+
+  it('uses the port of uhttpd.main for LuCI (#222)', async () => {
+    luciIs({ installed: true, http_port: 8080, https_port: null });
+    render(AppShell, { title: 'x', onLogout: () => {}, children: content });
+    const luci = await screen.findByRole('link', { name: /Open LuCI/ });
+    expect(luci.getAttribute('href')).toMatch(/:8080\/cgi-bin\/luci\/$/);
+  });
+
+  it('has no LuCI link when LuCI is not installed (#222)', async () => {
+    const spy = luciIs(MISSING);
+    render(AppShell, { title: 'x', onLogout: () => {}, children: content });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.queryByRole('link', { name: /Open LuCI/ })).toBeNull();
   });
 
   it('collapses the sidebar to icons and remembers it', async () => {
@@ -86,10 +116,19 @@ describe('AppShell', () => {
 });
 
 describe('Placeholder', () => {
-  it('says a screen is coming soon and offers LuCI', () => {
+  it('says a screen is coming soon and offers LuCI', async () => {
     render(Placeholder, { kind: 'soon', name: 'Firewall', icon: 'firewall' });
     expect(screen.getByRole('heading', { name: 'Firewall is coming soon' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Do it in LuCI/ })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /Do it in LuCI/ })).toBeTruthy();
+  });
+
+  it('does not offer LuCI when it is not installed (#222)', async () => {
+    const spy = luciIs(MISSING);
+    render(Placeholder, { kind: 'soon', name: 'Firewall', icon: 'firewall' });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(screen.getByRole('heading', { name: 'Firewall is coming soon' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Do it in LuCI/ })).toBeNull();
   });
 
   it('404 links back to the dashboard', () => {

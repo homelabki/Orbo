@@ -12,6 +12,7 @@
 // Public API:
 //   board_ports(board)                     → [{ device, label, index, suggested }] in panel order
 //   with_names(ports, orbo)                → ports with labels/names from orbo.port_<device>
+//   ordered(ports, orbo)                   → ports in the user's order (orbo.main.port_order, #212)
 //   roles_of(ports, network)               → PortRoles read back from `network`
 //   suggested_of(ports)                    → PortRoles of the board default
 //   check_roles(ports, roles, prefix, o)   → { errors, warnings } (wizard; o: wan_optional, request_port)
@@ -192,6 +193,28 @@ function with_names(ports, orbo) {
 
 		return q;
 	});
+}
+
+/**
+ * The user's port order (#212): `orbo.main.port_order` lists devices left to right as on the case.
+ * Devices it names that the board does not have are ignored (as are repeats); ports it does not
+ * name follow in board order. `index` is renumbered to the position shown.
+ */
+function ordered(ports, orbo) {
+	const want = list(orbo?.main, 'port_order'), out = [], seen = {};
+
+	for (let d in want)
+		for (let p in ports)
+			if (p.device == d && !seen[d]) {
+				seen[d] = true;
+				push(out, p);
+			}
+
+	for (let p in ports)
+		if (!seen[p.device])
+			push(out, p);
+
+	return map(out, (p, i) => ({ ...p, index: i }));
 }
 
 function suggested_of(ports) {
@@ -939,6 +962,7 @@ export {
 	board_ports,
 	devices_of,
 	with_names,
+	ordered,
 	suggested_of,
 	roles_of,
 	check_roles,

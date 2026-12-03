@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ok, unwrap } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
+import { resetLuci } from '$lib/luci-status.svelte';
 import { loginTimeout, setSignOutAfter } from '$lib/signout';
 import { backend, resetDemo } from '../../mock/backend';
 import { hostnameError, httpsOps, quickOf, quickOps, routerOps, toggleQuick } from './model';
@@ -84,6 +85,7 @@ describe('admin (mock)', () => {
 describe('Settings page', () => {
   beforeEach(async () => {
     resetDemo();
+    resetLuci();
     await backend.session.login('root', 'demo');
     await apply.refresh();
   });

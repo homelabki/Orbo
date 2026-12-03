@@ -3,6 +3,8 @@ config orbo 'main'
 	# 1: Orbo's HTTP port (8888) redirects to HTTPS (8889).
 	# Mirrored into uhttpd.orbo.redirect_https by /etc/uci-defaults/90-orbo.
 	option force_https '0'
+	# port order (#212): `list port_order '<device>'`, left to right as on the case (set from the LAN
+	# screen's Reorder). Unset: board.json order.
 
 # traffic (#41): counters are sampled into RAM (/tmp/orbo/traffic) once a minute.
 config traffic 'traffic'
