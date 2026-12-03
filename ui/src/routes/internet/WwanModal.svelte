@@ -33,9 +33,11 @@
     cfg: Configs;
     dual: DualSettings | null;
     onclose: () => void;
+    /** bridge mode (#232): the repeater is staged, continue with the switch to bridge mode. */
+    onbridge?: () => void;
   }
 
-  let { cfg, dual, onclose }: Props = $props();
+  let { cfg, dual, onclose, onbridge }: Props = $props();
 
   const scan = resource(() => backend.wan.wwanScan(), { connection: null });
   let picked = $state<string | null>(null);
@@ -46,7 +48,12 @@
   let busy = $state(false);
   // Backup next to a wired uplink, or repeater: Wi-Fi only, every Ethernet port LAN.
   const wired = $derived(hasWired(cfg));
-  let use = $state<'backup' | 'repeater'>('backup');
+  // bridge mode (#232): or bridge, a repeater that relays the Wi-Fi to the LAN ports (relayd).
+  // svelte-ignore state_referenced_locally
+  let use = $state<'backup' | 'repeater' | 'bridge'>(hasWired(cfg) ? 'backup' : 'repeater');
+  const uses = $derived(
+    wired ? (['backup', 'repeater', 'bridge'] as const) : (['repeater', 'bridge'] as const),
+  );
 
   const supported = (n: WwanScanResult) => ['sae-mixed', 'sae', 'psk2', 'none'].includes(n.encryption);
   const rowId = (n: WwanScanResult) => n.ssid ?? n.bssid;
@@ -75,7 +82,7 @@
     if (Object.keys(errors).length) return;
     const ssid = w.ssid || w.bssid || '';
     busy = true;
-    if (wired && use === 'repeater') {
+    if (wired && use !== 'backup') {
       // The Wi-Fi uplink first (setRoles accepts no Internet port once it is staged), then the ports.
       failure = await stage(
         build(cfg, (o) => wwanOps(o, w, null)),
@@ -89,7 +96,8 @@
     busy = false;
     if (!failure) {
       rememberJoin(ssid);
-      onclose();
+      if (use === 'bridge' && onbridge) onbridge();
+      else onclose();
     }
   }
 </script>
@@ -166,28 +174,34 @@
         maxlength={32}
         placeholder={t('internet.uplink.wwan')}
       />
-      {#if wired}
-        <fieldset>
-          <legend class="legend">{t('internet.wwan.use')}</legend>
-          <div class="list">
-            {#each ['backup', 'repeater'] as const as u (u)}
-              <label class={['net', use === u && 'on']}>
-                <input type="radio" name="wwan-use" value={u} bind:group={use} />
-                <span class="text">
-                  <strong>{t(`internet.wwan.use.${u}`)}</strong>
-                  <span class="muted small">
-                    {t(u === 'backup' ? 'internet.wwan.backup' : 'internet.wwan.use.repeaterHint')}
-                  </span>
+      <fieldset>
+        <legend class="legend">{t('internet.wwan.use')}</legend>
+        <div class="list">
+          {#each uses as u (u)}
+            <label class={['net', use === u && 'on']}>
+              <input type="radio" name="wwan-use" value={u} bind:group={use} />
+              <span class="text">
+                <strong>{t(`internet.wwan.use.${u}`)}</strong>
+                <span class="muted small">
+                  {t(
+                    u === 'backup'
+                      ? 'internet.wwan.backup'
+                      : u === 'repeater'
+                        ? wired
+                          ? 'internet.wwan.use.repeaterHint'
+                          : 'internet.wwan.repeaterOnly'
+                        : 'internet.wwan.use.bridgeHint',
+                  )}
                 </span>
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-        {#if use === 'repeater'}
-          <Banner tone="info" flat>{t('internet.wwan.repeaterNote')}</Banner>
-        {/if}
-      {:else}
-        <p class="muted small">{t('internet.wwan.repeaterOnly')}</p>
+              </span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      {#if wired && use === 'repeater'}
+        <Banner tone="info" flat>{t('internet.wwan.repeaterNote')}</Banner>
+      {:else if use === 'bridge'}
+        <Banner tone="info" flat>{t('internet.wwan.bridgeNote')}</Banner>
       {/if}
     {/if}
     {#if failure}<Banner tone="danger" flat>{failure}</Banner>{/if}

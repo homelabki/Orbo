@@ -32,6 +32,7 @@ import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
+import type { BridgeChange } from '../api/types'; // bridge mode (#232)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import * as machine from './apply';
 import * as clients from './clients';
@@ -45,6 +46,7 @@ import {
   TIMEZONES,
   UPLINKS,
   WWAN_SCAN,
+  WWAN_UPLINK, // bridge mode (#232)
   ddnsConfig,
   UPNP_MAPPINGS, // upnp (#51)
   upnpdConfig, // upnp (#51)
@@ -68,6 +70,7 @@ import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
+import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -581,9 +584,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     return status(t);
   }
+  /** bridge mode (#232): the Wi-Fi uplink's address while it is connected (running config). */
+  const wwanAddress = () =>
+    running().wireless?.wwan ? { address: WWAN_UPLINK.ip, mask: WWAN_UPLINK.mask } : undefined;
   const planCtx = (): wz.PlanContext => ({
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
+    relayd: !!state.installed.relayd, // bridge mode (#232)
+    ...(wwanAddress() ? { wwan: wwanAddress() } : {}),
   });
 
   /** Stage `ops` as one change set, like `orbo.apply stage`. Null when staged. */
@@ -652,7 +660,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     const out: WizardValidation = { valid: errors.length === 0, errors, warnings, changes: [] };
     if (errors.length) return out;
     const cur = current();
-    const ops = wz.planOps(plan, cur);
+    const ops = wz.planOps(plan, cur, planCtx());
     if (ops.length) {
       let n = state.anonCounter;
       const r = stageOps(cur, ops, (config, type) => freshAnonName(cur[config], type, n++));
@@ -663,7 +671,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       }
       out.changes = changesOf([{ label: wz.WIZARD_LABEL, ops: r.ops }]);
     }
-    const reconnect = wz.reconnectOf(plan, warnings);
+    const reconnect = wz.reconnectOf(plan, warnings, planCtx());
     if (reconnect) out.reconnect = reconnect;
     return out;
   }
@@ -735,6 +743,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
+      // bridge mode (#232): the demo never changes address.
+      handoff: () => null,
     },
 
     system: {
@@ -1122,7 +1132,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           // The wizard's change set replaces whatever this session had staged.
           if (state.apply.phase === 'staged') machine.discard(state.apply);
-          const ops = wz.planOps(plan, current());
+          const ops = wz.planOps(plan, current(), planCtx());
           state.wizard.held = { admin: plan.admin, at: t, empty: ops.length === 0 };
           if (ops.length) {
             const e = stageSet(name, ops, wz.WIZARD_LABEL);
@@ -1292,6 +1302,54 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok({ client: '192.168.1.20', seconds: 600, router: '192.168.1.1' });
         }),
       portalClose: () => call('orbo.wan.portalClose', () => ok({ closed: true })),
+      // bridge mode (#232): the checks and ops of `orbo.wan setBridge` (router/lib/orbo/wan.uc).
+      setBridge: (enabled, fallback) =>
+        call('orbo.wan.setBridge', (t): Result<BridgeChange> => {
+          const name = 'orbo.wan.setBridge';
+          const cfg = current();
+          const wwan = wwanAddress();
+          const fields: Record<string, string> = {};
+          if (typeof enabled !== 'boolean') fields.enabled = 'bad-value';
+          else if (enabled) {
+            if (!state.installed.relayd) fields.relayd = 'not-found';
+            if (!wz.hasWwan(cfg)) fields.wwan = 'not-found';
+            if (Object.values(wz.rolesOf(cfg)).some((r) => r === 'wan' || r === 'wan2'))
+              fields.wan = 'not-allowed';
+          }
+          if (fallback) {
+            const okMask = Number.isInteger(fallback.mask) && fallback.mask >= 16 && fallback.mask <= 30;
+            if (!wz.isIpv4(fallback.address)) fields['fallback.address'] = 'bad-value';
+            else if (okMask && wwan && bridgeMock.overlapsCidr(fallback, wwan))
+              fields['fallback.address'] = 'overlap';
+            if (!okMask) fields['fallback.mask'] = 'out-of-range';
+          }
+          if (Object.keys(fields).length)
+            return err('invalid', 'bridge mode cannot be changed, nothing was staged', {
+              call: name,
+              fields,
+            });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const fb = fallback ?? bridgeMock.bridgeFallback(wwan);
+          const o = new wz.Ops(cfg);
+          bridgeMock.bridgeOps(o, cfg, enabled, { fallback: fb });
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, bridgeMock.BRIDGE_LABEL[enabled ? 'on' : 'off']);
+            if (e) return e;
+          }
+          const st = status(t);
+          if (!st.ok) return st;
+          const routed =
+            bridgeMock.routedLan(cfg) ?? bridgeMock.parseCidr(String(cfg.network?.lan?.ipaddr ?? ''));
+          return ok({
+            status: st.data,
+            hostname: String(
+              Object.values(cfg.system ?? {}).find((x) => x['.type'] === 'system')?.hostname ?? 'OpenWrt',
+            ),
+            port: wz.UI_PORT,
+            fallback: enabled ? fb.address : (routed?.address ?? '192.168.1.1'),
+            ...(enabled && wwan ? { address: wwan.address } : {}),
+          });
+        }),
     },
 
     /* traffic (#41) */

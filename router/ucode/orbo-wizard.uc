@@ -312,6 +312,24 @@ function radio_caps(radios, wireless) {
 	return out;
 }
 
+/** bridge mode (#232): the Wi-Fi uplink's address now ({ address, mask }), from netifd (its own daemon). */
+function wwan_address() {
+	let dump = null;
+
+	try {
+		dump = bus().call('network.interface', 'dump', {});
+	}
+	catch (e) {
+		dump = null;
+	}
+
+	for (let i in dump?.interface ?? [])
+		if (i?.interface == 'wwan' && i.up && i['ipv4-address']?.[0]?.address)
+			return { address: i['ipv4-address'][0].address, mask: i['ipv4-address'][0].mask ?? 32 };
+
+	return null;
+}
+
 function plan_ctx() {
 	const ports = board_ports();
 	const cfg = snapshot();
@@ -327,6 +345,9 @@ function plan_ctx() {
 		// 4G modems are detected by orbo.wan (#28); none until then.
 		modems: [],
 		doh: !!access(`${ROOT}/etc/init.d/https-dns-proxy`),
+		// bridge mode (#232)
+		relayd: !!access(`${ROOT}/usr/sbin/relayd`),
+		wwan: wwan_address(),
 		ui_port: ui_port(),
 	};
 }

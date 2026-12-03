@@ -67,6 +67,8 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { UpnpStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
+// bridge mode (#232)
+import type { BridgeChange } from './types';
 // storage (#77)
 import type { StorageFolders, StorageStatus } from './types';
 // terminal (#202)
@@ -103,6 +105,11 @@ export interface Backend {
     resume(): R<boolean>;
     /** Register the handler called when any call finds the session expired. */
     onExpired(handler: () => void): void;
+    /**
+     * bridge mode (#232): the session id for a reconnect link to Orbo's new address (`api/handoff.ts`),
+     * so the same session can press Keep there. Null without a session, and in the demo.
+     */
+    handoff(): string | null;
   };
 
   system: {
@@ -333,6 +340,12 @@ export interface Backend {
     portalOpen(): R<PortalAccess>;
     /** End the direct access of every device. */
     portalClose(): R<{ closed: boolean }>;
+    /**
+     * bridge mode (#232): relay the Wi-Fi uplink to the LAN ports with relayd (on) or route again (off).
+     * Stages through `orbo.apply` (labels "Bridge mode" / "Router mode"). `fallback`: Orbo's address on
+     * the LAN ports, default 192.168.254.1/24 (10.254.254.1/24 when the box uses 192.168.254.x).
+     */
+    setBridge(enabled: boolean, fallback?: { address: string; mask: number }): R<BridgeChange>;
   };
 
   /* traffic (#41) */

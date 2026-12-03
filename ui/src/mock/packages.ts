@@ -165,6 +165,11 @@ export const FEATURE_PKGS: Pkg[] = [
   }),
   // terminal (#202)
   p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
+  // bridge mode (#232)
+  p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
+    world: true,
+    feature: 'relayd',
+  }),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
   p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
     world: true,

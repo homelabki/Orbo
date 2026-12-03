@@ -230,6 +230,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
+			/* bridge (#232) */ ['relayd', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
 

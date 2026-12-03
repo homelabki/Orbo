@@ -4,7 +4,9 @@
   password), 2. open the new address, 3. press Keep changes before the timer runs out (only while confirming).
 -->
 <script lang="ts">
-  import type { WizardValidation } from '$api';
+  import { backend, type WizardValidation } from '$api';
+  import { handoffUrl } from '$api/handoff';
+  import BridgeReconnect from '$lib/bridge/BridgeReconnect.svelte'; // bridge mode (#232)
   import { t } from '$i18n';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -39,6 +41,9 @@
       : t(confirming ? 'setup.review.reconnect.titleAddress' : 'setup.review.reconnect.doneAddress'),
   );
 
+  // The link carries the session (#232, `api/handoff.ts`): Keep then works at the new address.
+  const href = $derived(handoffUrl(reconnect.url, backend.session.handoff(), '/setup'));
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(reconnect.url);
@@ -50,80 +55,93 @@
   }
 </script>
 
-<Card {title} class="reconnect">
-  <ol class="steps">
-    {#if reconnect.ssid}
+{#if reconnect.bridge}
+  <BridgeReconnect
+    target={{
+      on: reconnect.bridge === 'on',
+      url: reconnect.url,
+      hostname: reconnect.hostname ?? 'OpenWrt',
+      ...(reconnect.fallback ? { fallback: reconnect.fallback } : {}),
+    }}
+    {confirming}
+    to="/setup"
+  />
+{:else}
+  <Card {title} class="reconnect">
+    <ol class="steps">
+      {#if reconnect.ssid}
+        <li>
+          <span class="num" aria-hidden="true">1</span>
+          <div class="body">
+            <span>
+              <strong>{t('setup.review.reconnect.join', { ssid: reconnect.ssid })}</strong><br />
+              <span class="muted">{t('setup.review.reconnect.joinText')}</span>
+            </span>
+            <div class="join">
+              {#if qr}
+                <svg
+                  class="qr"
+                  viewBox="0 0 {qr.size} {qr.size}"
+                  role="img"
+                  aria-label={t('setup.review.reconnect.qr', { ssid: reconnect.ssid })}
+                  shape-rendering="crispEdges"
+                >
+                  <rect width={qr.size} height={qr.size} fill="#fff" />
+                  <path d={qr.path} fill="#000" />
+                </svg>
+              {/if}
+              {#if password}
+                <div class="pw">
+                  <TextField
+                    label={t('setup.review.reconnect.password')}
+                    type={show ? 'text' : 'password'}
+                    value={password}
+                    readonly
+                    mono
+                    class="grow"
+                  />
+                  <Button
+                    aria-pressed={show}
+                    aria-label={t(show ? 'setup.review.reconnect.hide' : 'setup.review.reconnect.show')}
+                    onclick={() => (show = !show)}
+                  >
+                    {t(show ? 'setup.review.reconnect.hideShort' : 'setup.review.reconnect.showShort')}
+                  </Button>
+                </div>
+              {/if}
+            </div>
+          </div>
+        </li>
+      {/if}
       <li>
-        <span class="num" aria-hidden="true">1</span>
+        <span class="num" aria-hidden="true">{reconnect.ssid ? 2 : 1}</span>
         <div class="body">
           <span>
-            <strong>{t('setup.review.reconnect.join', { ssid: reconnect.ssid })}</strong><br />
-            <span class="muted">{t('setup.review.reconnect.joinText')}</span>
+            <strong>{t('setup.review.reconnect.back')}</strong><br />
+            <span class="muted">{t('setup.review.reconnect.backText')}</span>
           </span>
-          <div class="join">
-            {#if qr}
-              <svg
-                class="qr"
-                viewBox="0 0 {qr.size} {qr.size}"
-                role="img"
-                aria-label={t('setup.review.reconnect.qr', { ssid: reconnect.ssid })}
-                shape-rendering="crispEdges"
-              >
-                <rect width={qr.size} height={qr.size} fill="#fff" />
-                <path d={qr.path} fill="#000" />
-              </svg>
-            {/if}
-            {#if password}
-              <div class="pw">
-                <TextField
-                  label={t('setup.review.reconnect.password')}
-                  type={show ? 'text' : 'password'}
-                  value={password}
-                  readonly
-                  mono
-                  class="grow"
-                />
-                <Button
-                  aria-pressed={show}
-                  aria-label={t(show ? 'setup.review.reconnect.hide' : 'setup.review.reconnect.show')}
-                  onclick={() => (show = !show)}
-                >
-                  {t(show ? 'setup.review.reconnect.hideShort' : 'setup.review.reconnect.showShort')}
-                </Button>
-              </div>
-            {/if}
+          <div class="addr">
+            <a class="url mono" {href}>{reconnect.url}</a>
+            <Button onclick={() => void copy()}>
+              {t(copied ? 'setup.review.reconnect.copied' : 'setup.review.reconnect.copy')}
+            </Button>
           </div>
         </div>
       </li>
-    {/if}
-    <li>
-      <span class="num" aria-hidden="true">{reconnect.ssid ? 2 : 1}</span>
-      <div class="body">
-        <span>
-          <strong>{t('setup.review.reconnect.back')}</strong><br />
-          <span class="muted">{t('setup.review.reconnect.backText')}</span>
-        </span>
-        <div class="addr">
-          <a class="url mono" href={reconnect.url}>{reconnect.url}</a>
-          <Button onclick={() => void copy()}>
-            {t(copied ? 'setup.review.reconnect.copied' : 'setup.review.reconnect.copy')}
-          </Button>
-        </div>
-      </div>
-    </li>
-    {#if confirming}
-      <li>
-        <span class="num" aria-hidden="true">{reconnect.ssid ? 3 : 2}</span>
-        <span class="body">
-          <span>
-            <strong>{t('setup.review.reconnect.keep')}</strong><br />
-            <span class="muted">{t('setup.review.reconnect.keepText')}</span>
+      {#if confirming}
+        <li>
+          <span class="num" aria-hidden="true">{reconnect.ssid ? 3 : 2}</span>
+          <span class="body">
+            <span>
+              <strong>{t('setup.review.reconnect.keep')}</strong><br />
+              <span class="muted">{t('setup.review.reconnect.keepText')}</span>
+            </span>
           </span>
-        </span>
-      </li>
-    {/if}
-  </ol>
-</Card>
+        </li>
+      {/if}
+    </ol>
+  </Card>
+{/if}
 
 <style>
   .steps {

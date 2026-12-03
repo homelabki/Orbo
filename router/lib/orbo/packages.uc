@@ -32,6 +32,8 @@ const FEATURES = [
 	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
 	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
 	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
+	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
+	{ id: 'relayd', packages: ['relayd'] },
 	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
