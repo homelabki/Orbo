@@ -95,13 +95,15 @@ check('not committed yet', cursor().get('firewall', 'orbo_ts') == null);
 apply_keep('Tailscale zone');
 check('zone committed', cursor().get('firewall', 'orbo_ts', 'name') == 'tailscale');
 wait_until('fw4 has the tailscale zone', () => index(sh('nft list chain inet fw4 forward_tailscale'), 'forward_tailscale') >= 0, 20);
-{
+// fw4 renders forwardings into the zone once tailscale0 exists (netifd brings orbo_ts up, the
+// iface hotplug reloads fw4): checked below, after tailscaled has started.
+const forwarded = () => {
 	const rules = sh('nft list ruleset');
-	if (!check('lan → tailscale forwarding', index(rules, 'lan to tailscale') >= 0 || index(rules, 'accept_to_tailscale') >= 0, sh('nft list chain inet fw4 forward_lan')))
-		note(sh("fw4 print 2>&1 >/dev/null | head -n 20; uci show firewall | grep orbo_; uci show network.orbo_ts"));
 
-	check('interface orbo_ts on tailscale0', cursor().get('network', 'orbo_ts', 'device') == 'tailscale0');
-}
+	return index(rules, 'lan to tailscale') >= 0 || index(rules, 'accept_to_tailscale') >= 0;
+};
+
+check('interface orbo_ts on tailscale0', cursor().get('network', 'orbo_ts', 'device') == 'tailscale0');
 
 /* 2. with the package ─────────────────────────────────────────────────── */
 
@@ -123,6 +125,8 @@ else {
 			check('status: a known state', index(['needs-login', 'starting', 'running', 'stopped', 'needs-approval'], s.state) >= 0, s.state);
 			check('status: options read from the prefs', type(s.options) == 'object', s.options);
 			check('status read over the LocalAPI socket', s.source == 'localapi', s.source);
+			if (!wait_until('lan → tailscale forwarding in fw4 once tailscale0 is up', forwarded, 30))
+				note(sh("ip link show tailscale0; ifstatus orbo_ts | head -n 5; nft list chain inet fw4 forward_lan"));
 
 			let o = ts('setOptions', { accept_routes: true });
 			check('setOptions: accept routes on', o?.options?.accept_routes === true, o);
