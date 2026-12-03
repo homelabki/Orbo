@@ -2,9 +2,10 @@
 
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`) |
-| `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
+| `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `tailscale`: [orbo-tailscale](#orbo-tailscale) build, host tests and signed feed check; job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`) |
+| `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, plus orbo-tailscale, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
 | `pages.yml` | push to `main`; manual | `ubuntu-24.04`, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
+| `tailscale-bump.yml` | daily; manual | `ubuntu-24.04` | opens a PR when Tailscale has a newer stable release than the one orbo-tailscale pins, then starts `ci.yml` on its branch. See [orbo-tailscale](#orbo-tailscale) |
 | `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
 
@@ -32,7 +33,7 @@ All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt
 
 Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install sdk` and `install qemu` apt-get whatever the runner image lacks (hosted runners have passwordless sudo):
 
-- SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils`
+- SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
 - QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
 
 The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`. Building `orbo` takes about 20 s once the SDK is cached.
@@ -118,9 +119,38 @@ Rotating the key: generate a new pair, update the secret and `keys/orbo.pem` in 
 
 | File | What |
 | --- | --- |
-| `packages.adb` | apk v3 index, signed with `APK_SIGNING_KEY` (`apk mkndx --sign-key`) |
-| `orbo-X.Y.Z-r1.apk` | the package of the latest release, signed (`PKGARCH:=all`, so one feed serves every target) |
+| `packages.adb` | apk v3 index, signed with `APK_SIGNING_KEY` (`apk mkndx --sign-key`), with `--pkgname-spec '${arch}/${name}-${version}.apk'` |
+| `noarch/orbo-X.Y.Z-r1.apk` | the package of the latest release, signed (`PKGARCH:=all`, so it serves every target) |
+| `orbo-X.Y.Z-r1.apk` | a copy of it where feeds before orbo-tailscale had it |
+| `<arch>/orbo-tailscale-V-rN.apk` | [orbo-tailscale](#orbo-tailscale), one per architecture (`aarch64_cortex-a53/`, `aarch64_cortex-a72/`, `aarch64_cortex-a76/`, `aarch64_generic/`) |
 | `orbo.pem` | public key to install as `/etc/apk/keys/orbo.pem` |
 | `orbo.pem.sha256` | SHA-256 of the DER public key |
 
-OpenWrt 25.12 lists repositories as the URL of their `packages.adb` (see `/etc/apk/repositories.d/distfeeds.list`) and fetches packages next to it as `<name>-<version>.apk`. Only the latest release is in the feed; older `.apk` files stay attached to their GitHub Releases. User instructions: [install.md](install.md).
+OpenWrt 25.12 lists repositories as the URL of their `packages.adb` (see `/etc/apk/repositories.d/distfeeds.list`). By default apk fetches packages next to it as `<name>-<version>.apk`. Orbo's index sets the package name spec to `<arch>/<name>-<version>.apk` (apk-tools 3.0.5, `apk mkndx --pkgname-spec`), so one index and one repository line serve the noarch `orbo` and the per-architecture `orbo-tailscale`. apk only offers a router the packages of its own architecture. `scripts/check-feed.sh` fetches every package with an apk root of its architecture, checks that an x86_64 root does not get `orbo-tailscale`, and checks that a root without the key refuses the index. Only the latest release is in the feed; older `.apk` files stay attached to their GitHub Releases. User instructions: [install.md](install.md).
+
+## orbo-tailscale
+
+`orbo-tailscale` (#230) is Tailscale for routers with little flash: the slim profile R from [research/tailscale-small.md](research/tailscale-small.md). It is a second package next to `orbo`, approved as an exception to the one-package rule. It is optional: `orbo` does not depend on it. The 1 MB budget applies to `orbo` only; the gzipped binary has its own guard, `TS_GZ_BUDGET_KB` (7 MB).
+
+- **Pins.** `package/orbo-tailscale/tailscale.env` sets:
+  - the Tailscale release (`TS_VERSION`) and the sha256 of its source tarball;
+  - the exact Go version from Tailscale's `go.mod`;
+  - `PKG_RELEASE`;
+  - the feature list (`TS_FEATURES`, given to `featuretags --min --add`);
+  - the architectures.
+- **Build.** `scripts/build-tailscale.sh <openwrt-version> <out-dir>` downloads and checks the tarball, then builds one static binary (`CGO_ENABLED=0 GOOS=linux GOARCH=arm64`, `-trimpath -s -w`, tags `ts_include_cli` + profile R) and gzips it. It copies the license files of Go, Tailscale and every linked module (from `go version -m`) to `/usr/share/licenses/orbo-tailscale/`, with a `BUILD` file that records the source, Go, tags and the binary's sha256.
+- **Packaging.** The script writes one `.apk` per architecture with the SDK's `apk mkpkg` under fakeroot, the way OpenWrt's `package-pack.mk` does: the same post-install, post-upgrade, pre-deinstall and post-deinstall scripts, plus the file list and conffiles. It then checks each package: metadata, files, modes, and that the packaged binary matches its sha256. `--tree-only <out-dir>` stops before the SDK and runs on any host with the right Go.
+- **Package contents.**
+  - The binary is `/usr/lib/orbo-tailscale/tailscaled.gz`, with `tailscaled.sha256` and `tailscaled.size`.
+  - `/usr/libexec/orbo-tailscale-unpack` unpacks it to `/tmp/orbo-tailscale/` once per boot. It first checks free RAM, keeping 4 MB spare. It then verifies the sha256 and uses nothing unless it matches.
+  - `/etc/init.d/tailscale` calls the unpack step before tailscaled starts, and does not start tailscaled if it fails.
+  - `/usr/sbin/tailscale` and `/usr/sbin/tailscaled` are wrappers that unpack when needed.
+- **Compatibility with the stock package.**
+  - The package `provides` `tailscale=<version>`, so apk never installs it next to OpenWrt's `tailscale`.
+  - `/etc/config/tailscale` is byte for byte the stock default, and the state file is the same (`/etc/tailscale/tailscaled.state`).
+  - `/lib/upgrade/keep.d/orbo-tailscale` keeps both across sysupgrade.
+- **Tests.** The CI job `tailscale` runs `package/orbo-tailscale/tests/run.sh` with dash and with BusyBox ash. It covers the unpack step (checksum mismatch, corrupt archive, low RAM, stale lock, concurrent calls, upgrade), the wrappers, and the init script against procd stubs. It then builds the packages and runs the signed-feed check with a throwaway key. The aarch64 binary cannot run in the x86/64 QEMU suite.
+- **Release.** `release.yml` builds orbo-tailscale with every Orbo release. It attaches the packages as `orbo-tailscale-V-rN-<arch>.apk`, adds them to `SHA256SUMS`, and publishes them in the feed. A Tailscale update therefore ships with the next Orbo release: cut a patch release for a security fix.
+- **Updates.** `tailscale-bump.yml` runs `scripts/tailscale-bump.sh` daily. It only considers stable releases (even minor version), rewrites the pins and opens a PR. The PR body lists the feature tags the new release added or removed: new features stay out until someone adds them to `TS_FEATURES`. A removed feature that is still listed fails the build.
+  - Pull requests opened with `GITHUB_TOKEN` start no workflows, so the bump workflow starts `ci.yml` on the branch itself.
+  - It needs **Settings › Actions › General › Workflow permissions › "Allow GitHub Actions to create and approve pull requests"**. Without it, `gh pr create` fails, and the branch stays for a maintainer to open the PR by hand.

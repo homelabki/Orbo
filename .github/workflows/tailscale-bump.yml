@@ -1,0 +1,63 @@
+name: Tailscale bump
+
+# orbo-tailscale (#230): once a day, if Tailscale has a newer stable release than the one pinned in
+# package/orbo-tailscale/tailscale.env, open a pull request that moves the pin
+# (scripts/tailscale-bump.sh). One branch per version, so it never opens the same PR twice.
+#
+# Pull requests opened with GITHUB_TOKEN do not start other workflows, so this one starts CI on
+# the branch itself (workflow_dispatch). Needs "Allow GitHub Actions to create and approve pull
+# requests" in the repository's Actions settings (docs/ci.md).
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tailscale-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Open a pull request for a new Tailscale release
+    if: github.repository == 'homelabki/Orbo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      # Only to list the feature tags of both releases in the PR body.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - id: bump
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/tailscale-bump.sh "" build/tailscale-bump.md
+      - if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="chore/tailscale-$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "::notice::$branch already exists: no new pull request."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add package/orbo-tailscale/tailscale.env
+          git commit -m "chore(packaging): orbo-tailscale with Tailscale $VERSION"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(packaging): orbo-tailscale with Tailscale $VERSION" \
+            --body-file build/tailscale-bump.md --label type:chore --label area:packaging
+          gh workflow run ci.yml --ref "$branch"

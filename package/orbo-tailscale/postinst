@@ -1,0 +1,7 @@
+#!/bin/sh
+# Appended to OpenWrt's post-install/post-upgrade header (default_postinst has already enabled
+# and started /etc/init.d/tailscale) by scripts/build-tailscale.sh.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+# The new binary is unpacked on the next start: restart a running tailscaled after an upgrade.
+[ "${PKG_UPGRADE:-}" = 1 ] && /etc/init.d/tailscale running 2>/dev/null && /etc/init.d/tailscale restart
+exit 0

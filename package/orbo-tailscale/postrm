@@ -1,0 +1,6 @@
+#!/bin/sh
+# post-deinstall (removal only): the copy in RAM goes with the package. /etc/config/tailscale and
+# the node state in /etc/tailscale/ stay, like with OpenWrt's tailscale package.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+rm -rf /tmp/orbo-tailscale
+exit 0
