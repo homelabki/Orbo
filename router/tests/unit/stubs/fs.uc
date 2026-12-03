@@ -12,6 +12,10 @@ function readfile(path) {
 }
 
 function open(path, mode, perm) {
+	// apps (#236): read mode streams an existing fake file, null when it is absent.
+	if (mode == 'r')
+		return global.FAKE.files[path] == null ? null : { read: () => global.FAKE.files[path], close: () => true };
+
 	// system (#66): append mode only when a test asks for it (FAKE.append), older tests expect overwrite.
 	let buf = mode == 'a' && global.FAKE.append ? (global.FAKE.files[path] ?? '') : '';
 
@@ -156,4 +160,15 @@ function readlink(path) {
 	return global.FAKE.links?.[path];
 }
 
-export { readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
+// proc (#241): FAKE.links followed like the kernel would (relative targets from the link's directory).
+function realpath(path) {
+	for (let i = 0; i < 8 && global.FAKE.links?.[path] != null; i++) {
+		const t = global.FAKE.links[path];
+
+		path = substr(t, 0, 1) == '/' ? t : `${replace(path, /\/[^\/]*$/, '')}/${t}`;
+	}
+
+	return path;
+}
+
+export { realpath, readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

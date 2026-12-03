@@ -77,7 +77,7 @@ jobs:
         run: npm ci && npm run build
       - name: UI size budget
         run: scripts/check-size.sh ui ui/dist "$UI_BUDGET_GZIP_KB"
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4

@@ -14,14 +14,16 @@
 // - folders: the sub-folders of a drive or share folder, for DLNA indexing (#171).
 // SMB users (#170) are UCI too (`ksmbd` sections `orbo_user`); /usr/libexec/orbo-smb-users writes
 // them to ksmbd's password file when procd reports a `ksmbd` change.
-// No daemon; read on each call. Processes started: `block info`, `df -kP`, `block mount`, `umount`,
-// `pidof`.
+// No daemon; read on each call. Processes started: `block info`, `df -kP`, `block mount`, `umount`.
 
 'use strict';
 
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as S from 'orbo.storage';
+import { proc } from 'orbo.proc';
+
+const P = proc(fs);
 
 const BLOCK = '/sbin/block';
 const KSMBD_INIT = '/etc/init.d/ksmbd';
@@ -64,7 +66,8 @@ function run(cmd) {
 }
 
 const has_block = () => !!fs.access(BLOCK);
-const running = (name) => system(`pidof ${name} >/dev/null 2>&1`) == 0;
+/** A process of `/usr/sbin/<name>`, by executable (#241: a `pidof` subprocess from rpcd proved unreliable). */
+const running = (name) => P.find_exe(P.real(`/usr/sbin/${name}`)) != null;
 
 function fstab_global(c) {
 	let sec = null;

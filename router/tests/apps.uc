@@ -175,7 +175,10 @@ if (check('netifyd installed', access('/etc/init.d/netifyd') && access('/usr/sbi
 		note(`netifyd did not start in the VM: ${sh('logread | grep -i netifyd | tail -n 5')}`);
 	}
 	else {
-		check('status: running', apps('status')?.running === true);
+		const st = apps('status');
+
+		if (!check('status: running', st?.running === true, st))
+			note(`pids ${sh('pidof netifyd')}, pid file ${sh('cat /var/run/netifyd/netifyd.pid 2>&1')}, exe ${sh('for p in $(pidof netifyd); do ls -l /proc/$p/exe; cat /proc/$p/comm; done 2>&1')}`);
 
 		let seen = [];
 

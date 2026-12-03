@@ -77,7 +77,9 @@ describe('DNS screen', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Allow ads.tracker-cdn.net' }));
     await waitFor(async () => {
       const allow = (await staged()).filter((c) => c.option === 'allow');
-      expect(allow.some((c) => Array.isArray(c.value) && c.value.includes('ads.tracker-cdn.net'))).toBe(true);
+      expect(
+        allow.some((c) => Array.isArray(c.value) && c.value.some((v) => v === 'ads.tracker-cdn.net')),
+      ).toBe(true);
     });
     expect(
       await screen.findByRole('button', { name: 'ads.tracker-cdn.net is on the allowlist' }),

@@ -4,9 +4,10 @@ name: Tailscale bump
 # package/orbo-tailscale/tailscale.env, open a pull request that moves the pin
 # (scripts/tailscale-bump.sh). One branch per version, so it never opens the same PR twice.
 #
-# Pull requests opened with GITHUB_TOKEN do not start other workflows, so this one starts CI on
-# the branch itself (workflow_dispatch). Needs "Allow GitHub Actions to create and approve pull
-# requests" in the repository's Actions settings (docs/ci.md).
+# Pull requests opened with GITHUB_TOKEN do not start other workflows: a maintainer starts CI by
+# closing and reopening the PR (ci.yml has no workflow_dispatch, so no run outside a PR or main
+# can write its caches; CodeQL actions/cache-poisoning). Needs "Allow GitHub Actions to create and
+# approve pull requests" in the repository's Actions settings (docs/ci.md).
 
 on:
   schedule:
@@ -29,7 +30,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@v7
       # Only to list the feature tags of both releases in the PR body.
@@ -60,4 +60,3 @@ jobs:
           gh pr create --base main --head "$branch" \
             --title "chore(packaging): orbo-tailscale with Tailscale $VERSION" \
             --body-file build/tailscale-bump.md --label type:chore --label area:packaging
-          gh workflow run ci.yml --ref "$branch"

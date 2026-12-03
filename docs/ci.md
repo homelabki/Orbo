@@ -5,7 +5,7 @@
 | `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 450 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `tailscale`: [orbo-tailscale](#orbo-tailscale) build, host tests and signed feed check; job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`) |
 | `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, plus orbo-tailscale, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
 | `pages.yml` | push to `main`; manual | `ubuntu-24.04`, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
-| `tailscale-bump.yml` | daily; manual | `ubuntu-24.04` | opens a PR when Tailscale has a newer stable release than the one orbo-tailscale pins, then starts `ci.yml` on its branch. See [orbo-tailscale](#orbo-tailscale) |
+| `tailscale-bump.yml` | daily; manual | `ubuntu-24.04` | opens a PR when Tailscale has a newer stable release than the one orbo-tailscale pins (CI starts when a maintainer closes and reopens it). See [orbo-tailscale](#orbo-tailscale) |
 | `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
 
@@ -36,7 +36,7 @@ Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install
 - SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
 - QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
 
-The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`. Building `orbo` takes about 20 s once the SDK is cached.
+The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`: every job restores (`actions/cache/restore`), and only pushes to `main` save (`actions/cache/save`), so a pull request can never write a cache that `main` or a release later restores (CodeQL `actions/cache-poisoning`). `release.yml` only restores. Building `orbo` takes about 20 s once the SDK is cached.
 
 ## Artifacts
 
@@ -152,5 +152,5 @@ The `orbo` package installs `keys/orbo.pem` as `/etc/apk/keys/orbo.pem` and `rou
 - **Tests.** The CI job `tailscale` runs `package/orbo-tailscale/tests/run.sh` with dash and with BusyBox ash. It covers the unpack step (checksum mismatch, corrupt archive, low RAM, stale lock, concurrent calls, upgrade), the wrappers, and the init script against procd stubs. It then builds the packages and runs the signed-feed check with a throwaway key. The aarch64 binary cannot run in the x86/64 QEMU suite.
 - **Release.** `release.yml` builds orbo-tailscale with every Orbo release. It attaches the packages as `orbo-tailscale-V-rN-<arch>.apk`, adds them to `SHA256SUMS`, and publishes them in the feed. A Tailscale update therefore ships with the next Orbo release: cut a patch release for a security fix.
 - **Updates.** `tailscale-bump.yml` runs `scripts/tailscale-bump.sh` daily. It only considers stable releases (even minor version), rewrites the pins and opens a PR. The PR body lists the feature tags the new release added or removed: new features stay out until someone adds them to `TS_FEATURES`. A removed feature that is still listed fails the build.
-  - Pull requests opened with `GITHUB_TOKEN` start no workflows, so the bump workflow starts `ci.yml` on the branch itself.
+  - Pull requests opened with `GITHUB_TOKEN` start no workflows: close and reopen the PR to start CI. `ci.yml` has no `workflow_dispatch`, so only pull requests and pushes to `main` run it, and only the latter save caches.
   - It needs **Settings › Actions › General › Workflow permissions › "Allow GitHub Actions to create and approve pull requests"**. Without it, `gh pr create` fails, and the branch stays for a maintainer to open the PR by hand.

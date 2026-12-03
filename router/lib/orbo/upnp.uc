@@ -10,6 +10,7 @@
 'use strict';
 
 const INIT = '/etc/init.d/miniupnpd';
+const DAEMON = '/usr/sbin/miniupnpd';
 const LEASE_FILE = '/var/run/miniupnpd.leases';
 /** Mappings returned at most (miniupnpd's own default limit is far lower in practice). */
 const MAX_MAPPINGS = 256;
@@ -92,4 +93,4 @@ function settings(s) {
 	};
 }
 
-export { INIT, LEASE_FILE, MAX_MAPPINGS, parse_leases, settings };
+export { INIT, DAEMON, LEASE_FILE, MAX_MAPPINGS, parse_leases, settings };

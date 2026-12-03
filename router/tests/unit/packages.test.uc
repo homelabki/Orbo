@@ -283,13 +283,22 @@ test('install: one detached job, refused while one runs, refused without space',
 	const dir = `${JOBS}/j${T0}`;
 
 	global.FAKE.files[`${dir}/pid`] = '4242\n';
-	global.FAKE.files['/proc/4242/cmdline'] = 'sh\0-c\0... apk ...';
+	// The job's shell (#241: by executable): /bin/sh is busybox.
+	global.FAKE.links = { '/bin/sh': 'busybox', '/proc/4242/exe': '/bin/busybox' };
 	global.FAKE.files[`${dir}/progress`] = '3/6\n';
 	global.FAKE.files[`${dir}/log`] = '(1/1) Installing nlbwmon (2025.07.14-r1)\n';
 	eq(call('job', { id: `j${T0}` }).data.progress, 0.5);
 
-	global.FAKE.files[`${dir}/rc`] = '0\n';
+	// Another program's process does not count, whatever its command line says.
+	global.FAKE.links['/proc/4242/exe'] = '/usr/sbin/uhttpd';
+	global.FAKE.files['/proc/4242/cmdline'] = 'sh\0-c\0... apk ...';
+	eq([call('job', { id: `j${T0}` }).data.state, call('job', { id: `j${T0}` }).data.error], ['failed', 'interrupted']);
 	delete global.FAKE.files['/proc/4242/cmdline'];
+	global.FAKE.links['/proc/4242/exe'] = '/bin/busybox';
+	eq(call('job', { id: `j${T0}` }).data.state, 'running');
+
+	global.FAKE.files[`${dir}/rc`] = '0\n';
+	delete global.FAKE.links;
 	eq(call('job', { id: `j${T0}` }).data.state, 'done');
 	eq(call('status').data.job.state, 'done', 'status shows the last job');
 	eq(call('job', { id: 'j1' }).code, 4);

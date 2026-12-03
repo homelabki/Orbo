@@ -150,10 +150,13 @@ function run_launched() {
 }
 
 const alive = (on) => {
+	// The runner is a ucode script (#241: by executable, not cmdline).
+	global.FAKE.links ??= {};
+
 	if (on)
-		global.FAKE.files['/proc/4242/cmdline'] = '/usr/bin/ucode\0/usr/libexec/orbo-speedtest\0run\0wan\0';
+		global.FAKE.links['/proc/4242/exe'] = '/usr/bin/ucode';
 	else
-		delete global.FAKE.files['/proc/4242/cmdline'];
+		delete global.FAKE.links['/proc/4242/exe'];
 };
 
 /* ── tests ───────────────────────────────────────────────────────────── */
