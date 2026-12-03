@@ -1,0 +1,1 @@
+import{ft as e}from"./i18n-Mcxpy1cH.js";var t=e({title:null}),n=e({open:!1,query:``});function r(e=``){n.query=e,n.open=!0}function i(e){if(e.ctrlKey||e.metaKey||e.altKey)return;let t=e.key.length===1&&e.key!==` `;(t||e.key===`Enter`||e.key===` `||e.key===`ArrowDown`)&&(e.preventDefault(),r(t?e.key:``))}export{t as i,n,i as r,r as t};

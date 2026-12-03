@@ -1,1 +1,0 @@
-function e(e=location,t=!0){if(t)return`https://openwrt.org/docs/guide-user/luci/start`;let n=e.hostname.includes(`:`)&&!e.hostname.startsWith(`[`)?`[${e.hostname}]`:e.hostname;return`${e.protocol}//${n}/cgi-bin/luci/`}function t(t,n,r=location,i=!0){return i?n:e(r,!1)+t}export{e as n,t};
