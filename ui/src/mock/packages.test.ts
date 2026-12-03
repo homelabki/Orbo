@@ -74,4 +74,23 @@ describe('packages (orbo.packages)', () => {
     unwrap(await b.packages.job(r.id));
     expect(unwrap(await b.features.list()).find((f) => f.id === 'nlbwmon')?.installed).toBe(false);
   });
+
+  // install space (#210)
+  it('estimates the space an install takes: python3 fills past 90%, node does not fit', async () => {
+    const nano = unwrap(await b.packages.estimate({ packages: ['nano'] }));
+    expect(nano).toMatchObject({ install: ['nano'], needed: 220 * 1024, fits: true });
+    expect(nano.percent_after).toBeLessThan(90);
+    const py = unwrap(await b.packages.estimate({ packages: ['python3'] }));
+    expect([py.fits, py.percent_after! >= 90]).toEqual([true, true]);
+    const node = unwrap(await b.packages.estimate({ packages: ['node'] }));
+    expect(node.fits).toBe(false);
+    const add = await b.packages.add(['node']);
+    expect(!add.ok && add.error.fields).toEqual({ packages: 'no-space' });
+    expect(unwrap(await b.packages.estimate({ feature: 'mwan3' }))).toMatchObject({ install: [], needed: 0 });
+    expect(unwrap(await b.packages.estimate({ feature: 'nlbwmon' })).install).toEqual(['nlbwmon']);
+    const upnp = unwrap(await b.packages.estimate({ feature: 'upnp' }));
+    expect(upnp.needed).toBeGreaterThanOrEqual(0);
+    const unknown = await b.packages.estimate({ packages: ['no-such-thing'] });
+    expect(!unknown.ok && unknown.error.fields).toEqual({ packages: 'not-found' });
+  });
 });

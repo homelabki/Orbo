@@ -218,6 +218,57 @@ function no_space(delta, free) {
 	return delta != null && delta > 0 && free != null && delta * SPACE_MARGIN > free;
 }
 
+/* install space (#210) */
+/** The UI asks before an install that would fill the flash to this percentage or more. */
+const SPACE_WARN_PCT = 90;
+
+/**
+ * `apk info -s <names>` → summed installed size in bytes, or null: the fallback when the simulated
+ * install printed no size line. apk prints "<pkg> installed size:" then the size, in bytes or with
+ * a unit ("184 KiB").
+ */
+function parse_info_sizes(text) {
+	let total = null;
+
+	for (let l in split(text ?? '', '\n')) {
+		const m = match(trim(l), /^([0-9]+(\.[0-9]+)?)( (B|KiB|MiB|GiB))?$/);
+
+		if (m)
+			total = (total ?? 0) + int(+m[1] * UNITS[m[4] ?? 'B']);
+	}
+
+	return total;
+}
+
+/**
+ * The space an install would take (#210): `needed` bytes (apk's own figure from the feed index's
+ * installed sizes, null when unknown), the packages it adds (`install`, dependencies included) and
+ * the flash (`parse_df`, or null) → { install, needed?, total?, used?, free?, percent_now?,
+ * percent_after?, fits }. `fits` uses the same margin as the refusal (`no_space`); unknown
+ * figures fit (the install itself still checks).
+ */
+function estimate(needed, install, fl) {
+	const out = { install: [...(install ?? [])], fits: !no_space(needed, fl?.free) };
+
+	if (needed != null)
+		out.needed = needed;
+
+	if (fl?.total > 0) {
+		out.total = fl.total;
+		out.used = fl.used;
+		out.free = fl.free;
+		out.percent_now = int(fl.used * 100 / fl.total);
+
+		if (needed != null) {
+			// Rounded down, like percent_now: 90 means the flash really reaches 90 %.
+			out.percent_after = int((fl.used + (needed > 0 ? needed : 0)) * 100 / fl.total);
+		}
+	}
+
+	return out;
+}
+/* /install space (#210) */
+
 /** `df -k <dir>` → { total, used, free } in bytes, or null. */
 function parse_df(text) {
 	const lines = filter(split(text ?? '', '\n'), (l) => l != '');
@@ -343,6 +394,26 @@ function tail(text, n) {
 	return slice(lines, length(lines) > n ? length(lines) - n : 0);
 }
 
+/**
+ * #221: apk's refusal as one message: its last lines (up to 6, from the first ERROR line when there
+ * is one), e.g. "ERROR: unable to select packages:\n  netifyd (no such package):\n    required by:
+ * world[netifyd]". The last line alone ("required by: …") says nothing.
+ */
+function apk_error(text) {
+	const lines = map(tail(text, 6), (l) => rtrim(l));
+	let first = 0;
+
+	for (let i, l in lines)
+		if (match(l, /^ERROR/)) {
+			first = i;
+			break;
+		}
+
+	const out = slice(lines, first);
+
+	return length(out) ? join('\n', out) : 'apk refused the change';
+}
+
 /** `--progress-fd` output ("done/total" lines) → 0..1, or null. */
 function progress(text) {
 	const lines = filter(split(text ?? '', '\n'), (l) => match(l, /^[0-9]+\/[0-9]+/));
@@ -399,5 +470,7 @@ export {
 	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
 	features, feature, tail, progress, job_view, sh_quote,
-	NO_SCRIPTS, apk_flags
+	NO_SCRIPTS, apk_flags,
+	SPACE_WARN_PCT, parse_info_sizes, estimate,
+	apk_error
 };

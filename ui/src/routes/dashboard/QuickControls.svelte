@@ -1,6 +1,7 @@
 <!--
   @component
-  The dashboard's quick toggles (#36): up to four big switches chosen in Settings (or "Customize" here).
+  The dashboard's quick toggles (#36): up to four big switches chosen in Settings (or "Customize" here),
+  read from the router's `orbo.main.quick` (#204).
   Every switch stages a labelled change into safe apply; until it is applied the tile keeps the new
   position and says "Not applied yet".
 -->
@@ -22,6 +23,8 @@
   import { count, guestWifi } from './model';
 
   let { clients }: { clients?: Client[] } = $props();
+
+  void quick.load();
 
   const POLL = 30_000;
   const wireless = resource(() => backend.uci.get('wireless'), { poll: POLL, connection: null });
@@ -196,7 +199,7 @@
     };
   }
 
-  const tiles = $derived(quick.ids.map(tile).filter((x): x is Tile => !!x));
+  const tiles = $derived(quick.loaded ? quick.ids.map(tile).filter((x): x is Tile => !!x) : []);
 
   async function flip(x: Tile, on: boolean) {
     if (!x.run) return;

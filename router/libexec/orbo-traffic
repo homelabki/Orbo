@@ -160,8 +160,11 @@ function observe(st) {
 	for (let name, i in T.pick_interfaces(dump)) {
 		const rx = counter(i.dev, 'rx_bytes'), tx = counter(i.dev, 'tx_bytes');
 
+		// Link speed (Mbit/s) caps a delta (#214); a Wi-Fi or virtual device reports none (-1).
+		const sp = readfile(`/sys/class/net/${i.dev}/speed`), speed = sp == null ? 0 : +trim(sp);
+
 		if (rx != null && tx != null)
-			obs.ifaces[name] = { ...i, rx, tx };
+			obs.ifaces[name] = { ...i, rx, tx, ...(speed > 0 ? { speed } : {}) };
 	}
 
 	// IP → MAC, remembered across runs so a client keeps its id after its ARP entry expires.

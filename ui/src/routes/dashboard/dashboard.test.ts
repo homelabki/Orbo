@@ -1,23 +1,35 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import {
+  ok,
   unwrap,
   type Client,
+  type PortInfo,
   type DeviceStatus,
   type SystemInfo,
   type WanOverview,
   type WanStatus,
 } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
-import { quick } from '$lib/dashboard/quick.svelte';
+import { normalize, quick, quickOf } from '$lib/dashboard/quick.svelte';
 import { backend, resetDemo } from '../../mock/backend';
-import { RateMeter, bits, guestWifi, health, seriesMbps, summary } from './model';
+import {
+  RateMeter,
+  bits,
+  guestWifi,
+  health,
+  mbpsPair,
+  seriesMbps,
+  shownUplinks,
+  summary,
+  uplinkState,
+} from './model';
 import Page from './Page.svelte';
 
 beforeEach(async () => {
   resetDemo();
   localStorage.clear();
-  quick.reset();
+  quick.forget();
   await backend.session.login('root', 'demo');
   await apply.refresh();
 });
@@ -36,11 +48,12 @@ const up = (i: WanStatus['interface'], name: string, mwan3: WanStatus['mwan3'], 
   mwan3,
 });
 const ov = (...u: WanStatus[]): WanOverview => ({ uplinks: u, modems: [] });
+const dual = (...u: WanStatus[]): WanOverview => ({ uplinks: u, modems: [], policy: 'failover' });
 const devs = (n: number) => Array.from({ length: n }, () => ({ online: true }) as Client);
 
 describe('status sentence', () => {
   it('says all is well with the backup ready', () => {
-    const s = summary(ov(up('wan', 'Fiber', 'online'), up('wan2', 'Cable', 'standby')), devs(24));
+    const s = summary(dual(up('wan', 'Fiber', 'online'), up('wan2', 'Cable', 'standby')), devs(24));
     expect(s).toEqual({
       tone: 'success',
       badge: 'All systems normal',
@@ -49,14 +62,104 @@ describe('status sentence', () => {
     });
   });
   it('warns when running on the backup, and says when the internet is down', () => {
-    const s = summary(ov(up('wan', 'Fiber', 'offline', false), up('wan2', 'Cable', 'online')), devs(1));
+    const s = summary(dual(up('wan', 'Fiber', 'offline', false), up('wan2', 'Cable', 'online')), devs(1));
     expect(s.tone).toBe('warning');
     expect(s.text).toBe('Fiber is down, so traffic goes through Cable. 1 device is online.');
     expect(summary(ov(up('wan', 'Fiber', 'offline', false)), []).tone).toBe('danger');
   });
 });
 
+// #199: Internet from the Wi-Fi uplink, the wired uplink unplugged and left out of mwan3.
+const wired = (mwan3: WanStatus['mwan3']): WanStatus => ({
+  interface: 'wan',
+  device: 'wan',
+  port: 'WAN',
+  proto: 'dhcp',
+  up: false,
+  dns: [],
+  mwan3,
+});
+const wwan: WanStatus = {
+  interface: 'wwan',
+  device: 'phy0-sta0',
+  proto: 'dhcp',
+  up: true,
+  dns: [],
+  mwan3: 'online',
+};
+const port = (carrier: boolean) => ({ device: 'wan', label: 'WAN', carrier }) as PortInfo;
+
+describe('an uplink not in use (#199)', () => {
+  it('is neutral, never red, and says when its cable is unplugged', () => {
+    expect(uplinkState(wired('disabled'))).toEqual({ tone: 'neutral', key: 'internet.state.disabled' });
+    expect(uplinkState(wired('disabled'), [port(false)])).toEqual({
+      tone: 'neutral',
+      key: 'internet.state.unplugged',
+    });
+    expect(uplinkState(wired('disabled'), [port(true)]).key).toBe('internet.state.disabled');
+    // An uplink in use that lost its cable is still a problem.
+    expect(uplinkState(wired('offline'), [port(false)])).toEqual({
+      tone: 'danger',
+      key: 'internet.state.unplugged',
+    });
+    expect(uplinkState({ ...wwan, up: false, mwan3: 'offline' }, [port(false)]).key).toBe(
+      'internet.state.offline',
+    );
+  });
+  it('one internet item outside dual WAN: the active uplink, wired or Wi-Fi (#217)', () => {
+    const names = (o: WanOverview) => shownUplinks(o).map((u) => u.interface);
+    expect(names(ov(wired('disabled'), wwan))).toEqual(['wwan']);
+    expect(names(ov({ ...wired('disabled'), up: true }, wwan))).toEqual(['wwan']);
+    expect(names(ov(wired('offline'), wwan))).toEqual(['wwan']);
+    expect(names(ov(wired('disabled')))).toEqual(['wan']);
+    // Nothing online: the one mwan3 uses, not the one left out.
+    expect(names(ov(wired('disabled'), { ...wwan, up: false, mwan3: 'offline' }))).toEqual(['wwan']);
+    // Dual WAN: every member, a dead one included.
+    expect(names(dual(wired('offline'), wwan))).toEqual(['wan', 'wwan']);
+  });
+  it('does not make the status sentence say the internet is down', () => {
+    const s = summary(ov(wired('disabled'), wwan), devs(3));
+    expect(s.tone).toBe('success');
+    expect(s.text).toBe('Internet is up on Wi-Fi uplink. 3 devices are online.');
+  });
+});
+
 describe('live values', () => {
+  it('report no rate for devices without counters, not 0 bit/s (#199)', () => {
+    const m = new RateMeter();
+    expect(m.update({}, ['phy0-sta0'], 1000)).toBeNull();
+    expect(m.update({}, ['phy0-sta0'], 3000)).toBeNull();
+    expect(mbpsPair({ down: 54e6, up: 3.4e6 })).toBe('54 / 3.4');
+  });
+  it('stay sane through restarts, device changes, re-polls and glitches (#214)', () => {
+    const st = (rx: number, tx: number, speed?: string) =>
+      ({ statistics: { rx_bytes: rx, tx_bytes: tx }, ...(speed ? { speed } : {}) }) as DeviceStatus;
+    const m = new RateMeter();
+    const a = { wan: st(1e9, 1e8), 'phy0-sta0': st(0, 0) };
+    expect(m.update(a, ['wan', 'phy0-sta0'], 0)).toBeNull();
+    // The same poll again a second later (another resource refreshed): skipped, base kept.
+    expect(m.update(a, ['wan', 'phy0-sta0'], 1900)).toBeNull();
+    // wan restarted (counters back near 0) while the Wi-Fi uplink moved 2.5 MB in 2 s: only that counts.
+    const b = { wan: st(10, 10), 'phy0-sta0': st(2_500_000, 500_000) };
+    expect(m.update(b, ['wan', 'phy0-sta0'], 2000)).toEqual({ down: 10_000_000, up: 2_000_000 });
+    // Too soon after: skipped.
+    expect(m.update({ ...b }, ['wan', 'phy0-sta0'], 2300)).toBeNull();
+    // A device that just appeared (wan↔wwan switch) has no base: left out.
+    const c = { 'phy0-sta0': st(5_000_000, 1_000_000), wwan2: st(9e12, 9e12) };
+    expect(m.update(c, ['phy0-sta0', 'wwan2'], 4000)).toEqual({ down: 10_000_000, up: 2_000_000 });
+    // 13 Gbit/s on Wi-Fi: over MAX_RATE, a glitch → no rate rather than a spike.
+    expect(
+      m.update({ 'phy0-sta0': st(5_000_000 + 3_250_000_000, 1_000_000) }, ['phy0-sta0'], 6000),
+    ).toBeNull();
+    // Over the link speed (100 Mbit/s): dropped too.
+    const w = new RateMeter();
+    expect(w.update({ wan: st(0, 0, '100F') }, ['wan'], 0)).toBeNull();
+    expect(w.update({ wan: st(100_000_000, 0, '100F') }, ['wan'], 2000)).toBeNull();
+    expect(w.update({ wan: st(100_000_000 + 25_000_000, 0, '100F') }, ['wan'], 4000)).toEqual({
+      down: 100_000_000,
+      up: 0,
+    });
+  });
   it('turn WAN byte counters into bit/s and start over on a reset', () => {
     const m = new RateMeter();
     const d = (rx: number, tx: number) =>
@@ -78,6 +181,8 @@ describe('live values', () => {
       up: [0, 0],
     };
     expect(seriesMbps(s, 90).down).toEqual([1, 1]);
+    // 2 s into the minute: a quarter of the step at least, not a 30× spike (#214).
+    expect(seriesMbps({ ...s, down: [7.5e6, 1.875e6] }, 62).down).toEqual([1, 1]);
   });
 
   it('read router health', () => {
@@ -172,6 +277,47 @@ describe('Dashboard screen', () => {
     expect(await screen.findByText('Fiber went down. Switched to the backup connection.')).toBeTruthy();
   });
 
+  it('shows the Wi-Fi uplink alone, with live speeds, when the wired one is unplugged and unused (#199)', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(ov(wired('disabled'), wwan)));
+    const real = backend.network.devices.bind(backend.network);
+    // The demo has no Wi-Fi uplink device: give it the counters of the demo's WAN port.
+    vi.spyOn(backend.network, 'devices').mockImplementation(async () => {
+      const r = await real();
+      return r.ok ? ok({ ...r.data, 'phy0-sta0': r.data.wan! }) : r;
+    });
+    const { container } = render(Page);
+    expect(await screen.findByText('1 uplink')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/^Wi-Fi uplink · ↓ .+ \/ ↑ .+/)).toBeTruthy(), {
+      timeout: 6000,
+    });
+    expect(screen.queryByText(/^Internet ·/)).toBeNull();
+    expect(container.querySelector('.map .link.down')).toBeNull();
+    await waitFor(
+      () => expect(container.querySelector('.map .lbl.lan')?.textContent).toMatch(/↓ .+ \/ ↑ .+/),
+      {
+        timeout: 6000,
+      },
+    );
+    const card = (await screen.findByRole('heading', { name: 'Internet' })).closest('section')!;
+    expect(within(card).queryByText(/Port/)).toBeNull();
+    expect(within(card).getByText(/^\d+(\.\d)? \/ \d+(\.\d)?$/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Everything is running smoothly' })).toBeTruthy();
+    vi.restoreAllMocks();
+  }, 10_000);
+
+  it('says "No cable" for an unplugged dual WAN member (#199)', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(dual(wired('offline'), wwan)));
+    const ports = unwrap(await backend.ports.list()).map((p) =>
+      p.device === 'wan' ? { ...p, carrier: false } : p,
+    );
+    vi.spyOn(backend.ports, 'list').mockResolvedValue(ok(ports));
+    const { container } = render(Page);
+    expect(await screen.findByText('Internet · no cable')).toBeTruthy();
+    expect(screen.getByText('No cable')).toBeTruthy();
+    expect(container.querySelector('.map .link.down')).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
   it('shows memory and storage like LuCI, with bars', async () => {
     render(Page);
     expect(await screen.findByRole('meter', { name: 'Disk (overlay)' })).toBeTruthy();
@@ -201,10 +347,63 @@ describe('Dashboard screen', () => {
     const dialog = screen.getByRole('dialog', { name: 'Quick toggles' });
     await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VPN server' }));
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'VPN server' })).toBeNull());
-    expect(JSON.parse(localStorage.getItem('orbo.dashboard.quick')!)).toEqual([
-      'guest-wifi',
-      'pause:kids',
+    await waitFor(async () =>
+      expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
+        'guest-wifi',
+        'pause:kids',
+        'adblock',
+      ]),
+    );
+    expect(unwrap(await backend.apply.diff())).toEqual([]); // a preference, not staged
+  });
+});
+
+describe('quick toggles store (#204)', () => {
+  it('reads orbo.main.quick, translating the ids Settings wrote before', () => {
+    expect(quickOf(undefined)).toBeNull();
+    expect(quickOf(['none'])).toEqual([]);
+    expect(quickOf(['pause-kids', 'ad-blocking', 'smart-queue', 'wifi', 'vpn-server'])).toEqual([
+      'pause:*',
       'adblock',
+      'vpn-server',
     ]);
+    expect(normalize(['adblock', 'ad-blocking', 'pause:kids', 'guest-wifi', 'vpn-server'])).toEqual([
+      'adblock',
+      'pause:kids',
+      'guest-wifi',
+      'vpn-server',
+    ]);
+  });
+
+  it("moves this browser's old choice to the router when the router has none", async () => {
+    localStorage.setItem('orbo.dashboard.quick', JSON.stringify(['vpn-server', 'adblock']));
+    await quick.load();
+    expect(quick.ids).toEqual(['vpn-server', 'adblock']);
+    expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual(['vpn-server', 'adblock']);
+    expect(localStorage.getItem('orbo.dashboard.quick')).toBeNull();
+  });
+
+  it("the router's choice wins over this browser's old one", async () => {
+    unwrap(await backend.maintenance.setQuick(['guest-wifi']));
+    localStorage.setItem('orbo.dashboard.quick', JSON.stringify(['vpn-server']));
+    await quick.load();
+    expect(quick.ids).toEqual(['guest-wifi']);
+    expect(localStorage.getItem('orbo.dashboard.quick')).toBeNull();
+  });
+
+  it('the router refuses unknown ids and more than four', async () => {
+    const bad = await backend.maintenance.setQuick(['wifi']);
+    expect(!bad.ok && bad.error.fields).toEqual({ quick: 'bad-value' });
+    const many = await backend.maintenance.setQuick([
+      'guest-wifi',
+      'adblock',
+      'vpn-server',
+      'pause:*',
+      'pause:x',
+    ]);
+    expect(!many.ok && many.error.fields).toEqual({ quick: 'too-many' });
+    await quick.load();
+    const r = await quick.set(['pause:x', 'pause:x']);
+    expect(r.ok && r.data.quick).toEqual(['pause:x']);
   });
 });

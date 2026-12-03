@@ -12,10 +12,11 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
-  import Modal from '$lib/components/Modal.svelte';
   import { toast } from '$lib/toast.svelte';
-  import { describeError, errorDetails, formatSize } from './describe';
+  import { errorDetails, formatSize } from './describe';
   import { features as globalFeatures, type FeatureStore } from './features.svelte';
+  import InstallConfirm from './InstallConfirm.svelte'; // install space (#210)
+  import { describeInstallError } from './install-space'; // #221
 
   interface Props {
     feature: FeatureId;
@@ -85,7 +86,7 @@
       <pre class="log" aria-label={t('install.log')}>{log.slice(-4).join('\n')}</pre>
     {/if}
   {:else if job?.phase === 'failed'}
-    {@const reason = job.error ? describeError(job.error) : null}
+    {@const reason = job.error ? describeInstallError(job.error) : null}
     <Banner tone="danger" title={t('install.failed', { package: pkg })}>
       {reason ? `${reason.reason} ${reason.fix}` : t('install.failedFix')}
       {#snippet actions()}
@@ -110,21 +111,19 @@
   {/if}
 </section>
 
-<Modal
+<!-- install space (#210): checks the flash before the install, warns at 90 %, blocks when full. -->
+<InstallConfirm
   open={confirming}
-  onClose={() => (confirming = false)}
-  icon="packages"
+  check={() => store.checkSpace(feature)}
   title={t('install.confirmTitle', { package: pkg })}
   description={size
     ? t('install.confirmBody', { packages: pkgs.join(', '), size })
     : t('install.confirmBodyNoSize', { packages: pkgs.join(', ') })}
+  onConfirm={install}
+  onCancel={() => (confirming = false)}
 >
   <p class="note">{t('install.confirmNeedsInternet')}</p>
-  {#snippet footer()}
-    <Button onclick={() => (confirming = false)}>{t('install.cancel')}</Button>
-    <Button variant="primary" icon="arrow-down" onclick={install}>{t('install.confirm')}</Button>
-  {/snippet}
-</Modal>
+</InstallConfirm>
 
 <style>
   .install {

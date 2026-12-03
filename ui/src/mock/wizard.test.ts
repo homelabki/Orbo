@@ -402,6 +402,17 @@ describe('wan', () => {
     });
   });
 
+  it('reports an uplink left out of mwan3 as disabled, like the router (#199)', async () => {
+    unwrap(await b.apply.stage([{ op: 'set', config: 'mwan3', section: 'wan2', values: { enabled: '0' } }]));
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+    const s = unwrap(await b.wan.status());
+    expect(s.uplinks.map((u) => [u.interface, u.mwan3])).toEqual([
+      ['wan', 'online'],
+      ['wan2', 'disabled'],
+    ]);
+  });
+
   it('detects what answers on a port', async () => {
     expect(unwrap(await b.wan.detect('wan'))).toMatchObject({
       carrier: true,
