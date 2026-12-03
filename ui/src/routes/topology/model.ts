@@ -4,6 +4,7 @@
 import type { Client, PortInfo, WanOverview, WanStatus, WifiBand, WirelessStatus } from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
+import { shownUplinks } from '$lib/uplinks';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
 export type LinkStyle = 'active' | 'standby' | 'down' | 'idle' | 'wired' | 'wifi';
@@ -54,7 +55,7 @@ export interface BandNode {
 export interface Topology {
   /** Every uplink (the Internet panel lists them all). */
   uplinks: UplinkNode[];
-  /** The uplinks the map draws as Internet links, see `internetLinks`. */
+  /** The uplinks the map draws as Internet links: `shownUplinks` (`$lib/uplinks`). The Internet panel lists all. */
   links: UplinkNode[];
   ports: PortNode[];
   /** LAN-side ports with nothing plugged in. */
@@ -80,21 +81,6 @@ function uplinkState(u: WanStatus): UplinkNode['state'] {
   return u.mwan3 === 'standby' ? 'standby' : 'online';
 }
 
-/**
- * The uplinks drawn as links to the Internet (#215, same rule as the dashboard in #199 / #217). Only a
- * dual-WAN setup (two or more uplinks in use by mwan3) draws several: there the active one, the standby
- * and a dead one all matter, and a dead one stays red. Outside dual WAN, wired and Wi-Fi uplinks are both
- * just "the Internet": the map draws one link, the uplink that is online (else the first one in use), so
- * an unused or unplugged wired WAN is not drawn as a red dead line next to the Wi-Fi uplink. The Internet
- * panel still lists every uplink.
- */
-export function internetLinks(uplinks: UplinkNode[]): UplinkNode[] {
-  const used = uplinks.filter((u) => u.state !== 'disabled');
-  if (used.filter((u) => u.uplink.mwan3).length >= 2) return used;
-  const one = uplinks.find((u) => u.state === 'online') ?? used[0] ?? uplinks[0];
-  return one ? [one] : [];
-}
-
 const byName = (a: Device, b: Device) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 
@@ -115,6 +101,7 @@ export function build(input: {
     ...(c.ipv4 ? { ip: c.ipv4 } : {}),
   });
 
+  const shown = input.wan ? shownUplinks(input.wan) : [];
   const uplinks: UplinkNode[] = (input.wan?.uplinks ?? []).map((u) => {
     const state = uplinkState(u);
     const port = (input.ports ?? []).find((p) => p.device === u.device || (!!u.port && p.label === u.port));
@@ -195,7 +182,8 @@ export function build(input: {
     .sort(byName);
   return {
     uplinks,
-    links: internetLinks(uplinks),
+    // One link outside dual WAN, the same rule as the dashboard (`$lib/uplinks`, #199, #217).
+    links: uplinks.filter((n) => shown.includes(n.uplink)),
     ports,
     emptyPorts: lanPorts.filter((p) => !p.carrier).length,
     bands,

@@ -257,6 +257,32 @@ test('sysupgrade without settings, cancel, backup uploads must be gzip', () => {
 	eq(call('firmwareCheck').data.error.fields, { upload: 'none' }, 'a backup is not an image');
 });
 
+test('setQuick saves orbo.main.quick directly (#204)', () => {
+	eq(S.quick_issues(['guest-wifi', 'pause:*', 'adblock', 'vpn-server']), {});
+	eq(S.quick_issues(['pause:kids_1']), {});
+	eq(S.quick_issues([]), {});
+	eq(S.quick_issues(null), { quick: 'required' });
+	eq(S.quick_issues(['adblock', 'adblock']), { quick: 'bad-value' }, 'no duplicates');
+	eq(S.quick_issues(['pause-kids']), { quick: 'bad-value' }, 'old Settings ids are the UI\'s to migrate');
+	eq(S.quick_issues(['pause:a b']), { quick: 'bad-value' });
+	eq(S.quick_issues(['guest-wifi', 'adblock', 'vpn-server', 'pause:*', 'pause:x']), { quick: 'too-many' });
+
+	global.FAKE.commits = [];
+	const r = call('setQuick', { quick: ['adblock', 'pause:kids'] });
+
+	eq([r.code, r.data], [0, { quick: ['adblock', 'pause:kids'] }]);
+	eq(global.FAKE.uciconf.orbo.main.quick, ['adblock', 'pause:kids']);
+	eq(global.FAKE.commits, ['orbo'], 'committed, not staged');
+
+	eq(call('setQuick', { quick: [] }).data, { quick: [] });
+	eq(global.FAKE.uciconf.orbo.main.quick, ['none'], 'none chosen');
+
+	const bad = call('setQuick', { quick: ['wifi'] });
+
+	eq([bad.code, bad.data.error.fields], [2, { quick: 'bad-value' }]);
+	eq(global.FAKE.uciconf.orbo.main.quick, ['none'], 'unchanged');
+});
+
 test('factory reset needs the confirmation word', () => {
 	global.FAKE.system = [];
 	eq(call('factoryReset', {}).data.error.fields, { confirm: 'required' });

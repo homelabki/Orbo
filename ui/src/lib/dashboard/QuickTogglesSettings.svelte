@@ -1,13 +1,18 @@
 <!--
   @component
-  Choose the dashboard's quick toggles (#36): up to four, shown in the order they were picked. Kept in this
-  browser. The Settings screen (#64) embeds it; the dashboard opens it from "Customize".
+  Choose the dashboard's quick toggles (#36): up to four, shown in the order they were picked. Saved on the
+  router (`orbo.main.quick`, #204) as soon as one is ticked. The Settings screen (#64) embeds it; the
+  dashboard opens it from "Customize".
 -->
 <script lang="ts">
   import { backend } from '$api';
   import { t } from '$i18n';
   import Button from '$lib/components/Button.svelte';
+  import { describeError } from '$lib/states/describe';
+  import { toast } from '$lib/toast.svelte';
   import { MAX_QUICK, quick, type QuickId } from './quick.svelte';
+
+  void quick.load();
 
   let groups = $state<{ id: string; name: string }[]>([]);
   $effect(() => {
@@ -30,9 +35,17 @@
     { id: 'vpn-server', label: t('dashboard.quick.vpn') },
   ]);
 
-  function toggle(id: QuickId, on: boolean) {
-    quick.set(on ? [...chosen, id] : chosen.filter((x) => x !== id));
+  let busy = $state(false);
+  async function save(run: () => ReturnType<typeof quick.set>) {
+    busy = true;
+    const r = await run();
+    busy = false;
+    if (r.ok) return;
+    const d = describeError(r.error);
+    toast({ tone: 'danger', title: t('dashboard.quick.saveFailed'), body: `${d.reason} ${d.fix}` });
   }
+  const toggle = (id: QuickId, on: boolean) =>
+    save(() => quick.set(on ? [...chosen, id] : chosen.filter((x) => x !== id)));
 </script>
 
 <fieldset class="quick-settings">
@@ -43,7 +56,7 @@
       <input
         type="checkbox"
         checked={on}
-        disabled={!on && chosen.length >= MAX_QUICK}
+        disabled={!quick.loaded || busy || (!on && chosen.length >= MAX_QUICK)}
         onchange={(e) => toggle(o.id, e.currentTarget.checked)}
       />
       <span>{o.label}</span>
@@ -51,7 +64,14 @@
     </label>
   {/each}
   <div>
-    <Button size="sm" variant="ghost" onclick={() => quick.reset()}>{t('dashboard.quick.reset')}</Button>
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={!quick.loaded || busy}
+      onclick={() => save(() => quick.reset())}
+    >
+      {t('dashboard.quick.reset')}
+    </Button>
   </div>
 </fieldset>
 

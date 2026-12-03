@@ -547,7 +547,7 @@
               <strong>{t('topology.internet')}</strong>
               {#if policy}<span class="muted"> · {policy}</span>{/if}
               <ul>
-                {#each tp.uplinks as u (u.id)}
+                {#each tp.links as u (u.id)}
                   <li>
                     <RoleTag role={u.role} /> <strong>{uplinkTitle(u)}</strong>
                     <span class="muted">· {uplinkSub(u)}</span>

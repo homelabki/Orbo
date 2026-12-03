@@ -52,13 +52,13 @@ interface Seed extends Omit<RouterEvent, 'id' | 'ts'> {
 /** The Logs board, today and yesterday. Times are 14:02 minus `ago`. */
 // prettier-ignore
 const SEEDS: Seed[] = [
-  { ago: 1290, type: 'apply', severity: 'success', key: 'events.apply.kept', params: { changes: 1 } },
+  { ago: 1290, type: 'apply', severity: 'success', key: 'events.apply.kept.labels', params: { changes: 2, what: 'Guest Wi-Fi' } },
   { ago: 632, type: 'system', severity: 'info', key: 'events.system.backup', params: {} },
   { ago: 482, type: 'update', severity: 'info', key: 'events.update.available', params: { name: 'OpenWrt', version: '25.12.1' } },
   { ago: 382, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: esp.mac.toLowerCase(), ip: esp.ip, name: esp.hostname, device: 'br-lan.30' }, mac: esp.mac.toLowerCase() },
   { ago: 290, type: 'wan-failover', severity: 'warning', key: 'events.wan.offline', params: { iface: 'wan', device: 'wan' }, iface: 'wan' },
   { ago: 286, type: 'wan-failover', severity: 'success', key: 'events.wan.online', params: { iface: 'wan', device: 'wan' }, iface: 'wan' },
-  { ago: 41, type: 'apply', severity: 'success', key: 'events.apply.kept', params: { changes: 1 } },
+  { ago: 41, type: 'apply', severity: 'success', key: 'events.apply.kept.one', params: { changes: 1 } },
   { ago: 22, type: 'firewall-block', severity: 'warning', key: 'events.firewall.blocked', params: { src: '45.9.20.4', proto: 'tcp', zone: 'wan', action: 'drop', port: 23, count: 3 }, count: 3 },
   { ago: 10, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: ipad.mac.toLowerCase(), ip: ipad.ip, name: ipad.hostname, device: 'br-lan.1' }, mac: ipad.mac.toLowerCase() },
   { ago: 4, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: pixel.mac.toLowerCase(), ip: pixel.ip, name: pixel.hostname, device: 'br-lan.1' }, mac: pixel.mac.toLowerCase() },
@@ -79,6 +79,8 @@ export function seededEvents(startMs: number): RouterEvent[] {
 export interface ApplyMark {
   confirming: boolean;
   changes: number;
+  /** Labels of the change set being confirmed. */
+  labels?: string[];
   timeout?: number;
   last?: ApplyStatus['last'];
 }
@@ -100,28 +102,32 @@ const OUTCOME: Record<NonNullable<ApplyStatus['last']>['outcome'], [EventSeverit
   failed: ['error', 'events.apply.failed'],
 };
 
+/** Like the router: `<base>.labels` naming what changed, `<base>.one` for one change, else `<base>`. */
+function applyKey(base: string, params: Record<string, string | number>, what: string[]): string {
+  if (what.length) {
+    params.what = [...new Set(what)].slice(0, 5).join(', ');
+    return `${base}.labels`;
+  }
+  return params.changes === 1 ? `${base}.one` : base;
+}
+
 /** Events (without ids) for `prev` → `next`, `now` in Unix seconds. */
 export function applyEvents(prev: ApplyMark, next: ApplyMark, now: number): Omit<RouterEvent, 'id'>[] {
   const out: Omit<RouterEvent, 'id'>[] = [];
-  if (next.confirming && !prev.confirming)
-    out.push({
-      ts: now,
-      type: 'apply',
-      severity: 'info',
-      key: 'events.apply.started',
-      params: { changes: next.changes, timeout: next.timeout ?? 60 },
-    });
+  if (next.confirming && !prev.confirming) {
+    const params = { changes: next.changes, timeout: next.timeout ?? 60 };
+    const key = applyKey('events.apply.started', params, next.labels ?? []);
+    out.push({ ts: now, type: 'apply', severity: 'info', key, params });
+  }
   const l = next.last;
   const p = prev.last;
   if (l && (l.at !== p?.at || l.outcome !== p?.outcome)) {
-    const [severity, key] = OUTCOME[l.outcome];
-    out.push({
-      ts: l.at,
-      type: 'apply',
-      severity,
-      key,
-      params: { changes: l.changes, ...(l.reason ? { reason: l.reason } : {}) },
-    });
+    const [severity, base] = OUTCOME[l.outcome];
+    const params: Record<string, string | number> = {
+      changes: l.changes,
+      ...(l.reason ? { reason: l.reason } : {}),
+    };
+    out.push({ ts: l.at, type: 'apply', severity, key: applyKey(base, params, l.labels ?? []), params });
   }
   return out;
 }

@@ -12,24 +12,45 @@ import type {
   WanStatus,
 } from '$api';
 import { t } from '$i18n';
+import { activeUplinks, isOnline as online, shownOverview, shownUplinks } from '$lib/uplinks';
 
 export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 
 export const uplinkName = (u: WanStatus) => u.name || t(`internet.uplink.${u.interface}`);
 
-const online = (u: WanStatus) => u.up && u.mwan3 !== 'offline' && u.mwan3 !== 'disabled';
+/**
+ * A wired uplink that is down because no cable is plugged into its port, from `ports.list` (#199).
+ * False when the ports are unknown or the uplink is not wired.
+ */
+export function unplugged(u: WanStatus, ports?: PortInfo[]): boolean {
+  if (u.up || u.interface === 'wwan' || u.proto === 'modem' || !u.device || !ports) return false;
+  const dev = u.device.split('.')[0];
+  return ports.find((p) => p.device === dev)?.carrier === false;
+}
 
-/** Badge of one uplink: online, standby, offline or off. */
-export function uplinkState(u: WanStatus): { tone: Tone; key: string } {
-  if (u.mwan3 === 'disabled') return { tone: 'neutral', key: 'internet.state.disabled' };
-  if (!u.up || u.mwan3 === 'offline') return { tone: 'danger', key: 'internet.state.offline' };
+/**
+ * Badge of one uplink: online, standby, offline, no cable or not in use. An uplink mwan3 does not use
+ * (the setup chose another one, e.g. the Wi-Fi uplink) is neutral, never red: the internet is not down
+ * because of it (#199).
+ */
+export function uplinkState(u: WanStatus, ports?: PortInfo[]): { tone: Tone; key: string } {
+  const cable = unplugged(u, ports);
+  if (u.mwan3 === 'disabled')
+    return { tone: 'neutral', key: cable ? 'internet.state.unplugged' : 'internet.state.disabled' };
+  if (!u.up || u.mwan3 === 'offline')
+    return { tone: 'danger', key: cable ? 'internet.state.unplugged' : 'internet.state.offline' };
   if (u.mwan3 === 'standby') return { tone: 'warning', key: 'internet.state.standby' };
   return { tone: 'success', key: 'internet.state.online' };
 }
 
-/** Uplinks carrying traffic now (online and not standby). */
-export const activeUplinks = (ov: WanOverview) =>
-  ov.uplinks.filter((u) => online(u) && u.mwan3 !== 'standby');
+// Shared with the other screens (#217): one internet item outside dual WAN.
+export { activeUplinks, shownUplinks };
+
+/** "12 / 3.4": a live rate in Mbit/s for the uplink card. */
+export function mbpsPair(r: { down: number; up: number }): string {
+  const m = (b: number) => (b >= 1e7 ? String(Math.round(b / 1e6)) : (b / 1e6).toFixed(1));
+  return `${m(r.down)} / ${m(r.up)}`;
+}
 
 export interface Summary {
   tone: Tone;
@@ -55,6 +76,7 @@ export function summary(
       title: t('dashboard.status.checkingTitle'),
       text: devices,
     };
+  ov = shownOverview(ov);
   const active = activeUplinks(ov);
   const standby = ov.uplinks.filter((u) => online(u) && u.mwan3 === 'standby');
   const down = ov.uplinks.filter((u) => !online(u) && u.mwan3 !== 'disabled');
@@ -90,33 +112,61 @@ export function summary(
 
 // ── live throughput ───────────────────────────────────────────────────────
 
-/** WAN throughput from `network.device status` byte counters between two polls (rx on WAN = download). */
-export class RateMeter {
-  #last: { at: number; down: number; up: number } | null = null;
-  #devices = '';
+/** Fastest a counter may grow, bit/s, when the device reports no link speed (Wi-Fi): 10 Gbit/s. */
+export const MAX_RATE = 10e9;
+/** Readings closer than this (ms) are skipped: a tiny interval turns jitter into huge rates (#214). */
+export const MIN_INTERVAL = 1000;
 
-  /** `now` in ms. Returns bit/s, or null until two readings of the same devices. */
+/** Link speed of `network.device status` ("1000F", "2500H") in bit/s, or null when unknown. */
+function linkBits(speed: string | undefined): number | null {
+  const n = parseInt(speed ?? '', 10);
+  return n > 0 ? n * 1e6 : null;
+}
+
+/**
+ * WAN throughput from `network.device status` byte counters between two polls (rx on WAN = download).
+ * Robust to what a real router does (#214): each device counts only when it is in both readings and
+ * its counters did not go backwards (an interface restart, wan↔wwan switch, safe-apply reload), the
+ * real elapsed time is used, readings less than `MIN_INTERVAL` apart or of the same poll are skipped,
+ * and a device faster than its link speed (+10 %) or `MAX_RATE` is a glitch, left out.
+ */
+export class RateMeter {
+  #last: { at: number; src: Record<string, DeviceStatus>; bytes: Map<string, [number, number]> } | null =
+    null;
+
+  /** `now` in ms. Returns bit/s, or null until two usable readings of at least one of the devices. */
   update(
     devices: Record<string, DeviceStatus>,
     wan: string[],
     now: number,
   ): { down: number; up: number } | null {
-    let down = 0,
-      up = 0;
-    for (const d of wan) {
-      const s = devices[d]?.statistics;
-      if (!s) continue;
-      down += s.rx_bytes;
-      up += s.tx_bytes;
-    }
-    const key = [...wan].sort().join(',');
     const prev = this.#last;
-    const same = key === this.#devices;
-    this.#last = { at: now, down, up };
-    this.#devices = key;
-    if (!prev || !same || now <= prev.at || down < prev.down || up < prev.up) return null;
+    // The same poll again (the caller re-ran for another reason), or too soon: keep the base.
+    if (prev && (prev.src === devices || (now > prev.at && now - prev.at < MIN_INTERVAL))) return null;
+    const bytes = new Map<string, [number, number]>();
+    for (const d of new Set(wan)) {
+      const s = devices[d]?.statistics;
+      if (s) bytes.set(d, [s.rx_bytes, s.tx_bytes]);
+    }
+    this.#last = { at: now, src: devices, bytes };
+    if (!prev || now <= prev.at) return null;
     const dt = (now - prev.at) / 1000;
-    return { down: ((down - prev.down) * 8) / dt, up: ((up - prev.up) * 8) / dt };
+    let down = 0,
+      up = 0,
+      n = 0;
+    for (const [d, [rx, tx]] of bytes) {
+      const p = prev.bytes.get(d);
+      if (!p || rx < p[0] || tx < p[1]) continue;
+      const r = ((rx - p[0]) * 8) / dt,
+        w = ((tx - p[1]) * 8) / dt;
+      const link = linkBits(devices[d]?.speed);
+      const cap = link ? Math.min(MAX_RATE, link * 1.1) : MAX_RATE;
+      if (r > cap || w > cap) continue;
+      down += r;
+      up += w;
+      n++;
+    }
+    return n ? { down, up } : null;
   }
 }
 
@@ -128,10 +178,14 @@ export function bits(bps: number): string {
   return t('dashboard.kbps', { n: Math.round(bps / 1e3) });
 }
 
-/** Mbit/s per bucket of a traffic series. The running last bucket is scaled to the part already elapsed. */
+/**
+ * Mbit/s per bucket of a traffic series. The running last bucket is scaled to the part already
+ * elapsed, at least a quarter of a step: a few seconds into the minute (or with the browser clock
+ * behind the router's), dividing by 1-2 s drew a spike (#214).
+ */
 export function seriesMbps(s: TrafficSeries, now: number): { down: number[]; up: number[] } {
   const last = s.start + (s.down.length - 1) * s.step;
-  const elapsed = Math.min(s.step, Math.max(1, now - last));
+  const elapsed = Math.min(s.step, Math.max(s.step / 4, now - last));
   const conv = (b: number, i: number, arr: number[]) =>
     (b * 8) / (i === arr.length - 1 ? elapsed : s.step) / 1e6;
   return { down: s.down.map(conv), up: s.up.map(conv) };

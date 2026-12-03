@@ -357,6 +357,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       sysupgrade: (o) => call('orbo.system', 'sysupgrade', { wipe: !o.keep }),
       setSchedule: (s) =>
         call('orbo.system', 'setSchedule', { enabled: s.enabled, day: s.day, time: s.time }),
+      setQuick: (quick) => call('orbo.system', 'setQuick', { quick }), // quick toggles (#204)
       restartWifi: () => call('orbo.system', 'restartWifi'),
       factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
     },
