@@ -39,10 +39,14 @@ global.system = (cmd) => {
 		F.listings['/etc/rc.d'] = filter(F.listings['/etc/rc.d'], (n) => n != 'S50netifyd');
 	else if (index(cmd, '/etc/init.d/netifyd restart') == 0) {
 		F.files['/var/run/netifyd/netifyd.pid'] = '777\n';
-		F.files['/proc/777/cmdline'] = '/usr/sbin/netifyd\0-R\0';
+		F.links ??= {};
+		F.links['/proc/777/exe'] = '/usr/sbin/netifyd';
+		F.listings['/proc'] = ['1', '777'];
 	}
-	else if (index(cmd, '/etc/init.d/netifyd stop') == 0)
-		delete F.files['/proc/777/cmdline'];
+	else if (index(cmd, '/etc/init.d/netifyd stop') == 0) {
+		delete F.links?.['/proc/777/exe'];
+		F.listings['/proc'] = ['1'];
+	}
 
 	return index(cmd, 'pidof') == 0 ? 1 : 0;
 };
@@ -173,6 +177,24 @@ test('setEnabled false: stop and disable, data kept', () => {
 	eq(global.FAKE.system[0], '/etc/init.d/netifyd stop >/dev/null 2>&1');
 	eq(global.FAKE.system[1], '/etc/init.d/netifyd disable >/dev/null 2>&1');
 	ok(global.FAKE.files[USAGE] != null);
+});
+
+test('running (#236): from /proc when the pid file is missing or stale, never from cmdline', () => {
+	const F = global.FAKE;
+
+	F.links ??= {};
+	F.files['/var/run/netifyd/netifyd.pid'] = '555\n';
+	F.links['/proc/555/exe'] = '/bin/busybox';
+	F.links['/proc/888/exe'] = '/usr/sbin/netifyd';
+	F.listings['/proc'] = ['1', '555', '888', 'self'];
+	eq(call('status').data.running, true, 'stale pid file, found by the /proc scan');
+
+	delete F.files['/var/run/netifyd/netifyd.pid'];
+	eq(call('status').data.running, true, 'no pid file yet');
+
+	delete F.links['/proc/888/exe'];
+	F.files['/proc/555/cmdline'] = '/usr/sbin/netifyd\0';
+	eq(call('status').data.running, false, 'cmdline alone does not count');
 });
 
 done();

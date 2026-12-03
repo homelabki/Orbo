@@ -90,13 +90,27 @@ function enabled() {
 	return A.service_enabled(name ? cursor().get('netifyd', name, 'enabled') : null, fs.lsdir(`${ROOT}/etc/rc.d`));
 }
 
-function running() {
-	const pid = trim(fs.readfile(`${ROOT}/var/run/netifyd/netifyd.pid`) ?? '');
+const NETIFYD = '/usr/sbin/netifyd';
 
-	if (match(pid, /^[0-9]+$/) && index(fs.readfile(`/proc/${pid}/cmdline`) ?? '', 'netifyd') >= 0)
+/** A process whose executable is netifyd's. */
+function is_netifyd(pid) {
+	return match(`${pid}`, /^[0-9]+$/) != null && fs.readlink(`${ROOT}/proc/${pid}/exe`) == NETIFYD;
+}
+
+/**
+ * Whether netifyd runs (#236). Its pid file first, else every /proc entry, by executable. Not
+ * /proc/<pid>/cmdline, which proved unreliable on the router (#241), nor a `pidof` subprocess
+ * (the CI check failed intermittently with both while netifyd was running).
+ */
+function running() {
+	if (is_netifyd(trim(fs.readfile(`${ROOT}/var/run/netifyd/netifyd.pid`) ?? '')))
 		return true;
 
-	return system('pidof netifyd >/dev/null 2>&1') == 0;
+	for (let pid in (fs.lsdir(`${ROOT}/proc`) ?? []))
+		if (is_netifyd(pid))
+			return true;
+
+	return false;
 }
 
 function status() {
