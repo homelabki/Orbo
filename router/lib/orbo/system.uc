@@ -205,13 +205,38 @@ function upload_view(st) {
 	return out;
 }
 
+/** LuCI's entry point (luci-base). uhttpd's stock `main` instance serves /www on port 80 with or
+ * without it (`apk add orbo` pulls uhttpd onto a firmware built without LuCI, #201). */
+const LUCI_CGI = '/www/cgi-bin/luci';
+
+/** The first port of a uhttpd `listen_http`/`listen_https` value ("0.0.0.0:80", ["[::]:443"], "80"), or null. */
+function listen_port(v) {
+	for (let a in (type(v) == 'array' ? v : [v])) {
+		const m = match(`${a ?? ''}`, /^(.*:)?([0-9]+)$/);
+		const port = m ? +m[2] : 0;
+
+		if (port > 0 && port < 65536)
+			return port;
+	}
+
+	return null;
+}
+
+/** { installed, http_port, https_port }: LuCI's presence, and its ports read from uhttpd.main (never changed). */
+function luci_view(installed, main) {
+	if (!installed)
+		return { installed: false, http_port: null, https_port: null };
+
+	return { installed: true, http_port: listen_port(main?.listen_http), https_port: listen_port(main?.listen_https) };
+}
+
 /** Shell-quotes a string for system()/popen(). */
 function sh_quote(s) {
 	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
 export {
-	DIR, UPLOAD, STATE, CHUNK_MAX, BACKUP_MAX, RAM_HEADROOM, BACKUP_SEND_MAX, DAYS, CRON_TAG, REBOOT_CMD,
+	DIR, UPLOAD, STATE, CHUNK_MAX, BACKUP_MAX, RAM_HEADROOM, BACKUP_SEND_MAX, DAYS, CRON_TAG, REBOOT_CMD, LUCI_CGI,
 	schedule, schedule_issues, cron_line, crontab_merge, next_run, mem_available, upload_max,
-	start_issues, chunk_issues, is_gzip, check_result, backup_name, upload_view, sh_quote
+	start_issues, chunk_issues, is_gzip, check_result, backup_name, upload_view, sh_quote, listen_port, luci_view
 };

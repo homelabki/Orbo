@@ -65,6 +65,7 @@ export function status(st: MockSystem, now: number): SystemStatus {
     backup_max: BACKUP_MAX,
     upload: uploadView(st.upload),
     reboot: schedule(st, now),
+    luci: { installed: true, http_port: 80, https_port: 443 },
   };
 }
 
