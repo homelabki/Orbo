@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { unwrap } from '$api';
+import { ok, unwrap } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
 import { features } from '$lib/states/features.svelte';
 import { backend, resetDemo } from '../../mock/backend';
@@ -99,5 +99,39 @@ describe('Internet screen', () => {
     expect(modem.getAttribute('aria-disabled')).toBe('true');
     await fireEvent.click(modem);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('one Internet unless dual WAN (#217)', () => {
+  it('names the Wi-Fi uplink in use; the unplugged wired WAN reads "No cable", not an outage', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(
+      ok({
+        uplinks: [
+          {
+            interface: 'wan',
+            name: 'Fiber',
+            device: 'wan',
+            port: 'WAN',
+            proto: 'dhcp',
+            up: false,
+            dns: [],
+            mwan3: 'offline',
+          },
+          { interface: 'wwan', device: 'phy0-sta0', proto: 'dhcp', up: true, dns: [], mwan3: 'online' },
+        ],
+        modems: [],
+      }),
+    );
+    const ports = unwrap(await backend.ports.list()).map((p) =>
+      p.device === 'wan' ? { ...p, carrier: false } : p,
+    );
+    vi.spyOn(backend.ports, 'list').mockResolvedValue(ok(ports));
+    render(Page);
+    expect(await screen.findByRole('heading', { name: 'Online on Wi-Fi uplink.' })).toBeTruthy();
+    const fiber = screen.getByRole('article', { name: 'Fiber' });
+    expect(await within(fiber).findByText('No cable')).toBeTruthy();
+    expect(within(fiber).getByText('Not used for internet traffic')).toBeTruthy();
+    expect(within(fiber).queryByText('Offline')).toBeNull();
+    vi.restoreAllMocks();
   });
 });

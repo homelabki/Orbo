@@ -61,7 +61,8 @@ export function badgeOf(e: RouterEvent): string {
   if (k === 'events.apply.started') return 'logs.badge.applying';
   if (k === 'events.wan.offline') return 'logs.badge.failover';
   if (k === 'events.wan.online' || k === 'events.iface.up') return 'logs.badge.online';
-  if (k === 'events.iface.down' || k === 'events.iface.failed') return 'logs.badge.offline';
+  if (k === 'events.iface.down' || k === 'events.iface.failed' || k === 'events.wan.lost')
+    return 'logs.badge.offline';
   if (e.type === 'firewall-block') return 'logs.badge.blocked';
   if (e.type === 'update') return 'logs.badge.update';
   if (e.type === 'dhcp' || e.type === 'device') return 'logs.badge.devices';

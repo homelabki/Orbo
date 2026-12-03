@@ -213,11 +213,11 @@ Where events come from (no daemon, nothing on flash):
 
 | Source | Events |
 | --- | --- |
-| `/etc/hotplug.d/iface/90-orbo-events` (netifd) | `interface`: `events.iface.up` (success on `wan*`), `events.iface.down` (warning on `wan*`), `events.iface.failed`. `ifupdate` is not recorded. |
+| `/etc/hotplug.d/iface/90-orbo-events` (netifd) | `interface`: `events.iface.up` (success on an uplink: `wan`, `wan2`, `wwan` and their IPv6 siblings `wan6`, `wan_6`), `events.iface.down` (warning on an uplink), `events.iface.failed`. `ifupdate` is not recorded. Outside dual WAN (#217: no mwan3 policy with two tracked uplinks), the down and failed events of an uplink not in use (left out of mwan3, or not the one carrying the traffic) are not recorded while another uplink carries the traffic. |
 | `/etc/hotplug.d/dhcp/90-orbo-events` (dnsmasq `dhcp-script` → procd `hotplug.dhcp`) | `dhcp`: `events.dhcp.lease` / `events.dhcp.lease-unnamed` for a new lease. Renewals and expiries are not recorded. The package reloads dnsmasq once at install so it starts calling the script. |
 | `/etc/hotplug.d/net/90-orbo-events` (kernel) | `device`: `events.net.added`, `events.net.removed`; virtual devices (`lo`, `ifb*`, `veth*`, …) are skipped. |
 | `orbo.apply` (state-file transitions) | `apply`: `events.apply.started`, `kept` (success), `reverted`, `rolled-back` (warning, `params.reason`), `failed` (error). Each key has a `.labels` variant naming the change set's labels (`params.what`: "Internet, DNS", at most 5; `last.labels` in `orbo.apply status`) and a `.one` variant for a single change. |
-| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`). |
+| logd, read with `log read` on each call | `firewall-block` (fw4 zone logging `drop\|reject <zone> in: … SRC= PROTO= DPT=`; the same source, port and protocol within 10 min is one event with `count`), `wan-failover` (mwan3track `Interface <if> (<dev>) is offline\|online`; outside dual WAN, the offline line of an uplink not in use now is dropped and the in-use one's is `events.wan.lost` instead of `events.wan.offline`, #217). |
 | `/usr/libexec/orbo-event record '<json>'` | Any other producer (cron jobs such as update checks, `update`). |
 
 The buffer lives in `/tmp/orbo/events` (mode 0700): `log` and `log.1`, JSON lines, at most 32 KiB each (a few hundred events in 64 KiB), rotated atomically by rename under an `flock` that serialises concurrent hotplug writers. It is cleared on reboot and removed with the package.

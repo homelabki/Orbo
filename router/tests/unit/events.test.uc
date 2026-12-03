@@ -136,6 +136,66 @@ test('iface hotplug', () => {
 	eq(E.hotplug_event('iface', { ACTION: 'ifup', INTERFACE: '$(reboot)' }, NOW), null);
 });
 
+/* ── one Internet unless dual WAN (#217) ─────────────────────────────── */
+
+const up = (id, mwan3) => ({ interface: id, proto: 'dhcp', up: true, dns: [], mwan3 });
+const down = (id, mwan3) => ({ interface: id, proto: 'dhcp', up: false, dns: [], mwan3 });
+
+// The Wi-Fi uplink is the Internet; the wired WAN is unplugged and left out of mwan3.
+const WIFI = { uplinks: [down('wan', 'disabled'), up('wwan', 'online')], modems: [], policy: 'balance' };
+// Same, the wired WAN still tracked (a stock mwan3 config), no policy of Orbo's.
+const WIFI_TRACKED = { uplinks: [down('wan', 'offline'), up('wwan', 'online')], modems: [] };
+// Dual WAN failover: Fiber down, Cable carries the traffic.
+const DUAL = { uplinks: [down('wan', 'offline'), up('wan2', 'online')], modems: [], policy: 'failover' };
+
+test('uplink of an interface', () => {
+	eq(map(['wan', 'wan6', 'wan_6', 'wan2', 'wwan', 'wwan6', 'lan', 'guest', null], E.uplink_of),
+		['wan', 'wan', 'wan', 'wan2', 'wwan', 'wwan', null, null, null]);
+	eq(E.is_dual(WIFI), false, 'one tracked uplink is not dual WAN');
+	eq(E.is_dual(WIFI_TRACKED), false, 'no policy');
+	eq(E.is_dual(DUAL), true);
+	eq(map(E.shown_uplinks(WIFI_TRACKED), (u) => u.interface), ['wwan']);
+	eq(map(E.shown_uplinks(DUAL), (u) => u.interface), ['wan', 'wan2']);
+});
+
+test('an uplink not in use going down is not recorded (#217)', () => {
+	for (let ov in [WIFI, WIFI_TRACKED]) {
+		eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan' }, NOW, ov), null, 'wan');
+		eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan6' }, NOW, ov), null, 'wan6');
+		eq(E.hotplug_event('iface', { ACTION: 'ifup-failed', INTERFACE: 'wan' }, NOW, ov), null, 'failed');
+	}
+
+	// The uplink in use, Wi-Fi included, is an outage: a warning.
+	const lost = { uplinks: [down('wan', 'disabled'), down('wwan', 'offline')], modems: [] };
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wwan' }, NOW, lost)?.severity, 'warning', 'wwan');
+	eq(E.hotplug_event('iface', { ACTION: 'ifup', INTERFACE: 'wwan' }, NOW, WIFI)?.severity, 'success', 'wwan up');
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan' }, NOW, lost)?.key, 'events.iface.down',
+		'nothing else carries the traffic');
+
+	// Dual WAN: a member that drops is a real problem.
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan' }, NOW, DUAL)?.key, 'events.iface.down', 'dual');
+
+	// One uplink, or no overview: recorded as before.
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan' }, NOW,
+		{ uplinks: [down('wan', 'offline')], modems: [] })?.key, 'events.iface.down', 'single');
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'wan' }, NOW, null)?.key, 'events.iface.down', 'null');
+	eq(E.hotplug_event('iface', { ACTION: 'ifdown', INTERFACE: 'lan' }, NOW, WIFI)?.key, 'events.iface.down', 'lan');
+});
+
+test('mwan3 offline lines under the single-Internet rule (#217)', () => {
+	const lines = () => [
+		E.parse_line('mwan3track[1]: Interface wan (eth1) is offline', NOW),
+		E.parse_line('mwan3track[1]: Interface wwan (phy0-sta0) is offline', NOW),
+		E.parse_line('mwan3track[1]: Interface wwan (phy0-sta0) is online', NOW),
+	];
+
+	eq(map(E.for_uplinks(lines(), WIFI_TRACKED), (e) => [e.iface, e.key]),
+		[['wwan', 'events.wan.lost'], ['wwan', 'events.wan.online']], 'unused wan dropped, no backup to switch to');
+	eq(map(E.for_uplinks(lines(), DUAL), (e) => e.key),
+		['events.wan.offline', 'events.wan.offline', 'events.wan.online'], 'dual WAN unchanged');
+	eq(length(E.for_uplinks(lines(), null)), 3, 'no overview');
+});
+
 test('dhcp hotplug (dnsmasq dhcp-script)', () => {
 	eq(E.hotplug_event('dhcp', {
 		ACTION: 'add', MACADDR: 'D4:3A:2C:6E:55:18', IPADDR: '192.168.1.61', HOSTNAME: 'Pixel-8', DNSMASQ_INTERFACE: 'br-lan',

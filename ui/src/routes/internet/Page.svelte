@@ -15,6 +15,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { shownUplinks } from '$lib/uplinks';
   import AddUplinkCard from './AddUplinkCard.svelte';
   import DdnsCard from './DdnsCard.svelte';
   import { activeUplink, headline, ordered, uplinkName } from './format';
@@ -44,6 +45,7 @@
 
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
   const cfg = resource(loadConfigs);
+  const ports = resource(() => backend.ports.list(), { poll: 30_000, connection: null });
   const events = resource(() => backend.events.list({ type: 'wan-failover', limit: 20 }), { poll: 60_000 });
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
@@ -67,6 +69,8 @@
   const head = $derived(wan.data && cfg.data ? headline(wan.data, dual, cfg.data) : null);
   const uplinks = $derived(wan.data ? ordered(wan.data, dual) : []);
   const active = $derived(wan.data ? activeUplink(wan.data, dual) : undefined);
+  // The uplink the search's "Internet connection" opens: the one in use, wired or Wi-Fi (#217).
+  const main = $derived((active ?? (wan.data && shownUplinks(wan.data)[0]) ?? uplinks[0])?.interface);
 
   type Dialog = { kind: 'edit'; id: UplinkId } | { kind: 'pppoe' } | { kind: 'modem' } | { kind: 'wwan' };
   let dialog = $state<Dialog | null>(null);
@@ -155,13 +159,14 @@
       <p class="muted">{t('internet.none')}</p>
     {/if}
     {#each uplinks as u (u.interface)}
-      <div class="half" id="uplink-{u.interface}">
+      <div class="half" id={u.interface === main ? 'uplink' : `uplink-${u.interface}`}>
         <UplinkCard
           uplink={u}
           overview={ov}
           cfg={c}
           {dual}
           active={active?.interface === u.interface}
+          ports={ports.data}
           onedit={() =>
             (dialog = u.interface === 'wwan' ? { kind: 'wwan' } : { kind: 'edit', id: u.interface })}
           onremove={u.interface === 'wwan' ? removeWwan : undefined}
