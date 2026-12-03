@@ -7,7 +7,7 @@ Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 450 KB | 410 KB after #238 (fewer chunks, short CSS scope names; 450 KB before it, after #235); 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
 | `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 
@@ -21,9 +21,9 @@ the uncompressed UI; on the router's overlay (UBIFS or JFFS2, both compressed) i
 `npm run build` (router target, 2026-11-27) gives 94 files, 1.47 MB raw, 431 KB gzipped (js 398 KB,
 css 32 KB):
 
-- **First load** (sign-in screen): `index.html`, the entry chunk, the shared chunk (255 KB raw, 77 KB
-  gzipped: the Svelte runtime, the API client, the icons and the English dictionary) and the one
-  stylesheet (228 KB raw, 33 KB gzipped). uhttpd serves files uncompressed, so the raw size is what
+- **First load** (sign-in screen): `index.html`, the entry chunk, `lib` (325 KB raw, 100 KB gzipped
+  since #238: the Svelte runtime, the API client, the icons, the shell, the sign-in screen and the
+  English dictionary) and the one stylesheet (228 KB raw, 33 KB gzipped). uhttpd serves files uncompressed, so the raw size is what
   crosses the LAN.
 - **One stylesheet** (`build.cssCodeSplit: false`, #175): every screen's scoped CSS repeats the same
   small rules (`.muted`, `.small`, tables, chips), and gzip only shares them within one file. As one
@@ -37,8 +37,16 @@ css 32 KB):
   instead of about 51 KB. It is a separate chunk fetched only when French is chosen, so it costs
   nothing on first load but counts in the budget. A further language (about 35 KB) would not fit the
   450 KB budget as it stands: count non-default dictionaries separately then.
-- **Every screen and wizard step** is its own lazy chunk (5 to 15 KB gzipped each), loaded on first
-  visit. The search palette, the QR code and the charts are lazy too.
+- **Chunks by who loads them** (`chunkName()` in `ui/vite.config.ts`, #238): the budget gzips every
+  file on its own, so 94 small chunks cost more than a few big ones (each repeats its imports and gzip
+  shares nothing across files). The build now makes 37 files: `lib` (everything the shell and the
+  sign-in screen load: Svelte, `$lib`, `$api`, English; 325 KB raw, 100 KB gzipped), `setup` (modules
+  only the wizard uses, its steps load together; 40 KB gzipped), `shared` (lazy modules two screens or
+  more use; 32 KB gzipped, fetched with the first screen) and one lazy chunk per screen (3 to 15 KB
+  gzipped), plus the search palette and French (about −37 KB gzipped).
+- **Short scoped CSS names** (`cssHash` in `ui/svelte.config.js`, #238): `s` + 4 characters from the
+  component's path instead of `svelte-` + a random hash, repeated about 2,900 times in the CSS and the
+  markup (−3 KB gzipped).
 - **Not shipped to the router**: the mock backend and the demo data (`$backend` resolves to
   `src/api/backend.ts`), the component gallery (`?gallery`, demo and dev only), source maps, axe and
   the other dev dependencies.
@@ -57,6 +65,8 @@ assets (`assetsInlineLimit: 0`), no polyfills (`es2022`, no module-preload polyf
 | 4x slower | 324 ms | 826 ms | 183 KB |
 | 6x slower (low-end phone) | 383 ms | 851 ms | 180 KB |
 | 4x slower, 2026-11-27 (one stylesheet, #175) | 362 ms | 833 ms | 209 KB |
+| 4x slower, 2026-12-03, before #238 (94 files) | 367 ms | 820 ms | 218 KB |
+| 4x slower, 2026-12-03, after #238 (37 files) | 287 ms | 819 ms | 231 KB |
 
 The demo answers from an in-browser mock, so these numbers are the UI's own cost (download, parse,
 render). On a router, add the ubus calls of the dashboard (a handful of `orbo.*` and `network`

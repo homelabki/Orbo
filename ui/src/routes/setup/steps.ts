@@ -1,5 +1,6 @@
-// Step registry of the setup wizard (#21). One entry per step, in order; each step is its own lazy chunk in
-// `steps/<Id>.svelte`. The step API (props every step receives) is documented in ./README.md.
+// Step registry of the setup wizard (#21). One entry per step, in order; each step is loaded lazily from
+// `steps/<Id>.svelte` (the build puts the whole wizard in one `setup` chunk, #238). The step API (props
+// every step receives) is documented in ./README.md.
 import type { Component } from 'svelte';
 import type { MessageKey } from '$i18n';
 

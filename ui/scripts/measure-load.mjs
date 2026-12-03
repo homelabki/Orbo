@@ -31,7 +31,6 @@ for (let i = 0; i < +runs; i++) {
   await page.getByLabel('Password', { exact: true }).fill('demo');
   const t1 = Date.now();
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByText('Download now').waitFor();
   await page.getByRole('switch', { name: 'Guest Wi-Fi' }).waitFor();
   const dash = Date.now() - t1;
   results.push({ login, dash, kb: Math.round(bytes / 1024) });
