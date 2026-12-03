@@ -70,9 +70,12 @@ export function status(st: MockApps, installed: boolean, t: number, seed: number
   const today = midnight(t);
   const start = Math.max(today, st.onAt ?? 0, st.resetAt ?? 0);
   const end = enabled ? t : Math.min(t, st.offAt ?? t);
-  // The collector's first run comes a minute after netifyd's first export.
-  const counted = end - start >= MINUTE;
-  const share = counted ? Math.min(1, (Math.floor(end / MINUTE) * MINUTE - start) / DAY_MS) : 0;
+  // The collector's first run comes a minute after netifyd's first export. At midnight it is
+  // already running, so today counts from the start (at least a minute's worth).
+  const counted = start === today || end - start >= MINUTE;
+  const share = counted
+    ? Math.min(1, Math.max(MINUTE, Math.floor(end / MINUTE) * MINUTE - start) / DAY_MS)
+    : 0;
 
   const apps: AppUsage[] = counted
     ? APPS.map((a) => {

@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { unwrap, type AppUsage } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
+import { status as mockStatus } from '../../mock/apps';
 import { appRows, dayTotals, deviceRows, headline, weekTotals } from './model';
 
 describe('apps model', () => {
@@ -67,6 +68,15 @@ describe('apps model', () => {
       }),
     ).toBe('YouTube used the most today: 2.1 GB');
     expect(headline({ ...base, apps: [] })).toBe('Which apps use your internet');
+  });
+});
+
+describe('apps mock', () => {
+  it('counts today from midnight, even in the first minute', () => {
+    const t = new Date(2026, 11, 3, 0, 0, 30).getTime();
+    const s = mockStatus({}, true, t, 1);
+    expect(s.apps.length).toBeGreaterThan(0);
+    expect(headline(s)).toMatch(/used the most today/);
   });
 });
 
