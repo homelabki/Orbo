@@ -10,6 +10,9 @@ import type {
   PackagesStatus,
 } from '../api/types';
 import type { ApiError } from '../api/errors';
+// self-update (#225)
+import type { OrboSelf } from '../api/types';
+import { VERSION } from '../lib/version';
 
 /** How long a mock apk job runs, ms. */
 export const JOB_MS = 6000;
@@ -97,7 +100,7 @@ export const BASE: Pkg[] = [
     world: true,
     blocked: 'required',
   }),
-  p('orbo', '0.5.0-r1', 742, 'Orbo web interface', { world: true, blocked: 'in-use' }),
+  p('orbo', orboVersions().installed, 742, 'Orbo web interface', { world: true, blocked: 'in-use' }),
   p('procd', '2025.08.28-r1', 120, 'Init and service manager', {
     rom: true,
     world: true,
@@ -250,6 +253,8 @@ function view(x: Pkg, st: MockPackages, installed: boolean): PackageInfo {
     if (st.upgraded.includes(x.name)) out.version = x.next;
     else out.new_version = x.next;
   }
+  // self-update (#225): Settings › About upgrades orbo itself.
+  if (x.name === 'orbo' && st.upgraded.includes('orbo')) out.version = orboVersions().next;
   out.user = !!x.world && !x.rom;
   if (x.blocked) out.blocked = x.blocked;
   return out;
@@ -420,7 +425,7 @@ export function jobView(
       ? FEEDS.map((f) => `fetch ${f.url}`).concat(['OK: 9876 distinct packages available'])
       : names.map(
           (n, i) =>
-            `(${i + 1}/${names.length}) ${verb} ${n} (${byName(n)?.next ?? byName(n)?.version ?? ''})`,
+            `(${i + 1}/${names.length}) ${verb} ${n} (${byName(n)?.next ?? (n === 'orbo' ? orboVersions().next : byName(n)?.version) ?? ''})`,
         );
   if (prog >= 1 && !j.done) {
     j.done = true;
@@ -451,4 +456,32 @@ export function jobView(
     progress: Math.round(prog * 100) / 100,
     log: prog >= 1 && j.action !== 'update' ? [...lines, 'OK'] : lines.slice(0, shown),
   };
+}
+
+/* ── self-update (#225): Orbo against its feed (orbo.packages self) ──── */
+
+/** SHA-256 of keys/orbo.pem's DER form, the release key (docs/ci.md › Signing key). */
+export const ORBO_KEY_FINGERPRINT = 'f876b08371c8bb1748764e96b1ce3c40a749b2be8e055e29371907c106315710';
+
+/** The demo runs this build's version; the feed has the next patch release. */
+export function orboVersions(version = VERSION): { installed: string; next: string } {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const next = m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '1.0.1';
+  return { installed: `${m ? m[0] : '1.0.0'}-r1`, next: `${next}-r1` };
+}
+
+/** `self` in the demo: an update until the demo upgrades orbo; feed and key installed. */
+export function selfView(st: MockPackages, start: number, job?: PackageJob): OrboSelf {
+  const v = orboVersions();
+  const done = st.upgraded.includes('orbo');
+  const out: OrboSelf = {
+    installed: done ? v.next : v.installed,
+    feed: true,
+    key: true,
+    fingerprint: ORBO_KEY_FINGERPRINT,
+    lists_at: Math.floor((st.listsAt ?? sixAm(start)) / 1000),
+  };
+  if (!done) out.available = v.next;
+  if (job) out.job = job;
+  return out;
 }

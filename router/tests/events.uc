@@ -153,8 +153,8 @@ check('apply → confirming', s?.state == 'confirming', s);
 s = apply('keep');
 check('keep → idle, kept', s?.last?.outcome == 'kept', s);
 
-const started = find({ type: ['apply'], since }, (e) => e.key == 'events.apply.started');
-const kept = find({ type: ['apply'], since }, (e) => e.key == 'events.apply.kept');
+const started = find({ type: ['apply'], since }, (e) => match(e.key, /^events\.apply\.started(\.(one|labels))?$/));
+const kept = find({ type: ['apply'], since }, (e) => match(e.key, /^events\.apply\.kept(\.(one|labels))?$/));
 
 check('apply → events.apply.started', started?.params?.changes == 1 && started?.params?.timeout == 30, started);
 check('keep → events.apply.kept (success)', kept?.severity == 'success' && kept?.params?.changes == 1, kept);
@@ -164,7 +164,7 @@ apply('stage', { ops: before == null
 	: [{ op: 'set', config: 'system', section: sys, values: { description: before } }] });
 apply('apply', { timeout: 30 });
 s = apply('revert');
-check('revert → events.apply.reverted', find({ type: ['apply'], since }, (e) => e.key == 'events.apply.reverted') != null, s);
+check('revert → events.apply.reverted', find({ type: ['apply'], since }, (e) => match(e.key, /^events\.apply\.reverted(\.(one|labels))?$/)) != null, s);
 apply('apply', { timeout: 30 });
 apply('keep');
 conn.call('session', 'destroy', { ubus_rpc_session: A });

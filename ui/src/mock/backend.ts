@@ -1071,6 +1071,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return err(e.kind, e.message, { call: name, code: 2, ...(e.fields ? { fields: e.fields } : {}) });
         }),
       job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
+      // self-update (#225)
+      self: () =>
+        call('orbo.packages.self', (t) => {
+          const st = pkSt();
+          const last = st.jobs[st.jobs.length - 1];
+          return ok(pk.selfView(st, state.start, last && pk.jobView(st, last, t, state.installed)));
+        }),
     },
 
     // events (#63)
@@ -1703,6 +1710,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             return err('invalid', 'Bad reboot schedule', { call: 'orbo.system.setSchedule', fields: bad });
           sysSt().reboot = { enabled: sch.enabled, day: sch.day, time: sch.time };
           return ok(sysm.schedule(sysSt(), t));
+        }),
+      // quick toggles (#204): like the router, saved right away in orbo.main.quick (`none` = none chosen).
+      setQuick: (quick) =>
+        call('orbo.system.setQuick', () => {
+          const bad =
+            !Array.isArray(quick) ||
+            quick.length > 4 ||
+            new Set(quick).size !== quick.length ||
+            quick.some((q) => !/^(guest-wifi|adblock|vpn-server|pause:([A-Za-z0-9_]+|\*))$/.test(q));
+          if (bad)
+            return err('invalid', 'Bad quick toggles', {
+              call: 'orbo.system.setQuick',
+              fields: { quick: Array.isArray(quick) && quick.length > 4 ? 'too-many' : 'bad-value' },
+            });
+          const orbo = (state.committed.orbo ??= {});
+          orbo.main = {
+            '.anonymous': false,
+            '.type': 'orbo',
+            '.name': 'main',
+            ...orbo.main,
+            quick: quick.length ? [...quick] : ['none'],
+          };
+          return ok({ quick: [...quick] });
         }),
       restartWifi: () => call('orbo.system.restartWifi', () => ok({ restarting: true })),
       factoryReset: () =>

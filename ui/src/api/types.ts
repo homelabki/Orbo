@@ -109,6 +109,8 @@ export interface ApplyStatus {
     /** Why it was reverted or failed, e.g. "check:wan" or "timeout". */
     reason?: string;
     changes: number;
+    /** Labels of the change set ("Internet", "DNS"), each once, at most 5, when they were given. */
+    labels?: string[];
   };
 }
 
@@ -400,6 +402,25 @@ export interface PackageInfo {
 export interface PackageList {
   total: number;
   packages: PackageInfo[];
+}
+
+/* self-update (#225): Orbo against its feed (orbo.packages self) */
+
+export interface OrboSelf {
+  /** Orbo's version in apk's database (`1.0.1-r1`), `""` when apk did not install it. */
+  installed: string;
+  /** A newer version apk would upgrade to. */
+  available?: string;
+  /** A feed list has the Orbo feed. */
+  feed: boolean;
+  /** `/etc/apk/keys/orbo.pem` is there. */
+  key: boolean;
+  /** SHA-256 of that key's DER form (hex). */
+  fingerprint?: string;
+  /** When the package lists were fetched (Unix seconds). */
+  lists_at?: number;
+  /** The running or last package job. */
+  job?: PackageJob;
 }
 
 /* install space (#210) */

@@ -23,6 +23,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as W from 'orbo.wan';
 import * as U from 'orbo.uciops';
+import * as S from 'orbo.speedtest';
 import * as P from 'orbo.portal';
 import { tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
@@ -158,6 +159,23 @@ function modems() {
 	return out;
 }
 
+function load_json(path) {
+	try {
+		return json(fs.readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** Speed test results (#61): the RAM history, else the flash copy when persistence is on. */
+function speedtests(cfg) {
+	const st = S.settings(cfg.orbo?.speedtest);
+	const raw = load_json(`${S.DIR}/history.json`) ?? (st.persist ? load_json(st.db) : null);
+
+	return S.check_history(raw);
+}
+
 function m_status(ctx) {
 	const cfg = snapshot();
 	const track = {};
@@ -169,7 +187,7 @@ function m_status(ctx) {
 			track[id] = trim(s);
 	}
 
-	respond(ctx, W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems()));
+	respond(ctx, W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg)));
 }
 
 /* ── detect ──────────────────────────────────────────────────────────── */

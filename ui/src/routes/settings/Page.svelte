@@ -2,8 +2,8 @@
   @component
   Settings (#64): the root password and SSH sign-in (`orbo.admin`), Force HTTPS and how long you stay
   signed in, the router's name, time zone and clock, theme and language, the dashboard's quick toggles,
-  re-running the setup wizard, and About. Hostname, time zone, Force HTTPS and quick toggles are staged
-  into safe apply; Force HTTPS is only offered over HTTPS so the redirect cannot cut this browser off.
+  re-running the setup wizard, and About. Hostname, time zone and Force HTTPS are staged into safe apply
+  (the quick toggles are saved on the router right away, the same component as the dashboard's "Customize"); Force HTTPS is only offered over HTTPS so the redirect cannot cut this browser off.
   Never touches LuCI's `uhttpd.main`.
 -->
 <script lang="ts">
@@ -14,6 +14,7 @@
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
+  import QuickTogglesSettings from '$lib/dashboard/QuickTogglesSettings.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -28,23 +29,10 @@
   import { resource } from '$lib/states/resource.svelte';
   import { getThemePreference, setThemePreference, type ThemePreference } from '$lib/theme';
   import { toast } from '$lib/toast.svelte';
-  import { VERSION } from '$lib/version';
   import Segmented from '../internet/Segmented.svelte';
+  import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
-  import {
-    forceHttps,
-    hostnameError,
-    httpsOps,
-    QUICK,
-    QUICK_MAX,
-    quickOf,
-    quickOps,
-    routerOps,
-    systemSection,
-    toggleQuick,
-    type Configs,
-    type QuickId,
-  } from './model';
+  import { forceHttps, hostnameError, httpsOps, routerOps, systemSection, type Configs } from './model';
 
   const CONFIGS = ['system', 'orbo', 'dhcp'] as const;
   async function loadConfigs(): Promise<Result<Configs>> {
@@ -221,20 +209,6 @@
     const v = theme;
     untrack(() => setThemePreference(v));
   });
-
-  let quick = $state<QuickId[]>([]);
-  let quickKey = '';
-  $effect(() => {
-    const q = cfg.data ? quickOf(cfg.data) : null;
-    const k = q?.join(',') ?? '';
-    untrack(() => {
-      if (q && k !== quickKey) {
-        quick = q;
-        quickKey = k;
-      }
-    });
-  });
-  const quickChanges = $derived(cfg.data ? quickOps(cfg.data, quick) : []);
 
   const advanced = $derived.by(() => {
     const s = cfg.data ? systemSection(cfg.data) : undefined;
@@ -420,38 +394,8 @@
       <Card title={t('settings.dash.title')}>
         <div class="text">
           <strong>{t('settings.quick.label')}</strong>
-          <span class="muted small">{t('settings.quick.text', { max: QUICK_MAX })}</span>
         </div>
-        <div class="quick" role="group" aria-label={t('settings.quick.label')}>
-          {#each QUICK as q (q.id)}
-            {@const on = quick.includes(q.id)}
-            <button
-              type="button"
-              class={['q', on && 'on']}
-              aria-pressed={on}
-              disabled={!on && quick.length >= QUICK_MAX}
-              onclick={() => (quick = toggleQuick(quick, q.id))}
-            >
-              <Icon name={q.icon} size={18} />
-              <span>{t(`settings.quick.${q.id}`)}</span>
-              {#if on}<Icon name="check" size={16} class="tick" />{/if}
-            </button>
-          {/each}
-        </div>
-        <span class="muted small">
-          {quick.length >= QUICK_MAX
-            ? t('settings.quick.full', { count: quick.length, max: QUICK_MAX })
-            : t('settings.quick.count', { count: quick.length, max: QUICK_MAX })}
-        </span>
-        <div class="actions">
-          <Button
-            variant="primary"
-            disabled={!quickChanges.length}
-            onclick={() => void stage(quickChanges, t('settings.quick.change'))}
-          >
-            {t('settings.save')}
-          </Button>
-        </div>
+        <QuickTogglesSettings />
       </Card>
 
       <Card title={t('settings.setup.title')}>
@@ -465,9 +409,8 @@
       </Card>
 
       <Card title={t('settings.about.title')}>
+        <OrboUpdate />
         <dl class="about">
-          <dt>Orbo</dt>
-          <dd class="num">{VERSION}</dd>
           {#if board.data}
             <dt>OpenWrt</dt>
             <dd class="num">{board.data.release.version} ({board.data.release.revision})</dd>
@@ -631,41 +574,6 @@
   }
   .actions.end {
     justify-content: flex-end;
-  }
-  .quick {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
-    gap: 8px;
-  }
-  .q {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 0 12px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    font-size: 14px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .q.on {
-    border-color: var(--accent);
-    background: var(--accent-tint);
-  }
-  .q:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .q span {
-    flex: 1;
-  }
-  .q:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
   .about {
     display: grid;

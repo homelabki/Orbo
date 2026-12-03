@@ -41,10 +41,13 @@ test('Force HTTPS is staged, theme and quick toggles', async ({ page }) => {
   await expect(page.getByText(/pending changes?:/)).toBeVisible();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Pause kids' }).click();
-  await page.getByRole('button', { name: 'Smart queue' }).click();
-  await expect(page.getByRole('button', { name: 'Smart queue' })).toHaveAttribute('aria-pressed', 'true');
+  // Quick toggles (#204): saved on the router right away, and the dashboard shows the same ones.
+  await page.getByRole('checkbox', { name: 'VPN server' }).uncheck();
+  await expect(page.getByRole('checkbox', { name: 'VPN server' })).not.toBeChecked();
   await expect(page.getByText('No telemetry, no external calls.', { exact: false })).toBeVisible();
+  await page.goto('./#/');
+  await expect(page.getByRole('switch', { name: 'Ad blocking' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'VPN server' })).toHaveCount(0);
 });
 
 test('dark theme at phone width has no horizontal page scroll', async ({ page }) => {
@@ -54,4 +57,24 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   await expect(page.getByRole('heading', { name: /Sign-in, the router/ })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// self-update (#225): Settings › About checks the Orbo feed and updates Orbo through an apk job.
+test('About: check the key, update Orbo to the next release', async ({ page }) => {
+  await start(page);
+  const about = page.getByTestId('orbo-update');
+  await expect(about.getByText(/Orbo \d+\.\d+\.\d+ is available/)).toBeVisible();
+  await expect(about.getByRole('link', { name: /Release notes/ })).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/homelabki\/Orbo\/releases\/tag\/v\d+\.\d+\.\d+$/,
+  );
+  await expect(about.getByText('f876b083…5710')).toBeVisible();
+  const next = (await about.getByText(/is available/).textContent())!.match(/\d+\.\d+\.\d+/)![0];
+  await about.getByRole('button', { name: 'Update Orbo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Update Orbo' }).click();
+  await expect(about.getByText(/Updating Orbo… \d+%|Waiting for Orbo to restart/)).toBeVisible();
+  await expect(page.getByText(`Orbo updated to ${next}`)).toBeVisible({ timeout: 20_000 });
+  await expect(about.getByText(`Orbo ${next}`, { exact: true })).toBeVisible();
+  await about.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(page.getByText('Orbo is up to date')).toBeVisible({ timeout: 20_000 });
 });

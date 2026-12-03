@@ -503,6 +503,43 @@ function m_update(req) {
 	return start_job('update', [], 'update');
 }
 
+/* self-update (#225) */
+
+/** SHA-256 of the installed Orbo key's DER form (what docs/install.md has users check), or null. */
+function key_fingerprint(pem) {
+	const der = P.pem_der(pem);
+
+	if (der == null)
+		return null;
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	const tmp = `${DIR}/orbo-key.der`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return null;
+
+	f.write(der);
+	f.close();
+
+	const r = run(`sha256sum ${P.sh_quote(tmp)} 2>/dev/null`);
+
+	unlink(tmp);
+
+	return r[1] == 0 ? P.parse_sha256(r[0]) : null;
+}
+
+function m_self(req) {
+	// Not the cached upgradable list: right after "Check for updates" it must read the new index.
+	const r = run(`${APK} list --upgradable --manifest orbo 2>/dev/null`);
+	const up = r[1] == 0 ? P.parse_manifest(r[0]) : {};
+	const pem = readfile(`${ROOT}${P.ORBO_KEY}`);
+
+	return P.self_view(db(), up, feeds(), pem != null, pem != null ? key_fingerprint(pem) : null, lists_at(), running_job() ?? last_job());
+}
+
 /* install space (#210) */
 function m_estimate(req, args) {
 	let names = args.packages;
@@ -554,6 +591,8 @@ return {
 		upgrade: { args: { packages: [] }, call: guard(m_upgrade) },
 		update: { args: {}, call: guard(m_update) },
 		job: { args: { id: '' }, call: guard(m_job) },
+		// self-update (#225)
+		self: { args: {}, call: guard(m_self) },
 		// install space (#210)
 		estimate: { args: { feature: '', packages: [] }, call: guard(m_estimate) },
 	},

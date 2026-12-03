@@ -345,6 +345,71 @@ test('netifyd is added with --no-scripts', () => {
 	ok(length(apk()) == 3 && index(apk()[2], 'no-scripts') < 0, 'other packages keep their scripts');
 });
 
+// self-update (#225): installed vs feed version of Orbo, the key and its fingerprint.
+const ORBO_PEM = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcQ0i3TszdZoUqEY8R7KdK4nXrbrU
+BKsmdzQd6aodinuCcoyEUXbBrTZhUrn2nFSfPXvgQeg9BhxNo0rJD+qGKg==
+-----END PUBLIC KEY-----`;
+const FPR = 'f876b08371c8bb1748764e96b1ce3c40a749b2be8e055e29371907c106315710';
+
+test('self: pure helpers', () => {
+	const der = P.pem_der(ORBO_PEM);
+
+	eq([length(der), ord(der, 0), ord(der, 1)], [91, 0x30, 0x59], 'P-256 SubjectPublicKeyInfo');
+	eq(P.pem_der('not a key'), null);
+	eq(P.parse_sha256(`${FPR}  /tmp/x\n`), FPR);
+	eq(P.parse_sha256('sha256sum: /tmp/x: No such file\n'), null);
+
+	const d = P.parse_installed(INSTALLED);
+
+	eq(P.self_view(d, {}, [], false, null, null, null), { installed: '0.5.0-r1', feed: false, key: false });
+	eq(P.self_view(d, { orbo: '0.6.0-r1' }, [{ name: 'orbo', url: 'x', orbo: true }], true, FPR, T0, null),
+		{ installed: '0.5.0-r1', feed: true, key: true, available: '0.6.0-r1', fingerprint: FPR, lists_at: T0 });
+	eq(P.self_view(d, { orbo: '0.5.0-r1' }, [], true, null, null, null).available, null, 'same version is no update');
+});
+
+test('self: version from apk, key fingerprint, the last job; upgrade orbo runs as a job', () => {
+	global.FAKE.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 600;
+	global.FAKE.system = [];
+
+	const base = global.FAKE.popen;
+	let der = null;
+
+	global.FAKE.popen = (cmd) => {
+		if (cmd == "/usr/bin/apk list --upgradable --manifest orbo 2>/dev/null")
+			return { out: 'orbo 0.6.0-r1\n', rc: 0 };
+
+		if (index(cmd, "sha256sum '/tmp/orbo/packages/orbo-key.der'") == 0) {
+			der = global.FAKE.files['/tmp/orbo/packages/orbo-key.der'];
+			return { out: `${FPR}  /tmp/orbo/packages/orbo-key.der\n`, rc: 0 };
+		}
+
+		return base(cmd);
+	};
+
+	let s = call('self').data;
+
+	eq([s.installed, s.available, s.feed, s.key, s.fingerprint ?? null], ['0.5.0-r1', '0.6.0-r1', true, false, null], 'no key file');
+
+	global.FAKE.files['/etc/apk/keys/orbo.pem'] = ORBO_PEM;
+	s = call('self').data;
+	eq([s.key, s.fingerprint, length(der)], [true, FPR, 91]);
+	eq(global.FAKE.files['/tmp/orbo/packages/orbo-key.der'], null, 'temporary DER removed');
+	eq(s.job.state, 'done', 'the last job');
+
+	const u = call('upgrade', { packages: ['orbo'] }).data;
+
+	eq([u.action, u.packages, u.state], ['upgrade', ['orbo'], 'running']);
+	const cmd = filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
+
+	ok(index(cmd, "apk --progress-fd 3 upgrade '\\''orbo'\\''") > 0, cmd);
+	eq(call('self').data.job.id, u.id, 'self follows the running job');
+
+	global.FAKE.files[`${JOBS}/${u.id}/rc`] = '0\n';
+	global.FAKE.popen = base;
+});
+
 /* install space (#210) */
 test('install space: pure estimate', () => {
 	const fl = { total: 1000 * 1024, used: 800 * 1024, free: 200 * 1024 };

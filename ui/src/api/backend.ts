@@ -228,6 +228,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
       update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
+      // self-update (#225): reads the feed index with apk, like status.
+      self: () => call('orbo.packages', 'self', {}, { timeoutMs: 30_000 }),
       // install space (#210)
       estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 60_000 }),
     },
@@ -364,6 +366,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       sysupgrade: (o) => call('orbo.system', 'sysupgrade', { wipe: !o.keep }),
       setSchedule: (s) =>
         call('orbo.system', 'setSchedule', { enabled: s.enabled, day: s.day, time: s.time }),
+      setQuick: (quick) => call('orbo.system', 'setQuick', { quick }), // quick toggles (#204)
       restartWifi: () => call('orbo.system', 'restartWifi'),
       factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
     },

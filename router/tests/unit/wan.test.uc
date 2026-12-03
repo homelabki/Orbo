@@ -410,6 +410,32 @@ test('status: disabled uplinks, wwan device, modems, no mwan3', () => {
 	eq(W.overview(dual_cfg('failover'), null, {}, []).uplinks[0].up, false, 'no netifd dump');
 });
 
+test('status: speed from the newest speed test of each uplink (#199)', () => {
+	const results = [
+		{ ts: 100, iface: 'wan', down_bps: 900000000, up_bps: 300000000 },
+		{ ts: 200, iface: 'wan', down_bps: 930000000, up_bps: 310000000 },
+		{ ts: 150, iface: 'wwan', down_bps: 54000000, up_bps: 12000000 },
+		{ ts: 300, iface: 'lan', down_bps: 1, up_bps: 1 },
+		{ ts: 'x', iface: 'wan', down_bps: 1, up_bps: 1 },
+		null,
+	];
+
+	eq(W.speeds_of(results), { wan: { down: 930000000, up: 310000000 }, wwan: { down: 54000000, up: 12000000 } });
+	eq(W.speeds_of(null), {});
+
+	const cfg = stock();
+
+	cfg.network.wwan = sec('interface', 'wwan', 10, { proto: 'dhcp' });
+
+	const r = W.overview(cfg, DUMP, {}, [], results);
+
+	eq(map(r.uplinks, (u) => [u.interface, u.speed]), [
+		['wan', { down: 930000000, up: 310000000 }],
+		['wwan', { down: 54000000, up: 12000000 }],
+	]);
+	eq(W.overview(cfg, DUMP, {}, []).uplinks[0].speed, null, 'never tested');
+});
+
 test('status: policies named by Orbo or inferred', () => {
 	const cfg = stock();
 
