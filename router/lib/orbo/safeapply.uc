@@ -550,6 +550,9 @@ function initial_checks(baseline) {
 
 /* ── state ───────────────────────────────────────────────────────────── */
 
+/** Labels named in an apply event; more are left out. */
+const MAX_EVENT_LABELS = 5;
+
 function empty_state() {
 	return { state: 'idle', labels: {} };
 }
@@ -570,9 +573,24 @@ function start(s, owner, timeout, changes, baseline, now) {
 	};
 }
 
+/** The labels of the owner's change set ("Internet", "DNS"), each once, at most MAX_EVENT_LABELS. */
+function change_labels(s) {
+	const out = [];
+
+	for (let k, v in (s?.labels?.[s?.owner] ?? {}))
+		if (type(v) == 'string' && length(v) && !(v in out) && length(out) < MAX_EVENT_LABELS)
+			push(out, v);
+
+	return out;
+}
+
 /** State after the change set ended (kept, reverted, rolled back or failed). `at` is wall time. */
 function finish(s, outcome, reason, at) {
 	const last = { outcome, at, changes: s?.changes ?? 0 };
+	const what = change_labels(s);
+
+	if (length(what))
+		last.labels = what;
 
 	if (reason != null)
 		last.reason = reason;
@@ -684,6 +702,7 @@ export {
 	start,
 	finish,
 	vanished,
+	change_labels,
 	remember_labels,
 	forget_labels,
 	view

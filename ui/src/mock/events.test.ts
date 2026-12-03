@@ -35,13 +35,13 @@ describe('events.list', () => {
       'events.dhcp.lease',
       'events.dhcp.lease',
       'events.firewall.blocked',
-      'events.apply.kept',
+      'events.apply.kept.one',
       'events.wan.online',
       'events.wan.offline',
       'events.dhcp.lease',
       'events.update.available',
       'events.system.backup',
-      'events.apply.kept',
+      'events.apply.kept.labels',
     ]);
     // 13:58 on the board is 4 minutes before the demo's 14:02.
     expect(r.events[0]!.ts).toBe(nowS() - 4 * 60);
@@ -92,8 +92,8 @@ describe('events.list', () => {
     unwrap(await b.apply.keep());
     const r = unwrap(await b.events.list({ type: 'apply', since: nowS() - 60 }));
     expect(r.events.map((e) => [e.key, e.params.changes])).toEqual([
-      ['events.apply.kept', 1],
-      ['events.apply.started', 1],
+      ['events.apply.kept.one', 1],
+      ['events.apply.started.one', 1],
     ]);
     expect(r.events[1]!.params.timeout).toBe(60);
     expect(r.events.every((e) => /^r[0-9a-f]{8}$/.test(e.id))).toBe(true);
@@ -109,7 +109,7 @@ describe('events.list', () => {
     }
     const r = unwrap(await b.events.list({ type: 'apply', since: nowS() - 120 }));
     expect(r.events[0]).toMatchObject({
-      key: 'events.apply.rolled-back',
+      key: 'events.apply.rolled-back.one',
       severity: 'warning',
       params: { reason: 'check:dns' },
     });

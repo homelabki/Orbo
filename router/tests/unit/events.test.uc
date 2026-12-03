@@ -245,9 +245,14 @@ test('apply transitions', () => {
 	const rb = { state: 'idle', last: { outcome: 'rolled-back', at: NOW + 40, changes: 1, reason: 'check:dns' } };
 
 	eq(E.apply_events(confirming, rb, NOW), [
-		{ ts: NOW + 40, type: 'apply', severity: 'warning', key: 'events.apply.rolled-back', params: { changes: 1, reason: 'check:dns' } },
+		{ ts: NOW + 40, type: 'apply', severity: 'warning', key: 'events.apply.rolled-back.one', params: { changes: 1, reason: 'check:dns' } },
 	]);
-	eq(E.apply_events(confirming, { state: 'idle', last: { outcome: 'reverted', at: NOW, changes: 1 } }, NOW)[0].key, 'events.apply.reverted');
+	eq(E.apply_events(confirming, { state: 'idle', last: { outcome: 'reverted', at: NOW, changes: 1 } }, NOW)[0].key, 'events.apply.reverted.one');
+	eq(E.apply_events(confirming, { state: 'idle', last: { outcome: 'kept', at: NOW, changes: 4 } }, NOW)[0].key, 'events.apply.kept', '4 changes');
+	eq(E.apply_events(confirming, { state: 'idle', last: { outcome: 'kept', at: NOW, changes: 4, labels: ['Internet', 'DNS'] } }, NOW)[0],
+		{ ts: NOW, type: 'apply', severity: 'success', key: 'events.apply.kept.labels', params: { changes: 4, what: 'Internet, DNS' } }, 'named');
+	eq(E.apply_events({ state: 'idle' }, { state: 'confirming', owner: 's1', changes: 2, timeout: 60, labels: { s1: { a: 'DNS', b: 'DNS', c: 'Wi-Fi' } } }, NOW)[0].params.what,
+		'DNS, Wi-Fi', 'started names each label once');
 	eq(E.apply_events(confirming, { state: 'idle', last: { outcome: 'failed', at: NOW, changes: 1, reason: 'lost' } }, NOW)[0].severity, 'error');
 
 	// Kept, then a new apply that is kept in the same second: both outcomes count.

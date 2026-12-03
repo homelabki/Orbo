@@ -52,7 +52,8 @@ export function toneOf(e: RouterEvent): Tone {
 
 /** The badge's i18n key: what happened, in one word. */
 export function badgeOf(e: RouterEvent): string {
-  const k = e.key;
+  // Apply events come as `<key>`, `<key>.one` (one change) or `<key>.labels` (what changed).
+  const k = e.key.replace(/^(events\.apply\.[a-z-]+)\.(one|labels)$/, '$1');
   if (k === 'events.apply.kept') return 'logs.badge.kept';
   if (k === 'events.apply.reverted') return 'logs.badge.undone';
   if (k === 'events.apply.rolled-back') return 'logs.badge.rolledBack';

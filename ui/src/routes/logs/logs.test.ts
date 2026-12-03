@@ -28,6 +28,8 @@ describe('events', () => {
     expect(kindOf(ev({ type: 'wan-failover' }))).toBe('internet');
     expect(kindOf(ev({ type: 'firewall-block' }))).toBe('security');
     expect(badgeOf(ev({ type: 'apply', key: 'events.apply.kept' }))).toBe('logs.badge.kept');
+    expect(badgeOf(ev({ type: 'apply', key: 'events.apply.kept.labels' }))).toBe('logs.badge.kept');
+    expect(badgeOf(ev({ type: 'apply', key: 'events.apply.rolled-back.one' }))).toBe('logs.badge.rolledBack');
     expect(badgeOf(ev({ type: 'wan-failover', key: 'events.wan.offline' }))).toBe('logs.badge.failover');
   });
 

@@ -346,13 +346,13 @@ test('state transitions and the status view', () => {
 	eq(L.view(s, 'rolling-back', 0, 1030).state, 'rolling-back');
 
 	const kept = L.finish(s, 'kept', null, 1795350000);
-	eq(kept, { state: 'idle', labels: {}, last: { outcome: 'kept', at: 1795350000, changes: 3 } });
-	eq(L.view(kept, null, 0, 1030), { state: 'idle', changes: 0, checks: [], last: { outcome: 'kept', at: 1795350000, changes: 3 } });
+	eq(kept, { state: 'idle', labels: {}, last: { outcome: 'kept', at: 1795350000, changes: 3, labels: ['Wi-Fi'] } });
+	eq(L.view(kept, null, 0, 1030), { state: 'idle', changes: 0, checks: [], last: { outcome: 'kept', at: 1795350000, changes: 3, labels: ['Wi-Fi'] } });
 
 	s = L.remember_labels(L.empty_state(), 'A', ['wireless.radio1'], 'Wi-Fi');
 	s = L.start(s, 'A', 60, 3, ALL_OK, 1000);
 	const back = L.finish(s, 'rolled-back', 'check:wan', 1795350000);
-	eq(back.last, { outcome: 'rolled-back', at: 1795350000, changes: 3, reason: 'check:wan' });
+	eq(back.last, { outcome: 'rolled-back', at: 1795350000, changes: 3, labels: ['Wi-Fi'], reason: 'check:wan' });
 	eq(back.labels, { A: { 'wireless.radio1': 'Wi-Fi' } }, 'labels kept for Try again');
 	eq(L.view(back, null, 3, 1030).state, 'staged', 'rpcd restored the delta');
 });
