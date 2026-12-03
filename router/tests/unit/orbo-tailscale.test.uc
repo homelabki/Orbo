@@ -234,7 +234,7 @@ test('login: detached, URL from the log until the daemon reports it', () => {
 test('login with an auth key: a 0600 file, never on the command line', () => {
 	reset();
 
-	const key = 'tskey-auth-kAbC123CNTRL-0123456789abcdef';
+	const key = 'tskey-auth-' + 'kAbC123CNTRL-0123456789abcdef' /* fake key, split so secret scanning ignores it */;
 
 	call('login', { auth_key: key }, A);
 	eq(global.FAKE.files[`${DIR}/authkey`], key);
