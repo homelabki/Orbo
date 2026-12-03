@@ -48,6 +48,37 @@ describe('topology model', () => {
     expect(headline(tp)).toBe('2 uplinks, 3 Wi-Fi bands and 24 devices');
   });
 
+  it('a member left out of dual WAN is muted, not red (#199, #217)', () => {
+    const u = (i: WanStatus['interface'], up: boolean, mwan3: WanStatus['mwan3']): WanStatus => ({
+      interface: i,
+      proto: 'dhcp',
+      up,
+      dns: [],
+      mwan3,
+    });
+    const tp = build({
+      wan: {
+        modems: [],
+        policy: 'failover',
+        uplinks: [u('wan', true, 'online'), u('wan2', true, 'standby'), u('wwan', true, 'disabled')],
+      },
+    });
+    expect(tp.links.map((l) => [l.uplink.interface, l.style])).toEqual([
+      ['wan', 'active'],
+      ['wan2', 'standby'],
+      ['wwan', 'idle'],
+    ]);
+    // The stock mwan3 `balanced` policy with one tracked uplink is not dual WAN: one link.
+    const one = build({
+      wan: {
+        modems: [],
+        policy: 'balance',
+        uplinks: [u('wan', false, 'disabled'), u('wwan', true, 'online')],
+      },
+    });
+    expect(one.links.map((l) => l.uplink.interface)).toEqual(['wwan']);
+  });
+
   it('orders nodes for the arrow keys and follows the filter', async () => {
     const tp = await demo();
     const all = nodeOrder(tp, 'all');

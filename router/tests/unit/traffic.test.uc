@@ -297,6 +297,27 @@ test('counter resets, device changes, gaps and clock jumps', () => {
 	eq(length(st.acc.m1), 1, 'clock went backwards: re-based');
 });
 
+test('implausible deltas only re-base (#214)', () => {
+	let st = T.ingest(null, { ifaces: IF(1000, 100, 0, 0), src: 'none' }, 6000);
+
+	// 13 Gbit/s over a minute on the Wi-Fi uplink: a glitch, not traffic.
+	st = T.ingest(st, { ifaces: IF(1000 + 97500000000, 200, 0, 0), src: 'none' }, 6060);
+	eq(st.acc.m1['6000'], null, 'over MAX_RATE: dropped');
+	eq(st.ifaces.wan.rx, 1000 + 97500000000, 'and re-based');
+
+	st = T.ingest(st, { ifaces: IF(1000 + 97500000000 + 600, 300, 0, 0), src: 'none' }, 6120);
+	eq(st.acc.m1['6060']['i:wan'], [600, 100], 'next minute counts again');
+
+	// With the link speed: 100 Mbit/s for 60 s is at most 825 MB with the margin.
+	const W = (rx, speed) => ({ wan: { dev: 'eth1', role: 'wan', rx, tx: 0, speed } });
+
+	st = T.ingest(null, { ifaces: W(0, 100), src: 'none' }, 6000);
+	st = T.ingest(st, { ifaces: W(900000000, 100), src: 'none' }, 6060);
+	eq(st.acc.m1['6000'], null, 'over the link speed: dropped');
+	st = T.ingest(st, { ifaces: W(900000000 + 700000000, 100), src: 'none' }, 6120);
+	eq(st.acc.m1['6060']['i:wan'], [700000000, 0], 'under it: counted');
+});
+
 test('client deltas per raw counter, summed per client', () => {
 	const ids = { '192.168.1.42': '8C:79:F5:1A:22:41', '2a01::42': '8C:79:F5:1A:22:41' };
 	const meta = { '8C:79:F5:1A:22:41': { mac: '8C:79:F5:1A:22:41', ip: '192.168.1.42' } };

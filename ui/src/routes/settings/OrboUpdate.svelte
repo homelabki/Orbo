@@ -16,7 +16,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
   import Modal from '$lib/components/Modal.svelte';
-  import { describeError } from '$lib/states/describe';
+  import { describeInstallError } from '$lib/states/install-space';
   import { toast } from '$lib/toast.svelte';
   import { VERSION } from '$lib/version';
   import {
@@ -68,15 +68,11 @@
     log = j.log;
   };
 
+  // install space (#210, #221): the router's space check (simulated `apk upgrade`) and apk refusals
+  // in the same words as every install.
   function refused(e: import('$api').ApiError): string {
-    const code = Object.values(e.fields ?? {})[0];
-    return e.kind === 'conflict'
-      ? t('pkg.job.busy')
-      : code === 'no-space'
-        ? t('pkg.job.noSpace')
-        : code === 'not-found'
-          ? e.message
-          : describeError(e).reason;
+    const d = describeInstallError(e);
+    return [d.reason, d.fix].filter(Boolean).join(' ');
   }
 
   async function check() {

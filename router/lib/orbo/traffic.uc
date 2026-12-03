@@ -30,6 +30,13 @@ const RING_KEYS = { m1: 'it', m5: 'ct', h1: 'ict' };
 /** A sample more than this far from the previous one only re-bases the counters (seconds). */
 const MAX_GAP = 600;
 
+/**
+ * Fastest an interface counter may grow, bytes/s (10 Gbit/s): a bigger delta is a counter glitch
+ * (a driver reading backwards then forwards, a device swapped under the same name), not traffic, and
+ * would draw a spike of many Gbit/s (#214). Such a sample only re-bases. With the link speed known
+ * (`speed`, Mbit/s from sysfs), the cap is that speed (+10 %), each way.
+ */
+const MAX_RATE = 1250000000;
 /** Client series kept at most (raw counters and series). The rest is ignored until some expire. */
 const MAX_CLIENTS = 256;
 const MAX_RAW = 1024;
@@ -615,6 +622,12 @@ function ingest(st, obs, now) {
 			continue;
 
 		const drx = delta(p.rx, rx), dtx = delta(p.tx, tx);
+		const speed = num(o.speed);
+		const cap = (speed ? min(MAX_RATE, speed * 137500) : MAX_RATE) * (now - t0);
+
+		if (drx > cap || dtx > cap)
+			continue;
+
 		const d = o.role == 'wan' ? drx : dtx, u = o.role == 'wan' ? dtx : drx;
 
 		add(`i:${name}`, d, u);
@@ -1058,7 +1071,7 @@ function summary(st, rings, now, opts, tzoff) {
 }
 
 export {
-	RINGS, RING_KEYS, MAX_GAP, MAX_CLIENTS, DEFAULTS,
+	RINGS, RING_KEYS, MAX_GAP, MAX_RATE, MAX_CLIENTS, DEFAULTS,
 	divide, spread, ring_new, ring_check, ring_put, ring_at, ring_prune, ring_advance,
 	acc_add, acc_closed, acc_flush, value_at,
 	settings, save_due, snapshot,

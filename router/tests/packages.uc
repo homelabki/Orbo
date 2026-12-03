@@ -82,6 +82,13 @@ res = api('list', { filter: 'available', query: PKG });
 const found = filter(res[1]?.packages ?? [], (p) => p.name == PKG)[0];
 check(`search finds ${PKG} in the feeds`, res[0] == 0 && found?.installed === false && length(found?.version) > 0, [res, sh(`apk list -v --available '*${PKG}*' 2>&1 | head -5`)]);
 
+/* install space (#210) */
+res = api('estimate', { packages: [PKG] });
+check(`estimate sizes ${PKG} against the flash`, res[0] == 0 && index(res[1]?.install ?? [], PKG) >= 0 && res[1]?.needed > 0 && res[1]?.total > 0 && type(res[1]?.percent_after) == 'int' && res[1]?.fits === true, [res, sh(`apk add --simulate -v ${PKG} 2>&1`)]);
+res = api('estimate', { feature: 'mwan3' });
+check('estimate of an installed feature adds nothing', res[0] == 0 && length(res[1]?.install ?? [1]) == 0, res);
+/* /install space (#210) */
+
 /* ── refusals ────────────────────────────────────────────────────────── */
 
 res = api('add', { packages: ['orbo-no-such-package'] });

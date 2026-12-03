@@ -28,6 +28,8 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import { describeError, formatSize } from '$lib/states/describe';
   import { features } from '$lib/states/features.svelte';
+  import InstallConfirm from '$lib/states/InstallConfirm.svelte'; // install space (#210)
+  import { checkInstallSpace, describeInstallError } from '$lib/states/install-space'; // install space (#210)
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -95,7 +97,11 @@
   /* ── jobs ──────────────────────────────────────────────────────────── */
 
   let job = $state<PackageJob | null>(null);
-  const running = $derived(job?.state === 'running' || status.data?.job?.state === 'running');
+  // install space (#210): the package being added from the list, while its space is checked.
+  let adding = $state<string | null>(null);
+  const running = $derived(
+    job?.state === 'running' || status.data?.job?.state === 'running' || adding !== null,
+  );
 
   async function follow(j: PackageJob) {
     job = j;
@@ -122,14 +128,8 @@
       toast({
         tone: 'danger',
         title: t('pkg.job.refused'),
-        body:
-          r.error.kind === 'conflict'
-            ? t('pkg.job.busy')
-            : code === 'no-space'
-              ? t('pkg.job.noSpace')
-              : code === 'not-found'
-                ? r.error.message
-                : describeError(r.error).reason,
+        // #221: apk's own refusal (its last lines) when it cannot find a package.
+        body: code === 'not-found' ? r.error.message : describeInstallError(r.error).reason,
       });
       return;
     }
@@ -154,8 +154,14 @@
       toast({
         tone: 'danger',
         title: t('install.failed', { package: f.packages[0] ?? f.id }),
-        body: r.error ? describeError(r.error).reason : (r.job?.error ?? t('install.failedFix')),
+        body: r.error ? describeInstallError(r.error).reason : (r.job?.error ?? t('install.failedFix')),
       });
+  }
+
+  function confirmAdd() {
+    const name = adding;
+    adding = null;
+    if (name) void start(backend.packages.add([name]));
   }
 
   let removing = $state<PackageInfo | null>(null);
@@ -358,7 +364,7 @@
                       icon="plus"
                       disabled={running}
                       aria-label={t('pkg.installName', { name: p.name })}
-                      onclick={() => start(backend.packages.add([p.name]))}
+                      onclick={() => (adding = p.name)}
                     >
                       {t('pkg.install')}
                     </Button>
@@ -405,21 +411,29 @@
   </Card>
 {/if}
 
-<Modal
+<!-- install space (#210): every install checks the flash first (warns at 90 %, blocks when full). -->
+<InstallConfirm
   open={!!installing}
-  onClose={() => (installing = null)}
-  icon="packages"
+  check={() => features.checkSpace(installing!.id)}
   title={t('install.confirmTitle', { package: installing?.packages[0] ?? '' })}
   description={installSize
     ? t('install.confirmBody', { packages: installing?.packages.join(', ') ?? '', size: MB(installSize) })
     : t('install.confirmBodyNoSize', { packages: installing?.packages.join(', ') ?? '' })}
+  onConfirm={confirmInstall}
+  onCancel={() => (installing = null)}
 >
   <p class="small">{t('install.confirmNeedsInternet')}</p>
-  {#snippet footer()}
-    <Button variant="ghost" onclick={() => (installing = null)}>{t('install.cancel')}</Button>
-    <Button variant="primary" icon="arrow-down" onclick={confirmInstall}>{t('install.confirm')}</Button>
-  {/snippet}
-</Modal>
+</InstallConfirm>
+
+<!-- A package from the list: no dialog unless the flash would be 90 % full or the package does not fit. -->
+<InstallConfirm
+  open={!!adding}
+  ask={false}
+  check={() => checkInstallSpace(backend, { packages: [adding!] })}
+  title={t('install.confirmTitle', { package: adding ?? '' })}
+  onConfirm={confirmAdd}
+  onCancel={() => (adding = null)}
+/>
 
 <Modal
   open={!!removing}

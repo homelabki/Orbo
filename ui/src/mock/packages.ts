@@ -1,7 +1,14 @@
 // packages (#68): the demo's `orbo.packages` beyond features, following router/ucode/orbo-packages.uc:
 // the installed packages of the Packages board (no mesh packages, #138), three upgrades, a small
 // feed catalogue to search, jobs that finish after a few seconds, one at a time, and the flash check.
-import type { FeatureId, PackageFeed, PackageInfo, PackageJob, PackagesStatus } from '../api/types';
+import type {
+  FeatureId,
+  InstallEstimate,
+  PackageFeed,
+  PackageInfo,
+  PackageJob,
+  PackagesStatus,
+} from '../api/types';
 import type { ApiError } from '../api/errors';
 // self-update (#225)
 import type { OrboSelf } from '../api/types';
@@ -170,6 +177,9 @@ export const CATALOG: Pkg[] = [
   p('fping', '5.3-r1', 30, 'Ping many hosts at once', { world: true }),
   p('bmon', '4.0-r6', 70, 'Bandwidth monitor in the terminal', { world: true }),
   p('luci-app-sqm', '25.282.41922', 20, 'LuCI pages for SQM', { world: true }),
+  // install space (#210): big enough to fill the demo's flash past 90% (python3), or not to fit (node).
+  p('python3', '3.13.7-r1', 7600, 'Python 3 interpreter (full)', { world: true }),
+  p('node', '22.20.0-r1', 31000, 'Node.js JavaScript runtime', { world: true }),
 ];
 
 /** A demo job: the effect is applied once it ends. */
@@ -299,23 +309,53 @@ export function search(st: MockPackages, features: Record<string, boolean>, quer
 
 type Issue = Pick<ApiError, 'kind' | 'message' | 'fields'>;
 
-/** Checks an add/upgrade like `apk add --simulate -v` plus the flash check: null when fine. */
-export function addIssue(st: MockPackages, features: Record<string, boolean>, names: string[]): Issue | null {
+/* install space (#210) */
+/**
+ * `orbo.packages estimate`: like `apk add --simulate -v` against `df /overlay`. `extra` sizes
+ * packages the demo catalogue lacks (a feature's own size), and they count as not installed.
+ */
+export function estimate(
+  st: MockPackages,
+  features: Record<string, boolean>,
+  names: string[],
+  extra: Record<string, number> = {},
+): InstallEstimate | Issue {
   const now = new Set(installedNames(st, features));
-  let need = 0;
+  const install: string[] = [];
+  let needed = 0;
   for (const n of names) {
-    const x = byName(n);
+    const x = byName(n) ?? (n in extra ? { size: extra[n]! } : undefined);
     if (!x)
       return {
         kind: 'invalid',
         message: `ERROR: unable to select packages: ${n} (no such package)`,
         fields: { packages: 'not-found' },
       };
-    if (!now.has(n)) need += x.size;
+    if (!now.has(n)) {
+      needed += x.size;
+      install.push(n);
+    }
   }
-  const free = FLASH_TOTAL - flashUsed(st, features);
-  if (need * 1.1 > free)
-    return { kind: 'invalid', message: 'Not enough free flash', fields: { packages: 'no-space' } };
+  const used = flashUsed(st, features);
+  const free = FLASH_TOTAL - used;
+  return {
+    install,
+    needed,
+    total: FLASH_TOTAL,
+    used,
+    free,
+    percent_now: Math.floor((used * 100) / FLASH_TOTAL),
+    percent_after: Math.floor(((used + needed) * 100) / FLASH_TOTAL),
+    fits: needed * 1.1 <= free,
+  };
+}
+/* /install space (#210) */
+
+/** Checks an add/upgrade like `apk add --simulate -v` plus the flash check: null when fine. */
+export function addIssue(st: MockPackages, features: Record<string, boolean>, names: string[]): Issue | null {
+  const e = estimate(st, features, names);
+  if (!('fits' in e)) return e;
+  if (!e.fits) return { kind: 'invalid', message: 'Not enough free flash', fields: { packages: 'no-space' } };
   return null;
 }
 

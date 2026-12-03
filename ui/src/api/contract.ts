@@ -75,6 +75,8 @@ import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from '.
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
 // self-update (#225)
 import type { OrboSelf } from './types';
+// install space (#210)
+import type { InstallEstimate, InstallTarget } from './types';
 // logs (#62)
 import type { LogEntry } from './types';
 // settings (#64)
@@ -218,6 +220,11 @@ export interface Backend {
      * Check for updates = `update()` then `self()`; Update Orbo = `upgrade(['orbo'])`.
      */
     self(): R<OrboSelf>;
+    /**
+     * install space (#210): what an install would take (simulated, changes nothing). Same errors as
+     * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.
+     */
+    estimate(target: InstallTarget): R<InstallEstimate>;
   };
 
   /* logs (#62) */

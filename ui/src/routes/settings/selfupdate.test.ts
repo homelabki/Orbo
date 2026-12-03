@@ -165,7 +165,7 @@ describe('Settings › About: Orbo updates', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Update Orbo' }));
     const dialog = await screen.findByRole('dialog');
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Update Orbo' }));
-    expect(await screen.findByText(/not enough free flash/i)).toBeTruthy();
+    expect(await screen.findByText(/not enough free storage/i)).toBeTruthy();
   });
 
   it('check for updates when up to date', async () => {
