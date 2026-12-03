@@ -51,10 +51,14 @@ endef
 
 # /etc/orbo/ (the generated certificate) is not a package file; listing it
 # here adds it to /lib/upgrade/keep.d so sysupgrade keeps it.
+# self-update (#225): Orbo's feed and its signing key are conffiles, so an edit
+# is kept on upgrade and sysupgrade keeps them (`apk add orbo` works after it).
 define Package/orbo/conffiles
 /etc/config/orbo
 /etc/config/orbo_parental
 /etc/orbo/
+/etc/apk/keys/orbo.pem
+/etc/apk/repositories.d/orbo.list
 endef
 
 define Build/Compile
@@ -108,6 +112,10 @@ define Package/orbo/install
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
+	# self-update (#225): Orbo's feed and the key it is signed with (keys/orbo.pem, the release key)
+	$(INSTALL_DIR) $(1)/etc/apk/keys $(1)/etc/apk/repositories.d
+	$(INSTALL_DATA) $(ORBO_ROOT)/keys/orbo.pem $(1)/etc/apk/keys/orbo.pem
+	$(INSTALL_CONF) $(ORBO_ROOT)/router/apk/orbo.list $(1)/etc/apk/repositories.d/orbo.list
 	# Whole-line comments are dropped from the installed ucode (about 100 KB of the 1 MB budget);
 	# router/tests/unit/run.sh compiles the stripped files.
 	$(ORBO_ROOT)/scripts/strip-ucode.sh $(1)/usr/share/rpcd/ucode/*.uc $(1)/usr/share/ucode/orbo/*.uc \
@@ -149,6 +157,20 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
+# self-update (#225): the package adds Orbo's feed in repositories.d/orbo.list. When another feed
+# list already has it (customfeeds.list from the manual install steps), comment ours out so apk
+# does not read the feed twice.
+orbo_feed=https://homelabki.github.io/Orbo/feed/packages.adb
+orbo_list=/etc/apk/repositories.d/orbo.list
+if grep -Eqs "^[[:space:]]*$$orbo_feed([[:space:]]|$$)" "$$orbo_list"; then
+	for f in /etc/apk/repositories /etc/apk/repositories.d/*.list; do
+		[ "$$f" = "$$orbo_list" ] && continue
+		if grep -Eqs "^[[:space:]]*$$orbo_feed([[:space:]]|$$)" "$$f"; then
+			sed -i "s|^[[:space:]]*$$orbo_feed|# already in $${f##*/}: &|" "$$orbo_list"
+			break
+		fi
+	done
+fi
 exit 0
 endef
 

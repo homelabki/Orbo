@@ -98,6 +98,7 @@ File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc
 | `upgrade` | `packages?: string[]` (empty: everything upgradable) | `PackageJob` (`apk upgrade`), after the same simulated space check. |
 | `update` | | `PackageJob` (`apk update`: fetch the package lists). |
 | `job` | `id` | `PackageJob`: `id`, `action`, `packages`, `started`, `state` (`running`, `done`, `failed`), `progress` (0–1), `log` (last 20 lines), `error` (apk's last error line, or `interrupted` when the process vanished). `not-found` for an unknown id. |
+| `self` | | self-update (#225), Settings › About. `OrboSelf`: `installed` (Orbo's version in apk's database, `""` when not installed by apk), `available` (only when `apk list --upgradable --manifest orbo` has a newer one, read fresh, not cached), `feed` (a feed list has the Orbo feed), `key` (`/etc/apk/keys/orbo.pem` exists), `fingerprint` (SHA-256 of that key's DER form, as `docs/install.md` has users check it), `lists_at`, `job` (running or last job). Check for updates = `update` then `self`; Update Orbo = `upgrade { packages: ["orbo"] }` then `self` until `installed` is the new version. The package installs the feed (`/etc/apk/repositories.d/orbo.list`) and the key; its postinst comments the feed line out when another list already has it. |
 
 <!-- clients (#40) -->
 ## `orbo.clients` (client inventory, #40)

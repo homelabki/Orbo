@@ -114,5 +114,35 @@ check(`${PKG} is gone`, !installed(PKG), sh(`apk list --installed ${PKG} 2>&1`))
 res = api('status');
 check('status shows the last job', res[1]?.job?.id == v?.id && res[1]?.job?.state == 'done', res[1]?.job);
 
+/* ── self-update (#225): the package's feed and key, `self` ─────────────── */
+
+const FEED = 'https://homelabki.github.io/Orbo/feed/packages.adb';
+const FPR = 'f876b08371c8bb1748764e96b1ce3c40a749b2be8e055e29371907c106315710';
+const list = sh('cat /etc/apk/repositories.d/orbo.list 2>&1');
+const listed = length(filter(split(list, '\n'), (l) => trim(l) == FEED)) > 0;
+
+check('the package installs /etc/apk/keys/orbo.pem', length(sh('cat /etc/apk/keys/orbo.pem 2>/dev/null')) > 0, sh('ls -l /etc/apk/keys/ 2>&1'));
+// Commented out only when another list already has the feed (postinst).
+check('the package installs /etc/apk/repositories.d/orbo.list with the feed',
+	listed || (index(list, FEED) >= 0 && trim(sh(`grep -lsx '${FEED}' /etc/apk/repositories /etc/apk/repositories.d/*.list | grep -v orbo.list`)) != ''), list);
+
+res = api('self');
+check('self: installed version, feed and key', res[0] == 0 && length(res[1]?.installed) > 0 && res[1]?.feed === true && res[1]?.key === true, res);
+check('self: fingerprint of the release key', res[1]?.fingerprint == FPR, [res[1]?.fingerprint, sh('sha256sum /etc/apk/keys/orbo.pem 2>&1')]);
+
+// apk update with the package's feed: the index is fetched and its signature accepted (the VM has
+// internet; when the OpenWrt feeds are not reachable either, only the files are checked).
+const upd = sh('apk update 2>&1; echo "rc=$?"');
+const orbo_err = filter(split(upd, '\n'), (l) => index(l, '/Orbo/feed/') >= 0 && match(l, /WARNING|ERROR|UNTRUSTED|unable/i));
+
+if (length(orbo_err) || index(upd, 'rc=0') >= 0) {
+	check('apk update accepts the Orbo feed (signed with the installed key)', !length(orbo_err) && index(upd, 'rc=0') >= 0, upd);
+	check('apk lists orbo from the Orbo feed', match(sh('apk list --available orbo 2>&1'), /orbo-[0-9]/) != null, sh('apk list --available orbo 2>&1; apk policy orbo 2>&1'));
+	res = api('self');
+	check('self after apk update: no available version older or equal to the installed one', res[0] == 0 && res[1]?.available != res[1]?.installed, res);
+}
+else
+	printf('note: apk update failed (no network?), feed fetch not checked\n%s\n', upd);
+
 printf('%s\n', failures ? `${failures} failed` : 'all passed');
 exit(failures ? 1 : 0);

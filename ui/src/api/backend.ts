@@ -222,6 +222,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
       update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
+      // self-update (#225): reads the feed index with apk, like status.
+      self: () => call('orbo.packages', 'self', {}, { timeoutMs: 30_000 }),
     },
 
     // events (#63)
