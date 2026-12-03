@@ -96,6 +96,14 @@ check('a bad schedule is refused', rc == 2, [rc, sch]);
 api('setSchedule', { enabled: false, day: 'sun', time: '04:30' });
 check('setSchedule off removes the line', index(readfile('/etc/crontabs/root') ?? '', 'orbo-reboot') < 0, readfile('/etc/crontabs/root'));
 
+/* ── quick toggles (#204) ────────────────────────────────────────────── */
+
+res = api('setQuick', { quick: ['adblock', 'pause:*'] }); rc = res[0];
+check('setQuick saves orbo.main.quick', rc == 0 && join(",", cursor().get("orbo", "main", "quick") ?? []) == "adblock,pause:*", [rc, cursor().get('orbo', 'main', 'quick')]);
+res = api('setQuick', { quick: ['wifi'] }); rc = res[0];
+check('an unknown quick toggle is refused', rc == 2, res);
+sh('uci -q delete orbo.main.quick; uci commit orbo');
+
 /* ── uploads ─────────────────────────────────────────────────────────── */
 
 // Well above `max`: free RAM moves between the status call and this one (page cache, other tests).
