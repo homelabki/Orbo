@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { unwrap } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
+import type { PortInfo, WanStatus } from '$api';
 import { build, headline, nodeOrder, step } from './model';
+import { wire } from './links';
 import Page from './Page.svelte';
 
 beforeEach(async () => {
@@ -56,6 +58,94 @@ describe('topology model', () => {
     expect(step(all, 'internet', 'ArrowLeft')).toBe('internet');
     expect(step(all, 'router', 'End')).toBe(all.at(-1));
     expect(step(all, 'router', 'a')).toBeNull();
+  });
+});
+
+const port = (device: string, label: string, carrier: boolean): PortInfo => ({
+  device,
+  label,
+  index: 0,
+  role: device === 'wan' ? 'wan' : 'lan',
+  suggested: device === 'wan' ? 'wan' : 'lan',
+  carrier,
+  devices: 0,
+  is_request_port: false,
+});
+const up = (o: Partial<WanStatus> & Pick<WanStatus, 'interface'>): WanStatus => ({
+  proto: 'dhcp',
+  up: true,
+  dns: [],
+  ...o,
+});
+
+describe('internet links (#215, #199, #217)', () => {
+  it('draws one Internet link when the Wi-Fi uplink is the Internet and the wired WAN is unplugged', () => {
+    const tp = build({
+      wan: {
+        modems: [],
+        uplinks: [
+          up({ interface: 'wan', device: 'wan', port: 'WAN', up: false, mwan3: 'disabled' }),
+          up({ interface: 'wwan', device: 'phy0-sta0', mwan3: 'online' }),
+        ],
+      },
+      ports: [port('wan', 'WAN', false), port('lan1', '1', true)],
+    });
+    expect(tp.uplinks).toHaveLength(2);
+    expect(tp.uplinks[0]!.noCable).toBe(true);
+    expect(tp.links.map((u) => [u.uplink.interface, u.style])).toEqual([['wwan', 'active']]);
+    expect(nodeOrder(tp, 'all')).not.toContain('uplink:wan');
+    expect(headline(tp)).toMatch(/^1 uplink,/);
+  });
+
+  it('also when the unplugged WAN is still tracked, outside dual WAN', () => {
+    const tp = build({
+      wan: {
+        modems: [],
+        uplinks: [
+          up({ interface: 'wan', device: 'wan', up: false }),
+          up({ interface: 'wwan', device: 'phy0-sta0' }),
+        ],
+      },
+      ports: [port('wan', 'WAN', false)],
+    });
+    expect(tp.links.map((u) => u.uplink.interface)).toEqual(['wwan']);
+  });
+
+  it('keeps every uplink in dual WAN, a dead primary in red', () => {
+    const tp = build({
+      wan: {
+        modems: [],
+        policy: 'failover',
+        uplinks: [
+          up({ interface: 'wan', device: 'wan', up: false, mwan3: 'offline' }),
+          up({ interface: 'wan2', device: 'lan4', mwan3: 'online' }),
+        ],
+      },
+      ports: [port('wan', 'WAN', false), port('lan4', '4', true)],
+    });
+    expect(tp.links.map((u) => u.style)).toEqual(['down', 'active']);
+  });
+
+  it('with nothing online still draws the uplink, down', () => {
+    const tp = build({ wan: { modems: [], uplinks: [up({ interface: 'wan', up: false })] } });
+    expect(tp.links.map((u) => u.style)).toEqual(['down']);
+  });
+});
+
+describe('connectors', () => {
+  const a = { x: 100, y: 0, w: 100, h: 40 };
+  it('curves from bottom centre to top centre with a downward arrow', () => {
+    const w = wire(a, { x: 300, y: 100, w: 100, h: 40 }, 'curve');
+    expect(w.d).toBe('M150 40C150 67 350 67 350 94');
+    expect(w.arrow).toBe('M346.4 94L353.6 94L350 100Z');
+  });
+  it('goes straight when aligned', () => {
+    expect(wire(a, { x: 100, y: 100, w: 100, h: 40 }, 'curve').d).toBe('M150 40V94');
+  });
+  it('elbows down a rail into the left side of a child', () => {
+    const w = wire(a, { x: 140, y: 60, w: 80, h: 20 }, 'elbow');
+    expect(w.d).toBe('M114 40V62Q114 70 122 70H134');
+    expect(w.arrow).toBe('M134 66.4L134 73.6L140 70Z');
   });
 });
 
