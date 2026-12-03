@@ -58,3 +58,23 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// self-update (#225): Settings › About checks the Orbo feed and updates Orbo through an apk job.
+test('About: check the key, update Orbo to the next release', async ({ page }) => {
+  await start(page);
+  const about = page.getByTestId('orbo-update');
+  await expect(about.getByText(/Orbo \d+\.\d+\.\d+ is available/)).toBeVisible();
+  await expect(about.getByRole('link', { name: /Release notes/ })).toHaveAttribute(
+    'href',
+    /^https:\/\/github\.com\/homelabki\/Orbo\/releases\/tag\/v\d+\.\d+\.\d+$/,
+  );
+  await expect(about.getByText('f876b083…5710')).toBeVisible();
+  const next = (await about.getByText(/is available/).textContent())!.match(/\d+\.\d+\.\d+/)![0];
+  await about.getByRole('button', { name: 'Update Orbo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Update Orbo' }).click();
+  await expect(about.getByText(/Updating Orbo… \d+%|Waiting for Orbo to restart/)).toBeVisible();
+  await expect(page.getByText(`Orbo updated to ${next}`)).toBeVisible({ timeout: 20_000 });
+  await expect(about.getByText(`Orbo ${next}`, { exact: true })).toBeVisible();
+  await about.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(page.getByText('Orbo is up to date')).toBeVisible({ timeout: 20_000 });
+});

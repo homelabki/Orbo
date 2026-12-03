@@ -403,6 +403,25 @@ export interface PackageList {
   packages: PackageInfo[];
 }
 
+/* self-update (#225): Orbo against its feed (orbo.packages self) */
+
+export interface OrboSelf {
+  /** Orbo's version in apk's database (`1.0.1-r1`), `""` when apk did not install it. */
+  installed: string;
+  /** A newer version apk would upgrade to. */
+  available?: string;
+  /** A feed list has the Orbo feed. */
+  feed: boolean;
+  /** `/etc/apk/keys/orbo.pem` is there. */
+  key: boolean;
+  /** SHA-256 of that key's DER form (hex). */
+  fingerprint?: string;
+  /** When the package lists were fetched (Unix seconds). */
+  lists_at?: number;
+  /** The running or last package job. */
+  job?: PackageJob;
+}
+
 /* install space (#210) */
 /** What to install: a feature's packages, or packages by name. */
 export type InstallTarget = { feature: FeatureId } | { packages: string[] };

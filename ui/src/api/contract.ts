@@ -73,6 +73,8 @@ import type { StorageFolders, StorageStatus } from './types';
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// self-update (#225)
+import type { OrboSelf } from './types';
 // install space (#210)
 import type { InstallEstimate, InstallTarget } from './types';
 // logs (#62)
@@ -213,6 +215,11 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+    /**
+     * self-update (#225): Orbo's installed version against the feeds, the Orbo feed and key.
+     * Check for updates = `update()` then `self()`; Update Orbo = `upgrade(['orbo'])`.
+     */
+    self(): R<OrboSelf>;
     /**
      * install space (#210): what an install would take (simulated, changes nothing). Same errors as
      * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.

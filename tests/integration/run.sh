@@ -329,8 +329,25 @@ vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pas
 vm "grep -q orbo-apps /etc/crontabs/root" && fail "apps cron line removed" || pass "apps cron line removed"
 vm "[ ! -e /tmp/orbo/apps ] && [ ! -e /usr/libexec/orbo-apps ]" && pass "apps collector and RAM data removed" || fail "apps collector and RAM data removed"
 
+# self-update (#225): apk handles the feed list and the key as conffiles; log what removal left.
+log "after apk del: $(vm 'ls /etc/apk/repositories.d/ /etc/apk/keys/ 2>&1' | tr '\n' ' ')"
+# Reinstall the way the manual steps of docs/install.md leave a router: the feed already in
+# customfeeds.list. The package's orbo.list must then not list it a second time.
+orbo_feed=https://homelabki.github.io/Orbo/feed/packages.adb
+vm "echo '$orbo_feed' >> /etc/apk/repositories.d/customfeeds.list"
+
 feed_check "after removal"
 apk_install "$logs/apk-readd.log" "/tmp/orbo-apk/$apk_file" && pass "reinstall" || fail "reinstall (see apk-readd.log)"
+if [ "$(vm "cat /etc/apk/repositories.d/*.list | grep -c '^[[:space:]]*$orbo_feed'" || true)" = 1 ]; then
+  pass "Orbo feed listed once when customfeeds.list already has it"
+else
+  fail "Orbo feed listed once when customfeeds.list already has it: $(vm 'grep -H . /etc/apk/repositories.d/*.list' | tr '\n' ' ')"
+fi
+vm "grep -q '^# already in customfeeds.list: $orbo_feed' /etc/apk/repositories.d/orbo.list" &&
+  pass "orbo.list says where the feed already is" || fail "orbo.list says where the feed already is: $(vm 'cat /etc/apk/repositories.d/orbo.list' | tr '\n' ' ')"
+vm "apk update" >"$logs/apk-update-orbo.log" 2>&1 && ! grep -q 'Orbo/feed.*\(WARNING\|ERROR\|UNTRUSTED\)' "$logs/apk-update-orbo.log" &&
+  pass "apk update with the Orbo feed from customfeeds.list" || fail "apk update with the Orbo feed from customfeeds.list (see apk-update-orbo.log)"
+vm "sed -i '\\|$orbo_feed|d' /etc/apk/repositories.d/customfeeds.list" || true
 expect_code "8888 serves / after reinstall" 200 "http://127.0.0.1:$p_http/"
 expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
