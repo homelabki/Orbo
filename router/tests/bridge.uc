@@ -112,7 +112,7 @@ else {
 	const fw = conn.call('uci', 'get', { config: 'firewall', ubus_rpc_session: A })?.values ?? {};
 	const orbo = conn.call('uci', 'get', { config: 'orbo', ubus_rpc_session: A })?.values ?? {};
 
-	check('relay interface over lan and wwan', net.relay?.proto == 'relay' && sprintf('%J', net.relay?.network) == '["lan","wwan"]' &&
+	check('relay interface over lan and wwan', net.relay?.proto == 'relay' && join(' ', net.relay?.network ?? []) == 'lan wwan' &&
 		net.relay?.forward_dhcp == '1', net.relay);
 	check('LAN on the fallback address', net.lan?.ipaddr == '192.168.254.1/24', net.lan);
 	check('no DHCP or RA on the LAN', dhcp.lan?.ignore == '1' && dhcp.lan?.ra == 'disabled' && dhcp.lan?.dhcpv6 == 'disabled', dhcp.lan);
