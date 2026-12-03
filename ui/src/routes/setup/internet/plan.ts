@@ -277,6 +277,13 @@ export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortIn
       `config wifi-iface 'wwan'  option device '${v.wwan.radio}'  option mode 'sta'  option ssid '${v.wwan.ssid}'  option network 'wwan'`,
     );
     lines.push(`/etc/config/network\nconfig interface 'wwan'  option proto 'dhcp'  option metric '30'`);
+    // bridge mode (#232)
+    if (v.mode === 'wwan' && v.wwan.bridge) {
+      lines.push(
+        `config interface 'relay'  option proto 'relay'  list network 'lan'  list network 'wwan'  option forward_dhcp '1'  option forward_bcast '1'`,
+      );
+      lines.push(`/etc/config/dhcp\nconfig dhcp 'lan'  option ignore '1'`);
+    }
   }
   return lines.join('\n');
 }

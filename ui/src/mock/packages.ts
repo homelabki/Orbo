@@ -160,6 +160,11 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'dlna',
   }),
+  // bridge mode (#232)
+  p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
+    world: true,
+    feature: 'relayd',
+  }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */

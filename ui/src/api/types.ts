@@ -327,7 +327,8 @@ export type FeatureId =
   | /* apps (#78) */ 'netifyd'
   | /* storage (#77) */ 'storage'
   | 'smb'
-  | 'dlna';
+  | 'dlna'
+  | /* bridge mode (#232) */ 'relayd';
 
 export interface Feature {
   id: FeatureId;
@@ -682,6 +683,23 @@ export interface PortalAccess {
   router?: string;
 }
 
+/* bridge mode (#232) */
+/** `orbo.wan setBridge`: the change set staged (or the status when nothing changed) and where Orbo will be. */
+export interface BridgeChange {
+  status: ApplyStatus;
+  /** The router's name, as the upstream box lists it among its devices. */
+  hostname: string;
+  /** Orbo's HTTP port. */
+  port: number;
+  /**
+   * Bridge on: Orbo's own address on the LAN ports (for a computer set to a fixed address in that
+   * subnet). Bridge off: the router's LAN address again.
+   */
+  fallback: string;
+  /** Bridge on: the router's address on the box's network now (the Wi-Fi uplink's lease), when joined. */
+  address?: string;
+}
+
 /* ── wizard plan (orbo.wizard) ───────────────────────────────────────── */
 
 /** Step "Admin password". */
@@ -735,6 +753,11 @@ export interface WizardWwan {
   key?: string;
   /** Dual mode: join only when every wired uplink is down ("Use as third backup"). */
   backup: boolean;
+  /**
+   * bridge mode (#232), `wwan` mode only: relay the upstream Wi-Fi to the LAN ports (relayd), so wired
+   * devices get addresses from the upstream box. Needs relayd installed.
+   */
+  bridge?: boolean;
 }
 
 /** One mwan3 member. Lower `metric` is used first; members with the same metric share by `weight`. */
@@ -874,6 +897,13 @@ export interface WizardValidation {
     ssid?: string;
     /** `WIFI:T:SAE;S:…;P:…;;` payload for the QR code of `ssid`. */
     qr?: string;
+    /* bridge mode (#232) */
+    /** Bridge mode turns on or off: the computer needs a new address (`url` is where Orbo will be). */
+    bridge?: 'on' | 'off';
+    /** Bridge on: Orbo's fallback address on the LAN ports, e.g. "http://192.168.254.1:8888". */
+    fallback?: string;
+    /** The router's name in the upstream box's device list. */
+    hostname?: string;
   };
 }
 

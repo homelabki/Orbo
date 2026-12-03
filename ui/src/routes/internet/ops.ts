@@ -330,6 +330,33 @@ export function repeaterRoles(roles: PortRoles): PortRoles {
   );
 }
 
+/* ── bridge mode (#232) ──────────────────────────────────────────────── */
+
+/**
+ * Bridge mode: `network.relay` (proto relay, relayd) joins the LAN ports to the Wi-Fi uplink, so wired
+ * devices get addresses from the box. `orbo.wan setBridge` builds the ops on the router.
+ */
+export const isBridge = (cfg: Configs) =>
+  opt(cfg.network?.relay, 'proto') === 'relay' && opt(cfg.network?.relay, 'disabled') !== '1';
+
+const FALLBACKS = ['192.168.254.1', '10.254.254.1'];
+const ipInt = (ip: string) => ip.split('.').reduce((n, b) => n * 256 + +b, 0);
+const sameNet = (a: string, b: string, mask: number) =>
+  Math.floor(ipInt(a) / 2 ** (32 - mask)) === Math.floor(ipInt(b) / 2 ** (32 - mask));
+
+/** Orbo's default address on the LAN ports in bridge mode: outside the box's network (the `wwan` address). */
+export function bridgeFallback(wwan?: { address: string; mask: number }): { address: string; mask: number } {
+  const address =
+    FALLBACKS.find((a) => !wwan || !sameNet(a, wwan.address, Math.min(24, wwan.mask))) ?? FALLBACKS[0]!;
+  return { address, mask: 24 };
+}
+
+/** The router's own LAN address that bridge mode keeps for router mode (`orbo.bridge.lan_ipaddr`). */
+export function routedLan(cfg: Configs): { address: string; mask: number } | undefined {
+  const m = /^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(opt(cfg.orbo?.bridge, 'lan_ipaddr') ?? '');
+  return m ? { address: m[1]!, mask: +m[2]! } : undefined;
+}
+
 /* ── dual WAN (mwan3) ────────────────────────────────────────────────── */
 
 export type Policy = 'failover' | 'balance';

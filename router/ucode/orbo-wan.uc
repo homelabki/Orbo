@@ -10,9 +10,11 @@
 //   wwanScan  `iwinfo scan` per radio, merged by SSID
 //   portalCheck, portalOpen, portalClose  captive portal sign-in on the Wi-Fi uplink (#185),
 //             runtime state only ('orbo.portal')
+//   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
+//             through `orbo.apply stage` (never writes UCI itself)
 //
-// netifd is a separate daemon, so its calls are synchronous. `iwinfo` is served by rpcd itself
-// (rpcd-mod-iwinfo): a blocking call from here would wait on itself, so scans are deferred.
+// netifd is a separate daemon, so its calls are synchronous. `iwinfo`, `uci` and `orbo.apply` are served
+// by rpcd itself: a blocking call from here would wait on itself, so those calls are deferred.
 
 'use strict';
 
@@ -20,16 +22,21 @@ import * as fs from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as W from 'orbo.wan';
+import * as U from 'orbo.uciops';
 import * as P from 'orbo.portal';
-import { tcp_peers, arp_parse } from 'orbo.ports';
+import { tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
 
 const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe';
 const MWAN3TRACK = '/var/run/mwan3track';
+const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
+const RELAYD = '/usr/sbin/relayd';
 
 const STATUS = {
 	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
 	'not-found': UBUS_STATUS_NOT_FOUND,
+	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
+	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
 	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
 };
 
@@ -67,7 +74,7 @@ function fail(ctx, kind, message, fields) {
 
 function handler(fn) {
 	return (req) => {
-		const ctx = { req, done: false };
+		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
 
 		try {
 			fn(ctx, req.args ?? {});
@@ -464,6 +471,125 @@ function m_portal_close(ctx) {
 	respond(ctx, { closed: true });
 }
 
+/* ── bridge mode (#232) ──────────────────────────────────────────────── */
+
+/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
+function acall(ctx, object, method, args, cb) {
+	let called = false;
+
+	const once = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			cb(rc, data);
+		}
+		catch (e) {
+			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+			fail(ctx, 'unknown', `${e}`);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer(object, method, args, once);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		once(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
+}
+
+/** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
+function session_configs(ctx, names, done, i, out) {
+	i ??= 0;
+	out ??= {};
+
+	if (i >= length(names))
+		return done(out);
+
+	acall(ctx, 'uci', 'get', { config: names[i], ubus_rpc_session: ctx.sid }, (rc, data) => {
+		if (rc == UBUS_STATUS_PERMISSION_DENIED)
+			return fail(ctx, 'permission-denied', `uci get ${names[i]} denied`);
+
+		out[names[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : null;
+		session_configs(ctx, names, done, i + 1, out);
+	});
+}
+
+/** The Wi-Fi uplink's address now ({ address, mask }), or null. */
+function wwan_address(dump) {
+	const live = W.dump_entry(dump, 'wwan');
+	const a = live?.up ? live['ipv4-address']?.[0] : null;
+
+	return a?.address ? { address: a.address, mask: a.mask ?? 32 } : null;
+}
+
+function m_set_bridge(ctx, args) {
+	if (!ctx.sid)
+		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
+
+	session_configs(ctx, ['network', 'dhcp', 'firewall', 'wireless', 'mwan3', 'orbo', 'system'], (cfg) => {
+		let board = null;
+
+		try {
+			board = json(fs.readfile(BOARD) ?? 'null');
+		}
+		catch (e) {
+			board = null;
+		}
+
+		const ports = board_ports(board);
+		const wwan = wwan_address(call_or_null('network.interface', 'dump'));
+		const facts = {
+			relayd: !!fs.access(RELAYD, 'x'),
+			wired: wired_uplink(ports, cfg.network, roles_of(ports, cfg.network)),
+			wwan,
+		};
+		const bad = W.bridge_errors(cfg, args, facts);
+
+		if (bad)
+			return fail(ctx, 'invalid', 'bridge mode cannot be changed, nothing was staged', bad);
+
+		const on = args.enabled;
+		const fallback = args.fallback != null ? { address: args.fallback.address, mask: args.fallback.mask } : W.bridge_fallback(wwan);
+		const b = W.builder(cfg);
+
+		W.bridge_ops(b, on, { fallback });
+
+		const ops = b.ops();
+		const routed = W.bridge_routed_lan(cfg) ?? U.iface_cidr(cfg.network?.lan);
+		const info = {
+			hostname: U.sections(cfg, 'system', 'system')[0]?.hostname ?? 'OpenWrt',
+			port: ui_ports()[0],
+			fallback: on ? fallback.address : (routed?.address ?? '192.168.1.1'),
+		};
+
+		if (on && wwan)
+			info.address = wwan.address;
+
+		const method = length(ops) ? 'stage' : 'status';
+		const a = length(ops) ? { ops, label: W.BRIDGE_LABEL[on ? 'on' : 'off'] } : {};
+
+		acall(ctx, 'orbo.apply', method, { ...a, ubus_rpc_session: ctx.sid }, (rc, data) => {
+			if (rc == UBUS_STATUS_OK)
+				return respond(ctx, { status: data, ...info });
+
+			if (data?.error)
+				return respond(ctx, data, rc);
+
+			fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
+		});
+	});
+}
+
 return {
 	'orbo.wan': {
 		status: { args: {}, call: handler(m_status) },
@@ -472,5 +598,6 @@ return {
 		portalCheck: { args: {}, call: handler(m_portal_check) },
 		portalOpen: { args: {}, call: handler(m_portal_open) },
 		portalClose: { args: {}, call: handler(m_portal_close) },
+		setBridge: { args: { enabled: false, fallback: {} }, call: handler(m_set_bridge) },
 	},
 };

@@ -461,4 +461,73 @@ test('lan: encrypted DNS stages the DoH instances when https-dns-proxy has none'
 	eq(filter(W.plan_ops(F.router_plan(), router), (o) => o.config == 'https-dns-proxy'), [], 'not for other modes');
 });
 
+/* ── bridge mode (#232) ──────────────────────────────────────────────── */
+
+function bridge_plan() {
+	const p = F.router_plan();
+
+	p.ports.roles = { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
+	p.internet = { mode: 'wwan', uplinks: [], wwan: { radio: 'radio1', ssid: 'Box-1234', hidden: false, encryption: 'psk2', key: 'box-wifi-2026', backup: false, bridge: true } };
+	return p;
+}
+
+test('bridge: needs relayd and the Wi-Fi-only mode; warns that the address changes', () => {
+	const p = bridge_plan();
+	const ctx = { ...router, relayd: true, wwan: { address: '192.168.1.37', mask: 24 } };
+
+	eq(codes(errors(p, { ...router, relayd: false })), { 'internet.wwan.bridge': 'internet:not-found' });
+
+	const r = W.validate_plan(p, ctx);
+
+	eq(codes(r.errors), {});
+	ok(codes(r.warnings)['internet.wwan.bridge'] == 'internet:reconnect', 'reconnect warning');
+	ok(codes(r.warnings)['lan.address'] == null, 'no LAN reconnect on top');
+
+	const rc = W.reconnect_of(p, r.warnings, ctx);
+
+	eq([rc.bridge, rc.url, rc.fallback, rc.hostname], ['on', 'http://192.168.1.37:8888', 'http://192.168.254.1:8888', 'OpenWrt']);
+	eq(W.reconnect_of(p, r.warnings, { ...ctx, wwan: null }).url, 'http://192.168.254.1:8888', 'not joined yet: the fallback');
+
+	const d = F.dual_plan();
+
+	d.wwan = { ...p.internet.wwan, backup: true };
+	d.internet.wwan = { ...p.internet.wwan, backup: true };
+	ok(codes(errors(d, ctx))['internet.wwan.bridge'] == 'internet:bad-value', 'not with wired uplinks');
+});
+
+test('bridge: plan ops, round trip, and back to router mode', () => {
+	const ctx = { ...router, relayd: true, wwan: null };
+	const p = bridge_plan();
+	const ops = W.plan_ops(p, ctx);
+
+	ok(stageable(ops, ctx.cfg), 'stageable');
+
+	const cfg = F.apply_ops(F.stock_router(), ops);
+
+	eq([cfg.network.relay.proto, cfg.network.relay.network, cfg.network.lan.ipaddr], ['relay', ['lan', 'wwan'], '192.168.254.1/24']);
+	eq([cfg.dhcp.lan.ignore, cfg.orbo.bridge.lan_ipaddr], ['1', '192.168.1.1/24']);
+	eq([cfg.firewall.orbo_wwan.masq, cfg.firewall.orbo_wwan.input, cfg.firewall.orbo_wwan_lan.src], [null, 'ACCEPT', 'wwan']);
+
+	const bctx = { ...ctx, cfg };
+	const back = W.defaults_of(cfg, F.ROUTER_PORTS, { key_only: false, keys: [] });
+
+	eq(back.internet.wwan.bridge, true, 'read back as bridged');
+	eq([back.lan.address, back.lan.mask], ['192.168.1.1', 24], 'the router-mode LAN address');
+	eq(errors(back, bctx), []);
+	eq(W.validate_plan(back, bctx).warnings, [], 'no reconnect');
+	eq(W.plan_ops(back, bctx), [], 'stages nothing');
+
+	// Back to a repeater: relay gone, LAN address and DHCP back.
+	delete back.internet.wwan.bridge;
+
+	const r = W.validate_plan(back, bctx);
+
+	eq(W.reconnect_of(back, r.warnings, bctx).bridge, 'off');
+
+	const routed = F.apply_ops(cfg, W.plan_ops(back, bctx));
+
+	eq([routed.network.relay, routed.orbo.bridge, routed.network.lan.ipaddr, routed.dhcp.lan.ignore], [null, null, '192.168.1.1/24', null]);
+	eq([routed.firewall.orbo_wwan.masq, routed.firewall.orbo_wwan_lan], ['1', null]);
+});
+
 done();

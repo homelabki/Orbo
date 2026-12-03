@@ -41,7 +41,7 @@
         "orbo.packages": ["add", "install", "remove", "update", "upgrade"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],
-        "orbo.wan": ["portalClose", "portalOpen"],
+        "orbo.wan": ["portalClose", "portalOpen", "setBridge"],
         "orbo.traffic": ["configure"],
         "orbo.dns": ["setFiltering", "setGroup", "setLists", "setUpstream", "update"],
         "orbo.parental": ["deleteGroup", "deleteSchedule", "pause", "resume", "setGroup", "setSchedule"],

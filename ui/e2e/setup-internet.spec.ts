@@ -69,3 +69,22 @@ test('Internet fits 360 px with 44 px targets, light and dark', async ({ page, i
     expect(small).toEqual([]);
   }
 });
+
+test('Internet: Wi-Fi as a bridge needs relayd, installed from the step (#232)', async ({ page }) => {
+  await openInternet(page);
+  await page.getByRole('radio', { name: /Join a Wi-Fi network/ }).click();
+  await page.getByText('Neighbour-5G').first().click();
+  await page.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await expect(page.getByRole('radio', { name: /Repeater: the router's own network/ })).toBeChecked();
+  await page.getByRole('radio', { name: /Bridge: the same network as the box/ }).check();
+  await expect(page.getByText(/IPv6 is not relayed/)).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+  await page.getByRole('button', { name: /Install relayd/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Install relayd?' })
+    .getByRole('button', { name: 'Install', exact: true })
+    .click();
+  await expect(next(page)).toBeEnabled({ timeout: 15_000 });
+  await page.getByText('Advanced details').click();
+  await expect(page.getByText(/config interface 'relay'/)).toBeVisible();
+});

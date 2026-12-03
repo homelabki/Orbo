@@ -2,6 +2,7 @@
 import type { Backend } from './contract';
 import { map, ok, type Result } from './errors';
 import { NULL_SESSION, Rpc } from './rpc';
+import { takeHandoff } from './handoff'; // bridge mode (#232)
 import type {
   ApplyStatus,
   AssocStation,
@@ -63,7 +64,10 @@ export function eventArgs(f: EventFilter): Record<string, unknown> {
 }
 
 export function createRouterBackend(rpc = new Rpc()): Backend {
-  rpc.session = stored() ?? NULL_SESSION;
+  // Session handoff (#232): a reconnect link to Orbo's new address carries the session.
+  const handed = takeHandoff();
+  if (handed) store(handed);
+  rpc.session = handed ?? stored() ?? NULL_SESSION;
   const call = rpc.call.bind(rpc);
   const expiredHandlers = new Set<() => void>();
   rpc.onSessionExpired = () => {
@@ -106,6 +110,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
+      handoff: () => (rpc.session === NULL_SESSION ? null : rpc.session),
     },
 
     system: {
@@ -268,6 +273,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       portalCheck: () => call('orbo.wan', 'portalCheck', {}, { timeoutMs: 30_000 }),
       portalOpen: () => call('orbo.wan', 'portalOpen'),
       portalClose: () => call('orbo.wan', 'portalClose'),
+      setBridge: (enabled, fallback) =>
+        call('orbo.wan', 'setBridge', fallback ? { enabled, fallback } : { enabled }),
     },
 
     /* traffic (#41) */

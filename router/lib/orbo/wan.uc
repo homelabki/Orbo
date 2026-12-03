@@ -746,6 +746,201 @@ function internet_plan_ops(cfg, inet, ports) {
 	return b.ops();
 }
 
+/* ── bridge mode (#232) ──────────────────────────────────────────────── */
+
+/**
+ * Bridge mode: the router joins the upstream Wi-Fi (`wwan`) and relays it to its LAN ports with relayd
+ * (a pseudo-bridge: ARP proxy, DHCP and broadcast forwarding), so wired devices get addresses from the
+ * upstream box and sit on its network. No NAT and no DHCP of the router's own.
+ *
+ *   network.relay       proto relay, network 'lan' 'wwan', forward_dhcp, forward_bcast (netifd runs relayd)
+ *   network.lan         keeps proto static on a fallback subnet (Orbo's own address on the LAN ports);
+ *                       the router's address on the box's network is the `wwan` DHCP lease
+ *   dhcp.lan            ignore 1, dhcpv4/dhcpv6/ra/ndp disabled (dnsmasq and odhcpd stay off the LAN)
+ *   firewall            zone `wwan` input/forward ACCEPT, no masquerade, forwarding wwan → lan (orbo_wwan_lan)
+ *   mwan3               interface `wwan` disabled (relayd's host routes must not be policy-routed)
+ *   orbo.bridge         what bridge mode changed, to put it back when the router is a router again
+ */
+const RELAY = 'relay';
+
+/** Orbo's address on the LAN ports in bridge mode, the first that does not overlap the box's network. */
+const BRIDGE_FALLBACKS = [{ address: '192.168.254.1', mask: 24 }, { address: '10.254.254.1', mask: 24 }];
+
+const BRIDGE_LABEL = { on: 'Bridge mode', off: 'Router mode' };
+
+/** The settings bridge mode turns off on `dhcp.lan`, saved as `orbo.bridge.dhcp_<option>`. */
+const BRIDGE_DHCP = ['ignore', 'dhcpv4', 'dhcpv6', 'ra', 'ndp'];
+
+/** The stock `dhcp.lan` values, put back when nothing was saved (relayd configured by hand). */
+const STOCK_DHCP = { ignore: '', dhcpv4: 'server', dhcpv6: 'server', ra: 'server', ndp: '' };
+
+const ROUTED_LAN = { address: '192.168.1.1', mask: 24 };
+
+function cidr_str(c) {
+	return `${c.address}/${c.mask}`;
+}
+
+/** The router relays the upstream Wi-Fi to its LAN ports (`network.relay` with proto relay). */
+function is_bridge(cfg) {
+	const r = cfg?.network?.[RELAY];
+
+	return r?.['.type'] == 'interface' && opt(r, 'proto') == 'relay' && opt(r, 'disabled') != '1';
+}
+
+/** A Wi-Fi uplink is configured: `wireless.wwan` in sta mode and `network.wwan`, neither disabled. */
+function has_wwan(cfg) {
+	const w = cfg?.wireless?.wwan, n = cfg?.network?.wwan;
+
+	return type(w) == 'object' && opt(w, 'mode') == 'sta' && opt(w, 'disabled') != '1' &&
+		n?.['.type'] == 'interface' && opt(n, 'disabled') != '1';
+}
+
+/** The fallback address for a box network `wwan` ({ address, mask } of the Wi-Fi uplink, or null). */
+function bridge_fallback(wwan) {
+	for (let c in BRIDGE_FALLBACKS)
+		if (!wwan || !U.overlaps(c, wwan))
+			return { ...c };
+
+	return { ...BRIDGE_FALLBACKS[0] };
+}
+
+/**
+ * Field errors of `setBridge` args ({ enabled, fallback? }), or null. `facts`: { relayd (installed),
+ * wired (a wired uplink is left), wwan ({ address, mask } of the Wi-Fi uplink now, or null) }.
+ */
+function bridge_errors(cfg, args, facts) {
+	const e = {};
+
+	if (type(args?.enabled) != 'bool')
+		e.enabled = 'bad-value';
+	else if (args.enabled) {
+		if (!facts?.relayd)
+			e.relayd = 'not-found';
+
+		if (!has_wwan(cfg))
+			e.wwan = 'not-found';
+
+		if (facts?.wired)
+			e.wan = 'not-allowed';
+	}
+
+	const f = args?.fallback;
+
+	if (f != null) {
+		const mask_ok = type(f) == 'object' && type(f.mask) == 'int' && f.mask >= 16 && f.mask <= 30;
+
+		if (type(f) != 'object' || !U.is_ipv4(f.address))
+			e['fallback.address'] = 'bad-value';
+		else if (mask_ok) {
+			const n = U.ip_to_int(f.address), net = U.net_of(f.address, f.mask);
+
+			if (n == net || n == net + U.block(f.mask) - 1)
+				e['fallback.address'] = 'bad-value';
+			else if (facts?.wwan && U.overlaps(f, facts.wwan))
+				e['fallback.address'] = 'overlap';
+		}
+
+		if (!mask_ok)
+			e['fallback.mask'] = 'out-of-range';
+	}
+
+	return length(keys(e)) ? e : null;
+}
+
+/** The firewall zone of the Wi-Fi uplink, routed (NAT, closed) or bridged (open both ways, no NAT). */
+function wwan_zone_ops(b, bridged) {
+	const zone = zone_named(b, 'wwan');
+
+	if (zone)
+		b.set('firewall', zone['.name'], bridged
+			? { input: 'ACCEPT', forward: 'ACCEPT', masq: '', mtu_fix: '' }
+			: { input: 'REJECT', forward: 'REJECT', masq: '1', mtu_fix: '1' });
+
+	if (!bridged) {
+		b.remove('firewall', 'orbo_wwan_lan');
+		return;
+	}
+
+	for (let s in sections(b.cfg, 'firewall', 'forwarding'))
+		if (opt(s, 'src') == 'wwan' && opt(s, 'dest') == 'lan' && b.has('firewall', s['.name']))
+			return;
+
+	b.ensure('firewall', 'forwarding', 'orbo_wwan_lan', { src: 'wwan', dest: 'lan' });
+}
+
+/**
+ * Bridge mode on or off. `opts`: { fallback: { address, mask } (on: Orbo's address on the LAN ports),
+ * lan?: { address, mask } (the router's own LAN address: saved when turning on, put back when turning
+ * off; default the current or saved one) }. Off on a router that is not bridged changes nothing.
+ */
+function bridge_ops(b, on, opts) {
+	const lan = b.section('network', 'lan'), pool = b.section('dhcp', 'lan');
+	const mwan = b.section('mwan3', 'wwan')?.['.type'] == 'interface' ? b.section('mwan3', 'wwan') : null;
+
+	if (on) {
+		if (!is_bridge(b.cfg) || !b.has('orbo', 'bridge')) {
+			const saved = { lan_ipaddr: cidr_str(opts?.lan ?? U.iface_cidr(lan) ?? ROUTED_LAN), mwan3_wwan: opt(mwan, 'enabled') ?? '' };
+
+			for (let o in BRIDGE_DHCP)
+				saved[`dhcp_${o}`] = opt(pool, o) ?? '';
+
+			b.ensure('orbo', 'bridge', 'bridge', saved);
+		}
+		else if (opts?.lan)
+			b.set('orbo', 'bridge', { lan_ipaddr: cidr_str(opts.lan) });
+
+		if (lan)
+			b.set('network', 'lan', { ipaddr: cidr_str(opts?.fallback ?? bridge_fallback(null)), netmask: '' });
+
+		b.ensure('network', 'interface', RELAY, { proto: 'relay', network: ['lan', 'wwan'], forward_dhcp: '1', forward_bcast: '1', disabled: '' });
+
+		if (pool)
+			b.set('dhcp', 'lan', { ignore: '1', dhcpv4: 'disabled', dhcpv6: 'disabled', ra: 'disabled', ndp: 'disabled' });
+
+		wwan_zone_ops(b, true);
+
+		if (mwan)
+			b.set('mwan3', 'wwan', { enabled: '0' });
+
+		return;
+	}
+
+	if (!is_bridge(b.cfg) && !b.has('orbo', 'bridge'))
+		return;
+
+	const saved = b.section('orbo', 'bridge');
+	const routed = opts?.lan ?? U.parse_cidr(opt(saved, 'lan_ipaddr')) ?? ROUTED_LAN;
+
+	if (lan)
+		b.set('network', 'lan', { ipaddr: cidr_str(routed), netmask: '' });
+
+	b.remove('network', RELAY);
+
+	if (pool) {
+		const v = {};
+
+		for (let o in BRIDGE_DHCP)
+			v[o] = saved ? (opt(saved, `dhcp_${o}`) ?? '') : STOCK_DHCP[o];
+
+		b.set('dhcp', 'lan', v);
+	}
+
+	if (has_wwan(b.cfg))
+		wwan_zone_ops(b, false);
+	else
+		b.remove('firewall', 'orbo_wwan_lan');
+
+	if (mwan)
+		b.set('mwan3', 'wwan', { enabled: saved ? (opt(saved, 'mwan3_wwan') ?? '') : '1' });
+
+	b.remove('orbo', 'bridge');
+}
+
+/** The routed LAN address bridge mode will put back (`orbo.bridge.lan_ipaddr`), or null. */
+function bridge_routed_lan(cfg) {
+	return U.parse_cidr(opt(cfg?.orbo?.bridge, 'lan_ipaddr'));
+}
+
 export {
 	UPLINKS,
 	METRIC,
@@ -776,5 +971,14 @@ export {
 	mwan3_ops,
 	single_ops,
 	internet_ops,
-	internet_plan_ops
+	internet_plan_ops,
+	RELAY,
+	BRIDGE_FALLBACKS,
+	BRIDGE_LABEL,
+	is_bridge,
+	has_wwan,
+	bridge_fallback,
+	bridge_errors,
+	bridge_ops,
+	bridge_routed_lan
 };

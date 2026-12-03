@@ -22,7 +22,18 @@
   import { href } from '$lib/router.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import PortalCard from './PortalCard.svelte';
-  import { build, isRepeater, opt, readDual, removeWwanOps, uciText, WIRED, type Configs } from './ops';
+  import {
+    build,
+    isBridge,
+    isRepeater,
+    opt,
+    readDual,
+    removeWwanOps,
+    uciText,
+    WIRED,
+    type Configs,
+  } from './ops';
+  import BridgeModal from './BridgeModal.svelte'; // bridge mode (#232)
   import PolicyCard from './PolicyCard.svelte';
   import { stage } from './stage';
   import UplinkCard from './UplinkCard.svelte';
@@ -30,14 +41,15 @@
   import WwanModal from './WwanModal.svelte';
 
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
-  const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless'];
+  const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
 
   async function loadConfigs(): Promise<Result<Configs>> {
     const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
     const out: Configs = {};
     for (const [i, r] of rs.entries()) {
       if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'network') return r;
+      else if (!['not-found', 'permission-denied'].includes(r.error.kind) || CONFIGS[i] === 'network')
+        return r;
     }
     return ok(out);
   }
@@ -68,7 +80,12 @@
   const uplinks = $derived(wan.data ? ordered(wan.data, dual) : []);
   const active = $derived(wan.data ? activeUplink(wan.data, dual) : undefined);
 
-  type Dialog = { kind: 'edit'; id: UplinkId } | { kind: 'pppoe' } | { kind: 'modem' } | { kind: 'wwan' };
+  type Dialog =
+    | { kind: 'edit'; id: UplinkId }
+    | { kind: 'pppoe' }
+    | { kind: 'modem' }
+    | { kind: 'wwan' }
+    | { kind: 'bridge'; on: boolean }; // bridge mode (#232)
   let dialog = $state<Dialog | null>(null);
 
   async function removeWwan() {
@@ -123,7 +140,23 @@
     <Button variant="primary" icon="plus" onclick={toAdd}>{t('internet.add.title')}</Button>
   </div>
 
-  {#if isRepeater(c)}
+  {#if isBridge(c)}
+    <!-- bridge mode (#232) -->
+    <Banner
+      tone="info"
+      icon="wifi"
+      title={t('internet.bridge.title', {
+        ssid: opt(c.wireless?.wwan, 'ssid') ?? opt(c.wireless?.wwan, 'bssid') ?? '',
+      })}
+    >
+      {t('internet.bridge.body', { address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '' })}
+      {#snippet actions()}
+        <Button size="sm" onclick={() => (dialog = { kind: 'bridge', on: false })}>
+          {t('internet.bridge.off')}
+        </Button>
+      {/snippet}
+    </Banner>
+  {:else if isRepeater(c)}
     <Banner
       tone="info"
       icon="wifi"
@@ -134,6 +167,9 @@
       {t('internet.repeater.body')}
       {#snippet actions()}
         <a class="link" href={href('/lan')}>{t('internet.repeater.ports')}</a>
+        <Button size="sm" onclick={() => (dialog = { kind: 'bridge', on: true })}>
+          {t('internet.bridge.on')}
+        </Button>
       {/snippet}
     </Banner>
   {/if}
@@ -215,7 +251,14 @@
   {/if}
 
   {#if dialog?.kind === 'wwan'}
-    <WwanModal cfg={c} {dual} onclose={() => (dialog = null)} />
+    <WwanModal
+      cfg={c}
+      {dual}
+      onclose={() => (dialog = null)}
+      onbridge={() => (dialog = { kind: 'bridge', on: true })}
+    />
+  {:else if dialog?.kind === 'bridge'}
+    <BridgeModal on={dialog.on} cfg={c} overview={ov} onclose={() => (dialog = null)} />
   {:else if dialog}
     <UplinkModal
       mode={dialog.kind}
