@@ -212,7 +212,11 @@ if (check('netifyd installed', access('/etc/init.d/netifyd') && access('/usr/sbi
 
 	s = apps('setEnabled', { enabled: false });
 	check('setEnabled false', s?.enabled === false, s);
-	check('netifyd stopped', poll(() => !running(), 15));
+	// netifyd logs "waiting for threads to exit" and can take over 15 s to go (CI, x86/64 VM).
+	const stop_t0 = time();
+	const stopped = poll(() => !running(), 30);
+	note(`netifyd took ${time() - stop_t0} s to stop`);
+	check('netifyd stopped', stopped);
 	check('UCI netifyd disabled', cursor().get('netifyd', netifyd_section(), 'enabled') == '0');
 
 	if (!had) {
