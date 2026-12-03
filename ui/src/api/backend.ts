@@ -190,7 +190,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     features: {
       list: async () =>
         map(await call<{ features: Feature[] }>('orbo.packages', 'features'), (d) => d.features),
-      install: (id) => call('orbo.packages', 'install', { feature: id }),
+      // #221: the simulated install may fetch the package lists first (cold after a reboot).
+      install: (id) => call('orbo.packages', 'install', { feature: id }, { timeoutMs: 60_000 }),
       job: (id) => call('orbo.packages', 'job', { id }),
     },
 
@@ -217,11 +218,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     packages: {
       status: () => call('orbo.packages', 'status', {}, { timeoutMs: 30_000 }),
       list: (o) => call('orbo.packages', 'list', { ...o }, { timeoutMs: 30_000 }),
-      add: (names) => call('orbo.packages', 'add', { packages: names }, { timeoutMs: 30_000 }),
+      add: (names) => call('orbo.packages', 'add', { packages: names }, { timeoutMs: 60_000 }),
       remove: (names) => call('orbo.packages', 'remove', { packages: names }),
       upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
       update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
+      // install space (#210)
+      estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 60_000 }),
     },
 
     // events (#63)

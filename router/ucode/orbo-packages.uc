@@ -214,23 +214,51 @@ function quote_all(names) {
 	return join(' ', map(names, P.sh_quote));
 }
 
+/* install space (#210) */
+/**
+ * Simulates `apk <verb>` for `names` → [estimate, null] (P.estimate: what it adds, dependencies
+ * included, against `df /overlay`) or [null, [kind, message, fields]] when apk refuses. The size is
+ * apk's own "After this operation" figure (installed sizes from the feed index, new dependencies
+ * and upgrades it pulls included); without it, `apk info -s` of the packages it would install.
+ */
+function estimate_for(verb, names) {
+	const cmd = `${APK} ${verb} --simulate -v ${quote_all(names)} 2>&1`;
+	let r = run(cmd);
+
+	// #221: package lists live in RAM (/var/cache/apk) and are gone after a reboot until
+	// `apk update`; then apk cannot find anything. Fetch them once and try again.
+	if (r[1] != 0 && verb == 'add' && lists_at() == null) {
+		run(`${APK} update 2>&1`);
+		r = run(cmd);
+	}
+
+	if (r[1] != 0)
+		return [null, ['invalid', P.apk_error(r[0]), { packages: 'not-found' }]];
+
+	const sim = P.parse_simulate(r[0]);
+	let needed = sim.delta;
+
+	if (needed == null && length(sim.install)) {
+		const i = run(`${APK} info -s ${quote_all(sim.install)} 2>/dev/null`);
+
+		needed = i[1] == 0 ? P.parse_info_sizes(i[0]) : null;
+	}
+
+	return [P.estimate(needed, sim.install, flash()), null];
+}
+/* /install space (#210) */
+
 /**
  * Simulates `apk add`/`upgrade` and checks the flash: null when fine, else [kind, message, fields].
  */
 function space_check(verb, names) {
-	const r = run(`${APK} ${verb} --simulate -v ${quote_all(names)} 2>&1`);
+	const e = estimate_for(verb, names);
 
-	if (r[1] != 0) {
-		const lines = P.tail(r[0], 3);
+	if (e[1])
+		return e[1];
 
-		return ['invalid', length(lines) ? lines[-1] : 'apk refused the change', { packages: 'not-found' }];
-	}
-
-	const sim = P.parse_simulate(r[0]);
-	const fl = flash();
-
-	if (P.no_space(sim.delta, fl?.free))
-		return ['invalid', sprintf('Not enough free flash: needs %d KiB, %d KiB free', int(sim.delta * P.SPACE_MARGIN / 1024), int(fl.free / 1024)), { packages: 'no-space' }];
+	if (!e[0].fits)
+		return ['invalid', sprintf('Not enough free flash: needs %d KiB, %d KiB free', int(e[0].needed * P.SPACE_MARGIN / 1024), int(e[0].free / 1024)), { packages: 'no-space' }];
 
 	return null;
 }
@@ -265,10 +293,10 @@ function feature_sizes(d) {
 	for (let f in P.FEATURES)
 		if (length(filter(f.packages, (p) => d[p] == null))) {
 			const r = run(`${APK} add --simulate -v ${quote_all(f.packages)} 2>/dev/null`);
-			const sim = r[1] == 0 ? P.parse_simulate(r[0]) : null;
+			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
 
-			if (sim?.delta != null && sim.delta > 0)
-				sizes[f.id] = sim.delta;
+			if (s?.delta != null && s.delta > 0)
+				sizes[f.id] = s.delta;
 		}
 
 	mkdir('/tmp/orbo', 0700);
@@ -475,6 +503,34 @@ function m_update(req) {
 	return start_job('update', [], 'update');
 }
 
+/* install space (#210) */
+function m_estimate(req, args) {
+	let names = args.packages;
+
+	if (args.feature) {
+		const f = P.feature(args.feature);
+
+		if (!f)
+			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
+
+		names = f.packages;
+	}
+	else {
+		const bad = P.names_issues(names);
+
+		if (length(bad))
+			return fail(req, 'invalid', 'bad package list', bad);
+	}
+
+	const e = estimate_for('add', names);
+
+	if (e[1])
+		return fail(req, ...e[1]);
+
+	return e[0];
+}
+/* /install space (#210) */
+
 function m_job(req, args) {
 	if (type(args.id) != 'string' || !match(args.id, /^j[0-9]+$/))
 		return fail(req, 'invalid', 'bad job id', { id: 'bad-value' });
@@ -498,5 +554,7 @@ return {
 		upgrade: { args: { packages: [] }, call: guard(m_upgrade) },
 		update: { args: {}, call: guard(m_update) },
 		job: { args: { id: '' }, call: guard(m_job) },
+		// install space (#210)
+		estimate: { args: { feature: '', packages: [] }, call: guard(m_estimate) },
 	},
 };

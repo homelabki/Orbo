@@ -73,6 +73,8 @@ import type { StorageFolders, StorageStatus } from './types';
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// install space (#210)
+import type { InstallEstimate, InstallTarget } from './types';
 // logs (#62)
 import type { LogEntry } from './types';
 // settings (#64)
@@ -211,6 +213,11 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+    /**
+     * install space (#210): what an install would take (simulated, changes nothing). Same errors as
+     * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.
+     */
+    estimate(target: InstallTarget): R<InstallEstimate>;
   };
 
   /* logs (#62) */
