@@ -1,1 +1,0 @@
-var e=36864,t=e=>!!e&&typeof e==`object`&&e.restoring===!0;function n(e){return e.length===0?`empty`:e.length>36864?`too-big`:e.length<2||e[0]!==31||e[1]!==139?`not-gzip`:null}function r(e){let t=``;for(let n=0;n<e.length;n+=32768)t+=String.fromCharCode(...e.subarray(n,n+32768));return btoa(t)}export{r as i,n,t as r,e as t};

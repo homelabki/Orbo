@@ -1,1 +1,0 @@
-var e=`orbo.theme`;function t(){try{let t=localStorage.getItem(e);return t===`light`||t===`dark`?t:`system`}catch{return`system`}}function n(e=t(),n=document.documentElement){e===`system`?delete n.dataset.theme:n.dataset.theme=e}function r(t){try{t===`system`?localStorage.removeItem(e):localStorage.setItem(e,t)}catch{}n(t)}export{t as n,r,n as t};
