@@ -8,7 +8,8 @@
 //
 // Firewall (staged through orbo.apply, never committed directly):
 //   network.orbo_ts        interface: proto none, device tailscale0 (as the OpenWrt wiki does: fw4
-//                          did not render forwardings to a zone that only lists `device`, seen in the VM)
+//                          renders forwardings into the zone only while tailscale0 exists; the iface
+//                          hotplug reloads fw4 when tailscaled creates it)
 //   firewall.orbo_ts       zone `tailscale`: network orbo_ts, input/output/forward ACCEPT (like
 //                          lan: tailnet devices reach the router and Orbo), masq + mtu_fix
 //   firewall.orbo_ts_lan   forwarding tailscale → lan (LAN routes)
