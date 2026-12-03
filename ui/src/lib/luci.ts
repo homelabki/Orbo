@@ -30,7 +30,8 @@ export function luciPage(
   demoDoc: string,
   loc: Pick<Location, 'protocol' | 'hostname'> = location,
   demo = __ORBO_DEMO__,
+  ports?: Pick<LuciStatus, 'http_port' | 'https_port'>,
 ): string {
-  return demo ? demoDoc : luciUrl(loc, false) + path;
+  return demo ? demoDoc : luciUrl(loc, false, ports) + path;
 }
 // /firewall (#49)
