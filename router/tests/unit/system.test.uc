@@ -128,6 +128,19 @@ test('image check output', () => {
 	eq(S.backup_name('orbo home', T0, gmtime), 'backup-orbo-home-2026-11-22.tar.gz');
 });
 
+test('luci: ports from uhttpd.main only when LuCI is there (#201)', () => {
+	eq(S.listen_port(['0.0.0.0:80', '[::]:80']), 80);
+	eq(S.listen_port('0.0.0.0:8080'), 8080);
+	eq(S.listen_port('443'), 443);
+	eq(S.listen_port(['bogus', '[::]:81']), 81);
+	eq(S.listen_port(null), null);
+	eq(S.listen_port([]), null);
+	eq(S.luci_view(false, { listen_http: ['0.0.0.0:80'] }), { installed: false, http_port: null, https_port: null });
+	eq(S.luci_view(true, { listen_http: ['0.0.0.0:80', '[::]:80'], listen_https: ['0.0.0.0:443'] }),
+		{ installed: true, http_port: 80, https_port: 443 });
+	eq(S.luci_view(true, null), { installed: true, http_port: null, https_port: null });
+});
+
 /* ── plugin ──────────────────────────────────────────────────────────── */
 
 test('status: limits, no upload, schedule off', () => {
@@ -135,6 +148,21 @@ test('status: limits, no upload, schedule off', () => {
 
 	eq([s.upload_max, s.chunk_max, s.backup_max, s.upload], [409600 * 1024 - S.RAM_HEADROOM, S.CHUNK_MAX, S.BACKUP_MAX, null]);
 	eq(s.reboot, { enabled: false, day: 'sun', time: '04:00' });
+});
+
+test('status: uhttpd on port 80 without LuCI is not LuCI (#201)', () => {
+	const F = global.FAKE;
+
+	F.uciconf.uhttpd = { main: { '.type': 'uhttpd', listen_http: ['0.0.0.0:80', '[::]:80'], home: '/www' } };
+	eq(call('status').data.luci, { installed: false, http_port: null, https_port: null });
+
+	F.files['/www/cgi-bin/luci'] = '#!/usr/bin/env ucode\n';
+	F.uciconf.uhttpd.main.listen_https = ['0.0.0.0:8443'];
+	eq(call('status').data.luci, { installed: true, http_port: 80, https_port: 8443 });
+	eq(F.uciconf.uhttpd.main, { '.type': 'uhttpd', listen_http: ['0.0.0.0:80', '[::]:80'], home: '/www', listen_https: ['0.0.0.0:8443'] }, 'uhttpd.main untouched');
+
+	delete F.files['/www/cgi-bin/luci'];
+	delete F.uciconf.uhttpd;
 });
 
 test('backup returns the archive in base64 and leaves nothing behind', () => {

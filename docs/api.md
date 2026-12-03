@@ -228,7 +228,7 @@ Contracts for #21–#35. Types (`WizardPlan`, `PortInfo`, `WanStatus`, …) are 
 
 Flow: `wizard status` (show the wizard? "Skip"?) → `wizard defaults` (prefill) → the steps, calling `wizard validate` with the plan so far when leaving a step → `wizard stage` on "Apply" → `apply apply` (60 s) → `apply keep` → `wizard finish`. The plan stays in the browser (sessionStorage) until `stage`; nothing is sent to the router before the review step except reads and probes.
 
-Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment, and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `no-modem`.
+Field paths in `fields` and in `WizardIssue.field` are paths into the plan (`lan.dhcp.end`, `wifi.networks.0.key`, `ports.roles.lan2`, `internet.uplinks.1.pppoe.vlan`). The step is the first segment, and `WizardIssue.step` says it explicitly. Codes are i18n key suffixes: the common ones above, plus `weak` (password), `bad-key` (SSH key), `no-key` (key-only without a key), `no-wan` (no port is WAN), `request-port` (the browser's port would lose its LAN role; a warning, or an error when it would end up `off`), `outside-subnet`, `overlap` (two subnets overlap), `no-radio`, `wwan-radio` (a Wi-Fi network on the band whose radio is the upstream Wi-Fi and cannot also be an access point), `no-modem`.
 
 ## `orbo.wizard` (#35)
 
@@ -236,7 +236,7 @@ File `router/ucode/orbo-wizard.uc`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `status` | | `WizardStatus`: `configured` (`orbo.main.configured = 1`, or a root password exists and the wizard never ran), `password_set` (`/etc/shadow`), `steps`, `radios` (from `network.wireless status`), `pending`, `finished_at`. |
+| `status` | | `WizardStatus`: `configured` (`orbo.main.configured = 1`, or a root password exists and the wizard never ran), `password_set` (`/etc/shadow`), `steps`, `radios` (from `network.wireless status`; `ap_sta` when the driver says whether the radio can join an upstream Wi-Fi and serve an access point at once: nl80211 interface combinations, else `iw phy <phy> info`), `pending`, `finished_at`. |
 | `defaults` | | `{ plan: WizardPlan }` from the current config: roles from `orbo.ports getRoles`, uplinks from `network`, mwan3 policy, LAN, Wi-Fi (`band_ssids` only when the bands differ), system. `admin.password` is absent; `admin.ssh.keys` lists `/etc/dropbear/authorized_keys`. |
 | `timezones` | | `{ zones: TimeZone[] }` sorted by name, from the zoneinfo table shipped with the package (same data as LuCI's `luci.sys.zoneinfo`), always including `UTC`. |
 | `validate` | `plan: WizardPlan` | `WizardValidation`. Never fails for a bad plan: problems are in `errors` (blocking) and `warnings`. `changes` is the `PendingChange` list `stage` would produce, computed on a scratch copy (never touches the session delta). `reconnect` is set when the LAN address, the UI port's role, or the SSID/password of the network the browser is on changes. `invalid` only when `plan` is not an object. |
@@ -651,7 +651,7 @@ File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. N
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on). |
+| `status` | | `SystemStatus`: `upload_max` (MemAvailable minus 16 MiB), `chunk_max` (49152 base64 characters), `backup_max` (512 KiB), `upload` (`SystemUpload` or null), `reboot` (`RebootSchedule`, with `next` when on), `luci` (#201: `{ installed, http_port, https_port }`; `installed` from `/www/cgi-bin/luci`, since the stock `uhttpd.main` serves `/www` on port 80 without LuCI too; the ports are the first `listen_http`/`listen_https` of `uhttpd.main`, read only, null when LuCI is missing). |
 | `backup` | | `SystemBackup` `{ name, size, data }`: `sysupgrade -k -b` (falls back to `-b`), base64, file deleted right away. Name `backup-<hostname>-<YYYY-MM-DD>.tar.gz`. `unknown` above 700 KiB (ubus message limit). |
 | `uploadStart` | `kind: "backup" \| "firmware"`, `size` (bytes) | `SystemUpload` (`state: "receiving"`). Drops any earlier upload. `invalid` with `fields: { size: "too-long" }` and `params.max` when `size` is above `upload_max` (backups: also above `backup_max`), `kind: "bad-value"`, `size: "required"`. |
 | `uploadChunk` | `offset`, `data` (base64, at most `chunk_max` characters) | `SystemUpload`. `offset` must equal `received` (`bad-value`, `params.received` says where to resume). The last chunk sets `state: "complete"` and `sha256`; a backup that is not gzip is dropped (`data: "bad-value"`). `conflict` with `upload: "none"` when nothing is receiving. |

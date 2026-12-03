@@ -4,7 +4,8 @@
 // rpcd ucode plugin: ubus object `orbo.system` (#66, docs/api.md): backups (`sysupgrade -b`),
 // chunked uploads of a backup or a firmware image into RAM, the image check (`sysupgrade -T`),
 // sysupgrade with or without settings, the weekly or daily reboot (one busybox crond line),
-// restarting Wi-Fi and the factory reset, and the dashboard's quick toggles (#204).
+// restarting Wi-Fi and the factory reset, and the dashboard's quick toggles (#204). `status` also
+// says whether LuCI is installed (#201).
 //
 // No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started
 // detached after a short delay, so the reply reaches the browser first. Restoring a backup is not
@@ -136,6 +137,12 @@ function upload_max() {
 	return S.upload_max(readfile('/proc/meminfo'));
 }
 
+function luci() {
+	const st = stat(S.LUCI_CGI);
+
+	return S.luci_view(st != null, st != null ? cursor().get_all('uhttpd', 'main') : null);
+}
+
 function view_status() {
 	return {
 		upload_max: upload_max(),
@@ -143,6 +150,7 @@ function view_status() {
 		backup_max: S.BACKUP_MAX,
 		upload: S.upload_view(upload_state()),
 		reboot: schedule_view(config_schedule()),
+		luci: luci(),
 	};
 }
 

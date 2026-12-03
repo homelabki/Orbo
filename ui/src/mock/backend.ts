@@ -662,7 +662,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
 
   function wizardStatus(): WizardStatus {
-    const radios = wz.radiosOf(running());
+    // The demo's radios can all join an upstream Wi-Fi and broadcast at once.
+    const radios = wz.radiosOf(running()).map((r) => ({ ...r, ap_sta: true }));
     const steps: WizardStepId[] = [
       'welcome',
       'admin',

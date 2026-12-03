@@ -48,6 +48,8 @@
   const cfg = resource(loadConfigs);
   const admin = resource(() => backend.admin.status());
   const board = resource(() => backend.system.board());
+  // luci (#201): only shown when LuCI itself is installed, not merely uhttpd on port 80.
+  const luci = resource(() => backend.maintenance.status());
   const info = resource(() => backend.system.info(), { poll: 30_000 });
   const zones = resource(() => backend.wizard.timezones());
 
@@ -420,14 +422,19 @@
           <dd>{t('settings.about.ports')}</dd>
           <dt>{t('settings.about.license')}</dt>
           <dd>Apache-2.0</dd>
-          <dt>LuCI</dt>
-          <dd>
-            {t('settings.about.luci')}
-            <a href={luciUrl()} target="_blank" rel="noopener noreferrer">
-              {t('settings.about.openLuci')}
-              <Icon name="external" size={14} />
-            </a>
-          </dd>
+          {#if luci.data?.luci.installed}
+            {@const l = luci.data.luci}
+            <dt>LuCI</dt>
+            <dd>
+              {l.http_port == null
+                ? t('settings.about.luciNoPort')
+                : t('settings.about.luci', { port: l.http_port })}
+              <a href={luciUrl(undefined, undefined, l)} target="_blank" rel="noopener noreferrer">
+                {t('settings.about.openLuci')}
+                <Icon name="external" size={14} />
+              </a>
+            </dd>
+          {/if}
         </dl>
         <p class="note ok">
           <Icon name="check" size={18} />

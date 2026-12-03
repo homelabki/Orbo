@@ -69,6 +69,10 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Build UI
         working-directory: ui
+        # The UI shows this version (login, Settings › About), #200. vite.config.ts would read the
+        # same PKG_VERSION from package/orbo/Makefile; passing it keeps the release build explicit.
+        env:
+          ORBO_VERSION: ${{ env.VERSION }}
         run: npm ci && npm run build
       - name: UI size budget
         run: scripts/check-size.sh ui ui/dist "$UI_BUDGET_GZIP_KB"
