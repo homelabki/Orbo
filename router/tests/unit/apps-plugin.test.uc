@@ -195,6 +195,9 @@ test('running (#236): from /proc when the pid file is missing or stale, never fr
 	delete F.links['/proc/888/exe'];
 	F.files['/proc/555/cmdline'] = '/usr/sbin/netifyd\0';
 	eq(call('status').data.running, false, 'cmdline alone does not count');
+
+	F.files['/proc/555/comm'] = 'netifyd\n';
+	eq(call('status').data.running, true, 'exe link unreadable: its comm');
 });
 
 done();

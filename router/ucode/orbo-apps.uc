@@ -94,7 +94,20 @@ const NETIFYD = '/usr/sbin/netifyd';
 
 /** A process whose executable is netifyd's. */
 function is_netifyd(pid) {
-	return match(`${pid}`, /^[0-9]+$/) != null && fs.readlink(`${ROOT}/proc/${pid}/exe`) == NETIFYD;
+	if (match(`${pid}`, /^[0-9]+$/) == null)
+		return false;
+
+	if (fs.readlink(`${ROOT}/proc/${pid}/exe`) == NETIFYD)
+		return true;
+
+	// The exe link may be unreadable (another mount namespace, dropped privileges): its name, read
+	// as a stream (proc files report size 0).
+	const f = fs.open(`${ROOT}/proc/${pid}/comm`, 'r');
+	const comm = f ? trim(f.read('all') ?? '') : '';
+
+	f?.close();
+
+	return comm == 'netifyd';
 }
 
 /**

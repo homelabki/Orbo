@@ -6,6 +6,10 @@ function readfile(path) {
 }
 
 function open(path, mode, perm) {
+	// apps (#236): read mode streams an existing fake file, null when it is absent.
+	if (mode == 'r')
+		return global.FAKE.files[path] == null ? null : { read: () => global.FAKE.files[path], close: () => true };
+
 	// system (#66): append mode only when a test asks for it (FAKE.append), older tests expect overwrite.
 	let buf = mode == 'a' && global.FAKE.append ? (global.FAKE.files[path] ?? '') : '';
 
