@@ -191,53 +191,6 @@ test('parse_changes hides an SMB user\'s password hash (#170)', () => {
 
 /* ── idempotent staging (#245) ─────────────────────────────────────── */
 
-const DELTA = "orbo.dns.filtering='1'\n" +
-	"-dhcp.cfg00cd3a.serversfile\n" +
-	"+dhcp.cfg0b1c2d='host'\n" +
-	"dhcp.cfg0b1c2d.name='it'\\''s\n" +
-	"two lines'\n" +
-	"|dhcp.lan.dhcp_option='6,1.1.1.1'\n" +
-	"^dhcp.lan='0'\n" +
-	"garbage\n";
-
-test('delta_entries reads libuci delta files, multi-line values included', () => {
-	eq(map(L.delta_entries(DELTA), (e) => [e.cmd, e.section, e.option]), [
-		['', 'dns', 'filtering'],
-		['-', 'cfg00cd3a', 'serversfile'],
-		['+', 'cfg0b1c2d', null],
-		['', 'cfg0b1c2d', 'name'],
-		['|', 'lan', 'dhcp_option'],
-		['^', 'lan', null],
-		[null, null, null],
-	]);
-	eq(L.delta_entries(DELTA)[3].text, "dhcp.cfg0b1c2d.name='it'\\''s\ntwo lines'");
-	eq(L.delta_entries(''), []);
-	eq(L.delta_entries(null), []);
-});
-
-test('filter_delta drops an option, a section or one kind of entry', () => {
-	eq(L.filter_delta(DELTA, [{ section: 'dns', option: 'filtering' }, { section: 'cfg0b1c2d' }]),
-		"-dhcp.cfg00cd3a.serversfile\n|dhcp.lan.dhcp_option='6,1.1.1.1'\n^dhcp.lan='0'\ngarbage\n");
-	eq(L.filter_delta(DELTA, [{ section: 'lan', cmd: '^' }]),
-		replace(DELTA, "^dhcp.lan='0'\n", ''));
-	eq(L.filter_delta(DELTA, [{ section: 'nope' }, { section: 'dns', option: 'nope' }]), null, 'nothing matched');
-	eq(L.filter_delta("orbo.dns.filtering='1'\n", [{ section: 'dns', option: 'filtering' }]), '');
-});
-
-test('revert_targets', () => {
-	eq(L.revert_targets([
-		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1', blocklist: ['a'] } },
-		{ op: 'delete', config: 'dhcp', section: 'x', options: ['serversfile'] },
-		{ op: 'delete', config: 'dhcp', section: 'y' },
-		{ op: 'add', config: 'firewall', type: 'rule' },
-		{ op: 'order', config: 'network', sections: ['wan', 'lan'] },
-	]), {
-		orbo: [{ section: 'dns', option: 'filtering' }, { section: 'dns', option: 'blocklist' }],
-		dhcp: [{ section: 'x', option: 'serversfile' }, { section: 'y' }],
-		network: [{ section: 'wan', cmd: '^' }, { section: 'lan', cmd: '^' }],
-	});
-});
-
 test('same_value: empty means unset, lists compare in order', () => {
 	ok(L.same_value(null, ''));
 	ok(L.same_value(null, []));
@@ -249,37 +202,101 @@ test('same_value: empty means unset, lists compare in order', () => {
 	ok(!L.same_value(['a'], 'a'), 'a list is not an option');
 });
 
-test('net_ops keeps what differs from the session view', () => {
-	const base = {
-		orbo: { dns: { '.type': 'dns', '.index': 0, filtering: '1', blocklist: ['a', 'b'] } },
-		network: { lan: { '.index': 0 }, wan: { '.index': 1 } },
-	};
-	const r = L.net_ops([
+const BASE = {
+	orbo: { dns: { '.type': 'dns', '.anonymous': false, '.index': 0, filtering: '1', blocklist: ['a', 'b'] } },
+	network: {
+		lan: { '.type': 'interface', '.anonymous': false, '.index': 0, proto: 'static' },
+		wan: { '.type': 'interface', '.anonymous': false, '.index': 1, proto: 'dhcp' },
+	},
+	dhcp: { cfg01411c: { '.type': 'dnsmasq', '.anonymous': true, '.index': 0, domain: 'lan' } },
+};
+
+test('stage_plan: only what differs from the committed view', () => {
+	const r = L.stage_plan({ orbo: BASE.orbo, network: BASE.network }, {}, [
 		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1', blocklist: ['a', 'b'], mode: 'strict' } },
 		{ op: 'delete', config: 'orbo', section: 'dns', options: ['nope', 'filtering'] },
 		{ op: 'order', config: 'network', sections: ['lan', 'wan'] },
-		{ op: 'order', config: 'network', sections: ['wan'] },
-		{ op: 'delete', config: 'network', section: 'gone' },
 		{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } },
 		{ op: 'set', config: 'network', section: 'guest', values: { proto: 'static', ipaddr: '10.0.0.1' } },
 		{ op: 'delete', config: 'network', section: 'wan' },
-	], base);
+	]);
 
 	eq(r.ops, [
 		{ op: 'set', config: 'orbo', section: 'dns', values: { mode: 'strict' } },
 		{ op: 'delete', config: 'orbo', section: 'dns', options: ['filtering'] },
-		{ op: 'order', config: 'network', sections: ['wan'] },
-		{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } },
-		{ op: 'set', config: 'network', section: 'guest', values: { ipaddr: '10.0.0.1' } },
 		{ op: 'delete', config: 'network', section: 'wan' },
+		{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static', ipaddr: '10.0.0.1' } },
 	]);
-	eq(r.index, [0, 1, 3, 5, 6, 7]);
-	eq(base.orbo.dns.filtering, '1', 'base is not modified');
+	eq(r.index, [0, 1, 5, 4]);
+	eq(BASE.orbo.dns.filtering, '1', 'base is not modified');
 
-	eq(L.net_ops([
+	eq(L.stage_plan({ orbo: BASE.orbo }, {}, [
 		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '0' } },
 		{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1' } },
-	], base).ops, [], 'last write of an option wins within one call');
+	]).ops, [], 'last write of an option wins within one call');
+});
+
+test('stage_plan folds the pending changes with the new ops', () => {
+	const pending = {
+		orbo: [['set', 'dns', 'filtering', '0'], ['set', 'dns', 'mode', 'strict'], ['list-add', 'dns', 'blocklist', 'c']],
+		network: [['order', 'wan', '0'], ['order', 'lan', '1']],
+	};
+
+	// on → off → on: back to the committed value, the other pending options stay.
+	eq(L.stage_plan({ orbo: BASE.orbo }, pending, [{ op: 'set', config: 'orbo', section: 'dns', values: { filtering: '1' } }]), {
+		ops: [{ op: 'set', config: 'orbo', section: 'dns', values: { blocklist: ['a', 'b', 'c'], mode: 'strict' } }],
+		index: [null],
+	});
+
+	// Nothing new: the pending state again (what a restore replays).
+	eq(L.stage_plan({ network: BASE.network }, pending, []).ops, [{ op: 'order', config: 'network', sections: ['wan', 'lan'] }]);
+	eq(L.stage_plan({ network: BASE.network }, pending, [{ op: 'order', config: 'network', sections: ['lan', 'wan'] }]).ops, [], 'order back');
+
+	// list-del, rename and a section re-created as another type.
+	eq(L.stage_plan({ orbo: BASE.orbo }, { orbo: [['list-del', 'dns', 'blocklist', 'a'], ['remove', 'dns'], ['set', 'dns', 'other'], ['set', 'dns', 'x', '1']] }, []).ops, [
+		{ op: 'delete', config: 'orbo', section: 'dns' },
+		{ op: 'add', config: 'orbo', type: 'other', name: 'dns', values: { x: '1' } },
+	]);
+	eq(L.stage_plan({ network: BASE.network }, { network: [['rename', 'lan', 'proto', 'p']] }, []).ops, [
+		{ op: 'set', config: 'network', section: 'lan', values: { p: 'static' } },
+		{ op: 'delete', config: 'network', section: 'lan', options: ['proto'] },
+	]);
+});
+
+test('stage_plan: anonymous sections are added by ref, added-then-deleted vanish', () => {
+	const pending = { dhcp: [['add', 'cfg0a0b0c', 'host'], ['set', 'cfg0a0b0c', 'name', 'tv'], ['add', 'cfg0d0e0f', 'host'], ['set', 'cfg01411c', 'domain', 'home']] };
+	const r = L.stage_plan({ dhcp: BASE.dhcp }, pending, [
+		{ op: 'set', config: 'dhcp', section: 'cfg0a0b0c', values: { ip: '192.168.1.5' } },
+		{ op: 'delete', config: 'dhcp', section: 'cfg0d0e0f' },
+		{ op: 'add', config: 'dhcp', type: 'host', values: { name: 'pc', ip: '' } },
+		{ op: 'set', config: 'dhcp', section: 'cfg01411c', values: { domain: 'lan' } },
+	]);
+
+	eq(r.ops, [
+		{ op: 'add', config: 'dhcp', type: 'host', ref: 'cfg0a0b0c', values: { name: 'tv', ip: '192.168.1.5' } },
+		{ op: 'add', config: 'dhcp', type: 'host', ref: '#2', values: { name: 'pc' } },
+	]);
+	eq(r.index, [0, 2]);
+
+	const names = { 'dhcp.cfg0a0b0c': 'cfg123456', 'dhcp.#2': 'cfg654321' };
+
+	eq(L.resolve_op({ op: 'order', config: 'dhcp', sections: ['cfg0a0b0c', 'cfg01411c'] }, names), { op: 'order', config: 'dhcp', sections: ['cfg123456', 'cfg01411c'] });
+	eq(L.resolve_op({ op: 'set', config: 'dhcp', section: 'cfg0a0b0c', values: { a: '1' } }, names), { op: 'set', config: 'dhcp', section: 'cfg123456', values: { a: '1' } });
+	eq(L.resolve_op(r.ops[0], names), { op: 'add', config: 'dhcp', type: 'host', values: { name: 'tv', ip: '192.168.1.5' } }, 'no ref left for rpcd');
+
+	const s = { labels: { aa: { 'dhcp.cfg0a0b0c': 'Reserve', 'dhcp.cfg01411c': 'DNS', network: 'Order' } } };
+
+	eq(L.rename_labels(s, 'aa', names).labels.aa, { 'dhcp.cfg123456': 'Reserve', 'dhcp.cfg01411c': 'DNS', network: 'Order' });
+	eq(L.rename_labels({}, 'aa', names), {}, 'no labels');
+});
+
+test('stage_plan: an order is staged when the final order is not the natural one', () => {
+	const pending = { network: [['add', 'cfg000001', 'route']] };
+
+	eq(L.stage_plan({ network: BASE.network }, pending, [{ op: 'order', config: 'network', sections: ['cfg000001', 'lan', 'wan'] }]).ops, [
+		{ op: 'add', config: 'network', type: 'route', ref: 'cfg000001' },
+		{ op: 'order', config: 'network', sections: ['cfg000001', 'lan', 'wan'] },
+	]);
 });
 
 test('prune_labels keeps the labels of what is still pending', () => {

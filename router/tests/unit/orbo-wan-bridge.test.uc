@@ -156,7 +156,7 @@ test('setBridge on: staged with its label, the reply says where Orbo will be', (
 
 	eq(uniq(map(diff, (c) => c.label)), ['Bridge mode']);
 	eq(sort(uniq(map(diff, (c) => c.config))), ['dhcp', 'firewall', 'mwan3', 'network', 'orbo']);
-	ok(length(filter(diff, (c) => c.config == 'network' && c.section == 'relay' && c.op == 'add')) == 1, 'relay interface');
+	ok(length(filter(diff, (c) => c.config == 'network' && c.section == 'relay' && c.op == 'set' && c.option == null)) == 1, 'relay interface');
 });
 
 test('setBridge off on a bridged router: back to the saved LAN address', () => {

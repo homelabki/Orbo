@@ -172,7 +172,7 @@ test('setUpstream: encrypted stages dhcp + https-dns-proxy as one "DNS" change s
 	const d = global.FAKE.delta[A];
 
 	eq(d.dhcp, [['set', 'cfg01411c', 'noresolv', '1'], ['set', 'cfg01411c', 'server', ['127.0.0.1#5053']]]);
-	eq(d['https-dns-proxy'][0], ['add', 'orbo_doh1', 'https-dns-proxy']);
+	eq(d['https-dns-proxy'][0], ['set', 'orbo_doh1', 'https-dns-proxy']);
 
 	// The session now reads encrypted.
 	eq(call('status', {}, A).data.upstream.doh[0].id, 'quad9');
@@ -198,7 +198,7 @@ test('setFiltering: only the keys sent; off removes Orbo\'s servers-file', () =>
 	eq(r.code, 0);
 	eq(global.FAKE.delta[A], {
 		orbo: [['set', 'dns', 'filtering', '0']],
-		dhcp: [['set', 'cfg01411c', 'serversfile', '']],	// rpcd deletes an option set to ''
+		dhcp: [['remove', 'cfg01411c', 'serversfile']],	// #245: '' means unset, staged as a delete
 	});
 });
 
@@ -222,11 +222,11 @@ test('setLists and setGroup stage orbo sections', () => {
 
 	eq(r.code, 0);
 	eq(global.FAKE.delta[A].orbo, [
-		['add', 'dnsl_local_test', 'dns_list'],
+		['remove', 'dnsl_tv'],
+		['set', 'dnsl_local_test', 'dns_list'],
 		['set', 'dnsl_local_test', 'name', 'Local test'],
 		['set', 'dnsl_local_test', 'url', 'http://127.0.0.1:18080/list.txt'],
 		['set', 'dnsl_local_test', 'enabled', '1'],
-		['remove', 'dnsl_tv'],
 	]);
 
 	r = call('setGroup', { tag: 'kids', lists: ['dnsl_local_test'] }, A);

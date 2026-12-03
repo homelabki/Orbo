@@ -294,131 +294,11 @@ function label_key(op, added_section) {
 
 /* ── idempotent staging (#245) ───────────────────────────────────────── */
 
-// Staging is idempotent per option: before an op is staged, the session's pending delta lines for
-// what it targets are dropped, and only what still differs from the session view is staged. So
-// on → off → on leaves one pending change, and back to the committed value leaves none.
-
-const DELTA_KEY = /^([-+@^|~]?)([^.=\n]+)\.([^.=\n]+)(\.([^.=\n]+))?(=|$)/;
-
-/**
- * Entries of a libuci delta file (rpcd keeps one per config in /var/run/rpcd/uci-<session>/), as
- * `[{ text, cmd, section, option }]`. libuci writes `[cmd]config.section[.option][='value']` with
- * `'` escaped as `'\''`; a value may span lines. `cmd` is the prefix ('' set, '-' remove, '+' add,
- * '|' list-add, '~' list-del, '@' rename, '^' order). Unparsable lines are kept with section null.
- */
-function delta_entries(text) {
-	const out = [];
-	const lines = split(text ?? '', '\n');
-
-	for (let i = 0; i < length(lines); i++) {
-		let line = lines[i];
-
-		if (line == '' && i == length(lines) - 1)
-			break;
-
-		const m = match(line, DELTA_KEY);
-
-		if (!m) {
-			push(out, { text: line, cmd: null, section: null, option: null });
-			continue;
-		}
-
-		// A quoted value ends with an unescaped quote; until then, the next lines belong to it.
-		if (m[6] == '=') {
-			const rest = substr(line, length(m[0]));
-
-			if (substr(rest, 0, 1) == "'") {
-				let v = substr(rest, 1);
-
-				while (index(replace(v, "'\\''", ''), "'") < 0 && i + 1 < length(lines)) {
-					i++;
-					line += '\n' + lines[i];
-					v += '\n' + lines[i];
-				}
-			}
-		}
-
-		push(out, { text: line, cmd: m[1], section: m[3], option: m[5] });
-	}
-
-	return out;
-}
-
-/**
- * Drops from a delta file the entries matching any of `targets` (`{ section, option?, cmd? }`):
- * an option's entries, a whole section's (option null), or only one kind (cmd, e.g. '^' order).
- * Returns the new text, or null when nothing matched.
- */
-function filter_delta(text, targets) {
-	const keep = [];
-	let dropped = 0;
-
-	for (let e in delta_entries(text)) {
-		let hit = false;
-
-		for (let t in targets) {
-			if (e.section == null || e.section != t.section)
-				continue;
-
-			if (t.option != null && e.option != t.option)
-				continue;
-
-			if (t.cmd != null && e.cmd != t.cmd)
-				continue;
-
-			hit = true;
-			break;
-		}
-
-		if (hit)
-			dropped++;
-		else
-			push(keep, e.text);
-	}
-
-	if (!dropped)
-		return null;
-
-	return length(keep) ? join('\n', keep) + '\n' : '';
-}
-
-/** For each config, what to drop from the session delta before staging `ops`: { config: [target] }. */
-function revert_targets(ops) {
-	const out = {};
-
-	for (let op in ops) {
-		const t = out[op.config] ??= [];
-
-		switch (op.op) {
-		case 'set':
-			for (let k in keys(op.values))
-				push(t, { section: op.section, option: k });
-
-			break;
-
-		case 'delete':
-			if (op.options != null)
-				for (let k in op.options)
-					push(t, { section: op.section, option: k });
-			else
-				push(t, { section: op.section });
-
-			break;
-
-		case 'order':
-			for (let s in op.sections)
-				push(t, { section: s, cmd: '^' });
-
-			break;
-		}
-	}
-
-	for (let c in keys(out))
-		if (!length(out[c]))
-			delete out[c];
-
-	return out;
-}
+// Staging is idempotent per option: the plugin reads the session's pending changes, folds this
+// call's ops into them, reverts the touched configs and replays only the net difference from the
+// committed values. So on → off → on leaves one pending change, and back to the committed value
+// leaves none. rpcd keeps the session delta in a private random directory and only reverts whole
+// configs, so the net state is computed here and replayed through rpcd's own `uci` calls.
 
 /** UCI value as rpcd stores it: '' and [] delete the option (null). */
 function norm(v) {
@@ -449,107 +329,301 @@ function same_value(a, b) {
 	return a == null ? b == null : (b != null && `${a}` == `${b}`);
 }
 
-/**
- * The ops still worth staging once the targets' pending delta was dropped. `base` is the session
- * view after that drop (`{ config: rpcd get values }`). Within one call the last write of an option
- * wins; an option set to the value it already has, a delete of what is not there and an order that
- * changes nothing are left out. Returns `{ ops, index }`: index[i] is the original op index.
- */
-function net_ops(ops, base) {
-	const sim = {}, last = {}, out = [], index = [];
+/** A config as { order: [name], secs: { name: { type, anon, added, values } } } from rpcd `uci get` values. */
+function sim_of(values) {
+	const names = sort(keys(values ?? {}), (a, b) => (values[a]?.['.index'] ?? 0) - (values[b]?.['.index'] ?? 0));
+	const c = { order: names, secs: {} };
 
-	for (let c, values in base ?? {})
-		sim[c] = json(sprintf('%J', values ?? {}));
+	for (let n in names) {
+		const s = values[n], v = {};
 
-	for (let i = 0; i < length(ops); i++) {
-		const op = ops[i];
+		for (let k, x in s)
+			if (substr(k, 0, 1) != '.' && norm(x) != null)
+				v[k] = x;
 
-		if (op.op == 'set')
-			for (let k in keys(op.values))
-				last[`${op.config}.${op.section}.${k}`] = i;
-		else if (op.op == 'delete' && op.options != null)
-			for (let k in op.options)
-				last[`${op.config}.${op.section}.${k}`] = i;
+		c.secs[n] = { type: s?.['.type'], anon: !!s?.['.anonymous'], added: false, values: v };
 	}
 
-	const emit = (i, op) => {
-		push(out, op);
-		push(index, i);
-	};
+	return c;
+}
 
-	for (let i = 0; i < length(ops); i++) {
-		const op = ops[i], cfg = sim[op.config] ??= {}, sec = cfg[op.section];
-		const mine = (k) => last[`${op.config}.${op.section}.${k}`] == i;
+function sim_drop(c, name) {
+	delete c.secs[name];
 
-		switch (op.op) {
-		case 'set': {
-			const values = {};
+	const i = index(c.order, name);
 
-			for (let k, v in op.values) {
-				if (!mine(k))
-					continue;
+	if (i >= 0)
+		splice(c.order, i, 1);
+}
 
-				if (sec == null || !same_value(sec[k], v))
-					values[k] = v;
+function sim_new(c, name, type_, anon) {
+	if (c.secs[name] != null)
+		sim_drop(c, name);
 
-				if (sec != null)
-					sec[k] = norm(v);
-			}
+	c.secs[name] = { type: type_, anon, added: true, values: {} };
+	push(c.order, name);
+}
 
-			if (length(values))
-				emit(i, { ...op, values });
+/** libuci uci_reorder_section: the section moves to position pos. */
+function sim_move(c, name, pos) {
+	const i = index(c.order, name);
 
-			break;
+	if (i < 0)
+		return;
+
+	splice(c.order, i, 1);
+	splice(c.order, min(max(+pos || 0, 0), length(c.order)), 0, name);
+}
+
+function as_list(v) {
+	return type(v) == 'array' ? [...v] : v == null ? [] : [v];
+}
+
+/** Replays one rpcd `uci changes` entry ([op, section, option?, value?]) on a config. */
+function sim_entry(c, e) {
+	const op = e[0], name = e[1], sec = c.secs[name];
+
+	switch (op) {
+	case 'add':
+		sim_new(c, name, e[2], true);
+		break;
+
+	case 'set':
+		if (length(e) == 3) {
+			if (sec == null)
+				sim_new(c, name, e[2], false);
+			else
+				sec.type = e[2];
+		}
+		else if (sec != null) {
+			if (norm(e[3]) == null)
+				delete sec.values[e[2]];
+			else
+				sec.values[e[2]] = e[3];
 		}
 
-		case 'delete':
-			if (op.options != null) {
-				const options = filter(op.options, (k) => mine(k) && (sec == null || sec[k] != null));
+		break;
 
-				for (let k in options)
-					if (sec != null)
-						sec[k] = null;
+	case 'remove':
+		if (length(e) == 2)
+			sim_drop(c, name);
+		else if (sec != null)
+			delete sec.values[e[2]];
 
-				if (length(options))
-					emit(i, { ...op, options });
-			}
-			else if (sec != null) {
-				delete cfg[op.section];
-				emit(i, op);
-			}
+		break;
 
+	case 'list-add':
+		if (sec != null)
+			sec.values[e[2]] = [...as_list(sec.values[e[2]]), e[3]];
+
+		break;
+
+	case 'list-del':
+		if (sec != null) {
+			sec.values[e[2]] = filter(as_list(sec.values[e[2]]), (x) => `${x}` != `${e[3]}`);
+
+			if (!length(sec.values[e[2]]))
+				delete sec.values[e[2]];
+		}
+
+		break;
+
+	case 'rename':
+		if (sec == null)
 			break;
 
-		case 'add':
-			if (op.name != null) {
-				cfg[op.name] = { '.type': op.type };
+		if (length(e) == 3) {
+			c.secs[e[2]] = { ...sec, anon: false };
+			delete c.secs[name];
+			c.order[index(c.order, name)] = e[2];
+		}
+		else if (e[2] in sec.values) {
+			sec.values[e[3]] = sec.values[e[2]];
+			delete sec.values[e[2]];
+		}
+
+		break;
+
+	case 'order':
+		sim_move(c, name, e[2]);
+		break;
+	}
+}
+
+/**
+ * The replay that makes a session's pending changes for the configs in `base` equal to its
+ * pending entries (`pending`, rpcd `uci changes`) followed by `ops` (validated stage ops).
+ * `base` is the session view with nothing pending ({ config: rpcd `uci get` values }).
+ * Returns { ops, index }: replay ops in stage-op form, and for each the caller's op index it
+ * comes from (null: only earlier pending changes). An anonymous section is added with a `ref`
+ * (its old name, or `#<i>` for ops[i]) instead of a name: rpcd picks a new name on replay, and
+ * later replay ops use the ref (see resolve_op).
+ */
+function stage_plan(base, pending, ops) {
+	const out = [], index_ = [];
+	const touch = {};	// "config.section[.option]" or "config" (order) -> caller op index
+
+	for (let config in keys(base)) {
+		const from = sim_of(base[config]), to = sim_of(base[config]);
+
+		for (let e in pending?.[config] ?? [])
+			if (type(e) == 'array' && length(e) >= 2)
+				sim_entry(to, e);
+
+		for (let i = 0; i < length(ops ?? []); i++) {
+			const op = ops[i];
+
+			if (op.config != config)
+				continue;
+
+			switch (op.op) {
+			case 'set':
+				for (let k, v in op.values) {
+					sim_entry(to, ['set', op.section, k, v]);
+					touch[`${config}.${op.section}.${k}`] = i;
+				}
+
+				break;
+
+			case 'delete':
+				if (op.options != null)
+					for (let k in op.options) {
+						sim_entry(to, ['remove', op.section, k]);
+						touch[`${config}.${op.section}.${k}`] = i;
+					}
+				else {
+					sim_entry(to, ['remove', op.section]);
+					touch[`${config}.${op.section}`] = i;
+				}
+
+				break;
+
+			case 'add': {
+				const name = op.name ?? `#${i}`;
+
+				sim_new(to, name, op.type, op.name == null);
+				touch[`${config}.${name}`] = i;
 
 				for (let k, v in op.values ?? {})
-					cfg[op.name][k] = norm(v);
+					if (norm(v) != null)
+						to.secs[name].values[k] = v;
+
+				break;
 			}
 
-			emit(i, op);
-			break;
+			case 'order':
+				for (let j = 0; j < length(op.sections); j++)
+					sim_move(to, op.sections[j], j);
 
-		case 'order': {
-			let moved = false;
-
-			for (let j = 0; j < length(op.sections); j++)
-				if (cfg[op.sections[j]]?.['.index'] != j)
-					moved = true;
-
-			if (moved)
-				emit(i, op);
-
-			break;
+				touch[config] = i;
+				break;
+			}
 		}
 
-		default:
-			emit(i, op);
+		const emit = (op, keys_) => {
+			let at = null;
+
+			for (let k in keys_)
+				if (touch[k] != null && (at == null || touch[k] > at))
+					at = touch[k];
+
+			push(out, op);
+			push(index_, at);
+		};
+
+		// A section kept from base: same name and type, not deleted then re-added as something else.
+		const kept = (n) => from.secs[n] != null && to.secs[n] != null && to.secs[n].type == from.secs[n].type &&
+			to.secs[n].anon == from.secs[n].anon;
+
+		for (let n in from.order)
+			if (!kept(n))
+				emit({ op: 'delete', config, section: n }, [`${config}.${n}`]);
+
+		const natural = filter(from.order, kept);
+
+		for (let n in to.order) {
+			if (kept(n))
+				continue;
+
+			const s = to.secs[n], op = { op: 'add', config, type: s.type };
+
+			if (s.anon)
+				op.ref = n;
+			else
+				op.name = n;
+
+			if (length(s.values))
+				op.values = { ...s.values };
+
+			emit(op, [`${config}.${n}`, ...map(keys(s.values), (k) => `${config}.${n}.${k}`)]);
+			push(natural, n);
 		}
+
+		for (let n in from.order) {
+			if (!kept(n))
+				continue;
+
+			const a = from.secs[n].values, b = to.secs[n].values, values = {}, gone = [];
+
+			for (let k, v in b)
+				if (!same_value(a[k], v))
+					values[k] = v;
+
+			for (let k in keys(a))
+				if (norm(b[k]) == null)
+					push(gone, k);
+
+			if (length(values))
+				emit({ op: 'set', config, section: n, values }, map(keys(values), (k) => `${config}.${n}.${k}`));
+
+			if (length(gone))
+				emit({ op: 'delete', config, section: n, options: gone }, map(gone, (k) => `${config}.${n}.${k}`));
+		}
+
+		let moved = false;
+
+		for (let j = 0; j < length(to.order); j++)
+			if (to.order[j] != natural[j])
+				moved = true;
+
+		if (moved)
+			emit({ op: 'order', config, sections: [...to.order] }, [config]);
 	}
 
-	return { ops: out, index };
+	return { ops: out, index: index_ };
+}
+
+/** A replay op with its section refs swapped for the names rpcd gave on replay (`names`: { "config.ref": name }). */
+function resolve_op(op, names) {
+	const r = (n) => names?.[`${op.config}.${n}`] ?? n;
+	const o = { ...op };
+
+	delete o.ref;
+
+	if (o.section != null)
+		o.section = r(o.section);
+
+	if (o.sections != null)
+		o.sections = map(o.sections, r);
+
+	return o;
+}
+
+/** Moves the session's labels of anonymous sections to the names rpcd gave them on replay. */
+function rename_labels(s, sid, names) {
+	const mine = s?.labels?.[sid];
+
+	if (mine == null)
+		return s;
+
+	const next = {};
+
+	for (let k, v in mine)
+		next[names?.[k] != null ? `${split(k, '.', 2)[0]}.${names[k]}` : k] = v;
+
+	s.labels[sid] = next;
+
+	return s;
 }
 
 /** Drops the session's labels whose config.section (or config, for order) has no pending change left. */
@@ -1028,11 +1102,10 @@ export {
 	validate_against,
 	op_call,
 	label_key,
-	delta_entries,
-	filter_delta,
-	revert_targets,
 	same_value,
-	net_ops,
+	stage_plan,
+	resolve_op,
+	rename_labels,
 	prune_labels,
 	parse_changes,
 	count_changes,

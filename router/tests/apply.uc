@@ -10,7 +10,7 @@
 //   2. the browser goes away: the session is destroyed while confirming, rpcd's timer rolls back
 //   3. a health check fails (dnsmasq moved off port 53): rollback before the timer, reason check:dns
 //   4. reconnect token (#237): Keep / Revert over /ubus with no session, only with the one-time token
-//   5. idempotent staging (#245): on/off/on, lists, add then delete, against rpcd's real delta files
+//   5. idempotent staging (#245): on/off/on, lists, add then delete, through the real rpcd
 // Sessions are created with `session create` + `session grant` (as the UI would get from the
 // orbo ACL group), so no password is needed.
 
@@ -142,12 +142,6 @@ api(A, 'keep');
 
 	s = api(B, 'stage', { ops: set_desc('orbo-245'), label: 'Router description' });
 	check('#245: staged one change', s?.changes == 1, s);
-	if (!check('#245: rpcd keeps the session delta where orbo.apply edits it', readfile(`/var/run/rpcd/uci-${B}/system`) != null)) {
-		print(`    session B = ${B}\n`);
-		const p = popen(`ls -la /var/run/rpcd/uci-* 2>&1; ls -la /var/run/rpcd /tmp/run/rpcd 2>&1; find / \\( -path /proc -o -path /sys \\) -prune -o -name '*${substr(B, 0, 8)}*' -print 2>/dev/null; grep -rl orbo-245 /tmp /var 2>/dev/null`, 'r');
-		print(p.read('all'));
-		p.close();
-	}
 
 	s = api(B, 'stage', { ops: back, label: 'Router description' });
 	check('#245: back to the committed value → nothing pending', s?.state == 'idle' && s?.changes == 0, s);

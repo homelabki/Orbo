@@ -160,7 +160,7 @@ test('stage: a change set lands in the caller session with its label', () => {
 	eq(call('stage', { ops: [{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } }] }, A).data.changes, 4);
 
 	eq(call('diff', {}, A), { code: 0, data: { changes: [
-		{ config: 'network', op: 'add', section: 'guest', value: 'interface' },
+		{ config: 'network', op: 'set', section: 'guest', value: 'interface' },	// rpcd: a named add is a section set
 		{ config: 'network', op: 'set', section: 'guest', option: 'proto', value: 'static' },
 		{ config: 'wireless', op: 'set', section: 'radio1', option: 'channel', value: '44', label: 'Wi-Fi channel' },
 		{ config: 'wireless', op: 'set', section: 'default_radio0', option: 'disabled', value: '0', label: 'Wi-Fi channel' },
@@ -222,7 +222,7 @@ test('stage #245: on → off → on leaves one change per option', () => {
 	adblock();
 	eq(filtering(true).data.changes, 2);
 	eq(filtering(false).data, { state: 'idle', changes: 0, checks: [] }, 'back to the committed values: nothing pending');
-	eq(global.FAKE.delta[A], { orbo: [], dhcp: [] });
+	eq(global.FAKE.delta[A], {});
 	eq(state().labels[A], null, 'labels of what no longer changes are forgotten');
 
 	filtering(true);
@@ -240,7 +240,7 @@ test('stage #245: a new value replaces the pending one; other options stay', () 
 	reset();
 	call('stage', { ops: [{ op: 'set', config: 'wireless', section: 'radio1', values: { channel: '36', txpower: '20' } }] }, A);
 	call('stage', { ops: [{ op: 'set', config: 'wireless', section: 'radio1', values: { channel: '44' } }] }, A);
-	eq(global.FAKE.delta[A].wireless, [['set', 'radio1', 'txpower', '20'], ['set', 'radio1', 'channel', '44']]);
+	eq(global.FAKE.delta[A].wireless, [['set', 'radio1', 'channel', '44'], ['set', 'radio1', 'txpower', '20']]);
 	eq(call('status', {}, A).data.changes, 2);
 });
 
@@ -276,17 +276,41 @@ test('stage #245: adding then removing a section cancels out', () => {
 	reset();
 	call('stage', { ops: [WIFI[0]] }, A);
 	call('stage', { label: 'Reserve address', ops: [{ op: 'add', config: 'dhcp', type: 'host', values: { name: 'tv', ip: '192.168.1.50' } }] }, A);
+	eq(state().labels[A]['dhcp.cfg000001'], 'Reserve address');
+
+	// Replayed: rpcd gives the anonymous section a new name, its label follows.
 	call('stage', { ops: [{ op: 'set', config: 'dhcp', section: 'cfg000001', values: { ip: '192.168.1.51' } }] }, A);
+	eq(global.FAKE.delta[A].dhcp, [['add', 'cfg000002', 'host'], ['set', 'cfg000002', 'name', 'tv'], ['set', 'cfg000002', 'ip', '192.168.1.51']]);
+	eq(state().labels[A]['dhcp.cfg000002'], 'Reserve address');
+	eq(state().labels[A]['dhcp.cfg000001'], null);
 	eq(call('status', {}, A).data.changes, 4);
 
-	eq(call('stage', { ops: [{ op: 'delete', config: 'dhcp', section: 'cfg000001' }] }, A).data.changes, 1);
-	eq(global.FAKE.delta[A].dhcp, []);
+	eq(call('stage', { ops: [{ op: 'delete', config: 'dhcp', section: 'cfg000002' }] }, A).data.changes, 1);
+	eq(global.FAKE.delta[A].dhcp, null);
 	eq(state().labels[A], null);
 
 	// A committed section: its pending edits go, one delete stays.
 	call('stage', { ops: [{ op: 'set', config: 'network', section: 'wan', values: { proto: 'pppoe' } }] }, A);
 	call('stage', { ops: [{ op: 'delete', config: 'network', section: 'wan' }] }, A);
 	eq(global.FAKE.delta[A].network, [['remove', 'wan']]);
+});
+
+test('stage #245: a named section added in the session keeps its name', () => {
+	reset();
+	call('stage', { ops: [{ op: 'add', config: 'network', type: 'interface', name: 'guest', values: { proto: 'static' } }] }, A);
+	call('stage', { ops: [{ op: 'set', config: 'network', section: 'guest', values: { proto: 'dhcp' } }] }, A);
+	eq(global.FAKE.delta[A].network, [['set', 'guest', 'interface'], ['set', 'guest', 'proto', 'dhcp']]);
+	call('stage', { ops: [{ op: 'delete', config: 'network', section: 'guest' }] }, A);
+	eq(global.FAKE.delta[A].network, null);
+});
+
+test('stage #245: the plugin never looks for rpcd\'s delta files (random savedir, not the session id)', () => {
+	reset();
+	call('stage', { ops: [WIFI[0]] }, A);
+	call('stage', { ops: [{ ...WIFI[0], values: { channel: '36' } }] }, A);
+	eq(global.FAKE.delta[A].wireless, [['set', 'radio1', 'channel', '36']]);
+	eq(global.FAKE.files[`/var/run/rpcd/uci-${A}/wireless`], null);
+	ok(global.FAKE.files[`${global.FAKE.savedirs[A]}/wireless`] != null, 'rpcd keeps it elsewhere');
 });
 
 test('stage #245: an order that changes nothing is not staged, a new one replaces the old', () => {
@@ -311,6 +335,16 @@ test('stage #245: a rejected op puts the pending delta back as it was', () => {
 		{ op: 'set', config: 'dhcp', section: 'cfg00cd3a', values: { serversfile: '/tmp/other' } },
 	] }, A).data.error.fields, { 'ops.1': 'rejected' });
 	eq(global.FAKE.delta[A], before, 'filtering=1 is pending again');
+});
+
+test('stage #245: a refused replay restores anonymous sections, labels included', () => {
+	reset();
+	call('stage', { label: 'Reserve address', ops: [{ op: 'add', config: 'dhcp', type: 'host', values: { name: 'tv' } }] }, A);
+	global.FAKE.inject.set = 9;
+	eq(call('stage', { ops: [{ op: 'set', config: 'dhcp', section: 'lan', values: { start: '100' } }] }, A).data.error.fields, { 'ops.0': 'rejected' });
+	eq(global.FAKE.delta[A].dhcp, [['add', 'cfg000003', 'host'], ['set', 'cfg000003', 'name', 'tv']]);
+	eq(state().labels[A], { 'dhcp.cfg000003': 'Reserve address' });
+	eq(call('status', {}, A).data.state, 'staged', 'not busy any more');
 });
 
 test('apply: validation', () => {

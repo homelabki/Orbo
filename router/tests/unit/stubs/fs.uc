@@ -2,12 +2,6 @@
 'use strict';
 
 function readfile(path) {
-	// idempotent staging (#245): rpcd's session delta files, served by the fake rpcd (FAKE.vfs).
-	const v = global.FAKE.vfs ? global.FAKE.vfs.read(path) : null;
-
-	if (v != null)
-		return v;
-
 	return global.FAKE.files[path];
 }
 
@@ -26,12 +20,6 @@ function open(path, mode, perm) {
 }
 
 function rename(from, to) {
-	// idempotent staging (#245): a delta file written back goes to the fake rpcd.
-	if (global.FAKE.vfs && global.FAKE.vfs.write(to, global.FAKE.files[from])) {
-		delete global.FAKE.files[from];
-		return true;
-	}
-
 	global.FAKE.files[to] = global.FAKE.files[from];
 	delete global.FAKE.files[from];
 

@@ -398,7 +398,7 @@ test('setFixedIp: adds an Orbo host section, staged with a label', () => {
 
 	eq(r, { code: 0, data: { state: 'staged', changes: 4, checks: [] } });
 	eq(delta('dhcp'), [
-		['add', 'orbo_3c22fb9011ae', 'host'],
+		['set', 'orbo_3c22fb9011ae', 'host'],
 		['set', 'orbo_3c22fb9011ae', 'mac', IPAD],
 		['set', 'orbo_3c22fb9011ae', 'ip', '192.168.1.57'],
 		['set', 'orbo_3c22fb9011ae', 'name', 'Kids-iPad'],
@@ -447,7 +447,7 @@ test('block and unblock', () => {
 
 	eq(r.data.state, 'staged');
 	eq(delta('firewall'), [
-		['add', 'orbo_block_3c22fb9011ae', 'rule'],
+		['set', 'orbo_block_3c22fb9011ae', 'rule'],
 		['set', 'orbo_block_3c22fb9011ae', 'name', 'Orbo: block Kids-iPad'],
 		['set', 'orbo_block_3c22fb9011ae', 'src', '*'],
 		['set', 'orbo_block_3c22fb9011ae', 'dest', 'wan'],
@@ -477,7 +477,7 @@ test('setLimits: content-addressed nftables include', () => {
 
 	eq(r.data.state, 'staged');
 	eq(delta('firewall'), [
-		['add', 'orbo_limit_3c22fb9011ae', 'include'],
+		['set', 'orbo_limit_3c22fb9011ae', 'include'],
 		['set', 'orbo_limit_3c22fb9011ae', 'type', 'nftables'],
 		['set', 'orbo_limit_3c22fb9011ae', 'position', 'chain-prepend'],
 		['set', 'orbo_limit_3c22fb9011ae', 'chain', 'forward'],
@@ -509,7 +509,7 @@ test('setLimits: content-addressed nftables include', () => {
 	FAKE.committed.firewall.orbo_limit_3c22fb9011ae = { ...FAKE.uciconf.firewall.orbo_limit_3c22fb9011ae };
 	eq(client(call('list').data.clients, IPAD).limits, { down: 20000, up: 5000 });
 	call('setLimits', { mac: IPAD, down: 10000, up: 5000 }, A);
-	eq(delta('firewall')[3], ['set', 'orbo_limit_3c22fb9011ae', 'path', '/etc/orbo/limits/3c22fb9011ae-c0a80139-10000-5000.nft']);
+	eq(filter(delta('firewall'), (e) => e[2] == 'path'), [['set', 'orbo_limit_3c22fb9011ae', 'path', '/etc/orbo/limits/3c22fb9011ae-c0a80139-10000-5000.nft']]);
 
 	reset();
 	FAKE.uciconf.firewall.orbo_limit_3c22fb9011ae = { '.type': 'include', path: '/etc/orbo/limits/3c22fb9011ae-c0a80139-20000-5000.nft' };
