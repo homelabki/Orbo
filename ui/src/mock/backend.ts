@@ -602,7 +602,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     const r = stageOps(cur, ops, (config, type) => freshAnonName(cur[config], type, state.anonCounter++));
     if (!r.ok)
       return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
-    const e = machine.stage(state.apply, { label, ops: r.ops });
+    const e = machine.stage(state.apply, { label, ops: r.ops }, state.committed);
     return e ? toError(e, name) : null;
   }
 
@@ -786,7 +786,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
               fields: r.fields,
             });
           const set: ChangeSet = label ? { label, ops: r.ops } : { ops: r.ops };
-          const e = machine.stage(state.apply, set);
+          const e = machine.stage(state.apply, set, state.committed);
           return e ? toError(e, 'orbo.apply.stage') : status(t);
         }),
       diff: () =>
@@ -961,7 +961,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           );
           if (!r.ok)
             return err('invalid', 'Validation failed, nothing was staged', { call: name, fields: r.fields });
-          const e = machine.stage(state.apply, { label: label || p.label, ops: r.ops });
+          const e = machine.stage(state.apply, { label: label || p.label, ops: r.ops }, state.committed);
           return e ? toError(e, name) : status(t);
         });
       return {
@@ -1227,14 +1227,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (raw.charCodeAt(0) !== 0x1f || raw.charCodeAt(1) !== 0x8b)
             return err('invalid', 'Not a backup archive', { call: name, fields: { archive: 'bad-value' } });
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
-          // The demo cannot unpack a real archive: it "restores" the demo home's identity.
+          // The demo cannot unpack a real archive: it "restores" the demo home's identity, with a
+          // description so the restore stages something (#245: equal values stage nothing).
           const sys = Object.values(current().system ?? {}).find((s) => s['.type'] === 'system');
           const ops: ChangeOp[] = [
             {
               op: 'set',
               config: 'system',
               section: sys?.['.name'] ?? 'system',
-              values: { hostname: 'orbo-home' },
+              values: { hostname: 'orbo-home', description: 'Restored from backup' },
             },
             { op: 'set', config: 'orbo', section: 'main', values: { configured: '1' } },
           ];

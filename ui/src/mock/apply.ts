@@ -14,7 +14,7 @@
 // - Another session (a second browser, LuCI) can hold the pending apply: ours then conflicts.
 import type { ApiError } from '../api/errors';
 import type { ApplyStatus, HealthCheck, HealthCheckId } from '../api/types';
-import { changesOf, type ChangeSet } from './uci';
+import { changesOf, stageIdempotent, type ChangeSet, type Configs } from './uci';
 
 export const CHECK_ORDER: HealthCheckId[] = ['wan', 'lan', 'ui', 'dns'];
 /** Services reload: every required check is `pending` this long after apply (router SETTLE). */
@@ -143,11 +143,15 @@ export function status(m: ApplyMachine, now: number): ApplyStatus {
 
 const busy = (m: ApplyMachine) => m.phase === 'confirming' || m.phase === 'rolling-back';
 
-/** Add a validated change set. */
-export function stage(m: ApplyMachine, set: ChangeSet): ApiError | null {
+/**
+ * Add a validated change set. With `committed`, staging is idempotent per option like the router
+ * (#245): a value back to the committed one leaves nothing pending, a new one replaces the old.
+ */
+export function stage(m: ApplyMachine, set: ChangeSet, committed?: Configs): ApiError | null {
   if (busy(m)) return conflict('a change set is waiting for confirmation');
-  m.sets.push(set);
-  m.phase = 'staged';
+  if (committed) m.sets = stageIdempotent(committed, m.sets, set);
+  else m.sets.push(set);
+  m.phase = m.sets.length ? 'staged' : 'idle';
   return null;
 }
 

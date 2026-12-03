@@ -292,10 +292,374 @@ function label_key(op, added_section) {
 	}
 }
 
+/* ── idempotent staging (#245) ───────────────────────────────────────── */
+
+// Staging is idempotent per option: the plugin reads the session's pending changes, folds this
+// call's ops into them, reverts the touched configs and replays only the net difference from the
+// committed values. So on → off → on leaves one pending change, and back to the committed value
+// leaves none. rpcd keeps the session delta in a private random directory and only reverts whole
+// configs, so the net state is computed here and replayed through rpcd's own `uci` calls.
+
+/** UCI value as rpcd stores it: '' and [] delete the option (null). */
+function norm(v) {
+	if (v == null || v == '' || (type(v) == 'array' && !length(v)))
+		return null;
+
+	return v;
+}
+
+function same_value(a, b) {
+	a = norm(a);
+	b = norm(b);
+
+	if (type(a) == 'array' && type(b) == 'array') {
+		if (length(a) != length(b))
+			return false;
+
+		for (let i = 0; i < length(a); i++)
+			if (`${a[i]}` != `${b[i]}`)
+				return false;
+
+		return true;
+	}
+
+	if (type(a) == 'array' || type(b) == 'array')
+		return false;
+
+	return a == null ? b == null : (b != null && `${a}` == `${b}`);
+}
+
+/** A config as { order: [name], secs: { name: { type, anon, added, values } } } from rpcd `uci get` values. */
+function sim_of(values) {
+	const names = sort(keys(values ?? {}), (a, b) => (values[a]?.['.index'] ?? 0) - (values[b]?.['.index'] ?? 0));
+	const c = { order: names, secs: {} };
+
+	for (let n in names) {
+		const s = values[n], v = {};
+
+		for (let k, x in s)
+			if (substr(k, 0, 1) != '.' && norm(x) != null)
+				v[k] = x;
+
+		c.secs[n] = { type: s?.['.type'], anon: !!s?.['.anonymous'], added: false, values: v };
+	}
+
+	return c;
+}
+
+function sim_drop(c, name) {
+	delete c.secs[name];
+
+	const i = index(c.order, name);
+
+	if (i >= 0)
+		splice(c.order, i, 1);
+}
+
+function sim_new(c, name, type_, anon) {
+	if (c.secs[name] != null)
+		sim_drop(c, name);
+
+	c.secs[name] = { type: type_, anon, added: true, values: {} };
+	push(c.order, name);
+}
+
+/** libuci uci_reorder_section: the section moves to position pos. */
+function sim_move(c, name, pos) {
+	const i = index(c.order, name);
+
+	if (i < 0)
+		return;
+
+	splice(c.order, i, 1);
+	splice(c.order, min(max(+pos || 0, 0), length(c.order)), 0, name);
+}
+
+function as_list(v) {
+	return type(v) == 'array' ? [...v] : v == null ? [] : [v];
+}
+
+/** Replays one rpcd `uci changes` entry ([op, section, option?, value?]) on a config. */
+function sim_entry(c, e) {
+	const op = e[0], name = e[1], sec = c.secs[name];
+
+	switch (op) {
+	case 'add':
+		sim_new(c, name, e[2], true);
+		break;
+
+	case 'set':
+		if (length(e) == 3) {
+			if (sec == null)
+				sim_new(c, name, e[2], false);
+			else
+				sec.type = e[2];
+		}
+		else if (sec != null) {
+			if (norm(e[3]) == null)
+				delete sec.values[e[2]];
+			else
+				sec.values[e[2]] = e[3];
+		}
+
+		break;
+
+	case 'remove':
+		if (length(e) == 2)
+			sim_drop(c, name);
+		else if (sec != null)
+			delete sec.values[e[2]];
+
+		break;
+
+	case 'list-add':
+		if (sec != null)
+			sec.values[e[2]] = [...as_list(sec.values[e[2]]), e[3]];
+
+		break;
+
+	case 'list-del':
+		if (sec != null) {
+			sec.values[e[2]] = filter(as_list(sec.values[e[2]]), (x) => `${x}` != `${e[3]}`);
+
+			if (!length(sec.values[e[2]]))
+				delete sec.values[e[2]];
+		}
+
+		break;
+
+	case 'rename':
+		if (sec == null)
+			break;
+
+		if (length(e) == 3) {
+			c.secs[e[2]] = { ...sec, anon: false };
+			delete c.secs[name];
+			c.order[index(c.order, name)] = e[2];
+		}
+		else if (e[2] in sec.values) {
+			sec.values[e[3]] = sec.values[e[2]];
+			delete sec.values[e[2]];
+		}
+
+		break;
+
+	case 'order':
+		sim_move(c, name, e[2]);
+		break;
+	}
+}
+
+/**
+ * The replay that makes a session's pending changes for the configs in `base` equal to its
+ * pending entries (`pending`, rpcd `uci changes`) followed by `ops` (validated stage ops).
+ * `base` is the session view with nothing pending ({ config: rpcd `uci get` values }).
+ * Returns { ops, index }: replay ops in stage-op form, and for each the caller's op index it
+ * comes from (null: only earlier pending changes). An anonymous section is added with a `ref`
+ * (its old name, or `#<i>` for ops[i]) instead of a name: rpcd picks a new name on replay, and
+ * later replay ops use the ref (see resolve_op).
+ */
+function stage_plan(base, pending, ops) {
+	const out = [], index_ = [];
+	const touch = {};	// "config.section[.option]" or "config" (order) -> caller op index
+
+	for (let config in keys(base)) {
+		const from = sim_of(base[config]), to = sim_of(base[config]);
+
+		for (let e in pending?.[config] ?? [])
+			if (type(e) == 'array' && length(e) >= 2)
+				sim_entry(to, e);
+
+		for (let i = 0; i < length(ops ?? []); i++) {
+			const op = ops[i];
+
+			if (op.config != config)
+				continue;
+
+			switch (op.op) {
+			case 'set':
+				for (let k, v in op.values) {
+					sim_entry(to, ['set', op.section, k, v]);
+					touch[`${config}.${op.section}.${k}`] = i;
+				}
+
+				break;
+
+			case 'delete':
+				if (op.options != null)
+					for (let k in op.options) {
+						sim_entry(to, ['remove', op.section, k]);
+						touch[`${config}.${op.section}.${k}`] = i;
+					}
+				else {
+					sim_entry(to, ['remove', op.section]);
+					touch[`${config}.${op.section}`] = i;
+				}
+
+				break;
+
+			case 'add': {
+				const name = op.name ?? `#${i}`;
+
+				sim_new(to, name, op.type, op.name == null);
+				touch[`${config}.${name}`] = i;
+
+				for (let k, v in op.values ?? {})
+					if (norm(v) != null)
+						to.secs[name].values[k] = v;
+
+				break;
+			}
+
+			case 'order':
+				for (let j = 0; j < length(op.sections); j++)
+					sim_move(to, op.sections[j], j);
+
+				touch[config] = i;
+				break;
+			}
+		}
+
+		const emit = (op, keys_) => {
+			let at = null;
+
+			for (let k in keys_)
+				if (touch[k] != null && (at == null || touch[k] > at))
+					at = touch[k];
+
+			push(out, op);
+			push(index_, at);
+		};
+
+		// A section kept from base: same name and type, not deleted then re-added as something else.
+		const kept = (n) => from.secs[n] != null && to.secs[n] != null && to.secs[n].type == from.secs[n].type &&
+			to.secs[n].anon == from.secs[n].anon;
+
+		for (let n in from.order)
+			if (!kept(n))
+				emit({ op: 'delete', config, section: n }, [`${config}.${n}`]);
+
+		const natural = filter(from.order, kept);
+
+		for (let n in to.order) {
+			if (kept(n))
+				continue;
+
+			const s = to.secs[n], op = { op: 'add', config, type: s.type };
+
+			if (s.anon)
+				op.ref = n;
+			else
+				op.name = n;
+
+			if (length(s.values))
+				op.values = { ...s.values };
+
+			emit(op, [`${config}.${n}`, ...map(keys(s.values), (k) => `${config}.${n}.${k}`)]);
+			push(natural, n);
+		}
+
+		for (let n in from.order) {
+			if (!kept(n))
+				continue;
+
+			const a = from.secs[n].values, b = to.secs[n].values, values = {}, gone = [];
+
+			for (let k, v in b)
+				if (!same_value(a[k], v))
+					values[k] = v;
+
+			for (let k in keys(a))
+				if (norm(b[k]) == null)
+					push(gone, k);
+
+			if (length(values))
+				emit({ op: 'set', config, section: n, values }, map(keys(values), (k) => `${config}.${n}.${k}`));
+
+			if (length(gone))
+				emit({ op: 'delete', config, section: n, options: gone }, map(gone, (k) => `${config}.${n}.${k}`));
+		}
+
+		let moved = false;
+
+		for (let j = 0; j < length(to.order); j++)
+			if (to.order[j] != natural[j])
+				moved = true;
+
+		if (moved)
+			emit({ op: 'order', config, sections: [...to.order] }, [config]);
+	}
+
+	return { ops: out, index: index_ };
+}
+
+/** A replay op with its section refs swapped for the names rpcd gave on replay (`names`: { "config.ref": name }). */
+function resolve_op(op, names) {
+	const r = (n) => names?.[`${op.config}.${n}`] ?? n;
+	const o = { ...op };
+
+	delete o.ref;
+
+	if (o.section != null)
+		o.section = r(o.section);
+
+	if (o.sections != null)
+		o.sections = map(o.sections, r);
+
+	return o;
+}
+
+/** Moves the session's labels of anonymous sections to the names rpcd gave them on replay. */
+function rename_labels(s, sid, names) {
+	const mine = s?.labels?.[sid];
+
+	if (mine == null)
+		return s;
+
+	const next = {};
+
+	for (let k, v in mine)
+		next[names?.[k] != null ? `${split(k, '.', 2)[0]}.${names[k]}` : k] = v;
+
+	s.labels[sid] = next;
+
+	return s;
+}
+
+/** Drops the session's labels whose config.section (or config, for order) has no pending change left. */
+function prune_labels(s, sid, changes) {
+	const mine = s?.labels?.[sid];
+
+	if (mine == null)
+		return s;
+
+	for (let k in keys(mine)) {
+		const p = split(k, '.', 2);
+		const list = changes?.[p[0]] ?? [];
+		let used = false;
+
+		for (let c in list)
+			if (length(p) == 1 || c?.[1] == p[1])
+				used = true;
+
+		if (!used)
+			delete mine[k];
+	}
+
+	if (!length(mine))
+		delete s.labels[sid];
+
+	return s;
+}
+
 /**
  * Converts rpcd `uci changes` output (`{ config: [[op, section, option?, value?], ...] }`)
  * into PendingChange objects. A 3-element entry carries an option for `remove`, and a
  * value for section-level `add`/`set`/`rename`/`order`.
+ *
+ * One line per option (#245): an option's `remove`, `set` and list entries are folded into its
+ * final value (`set`, or `remove` when it ends up deleted), at the place of its first entry. List
+ * entries on an option whose earlier value is unknown (no set or remove before them) stay as they are.
  */
 function parse_changes(changes, labels) {
 	const out = [];
@@ -303,6 +667,8 @@ function parse_changes(changes, labels) {
 	labels ??= {};
 
 	for (let config in sort(keys(changes ?? {}))) {
+		const rows = [], folds = {};
+
 		for (let c in changes[config]) {
 			if (type(c) != 'array' || length(c) < 2)
 				continue;
@@ -320,30 +686,79 @@ function parse_changes(changes, labels) {
 					e.value = `${c[2]}`;
 			}
 
-			// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
-			// storage (#170): nor the NT hash of an SMB user's password.
-			if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
-				e.value = REDACTED;
+			if (e.option == null || !(e.op in ['set', 'remove', 'list-add', 'list-del'])) {
+				push(rows, e);
+				continue;
+			}
 
-			const label = labels[`${config}.${c[1]}`] ?? labels[config];
+			const k = `${e.section}.${e.option}`;
+			let f = folds[k];
 
-			if (label != null)
-				e.label = label;
+			if (f == null) {
+				f = folds[k] = { e: { config, op: 'set', section: e.section, option: e.option }, known: false, value: null, raw: [] };
+				push(rows, f);
+			}
 
-			push(out, e);
+			switch (e.op) {
+			case 'set':
+			case 'remove':
+				f.known = true;
+				f.value = e.op == 'set' ? e.value : null;
+				f.raw = [];
+				break;
+
+			case 'list-add':
+				if (f.known)
+					f.value = [...(type(f.value) == 'array' ? f.value : f.value == null ? [] : [f.value]), e.value];
+				else
+					push(f.raw, e);
+
+				break;
+
+			case 'list-del':
+				if (f.known)
+					f.value = filter(type(f.value) == 'array' ? f.value : f.value == null ? [] : [f.value], (x) => x != e.value);
+				else
+					push(f.raw, e);
+
+				break;
+			}
+		}
+
+		for (let r in rows) {
+			let list = [r];
+
+			if (r.e != null) {
+				if (!r.known)
+					list = r.raw;
+				else if (norm(r.value) == null)
+					list = [{ ...r.e, op: 'remove' }];
+				else
+					list = [{ ...r.e, value: r.value }];
+			}
+
+			for (let e in list) {
+				// vpn (#54): WireGuard private and preshared keys never go back to the UI through diff;
+				// storage (#170): nor the NT hash of an SMB user's password.
+				if ((config == 'network' || config == 'ksmbd') && e.option in SECRET_OPTIONS && e.value != null)
+					e.value = REDACTED;
+
+				const label = labels[`${config}.${e.section}`] ?? labels[config];
+
+				if (label != null)
+					e.label = label;
+
+				push(out, e);
+			}
 		}
 	}
 
 	return out;
 }
 
+/** Number of pending changes as the review lists them (one per option, see parse_changes). */
 function count_changes(changes) {
-	let n = 0;
-
-	for (let config, list in changes ?? {})
-		n += length(list ?? []);
-
-	return n;
+	return length(parse_changes(changes));
 }
 
 /** Validated rollback timeout in seconds, or null when out of range. */
@@ -687,6 +1102,11 @@ export {
 	validate_against,
 	op_call,
 	label_key,
+	same_value,
+	stage_plan,
+	resolve_op,
+	rename_labels,
+	prune_labels,
 	parse_changes,
 	count_changes,
 	normalize_timeout,

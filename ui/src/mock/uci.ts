@@ -248,6 +248,111 @@ export function stageOps(
   return { ok, ops: ok ? staged : [], fields };
 }
 
+/* ── idempotent staging (#245), like orbo.apply stage ──────────────────── */
+
+const isEmpty = (v: UciValue | undefined | null) =>
+  v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+
+function sameValue(a: UciValue | undefined | null, b: UciValue | undefined | null): boolean {
+  if (isEmpty(a) || isEmpty(b)) return isEmpty(a) && isEmpty(b);
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+  return a === b;
+}
+
+/** Earlier ops without what `incoming` rewrites: its options, deleted sections, reordered configs. */
+function dropTargets(sets: ChangeSet[], incoming: StagedOp[]): ChangeSet[] {
+  const opts = new Set<string>();
+  const sections = new Set<string>();
+  const ordered = new Set<string>();
+  for (const op of incoming) {
+    if (op.op === 'set') for (const k of Object.keys(op.values)) opts.add(`${op.config}.${op.section}.${k}`);
+    else if (op.op === 'delete' && op.options)
+      for (const k of op.options) opts.add(`${op.config}.${op.section}.${k}`);
+    else if (op.op === 'delete') sections.add(`${op.config}.${op.section}`);
+    else if (op.op === 'order') ordered.add(op.config);
+  }
+  const out: ChangeSet[] = [];
+  for (const set of sets) {
+    const ops: StagedOp[] = [];
+    for (const op of set.ops) {
+      if (op.op === 'order') {
+        if (!ordered.has(op.config)) ops.push(op);
+        continue;
+      }
+      const sec = `${op.config}.${op.op === 'add' ? op.name : op.section}`;
+      if (sections.has(sec)) continue;
+      if (op.op === 'set') {
+        const values = Object.fromEntries(
+          Object.entries(op.values).filter(([k]) => !opts.has(`${sec}.${k}`)),
+        );
+        if (Object.keys(values).length) ops.push({ ...op, values });
+      } else if (op.op === 'delete' && op.options) {
+        const options = op.options.filter((k) => !opts.has(`${sec}.${k}`));
+        if (options.length) ops.push({ ...op, options });
+      } else if (op.op === 'add' && op.values) {
+        const values = Object.fromEntries(
+          Object.entries(op.values).filter(([k]) => !opts.has(`${sec}.${k}`)),
+        );
+        ops.push({ ...op, values });
+      } else ops.push(op);
+    }
+    if (ops.length) out.push({ ...set, ops });
+  }
+  return out;
+}
+
+/**
+ * The session's change sets after staging `incoming`: the pending changes of what it targets are
+ * dropped first, then only what still differs from that view is kept (last write of an option wins).
+ */
+export function stageIdempotent(committed: Configs, sets: ChangeSet[], incoming: ChangeSet): ChangeSet[] {
+  const earlier = dropTargets(sets, incoming.ops);
+  const sim = replay(committed, earlier);
+  const last = new Map<string, number>();
+  incoming.ops.forEach((op, i) => {
+    if (op.op === 'set')
+      for (const k of Object.keys(op.values)) last.set(`${op.config}.${op.section}.${k}`, i);
+    else if (op.op === 'delete' && op.options)
+      for (const k of op.options) last.set(`${op.config}.${op.section}.${k}`, i);
+  });
+  const net: StagedOp[] = [];
+  incoming.ops.forEach((op, i) => {
+    const cfg = (sim[op.config] ??= {});
+    if (op.op === 'set') {
+      const sec = cfg[op.section];
+      const values: Record<string, UciValue> = {};
+      for (const [k, v] of Object.entries(op.values)) {
+        if (last.get(`${op.config}.${op.section}.${k}`) !== i) continue;
+        if (!sec || !sameValue(sec[k] as UciValue | undefined, v)) values[k] = v;
+        if (sec) {
+          if (isEmpty(v)) delete sec[k];
+          else sec[k] = v;
+        }
+      }
+      if (Object.keys(values).length) net.push({ ...op, values });
+    } else if (op.op === 'delete' && op.options) {
+      const sec = cfg[op.section];
+      const options = op.options.filter(
+        (k) => last.get(`${op.config}.${op.section}.${k}`) === i && (!sec || sec[k] !== undefined),
+      );
+      for (const k of options) if (sec) delete sec[k];
+      if (options.length) net.push({ ...op, options });
+    } else if (op.op === 'delete') {
+      if (cfg[op.section]) {
+        delete cfg[op.section];
+        net.push(op);
+      }
+    } else if (op.op === 'order') {
+      if (op.sections.some((name, j) => cfg[name]?.['.index'] !== j)) net.push(op);
+    } else {
+      if (op.name) cfg[op.name] = { '.anonymous': !!op.anonymous, '.type': op.type, '.name': op.name };
+      net.push(op);
+    }
+  });
+  return net.length ? [...earlier, { ...incoming, ops: net }] : earlier;
+}
+
 /** `uci changes`, one line per option, with the label of the change set it came from. */
 export function changesOf(sets: ChangeSet[]): PendingChange[] {
   const out: PendingChange[] = [];

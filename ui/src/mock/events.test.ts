@@ -83,7 +83,7 @@ describe('events.list', () => {
   it('records safe apply: started, then kept', async () => {
     unwrap(
       await b.apply.stage(
-        [{ op: 'set', config: 'wireless', section: 'radio1', values: { channel: '44' } }],
+        [{ op: 'set', config: 'wireless', section: 'radio1', values: { channel: '36' } }],
         'Channel',
       ),
     );

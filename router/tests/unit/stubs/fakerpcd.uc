@@ -32,6 +32,7 @@ function make() {
 		objects: {},
 		deferred: null,
 		counter: 0,
+		savedirs: {},
 	};
 
 	function sections(sid, config) {
@@ -60,7 +61,7 @@ function make() {
 
 		for (let e in F.delta[sid]?.[config] ?? []) {
 			if (e[0] == 'add')
-				values[e[1]] = { '.anonymous': false, '.type': e[2], '.name': e[1], '.index': i++ };
+				values[e[1]] = { '.anonymous': true, '.type': e[2], '.name': e[1], '.index': i++ };
 			else if (e[0] == 'set' && length(e) == 3)
 				values[e[1]] ??= { '.anonymous': false, '.type': e[2], '.name': e[1], '.index': i++ };
 			else if (e[0] == 'set' && values[e[1]])
@@ -78,12 +79,45 @@ function make() {
 		return values;
 	}
 
+	/*
+	 * #245: like rpcd (uci.c rpc_uci_set_savedir), the session delta lives in libuci files under
+	 * /var/run/rpcd/uci-<dirname>/, dirname random per session and never the session id. They are
+	 * mirrored there (one line per entry, values as JSON) so a plugin that looked for them under
+	 * the session id would find nothing, as on a router.
+	 */
+	const PREFIX = { set: '', add: '+', remove: '-', order: '^', 'list-add': '|', 'list-del': '~', rename: '@' };
+
+	function savedir(sid) {
+		F.savedirs[sid] ??= sprintf('/var/run/rpcd/uci-%08x%08x', 0x5eed0000 + length(F.savedirs), (F.wall * 7919) & 0xffffffff);
+		return F.savedirs[sid];
+	}
+
+	function mirror(sid, config) {
+		const path = `${savedir(sid)}/${config}`;
+		let t = '';
+
+		for (let e in F.delta[sid]?.[config] ?? []) {
+			const opt = length(e) == 4 || (length(e) == 3 && e[0] == 'remove');
+			const val = length(e) == 4 ? e[3] : (length(e) == 3 && e[0] != 'remove' ? e[2] : null);
+
+			t += `${PREFIX[e[0]]}${config}.${e[1]}${opt ? '.' + e[2] : ''}`;
+			t += val != null ? `='${replace(sprintf('%J', val), "'", "'\\''")}'\n` : '\n';
+		}
+
+		if (length(t))
+			F.files[path] = t;
+		else
+			delete F.files[path];
+	}
+
 	function stage(sid, config, entries) {
 		F.delta[sid] ??= {};
 		F.delta[sid][config] ??= [];
 
 		for (let e in entries)
 			push(F.delta[sid][config], e);
+
+		mirror(sid, config);
 	}
 
 	function uci(method, a) {
@@ -125,7 +159,8 @@ function make() {
 			if (name in (sections(sid, a.config) ?? []))
 				return [INVALID, null];
 
-			const entries = [['add', name, a.type]];
+			// As in rpcd: an anonymous section is an `add` entry, a named one a section `set`.
+			const entries = [[a.name == null ? 'add' : 'set', name, a.type]];
 
 			for (let k, v in a.values ?? {})
 				push(entries, ['set', name, k, v]);
@@ -167,8 +202,10 @@ function make() {
 		}
 
 		case 'revert':
-			if (F.delta[sid])
+			if (F.delta[sid]) {
 				delete F.delta[sid][a.config];
+				mirror(sid, a.config);
+			}
 
 			return [OK, null];
 
