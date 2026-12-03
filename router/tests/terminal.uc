@@ -68,7 +68,7 @@ function listeners(port) {
 
 /** HTTP status of a GET with uclient-fetch (0 when it could not connect). */
 function http_status(url) {
-	const out = sh(`uclient-fetch --no-check-certificate -O /dev/null '${url}'; echo "rc=$?"`);
+	const out = sh(`{ uclient-fetch --no-check-certificate -O /dev/null '${url}' 2>&1; echo "rc=$?"; }`);
 	const code = match(out, /HTTP error ([0-9]+)/);
 
 	if (code)
