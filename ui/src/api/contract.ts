@@ -69,6 +69,8 @@ import type { UpnpStatus } from './types';
 import type { AppsStatus } from './types';
 // storage (#77)
 import type { StorageFolders, StorageStatus } from './types';
+// tailscale (#209)
+import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
@@ -490,5 +492,29 @@ export interface Backend {
     eject(device: string): R<StorageStatus>;
     /** DLNA folders (#171): the sub-folders of a drive's mount point or a share folder, one level. */
     folders(path: string): R<StorageFolders>;
+  };
+
+  /* tailscale (#209) */
+  /**
+   * Tailscale (`orbo.tailscale`, feature `tailscale`). Sign-in, sign-out and options are Tailscale's
+   * own state, applied at once; the firewall zone for tailscale0 is UCI, staged through safe apply.
+   */
+  tailscale: {
+    /** Poll every few seconds while signing in, else every 30 s. */
+    status(): R<TailscaleStatus>;
+    /** Start (and start at boot) or stop tailscaled. `not-found` (`fields.package`) without it. */
+    setEnabled(enabled: boolean): R<TailscaleStatus>;
+    /**
+     * Start signing in, in the background: the login URL then shows in `status().auth_url`. With an
+     * auth key (`tskey-…`) the router signs in by itself. `conflict` when already signed in or when
+     * tailscaled is off (`fields.enabled`).
+     */
+    login(authKey?: string): R<TailscaleStatus>;
+    /** Sign out, in the background (`status().pending`). */
+    logout(): R<TailscaleStatus>;
+    /** `tailscale set` with the options given; the others are kept. */
+    setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
+    /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
+    setFirewall(enabled: boolean): R<ApplyStatus>;
   };
 }

@@ -364,6 +364,16 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       setEnabled: (enabled) => call('orbo.apps', 'setEnabled', { enabled }),
       reset: () => call('orbo.apps', 'reset'),
     },
+
+    /* tailscale (#209) */
+    tailscale: {
+      status: () => call('orbo.tailscale', 'status'),
+      setEnabled: (enabled) => call('orbo.tailscale', 'setEnabled', { enabled }),
+      login: (authKey) => call('orbo.tailscale', 'login', authKey ? { auth_key: authKey } : {}),
+      logout: () => call('orbo.tailscale', 'logout'),
+      setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
+      setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
+    },
   };
 }
 

@@ -153,6 +153,11 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'dlna',
   }),
+  // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
+  p('tailscale', '1.86.2-r1', 24576, 'Tailscale: a private network between your devices', {
+    world: true,
+    feature: 'tailscale',
+  }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */
@@ -246,7 +251,14 @@ export function installedInfos(st: MockPackages, features: Record<string, boolea
 
 export function flashUsed(st: MockPackages, features: Record<string, boolean>): number {
   // apps (#78): netifyd is in the demo home from the start, inside the board's 22.2 MB.
-  const start = new Set([...BASE.map((x) => x.name), 'mwan3', 'sqm-scripts', 'wireguard-tools', 'netifyd']);
+  const start = new Set([
+    ...BASE.map((x) => x.name),
+    'mwan3',
+    'sqm-scripts',
+    'wireguard-tools',
+    'netifyd',
+    'tailscale',
+  ]);
   let used = FLASH_BASE_USED;
   const now = new Set(installedNames(st, features));
   for (const x of ALL) {

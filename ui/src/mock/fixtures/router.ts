@@ -209,6 +209,16 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 409_600,
     version: '1.3.3-r4',
   },
+  // tailscale (#209): optional and large; the demo home has it, signed in, so the Tailscale screen
+  // shows a tailnet.
+  {
+    id: 'tailscale',
+    installed: true,
+    packages: ['tailscale'],
+    size: 9_437_184,
+    installed_size: 25_165_824,
+    version: '1.86.2-r1',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */

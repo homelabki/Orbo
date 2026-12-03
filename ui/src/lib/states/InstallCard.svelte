@@ -36,6 +36,12 @@
   const pkgs = $derived(info?.packages.length ? info.packages : [feature]);
   const pkg = $derived(pkgs[0]!);
   const name = $derived(t(`feature.${feature}.name`));
+  // tailscale (#209): a feature may say more than "a small package" (`feature.<id>.note`).
+  const note = $derived(
+    t(`feature.${feature}.note`) === `feature.${feature}.note`
+      ? t('install.note')
+      : t(`feature.${feature}.note`),
+  );
   const bytes = $derived(info?.installed_size ?? info?.size);
   const size = $derived(bytes ? formatSize(bytes) : null);
   const job = $derived(store.installs[feature]);
@@ -71,7 +77,7 @@
 <section class={['install', cls]} aria-labelledby="{uid}-title">
   <span class="ico"><Icon name="packages" size={24} /></span>
   <h3 id="{uid}-title" class="title">{t('install.title', { feature: name, package: pkg })}</h3>
-  <p class="about">{t(`feature.${feature}.about`)} {t('install.note')}</p>
+  <p class="about">{t(`feature.${feature}.about`)} {note}</p>
 
   {#if job?.phase === 'running'}
     <div class="progress" role="status">

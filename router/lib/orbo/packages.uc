@@ -29,6 +29,8 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
+	// tailscale (#209): optional, not a dependency of orbo (large: tens of MB installed).
+	{ id: 'tailscale', packages: ['tailscale'] },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
