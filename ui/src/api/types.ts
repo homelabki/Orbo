@@ -109,6 +109,8 @@ export interface ApplyStatus {
     /** Why it was reverted or failed, e.g. "check:wan" or "timeout". */
     reason?: string;
     changes: number;
+    /** Labels of the change set ("Internet", "DNS"), each once, at most 5, when they were given. */
+    labels?: string[];
   };
 }
 
