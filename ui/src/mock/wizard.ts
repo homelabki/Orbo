@@ -87,9 +87,17 @@ export function rolesOf(cfg: Configs): PortRoles {
   return roles;
 }
 
+/** The user's port order (#212): `orbo.main.port_order` first, the other ports in board order. */
+export function portOrder(cfg: Configs): typeof PORTS {
+  const first = [...new Set(list(cfg.orbo?.main, 'port_order'))].flatMap((d) =>
+    PORTS.filter((p) => p.device === d),
+  );
+  return [...first, ...PORTS.filter((p) => !first.includes(p))];
+}
+
 export function portList(cfg: Configs): PortInfo[] {
   const roles = rolesOf(cfg);
-  return PORTS.map((p, index): PortInfo => {
+  return portOrder(cfg).map((p, index): PortInfo => {
     const m = /^(\d+)([FH])$/.exec(p.speed);
     const name = p.peer === 'Nothing plugged in' ? undefined : p.peer.replace(/\s*\(.*\)$/, '');
     return {

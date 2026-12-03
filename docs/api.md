@@ -318,13 +318,17 @@ Roles ↔ UCI, per port and only for ports whose role changes (so a port Orbo re
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `list` | | `{ ports: PortInfo[] }` in panel order. `role` reflects committed config plus the caller's staged changes. `name` from `orbo.port_<device>.name`, else the host hint of the only device behind the port, else absent. |
+| `list` | | `{ ports: PortInfo[] }` in panel order (the user's order when `orbo.main.port_order` is set, see below; `index` is the position in that order). `role` reflects committed config plus the caller's staged changes. `name` from `orbo.port_<device>.name`, else the host hint of the only device behind the port, else absent. |
 | `getRoles` | | `{ roles: PortRoles, suggested: PortRoles }`, every port listed. A port whose config Orbo cannot read as one role (e.g. tagged on several VLANs) is reported `lan`. |
 | `setRoles` | `roles: PortRoles` | `ApplyStatus`. Stages the `network`/`dhcp`/`firewall` changes for the roles as one change set labelled `Port roles`. `invalid` with `fields`: `roles.<device>` `not-found` (no such port), `bad-value`; `roles.<device>` `required` (a board port is missing), `too-many` (a second `wan` or `wan2`); `roles` `no-wan` (unless the router has a Wi-Fi uplink, see below), or `request-port` when the caller's port would be `off`. Nothing staged on error. Roles the config already has stage nothing (the reply is `orbo.apply status`). Other errors (`conflict` while confirming, `ops.<i>` rejections) come from `orbo.apply stage` unchanged. Roles round-trip: `setRoles(r)` then `getRoles()` gives `r`. |
 
 <!-- repeater (#182) -->
 **Repeater mode** (#182): a role map without a `wan` port is accepted when the router has a Wi-Fi uplink, committed or staged in the caller's session: `wireless.wwan` with `mode sta`, not disabled, and `network.wwan` not disabled. Every Ethernet port can then be `lan` (routed WISP: own LAN subnet, NAT through the `wwan` zone; no relayd). When the last wired uplink loses its port (no port is `wan`/`wan2` and no `wan`/`wan2` interface is left on a non-port device such as a 4G modem), the same change set also gets the wizard's mwan3 ops for a Wi-Fi-only router (`orbo.wan` `single_ops('wwan')`: the other mwan3 interfaces `enabled 0`, policy `single` with `wwan_m1_w1`, `last_resort default`, the default rules on it). When a port gets `wan` (or `wan2`) back while no wired uplink was left, `single_ops` makes that uplink the single one again. Without mwan3 there is nothing more. The Internet screen's "Repeater" choice stages the Wi-Fi uplink (`internet.label.repeater`) and then calls `setRoles` with every `wan`/`wan2` port as `lan`, so both land in one safe-apply session.
 <!-- /repeater (#182) -->
+
+<!-- port order (#212) -->
+**Port order** (#212): `orbo.main.port_order` is a list of devices, left to right as printed on the case (e.g. `lan3 lan2 lan1 wan` on a board whose `board.json` lists them the other way round). `list` returns the ports it names first, in that order, then the others in board order; devices the board does not have and repeats are ignored, so a stale or partial list never hides a port. Committed config plus the caller's staged changes, like `role`. There is no method for it: the LAN screen's "Reorder" stages `{ op: "set", config: "orbo", section: "main", values: { port_order: [...] } }` through `orbo.apply stage` (label `Port order`) like the other `orbo.main` preferences (quick toggles, Force HTTPS), then apply → keep. Every screen (dashboard, LAN, setup wizard, topology, clients) reads the ports from `list`, so they all follow it. `getRoles`/`setRoles` are keyed by device and do not depend on it.
+<!-- /port order (#212) -->
 
 ## `orbo.wan` (#28)
 

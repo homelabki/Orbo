@@ -2,6 +2,9 @@
   @component
   The rear panel with each port's role and what is plugged in. "Edit port roles" opens the same editor as the
   setup wizard's Port roles step in place; Save stages the roles with `ports.setRoles` (safe apply).
+  "Reorder" (#212) puts the ports in the order printed on the case: drag a port, or use its move left/right
+  buttons; Save stages `orbo.main.port_order` (safe apply, like the other `orbo.main` preferences) and every
+  screen then lists the ports in that order.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -16,6 +19,7 @@
   import { describeError } from '$lib/states/describe';
   import RolesEditor from '../setup/ports/RolesEditor.svelte';
   import { portName, speedLabel } from '../setup/ports/roles';
+  import { moveTo, portOrderOps } from './order';
 
   interface Props {
     ports: PortInfo[];
@@ -39,18 +43,104 @@
   let failure = $state('');
   let busy = $state(false);
 
+  // ── reorder (#212) ──
+  let ordering = $state(false);
+  let order: string[] = $state([]);
+  let dragging: string | null = $state(null);
+  let announce = $state('');
+  const byDevice = $derived(new Map(ports.map((p) => [p.device, p])));
+  const ordered = $derived(order.map((d) => byDevice.get(d)).filter((p): p is PortInfo => !!p));
+  const orderOps = $derived(
+    portOrderOps(
+      ports.map((p) => p.device),
+      ordered.map((p) => p.device),
+    ),
+  );
+  const toPanel = (p: PortInfo): Port => ({
+    label: p.label,
+    role: p.role,
+    link: p.carrier ? 'up' : 'down',
+    speed: speedLabel(p.speed),
+    here: p.is_request_port,
+  });
+
+  async function reorder() {
+    order = ports.map((p) => p.device);
+    failure = '';
+    announce = '';
+    ordering = true;
+    await tick();
+    document.getElementById(`${uid}-order`)?.focus();
+  }
+
+  async function stopReorder() {
+    ordering = false;
+    dragging = null;
+    await tick();
+    document.getElementById(`${uid}-reorder`)?.focus();
+  }
+
+  async function move(device: string, delta: -1 | 1) {
+    const from = order.indexOf(device);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    order = moveTo(order, from, to);
+    const p = byDevice.get(device);
+    announce = t('lan.ports.order.moved', { label: p?.label ?? device, n: to + 1, total: order.length });
+    await tick();
+    // Keep focus on the moved port; at an edge its button in that direction is gone, use the other one.
+    const dir = delta < 0 ? 'left' : 'right';
+    const other = delta < 0 ? 'right' : 'left';
+    (
+      document.getElementById(`${uid}-mv-${device}-${dir}`) ??
+      document.getElementById(`${uid}-mv-${device}-${other}`)
+    )?.focus();
+  }
+
+  function dragStart(e: DragEvent, device: string) {
+    dragging = device;
+    e.dataTransfer?.setData('text/plain', device);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  }
+
+  function dragOver(e: DragEvent, device: string) {
+    if (!dragging) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (dragging === device) return;
+    order = moveTo(order, order.indexOf(dragging), order.indexOf(device));
+  }
+
+  function dragEnd() {
+    if (dragging) {
+      const p = byDevice.get(dragging);
+      announce = t('lan.ports.order.moved', {
+        label: p?.label ?? dragging,
+        n: order.indexOf(dragging) + 1,
+        total: order.length,
+      });
+    }
+    dragging = null;
+  }
+
+  async function saveOrder() {
+    busy = true;
+    failure = '';
+    const r = await apply.stage(orderOps, t('lan.ports.order.change'));
+    busy = false;
+    if (r.ok) return stopReorder();
+    failure =
+      r.error.kind === 'conflict'
+        ? t('apply.conflict.stage')
+        : `${describeError(r.error).reason} ${describeError(r.error).fix}`;
+    await tick();
+    document.getElementById(`${uid}-order-failed`)?.focus();
+  }
+
   const here = $derived(ports.find((p) => p.is_request_port));
   const changed = $derived(ports.some((p) => (roles[p.device] ?? p.role) !== p.role));
   const noWan = $derived(!ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined);
-  const panel = $derived<Port[]>(
-    ports.map((p) => ({
-      label: p.label,
-      role: p.role,
-      link: p.carrier ? 'up' : 'down',
-      speed: speedLabel(p.speed),
-      here: p.is_request_port,
-    })),
-  );
+  const panel = $derived<Port[]>(ports.map(toPanel));
 
   async function edit() {
     roles = Object.fromEntries(ports.map((p) => [p.device, p.role]));
@@ -94,10 +184,17 @@
 
 <Card title={t('lan.ports.title')} meta={here ? t('lan.ports.here', { label: here.label }) : undefined}>
   {#snippet action()}
-    {#if !editing}
-      <Button id="{uid}-edit" variant="ghost" size="sm" icon="settings" onclick={edit}>
-        {t('lan.ports.edit')}
-      </Button>
+    {#if !editing && !ordering}
+      <span class="actions">
+        {#if ports.length > 1}
+          <Button id="{uid}-reorder" variant="ghost" size="sm" onclick={reorder}>
+            {t('lan.ports.order.edit')}
+          </Button>
+        {/if}
+        <Button id="{uid}-edit" variant="ghost" size="sm" icon="settings" onclick={edit}>
+          {t('lan.ports.edit')}
+        </Button>
+      </span>
     {/if}
   {/snippet}
   {#if editing}
@@ -121,6 +218,71 @@
         <Button onclick={cancel} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="primary" onclick={save} disabled={busy || !changed || noWan}>
           {t('lan.ports.save')}
+        </Button>
+      </div>
+    </div>
+  {:else if ordering}
+    <div class="editor" id="{uid}-order" tabindex="-1" aria-label={t('lan.ports.order.editing')}>
+      <p class="intro">{t('lan.ports.order.intro')}</p>
+      <div class="panel-wrap">
+        <PortPanel
+          ports={ordered.map(toPanel)}
+          caption={model ? t('setup.ports.caption', { model }) : t('setup.ports.captionPlain')}
+          label={t('lan.ports.order.preview')}
+        />
+      </div>
+      <ol class="order" aria-label={t('lan.ports.order.list')}>
+        {#each ordered as p, i (p.device)}
+          <li
+            class={['item', dragging === p.device && 'dragging']}
+            draggable="true"
+            ondragstart={(e) => dragStart(e, p.device)}
+            ondragover={(e) => dragOver(e, p.device)}
+            ondrop={(e) => e.preventDefault()}
+            ondragend={dragEnd}
+            data-device={p.device}
+          >
+            <span class="grip" aria-hidden="true">⋮⋮</span>
+            <span class="what">
+              <strong>{t('ports.port', { label: p.label })}</strong>
+              <span class="muted">{portName(p)}</span>
+            </span>
+            <span class="moves">
+              {#if i > 0}
+                <Button
+                  id="{uid}-mv-{p.device}-left"
+                  size="sm"
+                  icon="chevron-left"
+                  iconOnly
+                  aria-label={t('lan.ports.order.left', { label: p.label })}
+                  onclick={() => move(p.device, -1)}
+                />
+              {/if}
+              {#if i < ordered.length - 1}
+                <Button
+                  id="{uid}-mv-{p.device}-right"
+                  size="sm"
+                  icon="chevron-right"
+                  iconOnly
+                  aria-label={t('lan.ports.order.right', { label: p.label })}
+                  onclick={() => move(p.device, 1)}
+                />
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ol>
+      <p class="sr-only" aria-live="polite">{announce}</p>
+      {#if failure}
+        <div id="{uid}-order-failed" tabindex="-1">
+          <Banner tone="danger" title={t('lan.ports.order.failed')}>{failure}</Banner>
+        </div>
+      {/if}
+      <div class="foot">
+        <span class="hint">{t('lan.ports.hint')}</span>
+        <Button onclick={stopReorder} disabled={busy}>{t('common.cancel')}</Button>
+        <Button variant="primary" onclick={saveOrder} disabled={busy || !orderOps.length}>
+          {t('lan.ports.order.save')}
         </Button>
       </div>
     </div>
@@ -154,6 +316,72 @@
     flex-direction: column;
     gap: 16px;
     outline: none;
+  }
+  .actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .intro {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+  .order {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    cursor: grab;
+    min-width: 0;
+  }
+  .item.dragging {
+    opacity: 0.5;
+    border-style: dashed;
+  }
+  .grip {
+    color: var(--ink-muted);
+    letter-spacing: -3px;
+    user-select: none;
+  }
+  .what {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .what strong {
+    font-size: 13px;
+  }
+  .what span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .moves {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .foot {
     display: flex;
@@ -223,8 +451,17 @@
       display: block;
       grid-row: span 2;
     }
-    .foot :global(.btn) {
+    .foot :global(.btn),
+    .moves :global(.btn) {
       min-height: var(--touch-target);
+      min-width: var(--touch-target);
+    }
+    .order {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    /* The list runs top to bottom here: left/right (earlier/later on the case) point up/down. */
+    .moves :global(svg) {
+      transform: rotate(90deg);
     }
   }
 </style>
