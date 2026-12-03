@@ -168,6 +168,11 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'relayd',
   }),
+  // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
+  p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
+    world: true,
+    feature: 'tailscale',
+  }),
 ];
 
 /** Other packages in the feeds the demo can find and install. */
@@ -266,7 +271,14 @@ export function installedInfos(st: MockPackages, features: Record<string, boolea
 
 export function flashUsed(st: MockPackages, features: Record<string, boolean>): number {
   // apps (#78): netifyd is in the demo home from the start, inside the board's 22.2 MB.
-  const start = new Set([...BASE.map((x) => x.name), 'mwan3', 'sqm-scripts', 'wireguard-tools', 'netifyd']);
+  const start = new Set([
+    ...BASE.map((x) => x.name),
+    'mwan3',
+    'sqm-scripts',
+    'wireguard-tools',
+    'netifyd',
+    'orbo-tailscale',
+  ]);
   let used = FLASH_BASE_USED;
   const now = new Set(installedNames(st, features));
   for (const x of ALL) {

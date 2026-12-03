@@ -61,8 +61,120 @@ function mac_of(v) {
 	return match(m, MAC) ? m : null;
 }
 
+/* ── one Internet unless dual WAN (#217) ─────────────────────────────── */
+
+const UPLINKS = ['wan', 'wan2', 'wwan'];
+
+/** Uplink an interface belongs to: `wan6` and `wan_6` → `wan`, `wwan` → `wwan`; else null. */
+function uplink_of(iface) {
+	if (type(iface) != 'string')
+		return null;
+
+	const base = replace(iface, /_?6$/, '');
+
+	return base in UPLINKS ? base : null;
+}
+
 function is_wan(iface) {
-	return type(iface) == 'string' && match(iface, /^wan/) != null;
+	return uplink_of(iface) != null;
+}
+
+/** Same rules as ui/src/lib/uplinks.ts, on a `WanOverview` (orbo.wan `overview`). */
+function online(u) {
+	return !!u?.up && u.mwan3 != 'offline' && u.mwan3 != 'disabled';
+}
+
+function active_uplinks(ov) {
+	return filter(ov?.uplinks ?? [], (u) => online(u) && u.mwan3 != 'standby');
+}
+
+/** Dual WAN: an mwan3 policy with at least two uplinks it tracks. */
+function is_dual(ov) {
+	return !!ov?.policy && length(filter(ov?.uplinks ?? [], (u) => u.mwan3 && u.mwan3 != 'disabled')) >= 2;
+}
+
+/** The uplinks the UI shows: all with dual WAN, else the one in use (`shownUplinks`). */
+function shown_uplinks(ov) {
+	const all = ov?.uplinks ?? [];
+
+	if (is_dual(ov) || length(all) < 2)
+		return all;
+
+	const active = active_uplinks(ov);
+
+	if (length(active))
+		return [active[0]];
+
+	for (let u in all)
+		if (online(u))
+			return [u];
+
+	for (let u in all)
+		if (u.mwan3 != 'disabled')
+			return [u];
+
+	return [all[0]];
+}
+
+/**
+ * A "disconnected" event about `iface` is noise: outside dual WAN, its uplink is not in use (left
+ * out of mwan3, or not the one shown) while another uplink carries the traffic. `ov` is the
+ * overview right now; without one nothing is quiet.
+ */
+function quiet(iface, ov) {
+	const id = uplink_of(iface);
+
+	if (!id || type(ov?.uplinks) != 'array' || length(ov.uplinks) < 2 || is_dual(ov))
+		return false;
+
+	let u = null;
+
+	for (let x in ov.uplinks)
+		if (x?.interface == id)
+			u = x;
+
+	if (!u)
+		return false;
+
+	let used = false;
+
+	for (let x in shown_uplinks(ov))
+		if (x.interface == id)
+			used = true;
+
+	if (u.mwan3 != 'disabled' && used)
+		return false;
+
+	for (let x in active_uplinks(ov))
+		if (x.interface != id)
+			return true;
+
+	return false;
+}
+
+/**
+ * logd's mwan3 events under the single-Internet rule, with the overview now: outside dual WAN a
+ * quiet uplink's `offline` is dropped, and the in-use one's says it lost the Internet (there is no
+ * backup to switch to). Dual WAN (or no overview): unchanged.
+ */
+function for_uplinks(events, ov) {
+	if (ov == null || is_dual(ov))
+		return events;
+
+	const out = [];
+
+	for (let e in events ?? []) {
+		if (e.key == 'events.wan.offline') {
+			if (quiet(e.iface, ov))
+				continue;
+
+			e.key = 'events.wan.lost';
+		}
+
+		push(out, e);
+	}
+
+	return out;
 }
 
 function clean_params(p) {
@@ -185,9 +297,11 @@ function ev(ts, type_, severity, key, params, extra) {
 
 /**
  * Event for one hotplug call, or null when it is not worth recording.
- * `subsystem` is the hotplug.d directory (iface, dhcp, net), `env` the script's environment.
+ * `subsystem` is the hotplug.d directory (iface, dhcp, net), `env` the script's environment, `ov`
+ * the uplinks right now (orbo.wan `overview`, optional): an uplink that goes down while it is not
+ * in use (outside dual WAN, another one carries the traffic) is not recorded (#217).
  */
-function hotplug_event(subsystem, env, now) {
+function hotplug_event(subsystem, env, now, ov) {
 	env ??= {};
 
 	const action = env.ACTION;
@@ -209,9 +323,15 @@ function hotplug_event(subsystem, env, now) {
 			return ev(now, 'interface', is_wan(iface) ? 'success' : 'info', 'events.iface.up', p, { iface });
 
 		case 'ifdown':
+			if (quiet(iface, ov))
+				return null;
+
 			return ev(now, 'interface', is_wan(iface) ? 'warning' : 'info', 'events.iface.down', p, { iface });
 
 		case 'ifup-failed':
+			if (quiet(iface, ov))
+				return null;
+
 			return ev(now, 'interface', 'error', 'events.iface.failed', p, { iface });
 		}
 
@@ -559,6 +679,12 @@ export {
 	FIREWALL_WINDOW,
 	SUMMARY_WINDOW,
 	MAX_ALERTS,
+	UPLINKS,
+	uplink_of,
+	is_dual,
+	shown_uplinks,
+	quiet,
+	for_uplinks,
 	normalize,
 	encode,
 	decode,

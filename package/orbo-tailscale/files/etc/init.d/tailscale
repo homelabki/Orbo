@@ -1,0 +1,46 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# orbo-tailscale (#230): same UCI options (/etc/config/tailscale) and state file as OpenWrt's
+# tailscale package, so either package can manage the same node. The binary lives in RAM: it is
+# unpacked and checked before tailscaled starts, and tailscaled is not started if that fails.
+
+USE_PROCD=1
+START=80
+
+UNPACK=${ORBO_TS_UNPACK:-/usr/libexec/orbo-tailscale-unpack}
+TS_BIN=${ORBO_TS_DIR:-/tmp/orbo-tailscale}/tailscaled
+
+start_service() {
+  local state_file port fw_mode std_out std_err bin
+
+  config_load tailscale
+  config_get_bool std_out settings log_stdout 1
+  config_get_bool std_err settings log_stderr 1
+  config_get port settings port 41641
+  config_get state_file settings state_file /etc/tailscale/tailscaled.state
+  config_get fw_mode settings fw_mode nftables
+
+  bin=$("$UNPACK") || { echo "orbo-tailscale: tailscaled not started (see logread)" >&2; return 1; }
+
+  # Remove firewall rules and routes a crashed tailscaled left behind.
+  "$bin" --cleanup
+
+  procd_open_instance
+  procd_set_param command "$bin"
+  procd_append_param command --port "$port"
+  procd_append_param command --state "$state_file"
+  # tailscaled only manages the firewall when the mode is set; never upload logs.
+  procd_set_param env TS_DEBUG_FIREWALL_MODE="$fw_mode"
+  procd_append_param env TS_NO_LOGS_NO_SUPPORT=true
+  procd_set_param respawn
+  procd_set_param stdout "$std_out"
+  procd_set_param stderr "$std_err"
+  procd_close_instance
+}
+
+stop_service() {
+  [ -x "$TS_BIN" ] && "$TS_BIN" --cleanup
+  return 0
+}

@@ -111,8 +111,8 @@ test('bridge mode: wired devices on the box network, and back to router mode (#2
 
   // Applied with a long rollback; the guide says where Orbo went.
   await expect(dialog.getByText('Bridge mode is on. Reconnect to keep it')).toBeVisible();
-  await expect(dialog.getByText(/Unplug its cable/)).toBeVisible();
-  await expect(dialog.getByText(/in your box's list of connected devices/)).toBeVisible();
+  await expect(dialog.getByText(/Re-plug this computer's cable/)).toBeVisible();
+  await expect(dialog.getByText(/in the box's list of devices/)).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'http://192.168.254.1:8888' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Keep changes' }).click();

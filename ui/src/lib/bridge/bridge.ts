@@ -12,7 +12,7 @@ export type UplinkMode = 'repeater' | 'bridge';
 export const BRIDGE_TIMEOUT = 300;
 
 /** The relayd limitations the UI lists (`bridge.limit.<key>`). */
-export const LIMITS = ['ipv6', 'mdns', 'devices', 'perDevice'] as const;
+export const LIMITS = ['ipv6', 'mdns', 'devices'] as const;
 
 /** Where Orbo will be after the switch. */
 export interface BridgeTarget {

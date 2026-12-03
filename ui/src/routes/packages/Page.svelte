@@ -49,6 +49,7 @@
     smb: { icon: 'storage', route: '/storage' },
     dlna: { icon: 'storage', route: '/storage' },
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
+    tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
   };
 
   const status = resource(() => backend.packages.status());

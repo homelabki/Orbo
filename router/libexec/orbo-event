@@ -10,8 +10,11 @@
 'use strict';
 
 import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
 import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
+import * as W from 'orbo.wan';
 
 const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
 const sub = ARGV[0];
@@ -39,7 +42,28 @@ if (!(sub in ['iface', 'dhcp', 'net'])) {
 	exit(2);
 }
 
-const e = E.hotplug_event(sub, getenv(), time());
+/**
+ * The uplinks right now, only for an uplink that goes down: outside dual WAN, one that is not in use
+ * is not recorded (#217). Null when netifd or the config cannot be read (then it is recorded).
+ */
+function uplinks(env) {
+	if (sub != 'iface' || !(env.ACTION in ['ifdown', 'ifup-failed']) || !E.uplink_of(env.INTERFACE))
+		return null;
+
+	try {
+		const conn = connect(null, 3);
+		const dump = conn?.call('network.interface', 'dump');
+
+		conn?.disconnect();
+		return dump ? W.live_overview(fs, cursor(), dump) : null;
+	}
+	catch (err) {
+		return null;
+	}
+}
+
+const env = getenv();
+const e = E.hotplug_event(sub, env, time(), uplinks(env));
 
 if (e)
 	log.record(e, time());

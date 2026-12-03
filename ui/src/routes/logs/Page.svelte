@@ -18,6 +18,7 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { eventText, ifaceName, quietEvent } from '$lib/uplinks';
   import Segmented from '../internet/Segmented.svelte';
   import {
     asText,
@@ -49,11 +50,12 @@
     () => backend.events.list({ since: Math.floor(Date.now() / 1000) - 7 * 86_400, limit: 500 }),
     { poll: 30_000 },
   );
-  const shown = $derived((events.data?.events ?? []).filter((e) => matches(e, chip)));
+  const wan = resource(() => backend.wan.status(), { poll: 60_000, connection: null });
+  // Outside dual WAN, an unused uplink going down is not news (#217): older events are hidden here.
+  const all = $derived((events.data?.events ?? []).filter((e) => !quietEvent(e, wan.data)));
+  const shown = $derived(all.filter((e) => matches(e, chip)));
   const days = $derived(byDay(shown));
-  const today = $derived(
-    (events.data?.events ?? []).filter((e) => daysAgo(byDay([e])[0]!.start, Date.now()) === 0),
-  );
+  const today = $derived(all.filter((e) => daysAgo(byDay([e])[0]!.start, Date.now()) === 0));
   const headline = $derived.by(() => {
     const n = today.length;
     const bad = today.filter(
@@ -65,7 +67,7 @@
     return first
       ? t('logs.head.issue', {
           count,
-          iface: String(first.params.iface ?? first.iface ?? ''),
+          iface: ifaceName(String(first.params.iface ?? first.iface ?? ''), wan.data),
           time: clock(first.ts * 1000),
         })
       : t('logs.head.calm', { count });
@@ -206,7 +208,7 @@
                   <li data-kind={kindOf(e)}>
                     <span class="time num muted">{clock(e.ts * 1000)}</span>
                     <span class={['ico', toneOf(e)]}><Icon name={iconOf(e)} size={16} /></span>
-                    <span class="text">{t(e.key, e.params)}</span>
+                    <span class="text">{eventText(e, wan.data)}</span>
                     <Badge tone={toneOf(e)}>{t(badgeOf(e))}</Badge>
                   </li>
                 {/each}

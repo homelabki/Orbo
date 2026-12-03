@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# orbo-tailscale (#230): `tailscale` and `tailscaled` (a symlink to this file) run the combined
+# binary that orbo-tailscale-unpack puts in RAM; it picks the CLI or the daemon from its name.
+bin=$("${ORBO_TS_UNPACK:-/usr/libexec/orbo-tailscale-unpack}") || exit 1
+case "${0##*/}" in
+  tailscaled) exec "$bin" "$@" ;;
+  *) exec "${bin%/*}/tailscale" "$@" ;;
+esac

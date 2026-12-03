@@ -75,8 +75,8 @@ test('Internet: Wi-Fi as a bridge needs relayd, installed from the step (#232)',
   await page.getByRole('radio', { name: /Join a Wi-Fi network/ }).click();
   await page.getByText('Neighbour-5G').first().click();
   await page.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
-  await expect(page.getByRole('radio', { name: /Repeater: the router's own network/ })).toBeChecked();
-  await page.getByRole('radio', { name: /Bridge: the same network as the box/ }).check();
+  await expect(page.getByRole('radio', { name: 'Repeater', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: 'Bridge', exact: true }).check();
   await expect(page.getByText(/IPv6 is not relayed/)).toBeVisible();
   await expect(next(page)).toBeDisabled();
   await page.getByRole('button', { name: /Install relayd/ }).click();

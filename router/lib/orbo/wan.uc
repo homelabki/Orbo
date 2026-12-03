@@ -302,6 +302,35 @@ function overview(cfg, dump, track, modems, results) {
 	return r;
 }
 
+/** mwan3track's state files: `<dir>/<interface>/STATUS`. */
+const MWAN3TRACK = '/var/run/mwan3track';
+
+/**
+ * `overview` without modems or speed tests, for the event recorder (#217): which uplink is in use
+ * right now. I/O comes in: `fs` (the fs module), `cur` (a uci cursor) and `dump` (netifd's
+ * `network.interface dump`). Null when the config cannot be read.
+ */
+function live_overview(fs, cur, dump) {
+	const cfg = {};
+
+	for (let config in ['network', 'orbo', 'mwan3'])
+		cfg[config] = cur?.get_all(config);
+
+	if (cfg.network == null)
+		return null;
+
+	const track = {};
+
+	for (let id in UPLINKS) {
+		const s = fs?.readfile(`${MWAN3TRACK}/${id}/STATUS`);
+
+		if (s != null)
+			track[id] = trim(s);
+	}
+
+	return overview(cfg, dump, track, [], []);
+}
+
 /* ── modems (ModemManager's mmcli -J) ────────────────────────────────── */
 
 /** Modem paths from `mmcli -L -J`. */
@@ -985,6 +1014,8 @@ export {
 	speeds_of,
 	uplink_status,
 	overview,
+	MWAN3TRACK,
+	live_overview,
 	modem_paths,
 	modem_info,
 	parse_dhcp_probe,

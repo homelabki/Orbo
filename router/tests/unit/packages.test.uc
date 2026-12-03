@@ -228,7 +228,9 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
 		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
-			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null], /* bridge (#232) */ ['relayd', false, null]]);
+			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
+			/* bridge (#232) */ ['relayd', false, null],
+			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {
@@ -460,6 +462,42 @@ test('apk refusals: full message, lists fetched when missing', () => {
 	global.FAKE.updated = false;
 	eq(call('estimate', { packages: ['coldpkg'] }).data.needed, 10 * 1024);
 	eq(global.FAKE.updated, true);
+});
+
+
+// tailscale (#209): Orbo's slim build is what install adds; the OpenWrt package counts when installed;
+// a package missing from the feeds is reported `available: false`.
+test('tailscale: orbo-tailscale by default, stock when installed, not in the feeds', () => {
+	const f = P.feature('tailscale');
+
+	eq(P.feature_packages(f, {}), { packages: ['orbo-tailscale'], variant: 'small' });
+	eq(P.feature_packages(f, { tailscale: {} }), { packages: ['tailscale'], variant: 'stock' }, 'stock installed');
+	eq(P.feature_packages(f, { 'orbo-tailscale': {}, tailscale: {} }), { packages: ['orbo-tailscale'], variant: 'small' });
+	eq(P.feature_packages(P.feature('nlbwmon'), {}), { packages: ['nlbwmon'] });
+	eq(P.features({}, {}, { tailscale: true })[length(P.FEATURES) - 1], { id: 'tailscale', installed: false, packages: ['orbo-tailscale'], variant: 'small', available: false });
+
+	global.FAKE.wall += 3600;	// past the sizes cache
+
+	let ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
+
+	eq([ts.packages, ts.variant, ts.installed, ts.available], [['orbo-tailscale'], 'small', false, false], 'not in the feeds yet');
+	eq(call('install', { feature: 'tailscale' }).data.error.fields, { feature: 'not-found' });
+
+	for (let d in keys(global.FAKE.dirs))
+		if (match(d, /\/jobs\/j[0-9]+$/))
+			global.FAKE.files[`${d}/rc`] ??= '0\n';
+
+	global.FAKE.sim['orbo-tailscale'] = '(1/2) Installing kmod-tun (6.12.47-r1)\n(2/2) Installing orbo-tailscale (1.106.3-r1)\nAfter this operation, 6 MiB of additional disk space will be used.\n';
+	global.FAKE.wall += 3600;
+	ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
+	eq([ts.available, ts.installed_size], [null, 6 * 1048576], 'in the feed: sized');
+
+	const j = call('install', { feature: 'tailscale' }).data;
+
+	eq(j.packages, ['orbo-tailscale']);
+	ok(index(global.FAKE.system[-1], "add '\\''orbo-tailscale'\\''") >= 0, 'apk adds the slim build');
+	delete global.FAKE.sim['orbo-tailscale'];
+	global.FAKE.files[`/tmp/orbo/packages/jobs/${j.id}/rc`] = '0\n';
 });
 
 done();

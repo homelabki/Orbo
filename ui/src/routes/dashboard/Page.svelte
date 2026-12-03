@@ -34,6 +34,7 @@
     mbpsPair,
     mib,
     portUse,
+    quietEvent,
     seriesMbps,
     shownUplinks,
     summary,
@@ -110,7 +111,9 @@
       : null,
   );
 
-  const sum = $derived(summary(wan.data, clients.data, events.data?.alerts));
+  // Outside dual WAN, an unused uplink going down is not an alert (#217).
+  const alerts = $derived(events.data?.alerts.filter((a) => !quietEvent(a, wan.data)));
+  const sum = $derived(summary(wan.data, clients.data, alerts));
   const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
 
   // ── chart ──
@@ -136,7 +139,7 @@
   const wiredN = $derived(online.filter((c) => c.connection.type === 'wired').length);
   const lanIp = $derived(lanIface?.['ipv4-address']?.[0]?.address);
   const roleOf = (u: WanStatus): Role => (u.interface === 'wan2' ? 'wan2' : 'wan');
-  const stateOf = (u: WanStatus) => uplinkState(u, ports.data);
+  const stateOf = (u: WanStatus) => uplinkState(u, ports.data, wan.data);
   // An uplink not in use (the setup chose another one) is a muted line, not a red one (#199).
   const lineOf = (u: WanStatus) => {
     const st = stateOf(u);
@@ -461,9 +464,9 @@
         </div>
       {/if}
       <h3 class="h3">{t('dashboard.alerts.title')}</h3>
-      {#if events.data?.alerts.length}
+      {#if alerts?.length}
         <ul class="alerts">
-          {#each events.data.alerts as a (a.id)}
+          {#each alerts as a (a.id)}
             <li>
               <Badge tone={alertTone(a)}>{alertTag(a)}</Badge>
               <span>{eventText(a, wan.data)}<br /><span class="muted tiny">{when(a.ts, now)}</span></span>

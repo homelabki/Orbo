@@ -12,7 +12,7 @@ set -eu
 # command:package pairs
 sdk_tools="make:build-essential gcc:build-essential g++:build-essential gawk:gawk file:file
 perl:perl python3:python3 git:git rsync:rsync unzip:unzip zstd:zstd wget:wget curl:curl
-patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext openssl:openssl"
+patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext openssl:openssl fakeroot:fakeroot"
 # headers the SDK's prerequisite check compiles against
 sdk_headers="ncurses.h:libncurses-dev"
 if [ "${ORBO_VM_ARCH:-aarch64}" = x86_64 ]; then qemu_bin=qemu-system-x86_64:qemu-system-x86

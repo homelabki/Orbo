@@ -14,10 +14,9 @@
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Modal from '$lib/components/Modal.svelte';
-  import TextField from '$lib/components/TextField.svelte';
   import { describeError } from '$lib/states/describe';
   import { features } from '$lib/states/features.svelte';
-  import { bridgeFallback, isIpv4, opt, routedLan, type Configs } from './ops';
+  import { opt, routedLan, type Configs } from './ops';
 
   interface Props {
     /** true: turn bridge mode on; false: back to router mode. */
@@ -37,44 +36,23 @@
       'hostname',
     ) ?? 'OpenWrt',
   );
-  // svelte-ignore state_referenced_locally
-  let fallback = $state(bridgeFallback(wwan?.ipv4).address);
   let failure = $state<string | null>(null);
-  let fieldErr = $state<string | null>(null);
   let busy = $state(false);
   let target = $state<BridgeTarget | null>(null);
   const missing = $derived(on && features.get('relayd')?.installed === false);
   const routed = $derived(routedLan(cfg)?.address ?? '192.168.1.1');
 
-  function errorText(fields: Record<string, string> | undefined): string | null {
-    if (!fields) return null;
-    if (fields.relayd) return t('bridge.error.relayd');
-    if (fields.wwan) return t('bridge.error.wwan');
-    if (fields.wan) return t('bridge.error.wan');
-    return null;
-  }
-
   async function go() {
     failure = null;
-    fieldErr = null;
-    if (on && !isIpv4(fallback)) {
-      fieldErr = t('internet.error.bad-value');
-      return;
-    }
     busy = true;
     const r = await apply.stageVia(
-      () => backend.wan.setBridge(on, on ? { address: fallback, mask: 24 } : undefined),
+      () => backend.wan.setBridge(on),
       (d: BridgeChange) => d.status,
     );
     if (!r.ok) {
       busy = false;
-      const f = r.error.fields ?? {};
-      if (f['fallback.address'] || f['fallback.mask'])
-        fieldErr = t(`bridge.error.fallback.${f['fallback.address'] ?? 'bad-value'}`);
-      else {
-        const d = describeError(r.error);
-        failure = errorText(f) ?? `${d.reason} ${d.fix}`;
-      }
+      const d = describeError(r.error);
+      failure = `${d.reason} ${d.fix}`;
       return;
     }
     target = bridgeTarget(r.data, on);
@@ -103,29 +81,9 @@
       <BridgeReconnect {target} confirming={apply.state === 'confirming' && !apply.foreign} to="/internet" />
     {:else if on}
       <ModeChoice value="bridge" onChange={() => {}} {ssid} choices={false} />
-      <dl class="where">
-        <div>
-          <dt>{t('bridge.where.address')}</dt>
-          <dd class="mono">{wwan?.ipv4?.address ?? t('bridge.where.fromBox')}</dd>
-        </div>
-        <div>
-          <dt>{t('bridge.where.name')}</dt>
-          <dd class="mono">{hostname}</dd>
-        </div>
-      </dl>
-      <details class="adv" open={!!fieldErr}>
-        <summary>{t('bridge.fallback.title')}</summary>
-        <TextField
-          label={t('bridge.fallback.label')}
-          bind:value={fallback}
-          hint={t('bridge.fallback.hint')}
-          error={fieldErr ?? undefined}
-          suffix="/24"
-          mono
-        />
-      </details>
-    {:else}
-      <p class="muted">{t('bridge.modal.offText', { address: routed })}</p>
+      <p class="muted">
+        {t('bridge.where', { address: wwan?.ipv4?.address ?? t('bridge.where.fromBox'), hostname })}
+      </p>
     {/if}
     {#if failure}<Banner tone="danger" flat>{failure}</Banner>{/if}
   </div>
@@ -146,37 +104,6 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-  .where {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    margin: 0;
-    font-size: 13px;
-  }
-  .where div {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .where dt {
-    color: var(--ink-muted);
-  }
-  .where dd {
-    margin: 0;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .mono {
-    font-family: var(--font-mono);
-  }
-  .adv summary {
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-    min-height: 24px;
-    margin-bottom: 8px;
   }
   .muted {
     color: var(--ink-muted);
