@@ -41,7 +41,7 @@ if [ -n "${MAINTAINER:-}" ]; then
   sed -i.bak "s|^PKG_MAINTAINER:=.*|PKG_MAINTAINER:=$esc|" "$dst/Makefile" && rm -f "$dst/Makefile.bak"
 fi
 cp "$here/net/orbo/test.sh" "$here/net/orbo/test-version.sh" "$dst/"
-for d in acl config hotplug init.d keep.d nftables.d uci-defaults; do
+for d in acl apk config hotplug init.d keep.d nftables.d uci-defaults; do
   cp -R "$src/router/$d" "$dst/files/$d"
 done
 

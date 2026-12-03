@@ -11,4 +11,10 @@ export const entries: SearchModule['entries'] = () => [
   }),
   setting('settings', 'timezone', { title: 'search.setting.timezone', keywords: 'search.kw.timezone' }),
   setting('settings', 'theme', { title: 'search.setting.theme', keywords: 'search.kw.theme', icon: 'moon' }),
+  // self-update (#225)
+  setting('settings', 'orbo-update', {
+    title: 'search.setting.orboUpdate',
+    keywords: 'search.kw.orboUpdate',
+    icon: 'refresh',
+  }),
 ];

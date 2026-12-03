@@ -457,6 +457,53 @@ function job_view(meta, rc, alive, log, prog) {
 	return out;
 }
 
+/* self-update (#225): Orbo's own version against its feed (Settings › About). */
+
+const ORBO_KEY = '/etc/apk/keys/orbo.pem';
+
+/** The DER bytes of a PEM public key, or null. */
+function pem_der(text) {
+	const m = match(text ?? '', /-----BEGIN PUBLIC KEY-----([A-Za-z0-9+\/=\r\n\t ]+)-----END PUBLIC KEY-----/);
+
+	if (!m)
+		return null;
+
+	const der = b64dec(replace(m[1], /[^A-Za-z0-9+\/=]/g, ''));
+
+	return der == null || der == '' ? null : der;
+}
+
+/** First field of `sha256sum` output when it is 64 hex digits, else null. */
+function parse_sha256(text) {
+	const m = match(text ?? '', /^([0-9a-f]{64})[ \t]/);
+
+	return m ? m[1] : null;
+}
+
+/**
+ * The `self` view: installed Orbo version (apk database), the newer one apk would upgrade to
+ * (`apk list --upgradable --manifest orbo`), whether the Orbo feed and key are there.
+ */
+function self_view(db, upgradable, feeds, key, fingerprint, lists_at, job) {
+	const inst = db.orbo?.version ?? '';
+	const out = { installed: inst, feed: length(filter(feeds, (f) => f.orbo)) > 0, key: !!key };
+	const up = upgradable?.orbo;
+
+	if (up && up != inst)
+		out.available = up;
+
+	if (fingerprint)
+		out.fingerprint = fingerprint;
+
+	if (lists_at != null)
+		out.lists_at = lists_at;
+
+	if (job)
+		out.job = job;
+
+	return out;
+}
+
 /** Shell-quotes a string. */
 function sh_quote(s) {
 	return "'" + replace(`${s}`, "'", "'\\''") + "'";
@@ -469,5 +516,6 @@ export {
 	features, feature, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
-	apk_error
+	apk_error,
+	ORBO_KEY, pem_der, parse_sha256, self_view
 };

@@ -1061,6 +1061,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return err(e.kind, e.message, { call: name, code: 2, ...(e.fields ? { fields: e.fields } : {}) });
         }),
       job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
+      // self-update (#225)
+      self: () =>
+        call('orbo.packages.self', (t) => {
+          const st = pkSt();
+          const last = st.jobs[st.jobs.length - 1];
+          return ok(pk.selfView(st, state.start, last && pk.jobView(st, last, t, state.installed)));
+        }),
     },
 
     // events (#63)
