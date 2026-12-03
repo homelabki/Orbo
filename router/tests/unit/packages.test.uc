@@ -108,6 +108,10 @@ global.FAKE.popen = (cmd) => {
 	if (index(cmd, '/usr/bin/apk list -v --available') == 0)
 		return { out: "nlbwmon-2025.07.14-r1 aarch64_generic {nlbwmon} (ISC)\n  Lightweight NetLink bandwidth monitor\nhtop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\n", rc: 0 };
 
+	// install space (#210): the fallback size of packages apk printed no size line for.
+	if (index(cmd, '/usr/bin/apk info -s ') == 0)
+		return { out: "htop-3.4.1-r1 installed size:\n180 KiB\n\n", rc: 0 };
+
 	let m = match(cmd, /^\/usr\/bin\/apk (add|upgrade) --simulate -v ?(.*) 2>/);
 
 	if (m) {
@@ -329,5 +333,39 @@ test('netifyd is added with --no-scripts', () => {
 	call('add', { packages: ['htop'] });
 	ok(length(apk()) == 3 && index(apk()[2], 'no-scripts') < 0, 'other packages keep their scripts');
 });
+
+/* install space (#210) */
+test('install space: pure estimate', () => {
+	const fl = { total: 1000 * 1024, used: 800 * 1024, free: 200 * 1024 };
+
+	eq(P.estimate(100 * 1024, ['a', 'b'], fl), { install: ['a', 'b'], fits: true, needed: 100 * 1024, total: 1000 * 1024, used: 800 * 1024, free: 200 * 1024, percent_now: 80, percent_after: 90 });
+	eq(P.estimate(99 * 1024, [], fl).percent_after, 89);
+	eq(P.estimate(190 * 1024, [], fl).fits, false, 'needs the 10% margin');
+	eq(P.estimate(-50, [], fl).percent_after, 80, 'freed space counts as nothing');
+	eq(P.estimate(null, ['a'], fl), { install: ['a'], fits: true, total: 1000 * 1024, used: 800 * 1024, free: 200 * 1024, percent_now: 80 });
+	eq(P.estimate(5000, ['a'], null), { install: ['a'], fits: true, needed: 5000 });
+	eq(P.parse_info_sizes('htop-3.4.1-r1 installed size:\n180 KiB\n\nnano-8 installed size:\n1024\n'), 180 * 1024 + 1024);
+	eq(P.parse_info_sizes('nothing here\n'), null);
+	eq(P.SPACE_WARN_PCT, 90);
+});
+
+test('install space: estimate method', () => {
+	global.FAKE.free_kb = 10000;
+
+	const e = call('estimate', { feature: 'nlbwmon' }).data;
+
+	eq([e.needed, e.install, e.total, e.free, e.percent_now, e.percent_after, e.fits], [184 * 1024, ['nlbwmon'], 32768 * 1024, 10000 * 1024, 69, 70, true]);
+	eq(call('estimate', { packages: ['nlbwmon'] }).data.needed, 184 * 1024);
+	// htop's simulation has no size line: apk info -s gives it.
+	eq(call('estimate', { packages: ['htop'] }).data.needed, 180 * 1024);
+	eq(call('estimate', { feature: 'nope' }).data.error.fields, { feature: 'unknown' });
+	eq(call('estimate', { packages: [] }).data.error.fields, { packages: 'required' });
+	eq(call('estimate', { packages: ['nosuch'] }).data.error.fields, { packages: 'not-found' });
+
+	global.FAKE.free_kb = 150;
+	eq(call('estimate', { packages: ['nlbwmon'] }).data.fits, false);
+	global.FAKE.free_kb = 10000;
+});
+/* /install space (#210) */
 
 done();

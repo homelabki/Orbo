@@ -14,7 +14,7 @@
         "log": ["read"],
         "orbo.apply": ["diff", "status"],
         "orbo.clients": ["get", "list"],
-        "orbo.packages": ["features", "job", "list", "status"],
+        "orbo.packages": ["estimate", "features", "job", "list", "status"],
         "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
-import type { ApiError, Backend, PackageJob, Result } from '$api';
+import type { ApiError, Backend, InstallEstimate, PackageJob, Result } from '$api';
 import en from '$i18n/en.json';
 import { createMockBackend, INSTALL_MS } from '../../mock/backend';
 import { manualClock } from '../../mock/clock';
@@ -286,6 +286,68 @@ describe('FeatureGate', () => {
     clock.advance(INSTALL_MS);
     expect(await screen.findByText('Traffic table')).toBeTruthy();
     expect(store.get('nlbwmon')?.installed).toBe(true);
+  });
+
+  // install space (#210)
+  describe('space check before the install', () => {
+    const MB = 1024 * 1024;
+    function spaceApi(estimate: Partial<InstallEstimate>) {
+      const install = vi.fn(async () => ({
+        ok: true as const,
+        data: { id: 'j1', state: 'running' as const, log: [] },
+      }));
+      const api = {
+        features: {
+          list: async () => ({
+            ok: true as const,
+            data: [
+              { id: 'nlbwmon' as const, installed: false, packages: ['nlbwmon'], installed_size: 188_416 },
+            ],
+          }),
+          install,
+          job: async () => ({ ok: true as const, data: { id: 'j1', state: 'running' as const, log: [] } }),
+        },
+        packages: {
+          estimate: async () => ({
+            ok: true as const,
+            data: {
+              install: ['nlbwmon'],
+              total: 32 * MB,
+              used: 28 * MB,
+              free: 4 * MB,
+              percent_now: 87,
+              fits: true,
+              ...estimate,
+            },
+          }),
+        },
+      } as unknown as Pick<Backend, 'features' | 'packages'>;
+      return { api, install };
+    }
+
+    it('warns with the numbers when the flash would be 90% full, then installs anyway', async () => {
+      const { api, install } = spaceApi({ needed: 1 * MB, percent_after: 90 });
+      const store = createFeatureStore(api, { connection: null, pollMs: 1000 });
+      render(FeatureGate, { feature: 'nlbwmon', store, children: html('<p>Traffic table</p>') });
+      await fireEvent.click(await screen.findByRole('button', { name: /Install nlbwmon/ }));
+      const dialog = screen.getByRole('dialog', { name: 'Install nlbwmon?' });
+      await waitFor(() => expect(dialog.textContent).toContain('Storage will be 90% full'));
+      expect(dialog.textContent).toContain('28 MB (87%) → 29 MB (90%)');
+      expect(dialog.textContent).toContain('3.0 MB of 32 MB');
+      await fireEvent.click(screen.getByRole('button', { name: 'Install anyway' }));
+      expect(install).toHaveBeenCalledWith('nlbwmon');
+    });
+
+    it('blocks an install that does not fit', async () => {
+      const { api, install } = spaceApi({ needed: 5 * MB, percent_after: 103, fits: false });
+      const store = createFeatureStore(api, { connection: null });
+      render(FeatureGate, { feature: 'nlbwmon', store, children: html('<p>Traffic table</p>') });
+      await fireEvent.click(await screen.findByRole('button', { name: /Install nlbwmon/ }));
+      await waitFor(() => expect(screen.getByText('Not enough free storage')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+      expect(install).not.toHaveBeenCalled();
+    });
   });
 
   it('shows the reason and the installer log when the install fails', async () => {

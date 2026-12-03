@@ -222,6 +222,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
       update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
+      // install space (#210)
+      estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 30_000 }),
     },
 
     // events (#63)
