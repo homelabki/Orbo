@@ -229,6 +229,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
+			/* terminal (#202) */ ['terminal', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
@@ -462,6 +463,23 @@ test('apk refusals: full message, lists fetched when missing', () => {
 	global.FAKE.updated = false;
 	eq(call('estimate', { packages: ['coldpkg'] }).data.needed, 10 * 1024);
 	eq(global.FAKE.updated, true);
+});
+
+// terminal (#202): the feature adds ttyd without its scripts, so the stock ttyd service (a login
+// prompt on the LAN, port 7681) is not enabled or started.
+test('the terminal feature adds ttyd with --no-scripts', () => {
+	global.FAKE.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 600;
+	global.FAKE.system = [];
+	global.FAKE.sim.ttyd = '(1/1) Installing ttyd (1.7.7-r1)\n';
+
+	const j = call('install', { feature: 'terminal' }).data;
+
+	eq([j.action, j.packages], ['install', ['ttyd']]);
+
+	const cmd = filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
+
+	ok(index(cmd, "add --no-scripts '\\''ttyd'\\''") > 0, cmd);
 });
 
 

@@ -354,6 +354,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       folders: (path) => call('orbo.storage', 'folders', { path }),
     },
 
+    /* terminal (#202) */
+    terminal: {
+      open: (o) => call('orbo.terminal', 'open', { tls: o.tls }),
+      close: () => call('orbo.terminal', 'close'),
+    },
+
     /* system (#66) */
     maintenance: {
       status: () => call('orbo.system', 'status'),

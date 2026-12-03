@@ -56,6 +56,10 @@ function unlink(path) {
 }
 
 function stat(path) {
+	// terminal (#202): FAKE.stats { path: stat object } as is (a tty's atime and mtime).
+	if (global.FAKE.stats?.[path])
+		return global.FAKE.stats[path];
+
 	// storage (#77): FAKE.devs { path: 'major:minor' } gives a mount point its device numbers.
 	if (global.FAKE.devs?.[path]) {
 		const n = split(global.FAKE.devs[path], ':');

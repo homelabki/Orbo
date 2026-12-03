@@ -330,6 +330,7 @@ export type FeatureId =
   | /* storage (#77) */ 'storage'
   | 'smb'
   | 'dlna'
+  | /* terminal (#202) */ 'terminal'
   | /* bridge mode (#232) */ 'relayd'
   | /* tailscale (#209) */ 'tailscale';
 
@@ -1728,6 +1729,24 @@ export interface StorageStatus {
 export interface StorageFolders {
   path: string;
   folders: string[];
+}
+
+/* terminal (#202) */
+
+/** `orbo.terminal.open`: where the browser connects to the one-shot ttyd. */
+export interface TerminalSession {
+  /** 8890 */
+  port: number;
+  /** `/<32 hex>/`: the per-session secret base path. */
+  path: string;
+  /** ttyd speaks HTTPS (Orbo's certificate). */
+  tls: boolean;
+  /** The LAN's IPv4 address ttyd listens on. */
+  address: string;
+  /** Unix time (s) by which the browser must connect, or ttyd stops. */
+  expires: number;
+  /** Seconds without input or output before the shell is closed. */
+  idle_timeout: number;
 }
 
 /* ── tailscale (#209): Tailscale on the router (orbo.tailscale) ─────────── */

@@ -1,0 +1,159 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Terminal watchdog (#202), installed as /usr/libexec/orbo-terminal. Not a daemon: orbo.terminal
+// `open` launches `orbo-terminal run <id>` detached when the user opens the Terminal page; it lives
+// as long as that one ttyd session and exits with it. Nothing schedules it.
+//
+// It starts ttyd with the session in /tmp/orbo/terminal/session.json (written by the plugin, mode
+// 0600 in a 0700 directory), then every 2 s:
+//   - ttyd gone (the client left: --once) → done;
+//   - session.json gone or replaced (orbo.terminal close, or a new open) → stop ttyd;
+//   - nobody connected within connect_s (60 s) → stop ttyd;
+//   - the shell's terminal (/dev/pts/N of ttyd's child) without input or output for idle_s
+//     (30 minutes) → stop ttyd.
+// Its own files (/tmp/orbo/terminal/<id>/: pid, ttyd.log) go when it ends.
+
+'use strict';
+
+import { readfile, readlink, unlink, rmdir, stat, lsdir } from 'fs';
+import * as T from 'orbo.terminal';
+
+const DIR = getenv('ORBO_TERMINAL_DIR') ?? T.DIR;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** The process is ttyd (its executable: reading another process's cmdline proved unreliable on the router). */
+function alive(pid) {
+	return pid > 0 && readlink(`/proc/${pid}/exe`) == T.TTYD;
+}
+
+function stop(pid) {
+	if (!alive(pid))
+		return;
+
+	system(`kill ${pid} 2>/dev/null`);
+
+	for (let i = 0; i < 20 && alive(pid); i++)
+		sleep(100);
+
+	if (alive(pid))
+		system(`kill -9 ${pid} 2>/dev/null`);
+}
+
+/** ttyd's child (login, then the shell it execs), or null before a client connected. */
+function child_of(pid) {
+	for (let n in lsdir('/proc') ?? []) {
+		if (!match(n, /^[0-9]+$/))
+			continue;
+
+		if (T.ppid(readfile(`/proc/${n}/stat`)) == pid)
+			return int(n);
+	}
+
+	return null;
+}
+
+/** Last input or output on the child's terminal (the tty's atime and mtime, 8 s granularity). */
+function activity(child) {
+	const tty = readlink(`/proc/${child}/fd/0`);
+
+	if (type(tty) != 'string' || !match(tty, /^\/dev\/pts\/[0-9]+$/))
+		return null;
+
+	const st = stat(tty);
+
+	return st ? max(st.atime ?? 0, st.mtime ?? 0) : null;
+}
+
+function logger(msg) {
+	system(`logger -t orbo-terminal ${T.sh_quote(msg)}`);
+}
+
+function main(id) {
+	if (!T.valid_hex(id, 16))
+		return 2;
+
+	const sess = load(`${DIR}/session.json`);
+	const own = `${DIR}/${id}`;
+
+	if (sess?.id != id || length(keys(T.issues(sess))))
+		return 1;
+
+	system(`${T.command(T.argv(sess))} </dev/null >${own}/ttyd.log 2>&1 & echo $! >${own}/pid`);
+
+	const pid = int(trim(readfile(`${own}/pid`) ?? ''));
+	let child = null, last = sess.started, end = 'terminal closed';
+
+	// Give the shell's fork a moment to become ttyd.
+	for (let i = 0; i < 20 && !alive(pid); i++)
+		sleep(100);
+
+	if (!alive(pid))
+		end = `ttyd did not start (pid ${pid})`;
+
+	while (alive(pid)) {
+		sleep(T.TICK_MS);
+
+		if (!alive(pid))
+			break;
+
+		if (load(`${DIR}/session.json`)?.id != id) {
+			stop(pid);
+			end = null;	// closed or replaced: orbo.terminal logged it
+			break;
+		}
+
+		if (child == null || T.ppid(readfile(`/proc/${child}/stat`)) != pid)
+			child = child_of(pid);
+
+		if (child != null)
+			last = max(last, activity(child) ?? 0);
+
+		const why = T.verdict({
+			now: time(), started: sess.started, connected: child != null, activity: last,
+			connect_s: sess.connect_s, idle_s: sess.idle_s,
+		});
+
+		if (why) {
+			stop(pid);
+			end = why == 'idle' ? 'terminal closed after being idle' : 'terminal closed: nobody connected';
+			break;
+		}
+	}
+
+	if (end)
+		logger(end);
+
+	if (load(`${DIR}/session.json`)?.id == id)
+		unlink(`${DIR}/session.json`);
+
+	unlink(`${own}/pid`);
+	unlink(`${own}/ttyd.log`);
+	unlink(`${own}/tls.crt`);
+	unlink(`${own}/tls.key`);
+	rmdir(own);
+
+	return 0;
+}
+
+// router/tests/unit/terminal.test.uc loads this file and calls main() itself.
+if (global.ORBO_TERMINAL_TEST)
+	return { main };
+
+switch (ARGV[0]) {
+case 'run':
+	exit(main(ARGV[1]));
+
+default:
+	warn('usage: orbo-terminal run <id>\n');
+	exit(2);
+}

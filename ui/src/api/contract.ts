@@ -71,6 +71,8 @@ import type { AppsStatus } from './types';
 import type { BridgeChange } from './types';
 // storage (#77)
 import type { StorageFolders, StorageStatus } from './types';
+// terminal (#202)
+import type { TerminalSession } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
@@ -527,6 +529,18 @@ export interface Backend {
     eject(device: string): R<StorageStatus>;
     /** DLNA folders (#171): the sub-folders of a drive's mount point or a share folder, one level. */
     folders(path: string): R<StorageFolders>;
+  };
+
+  /* terminal (#202) */
+  /**
+   * A root shell through a one-shot ttyd (`orbo.terminal`, optional feature `terminal`): one client,
+   * LAN only, under a secret path. `not-found` (`fields.package`) without ttyd.
+   */
+  terminal: {
+    /** Starts ttyd for this browser (stopping any earlier one). `tls`: the page is on HTTPS. */
+    open(opts: { tls: boolean }): R<TerminalSession>;
+    /** Stops it. `closed: false` when none was open. */
+    close(): R<{ closed: boolean }>;
   };
 
   /* tailscale (#209) */

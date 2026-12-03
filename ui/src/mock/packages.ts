@@ -163,6 +163,8 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'dlna',
   }),
+  // terminal (#202)
+  p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
   // bridge mode (#232)
   p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
     world: true,
