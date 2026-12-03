@@ -3,7 +3,7 @@
   One uplink: state, how it connects, addresses, speed, uptime and its traffic over the last hour.
 -->
 <script lang="ts">
-  import { backend, type WanOverview, type WanStatus } from '$api';
+  import { backend, type PortInfo, type WanOverview, type WanStatus } from '$api';
   import { t } from '$i18n';
   import AreaChart from '$lib/components/AreaChart.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -23,13 +23,15 @@
     active: boolean;
     onedit: () => void;
     onremove?: () => void;
+    /** `ports.list`, to say "No cable" for an unplugged wired uplink. */
+    ports?: PortInfo[];
   }
 
-  let { uplink, overview, cfg, dual, active, onedit, onremove }: Props = $props();
+  let { uplink, overview, cfg, dual, active, onedit, onremove, ports }: Props = $props();
 
   const id = $derived(uplink.interface);
   const name = $derived(uplinkName(id, cfg, overview));
-  const state = $derived(uplinkState(uplink));
+  const state = $derived(uplinkState(uplink, overview, ports));
   const rank = $derived(dual ? dual.members.findIndex((m) => m.interface === id) + 1 : 0);
   const share = $derived.by(() => {
     if (dual?.policy !== 'balance') return 0;

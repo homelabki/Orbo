@@ -223,6 +223,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       upgrade: (names) => call('orbo.packages', 'upgrade', { packages: names ?? [] }, { timeoutMs: 30_000 }),
       update: () => call('orbo.packages', 'update'),
       job: (id) => call('orbo.packages', 'job', { id }),
+      // self-update (#225): reads the feed index with apk, like status.
+      self: () => call('orbo.packages', 'self', {}, { timeoutMs: 30_000 }),
       // install space (#210)
       estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 60_000 }),
     },
@@ -373,6 +375,16 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.apps', 'status'),
       setEnabled: (enabled) => call('orbo.apps', 'setEnabled', { enabled }),
       reset: () => call('orbo.apps', 'reset'),
+    },
+
+    /* tailscale (#209) */
+    tailscale: {
+      status: () => call('orbo.tailscale', 'status'),
+      setEnabled: (enabled) => call('orbo.tailscale', 'setEnabled', { enabled }),
+      login: (authKey) => call('orbo.tailscale', 'login', authKey ? { auth_key: authKey } : {}),
+      logout: () => call('orbo.tailscale', 'logout'),
+      setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
+      setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
     },
   };
 }

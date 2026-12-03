@@ -14,7 +14,7 @@
         "log": ["read"],
         "orbo.apply": ["diff", "status"],
         "orbo.clients": ["get", "list"],
-        "orbo.packages": ["estimate", "features", "job", "list", "status"],
+        "orbo.packages": ["estimate", "features", "job", "list", "self", "status"],
         "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
@@ -29,7 +29,8 @@
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
         "orbo.apps": ["status"],
-        "orbo.storage": ["folders", "status"]
+        "orbo.storage": ["folders", "status"],
+        "orbo.tailscale": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     },
@@ -52,7 +53,8 @@
         "orbo.upnp": ["clear"],
         "orbo.apps": ["reset", "setEnabled"],
         "orbo.storage": ["eject", "mount"],
-        "orbo.terminal": ["close", "open"]
+        "orbo.terminal": ["close", "open"],
+        "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     }

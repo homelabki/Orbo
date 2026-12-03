@@ -229,7 +229,8 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
-			/* terminal (#202) */ ['terminal', false, null]]);
+			/* terminal (#202) */ ['terminal', false, null],
+			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {
@@ -346,6 +347,71 @@ test('netifyd is added with --no-scripts', () => {
 	ok(length(apk()) == 3 && index(apk()[2], 'no-scripts') < 0, 'other packages keep their scripts');
 });
 
+// self-update (#225): installed vs feed version of Orbo, the key and its fingerprint.
+const ORBO_PEM = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcQ0i3TszdZoUqEY8R7KdK4nXrbrU
+BKsmdzQd6aodinuCcoyEUXbBrTZhUrn2nFSfPXvgQeg9BhxNo0rJD+qGKg==
+-----END PUBLIC KEY-----`;
+const FPR = 'f876b08371c8bb1748764e96b1ce3c40a749b2be8e055e29371907c106315710';
+
+test('self: pure helpers', () => {
+	const der = P.pem_der(ORBO_PEM);
+
+	eq([length(der), ord(der, 0), ord(der, 1)], [91, 0x30, 0x59], 'P-256 SubjectPublicKeyInfo');
+	eq(P.pem_der('not a key'), null);
+	eq(P.parse_sha256(`${FPR}  /tmp/x\n`), FPR);
+	eq(P.parse_sha256('sha256sum: /tmp/x: No such file\n'), null);
+
+	const d = P.parse_installed(INSTALLED);
+
+	eq(P.self_view(d, {}, [], false, null, null, null), { installed: '0.5.0-r1', feed: false, key: false });
+	eq(P.self_view(d, { orbo: '0.6.0-r1' }, [{ name: 'orbo', url: 'x', orbo: true }], true, FPR, T0, null),
+		{ installed: '0.5.0-r1', feed: true, key: true, available: '0.6.0-r1', fingerprint: FPR, lists_at: T0 });
+	eq(P.self_view(d, { orbo: '0.5.0-r1' }, [], true, null, null, null).available, null, 'same version is no update');
+});
+
+test('self: version from apk, key fingerprint, the last job; upgrade orbo runs as a job', () => {
+	global.FAKE.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
+	global.FAKE.wall = T0 + 600;
+	global.FAKE.system = [];
+
+	const base = global.FAKE.popen;
+	let der = null;
+
+	global.FAKE.popen = (cmd) => {
+		if (cmd == "/usr/bin/apk list --upgradable --manifest orbo 2>/dev/null")
+			return { out: 'orbo 0.6.0-r1\n', rc: 0 };
+
+		if (index(cmd, "sha256sum '/tmp/orbo/packages/orbo-key.der'") == 0) {
+			der = global.FAKE.files['/tmp/orbo/packages/orbo-key.der'];
+			return { out: `${FPR}  /tmp/orbo/packages/orbo-key.der\n`, rc: 0 };
+		}
+
+		return base(cmd);
+	};
+
+	let s = call('self').data;
+
+	eq([s.installed, s.available, s.feed, s.key, s.fingerprint ?? null], ['0.5.0-r1', '0.6.0-r1', true, false, null], 'no key file');
+
+	global.FAKE.files['/etc/apk/keys/orbo.pem'] = ORBO_PEM;
+	s = call('self').data;
+	eq([s.key, s.fingerprint, length(der)], [true, FPR, 91]);
+	eq(global.FAKE.files['/tmp/orbo/packages/orbo-key.der'], null, 'temporary DER removed');
+	eq(s.job.state, 'done', 'the last job');
+
+	const u = call('upgrade', { packages: ['orbo'] }).data;
+
+	eq([u.action, u.packages, u.state], ['upgrade', ['orbo'], 'running']);
+	const cmd = filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
+
+	ok(index(cmd, "apk --progress-fd 3 upgrade '\\''orbo'\\''") > 0, cmd);
+	eq(call('self').data.job.id, u.id, 'self follows the running job');
+
+	global.FAKE.files[`${JOBS}/${u.id}/rc`] = '0\n';
+	global.FAKE.popen = base;
+});
+
 /* install space (#210) */
 test('install space: pure estimate', () => {
 	const fl = { total: 1000 * 1024, used: 800 * 1024, free: 200 * 1024 };
@@ -413,6 +479,42 @@ test('the terminal feature adds ttyd with --no-scripts', () => {
 	const cmd = filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
 
 	ok(index(cmd, "add --no-scripts '\\''ttyd'\\''") > 0, cmd);
+});
+
+
+// tailscale (#209): Orbo's slim build is what install adds; the OpenWrt package counts when installed;
+// a package missing from the feeds is reported `available: false`.
+test('tailscale: orbo-tailscale by default, stock when installed, not in the feeds', () => {
+	const f = P.feature('tailscale');
+
+	eq(P.feature_packages(f, {}), { packages: ['orbo-tailscale'], variant: 'small' });
+	eq(P.feature_packages(f, { tailscale: {} }), { packages: ['tailscale'], variant: 'stock' }, 'stock installed');
+	eq(P.feature_packages(f, { 'orbo-tailscale': {}, tailscale: {} }), { packages: ['orbo-tailscale'], variant: 'small' });
+	eq(P.feature_packages(P.feature('nlbwmon'), {}), { packages: ['nlbwmon'] });
+	eq(P.features({}, {}, { tailscale: true })[length(P.FEATURES) - 1], { id: 'tailscale', installed: false, packages: ['orbo-tailscale'], variant: 'small', available: false });
+
+	global.FAKE.wall += 3600;	// past the sizes cache
+
+	let ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
+
+	eq([ts.packages, ts.variant, ts.installed, ts.available], [['orbo-tailscale'], 'small', false, false], 'not in the feeds yet');
+	eq(call('install', { feature: 'tailscale' }).data.error.fields, { feature: 'not-found' });
+
+	for (let d in keys(global.FAKE.dirs))
+		if (match(d, /\/jobs\/j[0-9]+$/))
+			global.FAKE.files[`${d}/rc`] ??= '0\n';
+
+	global.FAKE.sim['orbo-tailscale'] = '(1/2) Installing kmod-tun (6.12.47-r1)\n(2/2) Installing orbo-tailscale (1.106.3-r1)\nAfter this operation, 6 MiB of additional disk space will be used.\n';
+	global.FAKE.wall += 3600;
+	ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
+	eq([ts.available, ts.installed_size], [null, 6 * 1048576], 'in the feed: sized');
+
+	const j = call('install', { feature: 'tailscale' }).data;
+
+	eq(j.packages, ['orbo-tailscale']);
+	ok(index(global.FAKE.system[-1], "add '\\''orbo-tailscale'\\''") >= 0, 'apk adds the slim build');
+	delete global.FAKE.sim['orbo-tailscale'];
+	global.FAKE.files[`/tmp/orbo/packages/jobs/${j.id}/rc`] = '0\n';
 });
 
 done();

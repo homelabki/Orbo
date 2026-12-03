@@ -1,0 +1,3 @@
+# Orbo's feed, added by the orbo package so Orbo can update itself (Settings > About, or
+# `apk upgrade orbo`). Signed with /etc/apk/keys/orbo.pem. Kept when you edit it.
+https://homelabki.github.io/Orbo/feed/packages.adb

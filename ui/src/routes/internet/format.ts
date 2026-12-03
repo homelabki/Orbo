@@ -1,8 +1,15 @@
 // Plain-language text for the Internet screen: uplink names, durations, speeds, the headline. Pure.
-import type { UplinkId, UplinkProto, WanOverview, WanStatus } from '$api';
+import type { PortInfo, UplinkId, UplinkProto, WanOverview, WanStatus } from '$api';
 import { t } from '$i18n';
 import type { Configs, DualSettings } from './ops';
 import { opt } from './ops';
+import {
+  isDual,
+  isOnline as online,
+  shownUplinks,
+  uplinkState as sharedState,
+  type UplinkTone,
+} from '$lib/uplinks';
 
 /** Name by use ("Fiber"), else "Internet", "Internet 2" or "Wi-Fi uplink". */
 export function uplinkName(id: string, cfg?: Configs, status?: WanOverview): string {
@@ -38,17 +45,16 @@ export function joinNames(names: string[]): string {
   return t('internet.list', { list: names.slice(0, -1).join(', '), last: names.at(-1)! });
 }
 
-export type StatusTone = 'success' | 'warning' | 'danger' | 'neutral';
+export type StatusTone = UplinkTone;
 
-/** Badge for an uplink: online, standby (failover backup), offline or off. */
-export function uplinkState(u: WanStatus): { tone: StatusTone; key: string } {
-  if (u.mwan3 === 'disabled') return { tone: 'neutral', key: 'internet.state.disabled' };
-  if (!u.up || u.mwan3 === 'offline') return { tone: 'danger', key: 'internet.state.offline' };
-  if (u.mwan3 === 'standby') return { tone: 'warning', key: 'internet.state.standby' };
-  return { tone: 'success', key: 'internet.state.online' };
-}
+/**
+ * Badge for an uplink: online, standby (failover backup), offline, or "Not in use" / "No cable" for
+ * one that does not carry the Internet now (left out of mwan3, or outside dual WAN another uplink is
+ * used): never an outage (#217). The management cards still list every uplink.
+ */
+export const uplinkState = (u: WanStatus, ov?: WanOverview, ports?: PortInfo[]) => sharedState(u, ports, ov);
 
-const isOnline = (u: WanStatus | undefined) => !!u && u.up && u.mwan3 !== 'offline' && u.mwan3 !== 'disabled';
+const isOnline = (u: WanStatus | undefined) => !!u && online(u);
 
 /** Order of the uplinks: dual-WAN priority first, then the rest as the router lists them. */
 export function ordered(ov: WanOverview, dual: DualSettings | null): WanStatus[] {
@@ -61,15 +67,18 @@ export function ordered(ov: WanOverview, dual: DualSettings | null): WanStatus[]
 
 /** The uplink carrying traffic in failover (or the only one), if any is online. */
 export function activeUplink(ov: WanOverview, dual: DualSettings | null): WanStatus | undefined {
+  if (!dual || !isDual(ov)) return shownUplinks(ov).find(isOnline);
   return ordered(ov, dual).find(isOnline);
 }
 
 /** "Online on Fiber. Cable is ready as a backup." and the line under it. */
 export function headline(ov: WanOverview, dual: DualSettings | null, cfg?: Configs) {
   const name = (u: WanStatus) => uplinkName(u.interface, cfg, ov);
-  const online = ordered(ov, dual).filter(isOnline);
+  // One Internet outside dual WAN (#217): the uplink in use, wired or Wi-Fi, whatever else is listed.
+  const single = !dual || !isDual(ov);
+  const online = (single ? shownUplinks(ov) : ordered(ov, dual)).filter(isOnline);
   if (!online.length) return { title: t('internet.head.offline'), body: t('internet.head.offlineBody') };
-  if (!dual)
+  if (single)
     return { title: t('internet.head.online', { name: name(online[0]!) }), body: t('internet.head.single') };
   if (dual.policy === 'balance') {
     const names = joinNames(online.map(name));

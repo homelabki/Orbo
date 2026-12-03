@@ -71,10 +71,14 @@ import type { AppsStatus } from './types';
 import type { StorageFolders, StorageStatus } from './types';
 // terminal (#202)
 import type { TerminalSession } from './types';
+// tailscale (#209)
+import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
 import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
+// self-update (#225)
+import type { OrboSelf } from './types';
 // install space (#210)
 import type { InstallEstimate, InstallTarget } from './types';
 // logs (#62)
@@ -215,6 +219,11 @@ export interface Backend {
     /** Fetches the package lists (`apk update`). */
     update(): R<PackageJob>;
     job(id: string): R<PackageJob>;
+    /**
+     * self-update (#225): Orbo's installed version against the feeds, the Orbo feed and key.
+     * Check for updates = `update()` then `self()`; Update Orbo = `upgrade(['orbo'])`.
+     */
+    self(): R<OrboSelf>;
     /**
      * install space (#210): what an install would take (simulated, changes nothing). Same errors as
      * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.
@@ -517,5 +526,29 @@ export interface Backend {
     open(opts: { tls: boolean }): R<TerminalSession>;
     /** Stops it. `closed: false` when none was open. */
     close(): R<{ closed: boolean }>;
+  };
+
+  /* tailscale (#209) */
+  /**
+   * Tailscale (`orbo.tailscale`, feature `tailscale`). Sign-in, sign-out and options are Tailscale's
+   * own state, applied at once; the firewall zone for tailscale0 is UCI, staged through safe apply.
+   */
+  tailscale: {
+    /** Poll every few seconds while signing in, else every 30 s. */
+    status(): R<TailscaleStatus>;
+    /** Start (and start at boot) or stop tailscaled. `not-found` (`fields.package`) without it. */
+    setEnabled(enabled: boolean): R<TailscaleStatus>;
+    /**
+     * Start signing in, in the background: the login URL then shows in `status().auth_url`. With an
+     * auth key (`tskey-…`) the router signs in by itself. `conflict` when already signed in or when
+     * tailscaled is off (`fields.enabled`).
+     */
+    login(authKey?: string): R<TailscaleStatus>;
+    /** Sign out, in the background (`status().pending`). */
+    logout(): R<TailscaleStatus>;
+    /** `tailscale set` with the options given; the others are kept. */
+    setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
+    /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
+    setFirewall(enabled: boolean): R<ApplyStatus>;
   };
 }

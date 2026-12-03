@@ -12,6 +12,7 @@
 #   router/                  ucode plugins, libraries, libexec scripts and the OpenWrt integration
 #                            files (the feed copies the latter to files/, see contrib/openwrt-packages)
 #   scripts/strip-ucode.sh   drops whole-line comments from the installed ucode
+#   keys/orbo.pem            the release signing key, installed as /etc/apk/keys/orbo.pem (#225)
 # Reproducible: sorted entries, owner 0:0, every mtime set to the last commit (SOURCE_DATE_EPOCH).
 set -eu
 umask 022
@@ -26,15 +27,16 @@ epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || d
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 stage=$work/$name
-mkdir -p "$stage/ui" "$stage/router" "$stage/scripts"
+mkdir -p "$stage/ui" "$stage/router" "$stage/scripts" "$stage/keys"
 cp "$root/LICENSE" "$root/README.md" "$stage/"
 [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/"
 cp -R "$root/ui/dist" "$stage/ui/dist"
-for d in acl config hotplug init.d keep.d lib libexec nftables.d uci-defaults ucode; do
+for d in acl apk config hotplug init.d keep.d lib libexec nftables.d uci-defaults ucode; do
   cp -R "$root/router/$d" "$stage/router/$d"
 done
 cp "$root/router/README.md" "$stage/router/"
 cp "$root/scripts/strip-ucode.sh" "$stage/scripts/"
+cp "$root/keys/orbo.pem" "$stage/keys/"
 
 # Same modes everywhere, whatever the checkout's umask was.
 find "$stage" -type d -exec chmod 0755 {} +

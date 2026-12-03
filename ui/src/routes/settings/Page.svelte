@@ -29,8 +29,8 @@
   import { resource } from '$lib/states/resource.svelte';
   import { getThemePreference, setThemePreference, type ThemePreference } from '$lib/theme';
   import { toast } from '$lib/toast.svelte';
-  import { VERSION } from '$lib/version';
   import Segmented from '../internet/Segmented.svelte';
+  import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
   import { forceHttps, hostnameError, httpsOps, routerOps, systemSection, type Configs } from './model';
 
@@ -409,9 +409,8 @@
       </Card>
 
       <Card title={t('settings.about.title')}>
+        <OrboUpdate />
         <dl class="about">
-          <dt>Orbo</dt>
-          <dd class="num">{VERSION}</dd>
           {#if board.data}
             <dt>OpenWrt</dt>
             <dd class="num">{board.data.release.version} ({board.data.release.revision})</dd>

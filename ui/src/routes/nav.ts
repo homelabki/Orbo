@@ -45,6 +45,7 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'firewall', icon: 'firewall', label: 'nav.firewall' },
       { id: 'vpn', icon: 'vpn', label: 'nav.vpn' },
+      { id: 'tailscale', icon: 'mesh', label: 'nav.tailscale' }, // tailscale (#209)
       { id: 'dns', icon: 'dns', label: 'nav.dns' },
       { id: 'parental', icon: 'parental', label: 'nav.parental' },
     ],

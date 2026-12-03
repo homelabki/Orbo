@@ -14,8 +14,10 @@
 
 import * as fs from 'fs';
 import { connect } from 'ubus';
+import { cursor } from 'uci';
 import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
+import * as W from 'orbo.wan';
 
 const DIR = getenv('ORBO_EVENTS_DIR') ?? EL.DIR;
 
@@ -43,6 +45,18 @@ function fail(req, kind, message, fields) {
 	return null;
 }
 
+/** The uplinks right now (orbo.wan `overview` without modems), or null. */
+function uplinks() {
+	try {
+		const dump = bus().call('network.interface', 'dump');
+
+		return dump ? W.live_overview(fs, cursor(), dump) : null;
+	}
+	catch (e) {
+		return null;
+	}
+}
+
 function log_events() {
 	let reply = null;
 
@@ -54,7 +68,14 @@ function log_events() {
 		reply = null;
 	}
 
-	return E.parse_log(reply);
+	const events = E.parse_log(reply);
+
+	// One Internet unless dual WAN (#217): mwan3's offline lines of an uplink not in use are dropped.
+	for (let e in events)
+		if (e.type == 'wan-failover')
+			return E.for_uplinks(events, uplinks());
+
+	return events;
 }
 
 function all_events() {

@@ -281,37 +281,47 @@ function upgradable() {
 	return list;
 }
 
-/** Installed size of each missing feature (simulated install), cached. */
+/**
+ * Installed size of each missing feature (simulated install), cached: { sizes, unavailable }.
+ * unavailable: features apk refused to simulate (tailscale #209: not in the configured feeds).
+ */
 function feature_sizes(d) {
 	const c = load(`${DIR}/sizes.json`);
 
 	if (c != null && time() - c.at < SIZES_TTL)
-		return c.sizes;
+		return { sizes: c.sizes ?? {}, unavailable: c.unavailable ?? {} };
 
-	const sizes = {};
+	const sizes = {}, unavailable = {};
 
-	for (let f in P.FEATURES)
-		if (length(filter(f.packages, (p) => d[p] == null))) {
-			const r = run(`${APK} add --simulate -v ${quote_all(f.packages)} 2>/dev/null`);
+	for (let f in P.FEATURES) {
+		const pkgs = P.feature_packages(f, d).packages;
+
+		if (length(filter(pkgs, (p) => d[p] == null))) {
+			const r = run(`${APK} add --simulate -v ${quote_all(pkgs)} 2>/dev/null`);
 			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
+
+			if (r[1] != 0)
+				unavailable[f.id] = true;
 
 			if (s?.delta != null && s.delta > 0)
 				sizes[f.id] = s.delta;
 		}
+	}
 
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
-	save(`${DIR}/sizes.json`, { at: time(), sizes });
+	save(`${DIR}/sizes.json`, { at: time(), sizes, unavailable });
 
-	return sizes;
+	return { sizes, unavailable };
 }
 
 /* ── methods ─────────────────────────────────────────────────────────── */
 
 function m_features(req) {
 	const d = db();
+	const fs = feature_sizes(d);
 
-	return { features: P.features(d, feature_sizes(d)) };
+	return { features: P.features(d, fs.sizes, fs.unavailable) };
 }
 
 function m_status(req) {
@@ -425,14 +435,16 @@ function m_install(req, args) {
 	if (busy(req))
 		return;
 
-	const bad = space_check('add', f.packages);
+	// tailscale (#209): Orbo's slim build (the stock package when that one is installed).
+	const pkgs = P.feature_packages(f, db()).packages;
+	const bad = space_check('add', pkgs);
 
 	if (bad)
 		return fail(req, bad[0], bad[1], { feature: bad[2].packages });
 
 	unlink(`${DIR}/sizes.json`);
 	// apps (#78): some features are added without their package scripts (FEATURES no_scripts).
-	return start_job('install', f.packages, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(f.packages)}${quote_all(f.packages)}`);
+	return start_job('install', pkgs, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pkgs)}`);
 }
 
 function m_add(req, args) {
@@ -500,7 +512,46 @@ function m_update(req) {
 	if (busy(req))
 		return;
 
+	// tailscale (#209): a feed added or refreshed may now have a feature's package.
+	unlink(`${DIR}/sizes.json`);
 	return start_job('update', [], 'update');
+}
+
+/* self-update (#225) */
+
+/** SHA-256 of the installed Orbo key's DER form (what docs/install.md has users check), or null. */
+function key_fingerprint(pem) {
+	const der = P.pem_der(pem);
+
+	if (der == null)
+		return null;
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	const tmp = `${DIR}/orbo-key.der`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return null;
+
+	f.write(der);
+	f.close();
+
+	const r = run(`sha256sum ${P.sh_quote(tmp)} 2>/dev/null`);
+
+	unlink(tmp);
+
+	return r[1] == 0 ? P.parse_sha256(r[0]) : null;
+}
+
+function m_self(req) {
+	// Not the cached upgradable list: right after "Check for updates" it must read the new index.
+	const r = run(`${APK} list --upgradable --manifest orbo 2>/dev/null`);
+	const up = r[1] == 0 ? P.parse_manifest(r[0]) : {};
+	const pem = readfile(`${ROOT}${P.ORBO_KEY}`);
+
+	return P.self_view(db(), up, feeds(), pem != null, pem != null ? key_fingerprint(pem) : null, lists_at(), running_job() ?? last_job());
 }
 
 /* install space (#210) */
@@ -513,7 +564,8 @@ function m_estimate(req, args) {
 		if (!f)
 			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
 
-		names = f.packages;
+		// tailscale (#209): the variant install would add.
+		names = P.feature_packages(f, db()).packages;
 	}
 	else {
 		const bad = P.names_issues(names);
@@ -554,6 +606,8 @@ return {
 		upgrade: { args: { packages: [] }, call: guard(m_upgrade) },
 		update: { args: {}, call: guard(m_update) },
 		job: { args: { id: '' }, call: guard(m_job) },
+		// self-update (#225)
+		self: { args: {}, call: guard(m_self) },
 		// install space (#210)
 		estimate: { args: { feature: '', packages: [] }, call: guard(m_estimate) },
 	},

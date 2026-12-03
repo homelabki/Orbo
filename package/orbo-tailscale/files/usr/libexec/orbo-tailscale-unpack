@@ -1,0 +1,74 @@
+#!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# orbo-tailscale (#230): unpack the gzipped tailscaled to RAM and check its sha256, then print
+# its path. Run by /etc/init.d/tailscale before tailscaled starts and by the /usr/sbin/tailscale
+# and /usr/sbin/tailscaled wrappers. Unpacks once per boot (and again after an upgrade): later
+# calls only compare the recorded checksum. Nothing in RAM is used unless it matched.
+# Exit 1 with a message on stderr and in the system log if it cannot.
+set -u
+
+src=${ORBO_TS_SRC:-/usr/lib/orbo-tailscale}
+dir=${ORBO_TS_DIR:-/tmp/orbo-tailscale}
+# tmpfs kept free after the unpack, so the router does not run out of RAM.
+reserve_kb=${ORBO_TS_RESERVE_KB:-4096}
+bin=$dir/tailscaled
+
+msg() {
+  echo "orbo-tailscale: $*" >&2
+  logger -t orbo-tailscale "$*" 2>/dev/null || true
+}
+sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+want=$(cut -d' ' -f1 "$src/tailscaled.sha256" 2>/dev/null)
+size=$(cat "$src/tailscaled.size" 2>/dev/null)
+[ -n "$want" ] && [ -n "$size" ] && [ -f "$src/tailscaled.gz" ] ||
+  { msg "$src is incomplete: reinstall orbo-tailscale"; exit 1; }
+
+ready() { [ -x "$bin" ] && [ "$(cat "$dir/.sha256" 2>/dev/null)" = "$want" ]; }
+ready && { echo "$bin"; exit 0; }
+
+mkdir -p "$dir" && chmod 0755 "$dir" || { msg "cannot create $dir"; exit 1; }
+# One unpack at a time: CLI calls at boot can race the init script. A lock older than a minute
+# is left over from a killed unpack (it takes a few seconds) and is taken over.
+lock=$dir/.lock
+n=0
+until mkdir "$lock" 2>/dev/null; do
+  ready && { echo "$bin"; exit 0; }
+  n=$((n + 1))
+  if [ "$n" -gt "${ORBO_TS_LOCK_WAIT:-60}" ]; then
+    rmdir "$lock" 2>/dev/null
+    n=0
+    continue
+  fi
+  sleep 1
+done
+trap 'rm -f "$bin.new"; rmdir "$lock" 2>/dev/null' EXIT
+trap 'exit 1' INT TERM HUP
+ready && { echo "$bin"; exit 0; }
+
+need_kb=$(( (size + 1023) / 1024 ))
+free_kb=$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')
+case "$free_kb" in '' | *[!0-9]*) free_kb=0 ;; esac
+if [ "$free_kb" -lt $((need_kb + reserve_kb)) ]; then
+  msg "not enough free RAM in $dir: ${need_kb} KB needed plus ${reserve_kb} KB to spare, ${free_kb} KB free"
+  exit 1
+fi
+
+rm -f "$bin.new"
+if ! gunzip -c "$src/tailscaled.gz" > "$bin.new" 2>/dev/null; then
+  msg "could not unpack $src/tailscaled.gz: reinstall orbo-tailscale"
+  exit 1
+fi
+got=$(sha "$bin.new")
+if [ "$got" != "$want" ]; then
+  msg "checksum mismatch for tailscaled (got $got, want $want): not started, reinstall orbo-tailscale"
+  exit 1
+fi
+chmod 0755 "$bin.new"
+# A running tailscaled keeps its old copy until it restarts; the new one replaces the name.
+mv -f "$bin.new" "$bin" || { msg "cannot write $bin"; exit 1; }
+ln -sf tailscaled "$dir/tailscale"
+echo "$want" > "$dir/.sha256"
+echo "$bin"

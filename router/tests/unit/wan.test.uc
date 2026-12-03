@@ -410,6 +410,18 @@ test('status: disabled uplinks, wwan device, modems, no mwan3', () => {
 	eq(W.overview(dual_cfg('failover'), null, {}, []).uplinks[0].up, false, 'no netifd dump');
 });
 
+test('live_overview: config from a cursor, mwan3track STATUS files (#217)', () => {
+	const cfg = dual_cfg('failover');
+	const cur = { get_all: (c) => cfg[c] };
+	const files = { '/var/run/mwan3track/wan/STATUS': 'offline\n', '/var/run/mwan3track/wan2/STATUS': 'online\n' };
+	const fs = { readfile: (p) => files[p] };
+	const r = W.live_overview(fs, cur, DUMP);
+
+	eq(map(r.uplinks, (u) => [u.interface, u.mwan3]), [['wan', 'offline'], ['wan2', 'online']]);
+	eq(r.policy, 'failover');
+	eq(W.live_overview(fs, { get_all: () => null }, DUMP), null, 'no network config');
+});
+
 test('status: speed from the newest speed test of each uplink (#199)', () => {
 	const results = [
 		{ ts: 100, iface: 'wan', down_bps: 900000000, up_bps: 300000000 },

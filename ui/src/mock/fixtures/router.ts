@@ -218,6 +218,17 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 2_830_000,
     version: '1.7.7-r1',
   },
+  // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
+  // shows a tailnet.
+  {
+    id: 'tailscale',
+    installed: true,
+    packages: ['orbo-tailscale'],
+    size: 6_150_000,
+    installed_size: 6_200_000,
+    variant: 'small',
+    version: '1.104.6-r1',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */
