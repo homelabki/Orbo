@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-03)
+
+[Compare v1.0.0...v1.0.1](https://github.com/homelabki/Orbo/compare/v1.0.0...v1.0.1)
+
+No change to Orbo on the router. v1.0.0 could not publish its apk feed; this release does, so `apk update && apk add orbo` from [the feed](https://github.com/homelabki/Orbo/blob/v1.0.1/docs/install.md) works.
+
+### Fixes
+
+- **ci:** publish-pages.sh finds gh-pages with actions/checkout v7 ([#194](https://github.com/homelabki/Orbo/pull/194))
+
 ## 1.0.0 (2026-12-03)
 
 First release. Orbo is a web interface for OpenWrt 25.12 routers that installs next to LuCI as one `apk` package and answers on ports 8888 (HTTP) and 8889 (HTTPS), LAN only.
