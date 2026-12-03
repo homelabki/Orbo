@@ -169,13 +169,19 @@
   <p class="lead">{t('ts.lead')}</p>
 </div>
 
-{#if missing}
-  <!-- Before the install: which Tailscale, and will it fit. -->
+{#if missing && space.unavailable}
+  <!-- orbo-tailscale is published in Orbo's own feed: say so rather than offer an install that fails. -->
+  <Banner tone="info" title={t('ts.feed.title', { pkg: space.pkg })}>
+    {t('ts.feed.body', { pkg: space.pkg })}
+    {#snippet actions()}
+      <Button variant="ghost" href="#/packages">{t('ts.feed.packages')}</Button>
+    {/snippet}
+  </Banner>
+{:else if missing}
+  <!-- Before the install: Orbo's slim build, and whether it fits. -->
   {#if space.fits === false}
     <Banner tone="danger" title={t('ts.space.noFitTitle')}>
-      {space.variant === 'small'
-        ? t('ts.space.noFitSmall', { need: space.need ?? '', free: space.free ?? '' })
-        : t('ts.space.noFit', { need: space.need ?? '', free: space.free ?? '' })}
+      {t('ts.space.noFitSmall', { need: space.need ?? '', free: space.free ?? '' })}
       {t('ts.space.howTo')}
       {#snippet actions()}
         <Button variant="ghost" href="#/vpn">{t('ts.space.wireguard')}</Button>
@@ -184,245 +190,239 @@
         </Button>
       {/snippet}
     </Banner>
-  {:else if space.variant === 'small'}
-    <Banner tone="info" title={t('ts.space.smallTitle')}>
-      {t('ts.space.small', {
-        pkg: space.pkg,
-        threshold: space.threshold,
-        need: space.need ?? '',
-        free: space.free ?? '?',
-      })}
-      {t('ts.space.smallRam')}
-    </Banner>
   {:else}
-    <Banner tone="warning" title={t('ts.space.bigTitle')}>
-      {space.need && space.free
-        ? t('ts.space.big', { need: space.need, free: space.free, threshold: space.threshold })
-        : t('ts.space.bigNoSize')}
-      {t('ts.space.ram')}
+    <Banner tone="info" title={t('ts.space.smallTitle')}>
+      {space.free
+        ? t('ts.space.small', { pkg: space.pkg, need: space.need ?? '', free: space.free })
+        : t('ts.space.smallNoFree', { pkg: space.pkg, need: space.need ?? '' })}
+      {t('ts.space.smallRam')}
     </Banner>
   {/if}
 {/if}
 
-<FeatureGate feature="tailscale" learnMore={LEARN}>
-  {#if status.status === 'loading' && !s}
-    <LoadingSkeleton shape="grid" count={2} what={t('ts.what')} />
-  {:else if !s}
-    {#if status.error}
-      <ErrorBanner
-        error={status.error}
-        what={t('ts.what')}
-        reassure
-        at={status.failedAt}
-        retrying={status.refreshing}
-        onRetry={status.reload}
-      />
-    {/if}
-  {:else}
-    {#if status.error}
-      <ErrorBanner
-        error={status.error}
-        what={t('ts.what')}
-        onRetry={status.reload}
-        retrying={status.refreshing}
-      />
-    {/if}
+{#if !(missing && space.unavailable)}
+  <FeatureGate feature="tailscale" learnMore={LEARN}>
+    {#if status.status === 'loading' && !s}
+      <LoadingSkeleton shape="grid" count={2} what={t('ts.what')} />
+    {:else if !s}
+      {#if status.error}
+        <ErrorBanner
+          error={status.error}
+          what={t('ts.what')}
+          reassure
+          at={status.failedAt}
+          retrying={status.refreshing}
+          onRetry={status.reload}
+        />
+      {/if}
+    {:else}
+      {#if status.error}
+        <ErrorBanner
+          error={status.error}
+          what={t('ts.what')}
+          onRetry={status.reload}
+          retrying={status.refreshing}
+        />
+      {/if}
 
-    <div class="grid">
-      <div class="wide stack">
-        <Card
-          title={t('ts.card.title')}
-          meta={s.version ? t('ts.card.version', { version: s.version }) : undefined}
-        >
-          <Toggle
-            size="lg"
-            label={t('ts.toggle')}
-            description={t('ts.toggleText')}
-            bind:checked={on}
-            disabled={busy}
-            onchange={(e) => setEnabled(e.currentTarget.checked)}
-          />
+      <div class="grid">
+        <div class="wide stack">
+          <Card
+            title={t('ts.card.title')}
+            meta={s.version ? t('ts.card.version', { version: s.version }) : undefined}
+          >
+            <Toggle
+              size="lg"
+              label={t('ts.toggle')}
+              description={t('ts.toggleText')}
+              bind:checked={on}
+              disabled={busy}
+              onchange={(e) => setEnabled(e.currentTarget.checked)}
+            />
 
-          {#if !s.running}
-            <EmptyState icon="mesh" title={t('ts.off.title')} body={t('ts.off.body')} />
-          {:else if s.state === 'needs-login'}
-            <div class="signin" id="ts-signin">
-              <h3 class="sub">{t('ts.login.title')}</h3>
-              <p class="muted small">{t('ts.login.body')}</p>
-              {#if s.error && !s.pending}
-                <Banner tone="danger" flat title={t('ts.login.failed')}>{s.error}</Banner>
-              {/if}
-              {#if s.auth_url}
-                <div class="row">
-                  <Button variant="primary" iconEnd="external" href={s.auth_url} target="_blank">
-                    {t('ts.login.open')}
-                  </Button>
-                  <span class="muted small">{t('ts.login.wait')}</span>
-                </div>
-                <p class="mono small url">{s.auth_url}</p>
-              {:else if s.pending === 'login'}
-                <p class="muted small" role="status">{t('ts.login.pending')}</p>
-              {:else}
-                <div class="row">
-                  <Button variant="primary" icon="user" onclick={signIn} disabled={busy}>
-                    {t('ts.login.button')}
-                  </Button>
-                  <Button variant="ghost" onclick={() => (showKey = !showKey)} aria-expanded={showKey}>
-                    {t('ts.key.toggle')}
-                  </Button>
-                </div>
-              {/if}
-              {#if showKey && !s.auth_url && s.pending !== 'login'}
-                <form class="key" onsubmit={signInWithKey} novalidate>
-                  <TextField
-                    label={t('ts.key.label')}
-                    hint={t('ts.key.hint')}
-                    type="password"
-                    autocomplete="off"
-                    mono
-                    bind:value={key}
-                    error={keyError}
-                    maxlength={210}
-                  />
-                  <Button type="submit" disabled={busy || !key.trim()}>{t('ts.key.submit')}</Button>
-                </form>
-              {/if}
-            </div>
-          {:else if s.state === 'starting' || s.state === 'unknown'}
-            <p class="muted small" role="status">{t('ts.starting')}</p>
-          {:else}
-            {#if s.state === 'needs-approval'}
-              <Banner tone="warning" flat title={t('ts.approval.title')}>{t('ts.approval.body')}</Banner>
-            {:else if s.state === 'stopped'}
-              <Banner tone="info" flat title={t('ts.paused.title')}>
-                {t('ts.paused.body')}
-                {#snippet actions()}
-                  <Button size="sm" onclick={signIn} disabled={busy || !!s.pending}>
-                    {t('ts.paused.resume')}
-                  </Button>
-                {/snippet}
-              </Banner>
-            {/if}
-            <dl class="facts">
-              {#if s.tailnet}
-                <div>
-                  <dt>{t('ts.fact.tailnet')}</dt>
-                  <dd>{s.tailnet}</dd>
-                </div>
-              {/if}
-              <div>
-                <dt>{t('ts.fact.address')}</dt>
-                <dd class="mono">{mainIp(s.ips) ?? '—'}</dd>
+            {#if !s.running}
+              <EmptyState icon="mesh" title={t('ts.off.title')} body={t('ts.off.body')} />
+            {:else if s.state === 'needs-login'}
+              <div class="signin" id="ts-signin">
+                <h3 class="sub">{t('ts.login.title')}</h3>
+                <p class="muted small">{t('ts.login.body')}</p>
+                {#if s.error && !s.pending}
+                  <Banner tone="danger" flat title={t('ts.login.failed')}>{s.error}</Banner>
+                {/if}
+                {#if s.auth_url}
+                  <div class="row">
+                    <Button variant="primary" iconEnd="external" href={s.auth_url} target="_blank">
+                      {t('ts.login.open')}
+                    </Button>
+                    <span class="muted small">{t('ts.login.wait')}</span>
+                  </div>
+                  <p class="mono small url">{s.auth_url}</p>
+                {:else if s.pending === 'login'}
+                  <p class="muted small" role="status">{t('ts.login.pending')}</p>
+                {:else}
+                  <div class="row">
+                    <Button variant="primary" icon="user" onclick={signIn} disabled={busy}>
+                      {t('ts.login.button')}
+                    </Button>
+                    <Button variant="ghost" onclick={() => (showKey = !showKey)} aria-expanded={showKey}>
+                      {t('ts.key.toggle')}
+                    </Button>
+                  </div>
+                {/if}
+                {#if showKey && !s.auth_url && s.pending !== 'login'}
+                  <form class="key" onsubmit={signInWithKey} novalidate>
+                    <TextField
+                      label={t('ts.key.label')}
+                      hint={t('ts.key.hint')}
+                      type="password"
+                      autocomplete="off"
+                      mono
+                      bind:value={key}
+                      error={keyError}
+                      maxlength={210}
+                    />
+                    <Button type="submit" disabled={busy || !key.trim()}>{t('ts.key.submit')}</Button>
+                  </form>
+                {/if}
               </div>
-              {#if s.dns_name}
-                <div>
-                  <dt>{t('ts.fact.name')}</dt>
-                  <dd class="mono">{s.dns_name}</dd>
-                </div>
-              {/if}
-              {#if s.key_expiry}
-                <div>
-                  <dt>{t('ts.fact.expiry')}</dt>
-                  <dd>{date(s.key_expiry)}</dd>
-                </div>
-              {/if}
-            </dl>
-            {#if s.ips.length}
-              <p class="muted small">{t('ts.reach', { ip: mainIp(s.ips) ?? '' })}</p>
-            {/if}
-          {/if}
-
-          {#if s.running && signedIn}
-            <div class="row end">
-              <Button
-                variant="danger-quiet"
-                icon="logout"
-                onclick={() => (confirmLogout = true)}
-                disabled={busy || s.pending === 'logout'}
-              >
-                {s.pending === 'logout' ? t('ts.logout.pending') : t('ts.logout.button')}
-              </Button>
-            </div>
-          {/if}
-
-          {#each s.health as h (h)}
-            <Banner tone="warning" flat icon="alert">{h}</Banner>
-          {/each}
-        </Card>
-
-        {#if s.running && s.state !== 'needs-login'}
-          <Card title={t('ts.peers.title')} meta={t('ts.peers.meta', { n: s.peers.length })}>
-            {#if s.peers.length === 0}
-              <EmptyState icon="clients" title={t('ts.peers.empty')} body={t('ts.peers.emptyBody')} />
+            {:else if s.state === 'starting' || s.state === 'unknown'}
+              <p class="muted small" role="status">{t('ts.starting')}</p>
             {:else}
-              <ul class="peers" aria-label={t('ts.peers.title')}>
-                {#each s.peers as p (p.id)}
-                  <li class="peer">
-                    <span class={['dot', p.online && 'on']} aria-hidden="true"></span>
-                    <span class="pname">
-                      <strong>{p.name}</strong>
-                      <span class="muted small">{[p.os, peerSeen(p, now)].filter(Boolean).join(' · ')}</span>
-                    </span>
-                    <span class="mono small">{mainIp(p.ips) ?? ''}</span>
-                    <span class="tags">
-                      {#if p.exit_node}<Badge tone="info">{t('ts.peer.exitInUse')}</Badge>
-                      {:else if p.exit_node_option}<Badge>{t('ts.peer.exitOffered')}</Badge>{/if}
-                      {#each p.routes as r (r)}<Badge>{r}</Badge>{/each}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
+              {#if s.state === 'needs-approval'}
+                <Banner tone="warning" flat title={t('ts.approval.title')}>{t('ts.approval.body')}</Banner>
+              {:else if s.state === 'stopped'}
+                <Banner tone="info" flat title={t('ts.paused.title')}>
+                  {t('ts.paused.body')}
+                  {#snippet actions()}
+                    <Button size="sm" onclick={signIn} disabled={busy || !!s.pending}>
+                      {t('ts.paused.resume')}
+                    </Button>
+                  {/snippet}
+                </Banner>
+              {/if}
+              <dl class="facts">
+                {#if s.tailnet}
+                  <div>
+                    <dt>{t('ts.fact.tailnet')}</dt>
+                    <dd>{s.tailnet}</dd>
+                  </div>
+                {/if}
+                <div>
+                  <dt>{t('ts.fact.address')}</dt>
+                  <dd class="mono">{mainIp(s.ips) ?? '—'}</dd>
+                </div>
+                {#if s.dns_name}
+                  <div>
+                    <dt>{t('ts.fact.name')}</dt>
+                    <dd class="mono">{s.dns_name}</dd>
+                  </div>
+                {/if}
+                {#if s.key_expiry}
+                  <div>
+                    <dt>{t('ts.fact.expiry')}</dt>
+                    <dd>{date(s.key_expiry)}</dd>
+                  </div>
+                {/if}
+              </dl>
+              {#if s.ips.length}
+                <p class="muted small">{t('ts.reach', { ip: mainIp(s.ips) ?? '' })}</p>
+              {/if}
+            {/if}
+
+            {#if s.running && signedIn}
+              <div class="row end">
+                <Button
+                  variant="danger-quiet"
+                  icon="logout"
+                  onclick={() => (confirmLogout = true)}
+                  disabled={busy || s.pending === 'logout'}
+                >
+                  {s.pending === 'logout' ? t('ts.logout.pending') : t('ts.logout.button')}
+                </Button>
+              </div>
+            {/if}
+
+            {#each s.health as h (h)}
+              <Banner tone="warning" flat icon="alert">{h}</Banner>
+            {/each}
+          </Card>
+
+          {#if s.running && s.state !== 'needs-login'}
+            <Card title={t('ts.peers.title')} meta={t('ts.peers.meta', { n: s.peers.length })}>
+              {#if s.peers.length === 0}
+                <EmptyState icon="clients" title={t('ts.peers.empty')} body={t('ts.peers.emptyBody')} />
+              {:else}
+                <ul class="peers" aria-label={t('ts.peers.title')}>
+                  {#each s.peers as p (p.id)}
+                    <li class="peer">
+                      <span class={['dot', p.online && 'on']} aria-hidden="true"></span>
+                      <span class="pname">
+                        <strong>{p.name}</strong>
+                        <span class="muted small">
+                          {[p.os, peerSeen(p, now)].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <span class="mono small">{mainIp(p.ips) ?? ''}</span>
+                      <span class="tags">
+                        {#if p.exit_node}<Badge tone="info">{t('ts.peer.exitInUse')}</Badge>
+                        {:else if p.exit_node_option}<Badge>{t('ts.peer.exitOffered')}</Badge>{/if}
+                        {#each p.routes as r (r)}<Badge>{r}</Badge>{/each}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </Card>
+          {/if}
+        </div>
+
+        <div class="narrow stack">
+          <Card title={t('ts.opt.title')}>
+            {#if !s.running || !s.options}
+              <p class="muted small">{t('ts.opt.off')}</p>
+            {:else}
+              {#each OPTIONS as o (o.key)}
+                <Toggle
+                  label={t(o.label)}
+                  description={o.key === 'lan_routes' && s.lan_subnets.length
+                    ? `${t(o.text)} ${t('ts.opt.lanNets', { nets: s.lan_subnets.join(', ') })}`
+                    : t(o.text)}
+                  bind:checked={opts[o.key]}
+                  disabled={busy || (o.key === 'lan_routes' && !s.lan_subnets.length)}
+                  onchange={(e) => setOption(o.key, e.currentTarget.checked)}
+                />
+                {#if o.key !== 'accept_routes' && s.options[o.key] && s.state === 'running' && !s.approved[o.key]}
+                  <p class="note small">{t('ts.opt.approve')}</p>
+                {/if}
+              {/each}
             {/if}
           </Card>
-        {/if}
-      </div>
 
-      <div class="narrow stack">
-        <Card title={t('ts.opt.title')}>
-          {#if !s.running || !s.options}
-            <p class="muted small">{t('ts.opt.off')}</p>
-          {:else}
-            {#each OPTIONS as o (o.key)}
-              <Toggle
-                label={t(o.label)}
-                description={o.key === 'lan_routes' && s.lan_subnets.length
-                  ? `${t(o.text)} ${t('ts.opt.lanNets', { nets: s.lan_subnets.join(', ') })}`
-                  : t(o.text)}
-                bind:checked={opts[o.key]}
-                disabled={busy || (o.key === 'lan_routes' && !s.lan_subnets.length)}
-                onchange={(e) => setOption(o.key, e.currentTarget.checked)}
-              />
-              {#if o.key !== 'accept_routes' && s.options[o.key] && s.state === 'running' && !s.approved[o.key]}
-                <p class="note small">{t('ts.opt.approve')}</p>
-              {/if}
-            {/each}
-          {/if}
-        </Card>
-
-        <Card title={t('ts.fw.title')}>
-          {#if s.firewall === 'custom'}
-            <p class="small">{t('ts.fw.custom')}</p>
-          {:else if s.firewall === 'orbo'}
-            <p class="small"><Badge tone="success" dot>{t('ts.fw.on')}</Badge></p>
-            <p class="muted small">{t('ts.fw.onText')}</p>
-            <div class="row">
-              <Button size="sm" variant="ghost" onclick={() => firewall(false)} disabled={busy}>
-                {t('ts.fw.remove')}
-              </Button>
-            </div>
-          {:else}
-            <p class="muted small">{t('ts.fw.offText')}</p>
-            <div class="row">
-              <Button size="sm" icon="firewall" onclick={() => firewall(true)} disabled={busy}>
-                {t('ts.fw.add')}
-              </Button>
-            </div>
-          {/if}
-        </Card>
+          <Card title={t('ts.fw.title')}>
+            {#if s.firewall === 'custom'}
+              <p class="small">{t('ts.fw.custom')}</p>
+            {:else if s.firewall === 'orbo'}
+              <p class="small"><Badge tone="success" dot>{t('ts.fw.on')}</Badge></p>
+              <p class="muted small">{t('ts.fw.onText')}</p>
+              <div class="row">
+                <Button size="sm" variant="ghost" onclick={() => firewall(false)} disabled={busy}>
+                  {t('ts.fw.remove')}
+                </Button>
+              </div>
+            {:else}
+              <p class="muted small">{t('ts.fw.offText')}</p>
+              <div class="row">
+                <Button size="sm" icon="firewall" onclick={() => firewall(true)} disabled={busy}>
+                  {t('ts.fw.add')}
+                </Button>
+              </div>
+            {/if}
+          </Card>
+        </div>
       </div>
-    </div>
-  {/if}
-</FeatureGate>
+    {/if}
+  </FeatureGate>
+{/if}
 
 <Modal
   open={confirmLogout}

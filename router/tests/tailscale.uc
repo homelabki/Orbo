@@ -7,7 +7,7 @@
 //
 // Tailscale (#209) against the real rpcd, procd, fw4 and tailscaled:
 //   1. orbo.tailscale without the package: installed false, writes are not-found; the firewall zone
-//      (orbo_ts, device tailscale0) staged → apply → keep: fw4 has the `tailscale` zone chains; removed again
+//      (orbo_ts on interface orbo_ts, device tailscale0) staged → apply → keep: fw4 has the `tailscale` zone chains; removed again
 //   2. `apk add tailscale` (what the install card does) when it fits: status installed, running and
 //      signed out; setOptions runs `tailscale set` (accept routes on/off, read back from its prefs);
 //      login starts in the background (the login URL itself needs Tailscale's servers: only noted);
@@ -97,7 +97,10 @@ check('zone committed', cursor().get('firewall', 'orbo_ts', 'name') == 'tailscal
 wait_until('fw4 has the tailscale zone', () => index(sh('nft list chain inet fw4 forward_tailscale'), 'forward_tailscale') >= 0, 20);
 {
 	const rules = sh('nft list ruleset');
-	check('lan → tailscale forwarding', index(rules, 'lan to tailscale') >= 0 || index(rules, 'accept_to_tailscale') >= 0, sh('nft list chain inet fw4 forward_lan'));
+	if (!check('lan → tailscale forwarding', index(rules, 'lan to tailscale') >= 0 || index(rules, 'accept_to_tailscale') >= 0, sh('nft list chain inet fw4 forward_lan')))
+		note(sh("fw4 print 2>&1 >/dev/null | head -n 20; uci show firewall | grep orbo_; uci show network.orbo_ts"));
+
+	check('interface orbo_ts on tailscale0', cursor().get('network', 'orbo_ts', 'device') == 'tailscale0');
 }
 
 /* 2. with the package ─────────────────────────────────────────────────── */
@@ -164,7 +167,7 @@ else {
 st = ts('setFirewall', { enabled: false });
 check('zone removal staged', st?.state == 'staged', st);
 apply_keep('Tailscale zone removed');
-check('zone gone', cursor().get('firewall', 'orbo_ts') == null && cursor().get('firewall', 'orbo_ts_wan') == null);
+check('zone gone', cursor().get('firewall', 'orbo_ts') == null && cursor().get('firewall', 'orbo_ts_wan') == null && cursor().get('network', 'orbo_ts') == null);
 
 if (!had && access('/usr/sbin/tailscale')) {
 	note(sh('apk del tailscale | tail -n 2'));

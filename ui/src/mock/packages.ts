@@ -161,7 +161,7 @@ export const FEATURE_PKGS: Pkg[] = [
     feature: 'dlna',
   }),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
-  p('tailscale', '1.104.6-r1', 27690, 'Tailscale: a private network between your devices', {
+  p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
     world: true,
     feature: 'tailscale',
   }),
@@ -267,7 +267,7 @@ export function flashUsed(st: MockPackages, features: Record<string, boolean>): 
     'sqm-scripts',
     'wireguard-tools',
     'netifyd',
-    'tailscale',
+    'orbo-tailscale',
   ]);
   let used = FLASH_BASE_USED;
   const now = new Set(installedNames(st, features));

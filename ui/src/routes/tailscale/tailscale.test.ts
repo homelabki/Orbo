@@ -25,45 +25,24 @@ const MB = 1024 * 1024;
 const feature = (installed_size: number): Feature => ({
   id: 'tailscale',
   installed: false,
-  packages: ['tailscale'],
-  installed_size,
+  packages: ['orbo-tailscale'],
+  variant: 'small',
+  ...(installed_size ? { installed_size } : {}),
 });
 
 describe('tailscale model', () => {
-  it('says when the package will not fit, like the router (free > size + 10 %)', () => {
-    expect(spaceNote(feature(24 * MB), { total: 128 * MB, used: 100 * MB, free: 20 * MB })).toEqual({
+  it('sizes the slim build, says when it will not fit (free > size + 10 %) or is not in the feeds', () => {
+    expect(spaceNote(feature(6 * MB), { total: 32 * MB, used: 28 * MB, free: 4 * MB })).toEqual({
       fits: false,
-      need: '24 MB',
-      free: '20 MB',
-      variant: 'stock',
-      pkg: 'tailscale',
-      threshold: '30 MB',
+      need: '6.0 MB',
+      free: '4.0 MB',
+      pkg: 'orbo-tailscale',
+      unavailable: false,
     });
-    expect(spaceNote(feature(24 * MB), { total: 256 * MB, used: 100 * MB, free: 27 * MB }).fits).toBe(true);
-    expect(spaceNote(feature(24 * MB), undefined)).toMatchObject({ fits: null, need: '24 MB' });
-    expect(spaceNote(undefined, { total: 1, used: 0, free: 1 })).toMatchObject({
-      fits: null,
-      variant: 'stock',
-    });
-  });
-
-  it('the slim build below 30 MB free (#230), sized from the estimate until the feed has it', () => {
-    const small: Feature = {
-      ...feature(0),
-      packages: ['orbo-tailscale'],
-      variant: 'small',
-      min_free: 30_000_000,
-    };
-    delete small.installed_size;
-    const n = spaceNote(small, { total: 128 * MB, used: 108 * MB, free: 20 * MB });
-    expect([n.variant, n.pkg, n.fits, n.need, n.threshold]).toEqual([
-      'small',
-      'orbo-tailscale',
-      true,
-      '5.8 MB',
-      '30 MB',
-    ]);
-    expect(spaceNote(small, { total: 128 * MB, used: 124 * MB, free: 4 * MB }).fits).toBe(false);
+    expect(spaceNote(feature(6 * MB), { total: 128 * MB, used: 108 * MB, free: 20 * MB }).fits).toBe(true);
+    expect(spaceNote(feature(6 * MB), undefined)).toMatchObject({ fits: null, need: '6.0 MB' });
+    expect(spaceNote(undefined, undefined)).toMatchObject({ need: '5.8 MB', pkg: 'orbo-tailscale' });
+    expect(spaceNote({ ...feature(0), available: false }, undefined).unavailable).toBe(true);
   });
 
   it('words the state and the peers', async () => {
@@ -168,27 +147,27 @@ describe('tailscale page', () => {
     expect(link.getAttribute('href')).toBe('https://login.tailscale.com/a/1e7d4c2b9a73');
   });
 
-  it('not installed, little flash: says it installs the slim build', async () => {
-    features.list = features.list!.map((f) =>
-      f.id === 'tailscale'
-        ? {
-            ...f,
-            installed: false,
-            packages: ['orbo-tailscale'],
-            variant: 'small' as const,
-            installed_size: 6_200_000,
-          }
-        : f,
-    );
-    render(Page);
-    expect(await screen.findByText('Orbo installs its slim build of Tailscale')).toBeTruthy();
-  });
-
-  it('not installed: says it will not fit before the install card', async () => {
-    // The demo home has it: the router's feature list says it is missing (flash: 9.8 MB free).
+  it('not installed: says it installs the slim build, with the install card', async () => {
     features.list = features.list!.map((f) => (f.id === 'tailscale' ? { ...f, installed: false } : f));
     render(Page);
+    expect(await screen.findByText('Orbo installs its slim build of Tailscale')).toBeTruthy();
+    expect(await screen.findByText(/Tailscale needs orbo-tailscale/)).toBeTruthy();
+  });
+
+  it('not installed, too little flash: says it will not fit', async () => {
+    features.list = features.list!.map((f) =>
+      f.id === 'tailscale' ? { ...f, installed: false, installed_size: 40 * MB } : f,
+    );
+    render(Page);
     expect(await screen.findByText('Tailscale does not fit on this router')).toBeTruthy();
-    expect(screen.getByText(/Tailscale needs tailscale/)).toBeTruthy();
+  });
+
+  it('not in the feeds yet: says so instead of an install that fails', async () => {
+    features.list = features.list!.map((f) =>
+      f.id === 'tailscale' ? { ...f, installed: false, available: false as const } : f,
+    );
+    render(Page);
+    expect(await screen.findByText('orbo-tailscale is not in your package feeds yet')).toBeTruthy();
+    expect(screen.queryByText(/Tailscale needs orbo-tailscale/)).toBeNull();
   });
 });

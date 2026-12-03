@@ -281,24 +281,27 @@ function upgradable() {
 	return list;
 }
 
-/** Installed size of each missing feature (simulated install), cached. */
-function feature_sizes(d, free) {
+/**
+ * Installed size of each missing feature (simulated install), cached: { sizes, unavailable }.
+ * unavailable: features apk refused to simulate (tailscale #209: not in the configured feeds).
+ */
+function feature_sizes(d) {
 	const c = load(`${DIR}/sizes.json`);
-	// tailscale (#209): sizes are cached per variant chosen (stock / small), not per free byte.
-	const key = join(',', map(filter(P.FEATURES, (f) => f.small), (f) => P.feature_packages(f, d, free).packages[0]));
 
-	if (c != null && time() - c.at < SIZES_TTL && (c.key ?? '') == key)
-		return c.sizes;
+	if (c != null && time() - c.at < SIZES_TTL)
+		return { sizes: c.sizes ?? {}, unavailable: c.unavailable ?? {} };
 
-	const sizes = {};
+	const sizes = {}, unavailable = {};
 
 	for (let f in P.FEATURES) {
-		// tailscale (#209): the variant the flash calls for.
-		const pkgs = P.feature_packages(f, d, free).packages;
+		const pkgs = P.feature_packages(f, d).packages;
 
 		if (length(filter(pkgs, (p) => d[p] == null))) {
 			const r = run(`${APK} add --simulate -v ${quote_all(pkgs)} 2>/dev/null`);
 			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
+
+			if (r[1] != 0)
+				unavailable[f.id] = true;
 
 			if (s?.delta != null && s.delta > 0)
 				sizes[f.id] = s.delta;
@@ -307,18 +310,18 @@ function feature_sizes(d, free) {
 
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
-	save(`${DIR}/sizes.json`, { at: time(), key, sizes });
+	save(`${DIR}/sizes.json`, { at: time(), sizes, unavailable });
 
-	return sizes;
+	return { sizes, unavailable };
 }
 
 /* ── methods ─────────────────────────────────────────────────────────── */
 
 function m_features(req) {
 	const d = db();
-	const free = flash()?.free;
+	const fs = feature_sizes(d);
 
-	return { features: P.features(d, feature_sizes(d, free), free) };
+	return { features: P.features(d, fs.sizes, fs.unavailable) };
 }
 
 function m_status(req) {
@@ -432,8 +435,8 @@ function m_install(req, args) {
 	if (busy(req))
 		return;
 
-	// tailscale (#209): the variant the free flash calls for (stock or Orbo's slim build).
-	const pkgs = P.feature_packages(f, db(), flash()?.free).packages;
+	// tailscale (#209): Orbo's slim build (the stock package when that one is installed).
+	const pkgs = P.feature_packages(f, db()).packages;
 	const bad = space_check('add', pkgs);
 
 	if (bad)
@@ -509,6 +512,8 @@ function m_update(req) {
 	if (busy(req))
 		return;
 
+	// tailscale (#209): a feed added or refreshed may now have a feature's package.
+	unlink(`${DIR}/sizes.json`);
 	return start_job('update', [], 'update');
 }
 
@@ -523,7 +528,7 @@ function m_estimate(req, args) {
 			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
 
 		// tailscale (#209): the variant install would add.
-		names = P.feature_packages(f, db(), flash()?.free).packages;
+		names = P.feature_packages(f, db()).packages;
 	}
 	else {
 		const bad = P.names_issues(names);

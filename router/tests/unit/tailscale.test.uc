@@ -157,20 +157,21 @@ test('firewall: Orbo zone, zone set up by hand, ops', () => {
 
 	const ops = T.firewall_ops(CFG, true);
 
-	eq(ops[0], { op: 'add', config: 'firewall', type: 'zone', name: 'orbo_ts', values: {
-		name: 'tailscale', device: ['tailscale0'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', masq: '1', mtu_fix: '1' } });
-	eq(map(slice(ops, 1), (o) => [o.name, o.values.src, o.values.dest]), [
+	eq(ops[0], { op: 'add', config: 'network', type: 'interface', name: 'orbo_ts', values: { proto: 'none', device: 'tailscale0' } });
+	eq(ops[1], { op: 'add', config: 'firewall', type: 'zone', name: 'orbo_ts', values: {
+		name: 'tailscale', network: ['orbo_ts'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', masq: '1', mtu_fix: '1' } });
+	eq(map(slice(ops, 2), (o) => [o.name, o.values.src, o.values.dest]), [
 		['orbo_ts_lan', 'tailscale', 'lan'], ['orbo_lan_ts', 'lan', 'tailscale'], ['orbo_ts_wan', 'tailscale', 'wan']]);
 	eq(T.firewall_ops(CFG, false), [], 'nothing to remove');
 
-	const on = { ...CFG, firewall: { ...CFG.firewall,
-		orbo_ts: { '.type': 'zone', '.name': 'orbo_ts', '.index': 3, name: 'tailscale', device: ['tailscale0'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', masq: '1', mtu_fix: '1' },
+	const on = { network: { ...CFG.network, orbo_ts: { '.type': 'interface', '.name': 'orbo_ts', proto: 'none', device: 'tailscale0' } }, firewall: { ...CFG.firewall,
+		orbo_ts: { '.type': 'zone', '.name': 'orbo_ts', '.index': 3, name: 'tailscale', network: ['orbo_ts'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', masq: '1', mtu_fix: '1' },
 		orbo_ts_lan: { '.type': 'forwarding', '.name': 'orbo_ts_lan', src: 'tailscale', dest: 'lan' },
 	} };
 
 	eq(T.firewall_state(on), 'orbo');
 	eq(length(T.firewall_ops(on, true)), 2, 'only the missing forwardings');
-	eq(map(T.firewall_ops(on, false), (o) => [o.op, o.section]), [['delete', 'orbo_ts'], ['delete', 'orbo_ts_lan']]);
+	eq(map(T.firewall_ops(on, false), (o) => [o.config, o.op, o.section]), [['firewall', 'delete', 'orbo_ts'], ['firewall', 'delete', 'orbo_ts_lan'], ['network', 'delete', 'orbo_ts']]);
 
 	// The OpenWrt wiki's setup: an interface on tailscale0 in a zone of its own.
 	const wiki = { network: { ...CFG.network, tailscale: { '.type': 'interface', proto: 'none', device: 'tailscale0' } },

@@ -7,7 +7,9 @@
 // Installed as /usr/share/ucode/orbo/tailscale.uc, imported as 'orbo.tailscale'.
 //
 // Firewall (staged through orbo.apply, never committed directly):
-//   firewall.orbo_ts       zone `tailscale`: device tailscale0, input/output/forward ACCEPT (like
+//   network.orbo_ts        interface: proto none, device tailscale0 (as the OpenWrt wiki does: fw4
+//                          did not render forwardings to a zone that only lists `device`, seen in the VM)
+//   firewall.orbo_ts       zone `tailscale`: network orbo_ts, input/output/forward ACCEPT (like
 //                          lan: tailnet devices reach the router and Orbo), masq + mtu_fix
 //   firewall.orbo_ts_lan   forwarding tailscale → lan (LAN routes)
 //   firewall.orbo_lan_ts   forwarding lan → tailscale (home devices reach the tailnet)
@@ -334,7 +336,7 @@ function firewall_state(cfg) {
 	const ts_ifaces = [];
 
 	for (let name, s in cfg?.network ?? {})
-		if (s?.['.type'] == 'interface' && (U.opt(s, 'device') == DEVICE || U.opt(s, 'ifname') == DEVICE))
+		if (name != 'orbo_ts' && s?.['.type'] == 'interface' && (U.opt(s, 'device') == DEVICE || U.opt(s, 'ifname') == DEVICE))
 			push(ts_ifaces, name);
 
 	for (let z in U.sections(cfg, 'firewall', 'zone')) {
@@ -354,8 +356,9 @@ function firewall_ops(cfg, enabled) {
 	const b = U.builder(cfg);
 
 	if (enabled) {
+		b.ensure('network', 'interface', 'orbo_ts', { proto: 'none', device: DEVICE });
 		b.ensure('firewall', 'zone', 'orbo_ts', {
-			name: ZONE, device: [DEVICE], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT',
+			name: ZONE, network: ['orbo_ts'], device: [], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT',
 			masq: '1', mtu_fix: '1',
 		});
 		b.ensure('firewall', 'forwarding', 'orbo_ts_lan', { src: ZONE, dest: 'lan' });
@@ -365,6 +368,8 @@ function firewall_ops(cfg, enabled) {
 	else {
 		for (let s in SECTIONS)
 			b.remove('firewall', s);
+
+		b.remove('network', 'orbo_ts');
 	}
 
 	return b.ops();

@@ -209,16 +209,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 409_600,
     version: '1.3.3-r4',
   },
-  // tailscale (#209): optional and large; the demo home has it, signed in, so the Tailscale screen
+  // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
   // shows a tailnet.
   {
     id: 'tailscale',
     installed: true,
-    packages: ['tailscale'],
-    size: 10_719_374,
-    installed_size: 28_354_048,
-    variant: 'stock',
-    min_free: 30_000_000,
+    packages: ['orbo-tailscale'],
+    size: 6_150_000,
+    installed_size: 6_200_000,
+    variant: 'small',
     version: '1.104.6-r1',
   },
 ];

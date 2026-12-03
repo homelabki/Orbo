@@ -340,12 +340,12 @@ export interface Feature {
   /** Installed size in bytes, when the index is available. */
   installed_size?: number;
   /**
-   * tailscale (#209): a feature with a slim alternative. `stock`: the OpenWrt package; `small`: Orbo's
-   * slim build (`orbo-tailscale`), chosen when less than `min_free` bytes are free (or installed).
+   * tailscale (#209): which Tailscale: `small` is Orbo's build `orbo-tailscale` (what install adds),
+   * `stock` the OpenWrt package `tailscale` when that one is installed.
    */
   variant?: 'stock' | 'small';
-  /** Bytes of free flash below which the slim build is installed. */
-  min_free?: number;
+  /** `false`: apk cannot find the package in the configured feeds (not published there yet). */
+  available?: false;
 }
 
 export interface PackageJob {

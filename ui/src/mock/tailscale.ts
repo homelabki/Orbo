@@ -129,15 +129,20 @@ export function firewallState(cfg: Configs): TailscaleStatus['firewall'] {
 export function firewallOps(cfg: Configs, enabled: boolean): ChangeOp[] {
   const fw = cfg.firewall ?? {};
   const names = ['orbo_ts', 'orbo_ts_lan', 'orbo_lan_ts', 'orbo_ts_wan'];
-  if (!enabled)
-    return names.filter((n) => fw[n]).map((section) => ({ op: 'delete', config: 'firewall', section }));
+  if (!enabled) {
+    const ops: ChangeOp[] = names
+      .filter((n) => fw[n])
+      .map((section) => ({ op: 'delete', config: 'firewall', section }));
+    if (cfg.network?.orbo_ts) ops.push({ op: 'delete', config: 'network', section: 'orbo_ts' });
+    return ops;
+  }
   const want: [string, string, Record<string, string | string[]>][] = [
     [
       'orbo_ts',
       'zone',
       {
         name: 'tailscale',
-        device: ['tailscale0'],
+        network: ['orbo_ts'],
         input: 'ACCEPT',
         output: 'ACCEPT',
         forward: 'ACCEPT',
@@ -149,9 +154,23 @@ export function firewallOps(cfg: Configs, enabled: boolean): ChangeOp[] {
     ['orbo_lan_ts', 'forwarding', { src: 'lan', dest: 'tailscale' }],
     ['orbo_ts_wan', 'forwarding', { src: 'tailscale', dest: 'wan' }],
   ];
-  return want
-    .filter(([n]) => !fw[n])
-    .map(([name, type, values]) => ({ op: 'add', config: 'firewall', type, name, values }));
+  const ops: ChangeOp[] = cfg.network?.orbo_ts
+    ? []
+    : [
+        {
+          op: 'add',
+          config: 'network',
+          type: 'interface',
+          name: 'orbo_ts',
+          values: { proto: 'none', device: 'tailscale0' },
+        },
+      ];
+  return [
+    ...ops,
+    ...want
+      .filter(([n]) => !fw[n])
+      .map(([name, type, values]): ChangeOp => ({ op: 'add', config: 'firewall', type, name, values })),
+  ];
 }
 
 export function status(st: MockTailscale, installed: boolean, cfg: Configs, t: number): TailscaleStatus {

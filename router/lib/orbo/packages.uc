@@ -29,10 +29,10 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
-	// tailscale (#209): optional, not a dependency of orbo. The stock package installs a 28 MB binary;
-	// with less than `min_free` bytes free on the flash, Orbo's slim build `orbo-tailscale` (#230,
-	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is installed instead.
-	{ id: 'tailscale', packages: ['tailscale'], small: ['orbo-tailscale'], min_free: 30000000 },
+	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
+	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
+	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
+	{ id: 'tailscale', packages: ['orbo-tailscale'], stock: ['tailscale'] },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
@@ -361,33 +361,30 @@ function view_package(name, db, world, rom_world, upgradable) {
 const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] == null)) == 0;
 
 /**
- * tailscale (#209): the packages a feature installs: { packages, variant? } where variant is
- * 'stock' or 'small' for features with a slim alternative. The installed one wins; else the small
- * one when the flash has less than `min_free` bytes free (`free` null: unknown, the stock one).
+ * tailscale (#209): the packages of a feature: { packages, variant? }. A feature with a `stock`
+ * alternative reports variant 'small' (Orbo's build, what install adds) or 'stock' (installed).
  */
-function feature_packages(f, db, free) {
-	if (!f.small)
+function feature_packages(f, db) {
+	if (!f.stock)
 		return { packages: [...f.packages] };
 
-	if (all_in(db, f.small))
-		return { packages: [...f.small], variant: 'small' };
+	if (!all_in(db, f.packages) && all_in(db, f.stock))
+		return { packages: [...f.stock], variant: 'stock' };
 
-	if (all_in(db, f.packages) || free == null || free >= f.min_free)
-		return { packages: [...f.packages], variant: 'stock' };
-
-	return { packages: [...f.small], variant: 'small' };
+	return { packages: [...f.packages], variant: 'small' };
 }
 
-/** The feature list: installed or not, with packages and sizes when known (`free`: flash bytes free). */
-function features(db, sizes, free) {
+/**
+ * The feature list: installed or not, with packages and sizes when known. `unavailable`: ids whose
+ * packages apk could not find in the configured feeds (simulated install refused): `available: false`.
+ */
+function features(db, sizes, unavailable) {
 	return map(FEATURES, (f) => {
-		const pk = feature_packages(f, db, free);
+		const pk = feature_packages(f, db);
 		const out = { id: f.id, installed: all_in(db, pk.packages), packages: pk.packages };
 
-		if (pk.variant) {
+		if (pk.variant)
 			out.variant = pk.variant;
-			out.min_free = f.min_free;
-		}
 
 		if (out.installed) {
 			let total = 0;
@@ -398,8 +395,12 @@ function features(db, sizes, free) {
 			if (total)
 				out.installed_size = total;
 		}
-		else if (sizes?.[f.id] != null) {
-			out.installed_size = sizes[f.id];
+		else {
+			if (sizes?.[f.id] != null)
+				out.installed_size = sizes[f.id];
+
+			if (unavailable?.[f.id])
+				out.available = false;
 		}
 
 		return out;
