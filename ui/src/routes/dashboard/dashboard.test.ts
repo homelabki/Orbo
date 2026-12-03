@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import {
+  ok,
   unwrap,
   type Client,
+  type PortInfo,
   type DeviceStatus,
   type SystemInfo,
   type WanOverview,
@@ -11,7 +13,7 @@ import {
 import { apply } from '$lib/apply/apply.svelte';
 import { quick } from '$lib/dashboard/quick.svelte';
 import { backend, resetDemo } from '../../mock/backend';
-import { RateMeter, bits, guestWifi, health, seriesMbps, summary } from './model';
+import { RateMeter, bits, guestWifi, health, seriesMbps, summary, uplinkState } from './model';
 import Page from './Page.svelte';
 
 beforeEach(async () => {
@@ -53,6 +55,50 @@ describe('status sentence', () => {
     expect(s.tone).toBe('warning');
     expect(s.text).toBe('Fiber is down, so traffic goes through Cable. 1 device is online.');
     expect(summary(ov(up('wan', 'Fiber', 'offline', false)), []).tone).toBe('danger');
+  });
+});
+
+// #199: Internet from the Wi-Fi uplink, the wired uplink unplugged and left out of mwan3.
+const wired = (mwan3: WanStatus['mwan3']): WanStatus => ({
+  interface: 'wan',
+  device: 'wan',
+  port: 'WAN',
+  proto: 'dhcp',
+  up: false,
+  dns: [],
+  mwan3,
+});
+const wwan: WanStatus = {
+  interface: 'wwan',
+  device: 'phy0-sta0',
+  proto: 'dhcp',
+  up: true,
+  dns: [],
+  mwan3: 'online',
+};
+const port = (carrier: boolean) => ({ device: 'wan', label: 'WAN', carrier }) as PortInfo;
+
+describe('an uplink not in use (#199)', () => {
+  it('is neutral, never red, and says when its cable is unplugged', () => {
+    expect(uplinkState(wired('disabled'))).toEqual({ tone: 'neutral', key: 'internet.state.disabled' });
+    expect(uplinkState(wired('disabled'), [port(false)])).toEqual({
+      tone: 'neutral',
+      key: 'internet.state.unplugged',
+    });
+    expect(uplinkState(wired('disabled'), [port(true)]).key).toBe('internet.state.disabled');
+    // An uplink in use that lost its cable is still a problem.
+    expect(uplinkState(wired('offline'), [port(false)])).toEqual({
+      tone: 'danger',
+      key: 'internet.state.unplugged',
+    });
+    expect(uplinkState({ ...wwan, up: false, mwan3: 'offline' }, [port(false)]).key).toBe(
+      'internet.state.offline',
+    );
+  });
+  it('does not make the status sentence say the internet is down', () => {
+    const s = summary(ov(wired('disabled'), wwan), devs(3));
+    expect(s.tone).toBe('success');
+    expect(s.text).toBe('Internet is up on Wi-Fi uplink. 3 devices are online.');
   });
 });
 
@@ -110,6 +156,22 @@ describe('Dashboard screen', () => {
     const top = (await screen.findByRole('heading', { name: 'Busiest devices today' })).closest('section')!;
     expect(await within(top).findByText('Living-room TV')).toBeTruthy();
     expect(await screen.findByText('Fiber went down. Switched to the backup connection.')).toBeTruthy();
+  });
+
+  it('shows an unplugged wired uplink not in use as muted, next to the Wi-Fi uplink (#199)', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(ok(ov(wired('disabled'), wwan)));
+    const ports = unwrap(await backend.ports.list()).map((p) =>
+      p.device === 'wan' ? { ...p, carrier: false } : p,
+    );
+    vi.spyOn(backend.ports, 'list').mockResolvedValue(ok(ports));
+    const { container } = render(Page);
+    expect(await screen.findByText('Internet · no cable')).toBeTruthy();
+    expect(screen.getByText('Wi-Fi uplink · online')).toBeTruthy();
+    expect(container.querySelector('.map .link.idle')).toBeTruthy();
+    expect(container.querySelector('.map .link.down')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Everything is running smoothly' })).toBeTruthy();
+    expect(screen.getByText('No cable')).toBeTruthy();
+    vi.restoreAllMocks();
   });
 
   it('a quick toggle stages into safe apply', async () => {

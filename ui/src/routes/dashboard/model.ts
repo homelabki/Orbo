@@ -19,10 +19,27 @@ export const uplinkName = (u: WanStatus) => u.name || t(`internet.uplink.${u.int
 
 const online = (u: WanStatus) => u.up && u.mwan3 !== 'offline' && u.mwan3 !== 'disabled';
 
-/** Badge of one uplink: online, standby, offline or off. */
-export function uplinkState(u: WanStatus): { tone: Tone; key: string } {
-  if (u.mwan3 === 'disabled') return { tone: 'neutral', key: 'internet.state.disabled' };
-  if (!u.up || u.mwan3 === 'offline') return { tone: 'danger', key: 'internet.state.offline' };
+/**
+ * A wired uplink that is down because no cable is plugged into its port, from `ports.list` (#199).
+ * False when the ports are unknown or the uplink is not wired.
+ */
+export function unplugged(u: WanStatus, ports?: PortInfo[]): boolean {
+  if (u.up || u.interface === 'wwan' || u.proto === 'modem' || !u.device || !ports) return false;
+  const dev = u.device.split('.')[0];
+  return ports.find((p) => p.device === dev)?.carrier === false;
+}
+
+/**
+ * Badge of one uplink: online, standby, offline, no cable or not in use. An uplink mwan3 does not use
+ * (the setup chose another one, e.g. the Wi-Fi uplink) is neutral, never red: the internet is not down
+ * because of it (#199).
+ */
+export function uplinkState(u: WanStatus, ports?: PortInfo[]): { tone: Tone; key: string } {
+  const cable = unplugged(u, ports);
+  if (u.mwan3 === 'disabled')
+    return { tone: 'neutral', key: cable ? 'internet.state.unplugged' : 'internet.state.disabled' };
+  if (!u.up || u.mwan3 === 'offline')
+    return { tone: 'danger', key: cable ? 'internet.state.unplugged' : 'internet.state.offline' };
   if (u.mwan3 === 'standby') return { tone: 'warning', key: 'internet.state.standby' };
   return { tone: 'success', key: 'internet.state.online' };
 }

@@ -103,12 +103,15 @@
   const wiredN = $derived(online.filter((c) => c.connection.type === 'wired').length);
   const lanIp = $derived(lan.data?.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address);
   const roleOf = (u: WanStatus): Role => (u.interface === 'wan2' ? 'wan2' : 'wan');
+  const stateOf = (u: WanStatus) => uplinkState(u, ports.data);
+  // An uplink not in use (the setup chose another one) is a muted line, not a red one (#199).
   const lineOf = (u: WanStatus) => {
-    const st = uplinkState(u);
-    return st.tone === 'success' ? 'solid' : st.tone === 'warning' ? 'dashed' : 'down';
+    const st = stateOf(u);
+    if (st.tone === 'success') return 'solid';
+    return st.tone === 'warning' ? 'dashed' : st.tone === 'neutral' ? 'idle' : 'down';
   };
   const lineLabel = (u: WanStatus) => {
-    const st = uplinkState(u);
+    const st = stateOf(u);
     if (st.tone === 'success' && u.speed)
       return t('dashboard.map.uplinkSpeed', {
         name: uplinkName(u),
@@ -262,7 +265,7 @@
     >
       {#if wan.data}
         {#each uplinks as u (u.interface)}
-          {@const st = uplinkState(u)}
+          {@const st = stateOf(u)}
           <div class="uplink">
             <div class="row">
               <RoleTag role={roleOf(u)}>
@@ -566,6 +569,12 @@
   }
   .down .lbl {
     color: var(--danger);
+  }
+  .idle .line {
+    border-top: 2px dotted var(--border-strong);
+  }
+  .idle .lbl {
+    color: var(--ink-muted);
   }
   .grid {
     display: grid;

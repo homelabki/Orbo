@@ -46,6 +46,22 @@ describe('topology model', () => {
     expect(headline(tp)).toBe('2 uplinks, 3 Wi-Fi bands and 24 devices');
   });
 
+  it('draws an uplink not in use as muted, not as down (#199)', () => {
+    const tp = build({
+      wan: {
+        uplinks: [
+          { interface: 'wan', proto: 'dhcp', up: false, dns: [], mwan3: 'disabled' },
+          { interface: 'wwan', proto: 'dhcp', up: true, dns: [], mwan3: 'online' },
+        ],
+        modems: [],
+      },
+    });
+    expect(tp.uplinks.map((u) => [u.name, u.state, u.style])).toEqual([
+      ['Internet', 'disabled', 'idle'],
+      ['Wi-Fi uplink', 'online', 'active'],
+    ]);
+  });
+
   it('orders nodes for the arrow keys and follows the filter', async () => {
     const tp = await demo();
     const all = nodeOrder(tp, 'all');

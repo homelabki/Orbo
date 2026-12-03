@@ -124,10 +124,19 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
     if (!s || opt(s, 'disabled') === '1') return;
     const device = opt(s, 'device');
     // The Wi-Fi uplink gets an address from the network it joined (repeater mode, #182).
-    const live = id === 'wwan' ? (cfg.wireless?.wwan ? WWAN_UPLINK : undefined) : UPLINKS[id];
+    const plug = PORTS.find((p) => p.device === device);
+    // A wired uplink is down while its port has no cable (#199).
+    const live =
+      id === 'wwan'
+        ? cfg.wireless?.wwan
+          ? WWAN_UPLINK
+          : undefined
+        : plug && plug.speed === ''
+          ? undefined
+          : UPLINKS[id];
     const proto = (opt(s, 'proto') ?? 'dhcp') as WanStatus['proto'];
     const name = opt(cfg.orbo?.[id], 'name');
-    const port = PORTS.find((p) => p.device === device)?.label;
+    const port = plug?.label;
     const st: WanStatus = {
       interface: id,
       ...(name ? { name } : {}),
@@ -143,7 +152,17 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
       if ('ip6prefix' in live) st.ipv6_prefix = { ...live.ip6prefix };
       st.speed = { down: live.line[0] * 1e6, up: live.line[1] * 1e6 };
     }
-    if (cfg.mwan3?.[id]) st.mwan3 = !live ? 'offline' : policy === 'failover' && i > 0 ? 'standby' : 'online';
+    // Like the router: an mwan3 interface with `enabled 0` (another uplink chosen) is `disabled`.
+    const m = cfg.mwan3?.[id];
+    if (m)
+      st.mwan3 =
+        opt(m, 'enabled') === '0'
+          ? 'disabled'
+          : !live
+            ? 'offline'
+            : policy === 'failover' && i > 0
+              ? 'standby'
+              : 'online';
     uplinks.push(st);
   });
   return { uplinks, modems: [], ...(policy ? { policy } : {}) };

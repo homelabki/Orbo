@@ -326,6 +326,9 @@
             <span class="key"><span class="sw active"></span>{t('topology.legend.active')}</span>
             <span class="key"><span class="sw standby"></span>{t('topology.legend.standby')}</span>
             <span class="key"><span class="sw down"></span>{t('topology.legend.down')}</span>
+            {#if tp.uplinks.some((u) => u.style === 'idle')}
+              <span class="key"><span class="sw idle"></span>{t('topology.legend.idle')}</span>
+            {/if}
             <span class="key"><span class="sw wired"></span>{t('topology.legend.wired')}</span>
             <span class="key"><span class="sw wifi"></span>{t('topology.legend.wifi')}</span>
             <span class="sep" aria-hidden="true"></span>
@@ -749,6 +752,9 @@
   .up.down .vline {
     border-left: 2px dotted var(--danger);
   }
+  .up.idle .vline {
+    border-left: 2px dotted var(--border-strong);
+  }
   .up-lbl {
     display: flex;
     flex-direction: column;
@@ -768,6 +774,9 @@
   }
   .up.down .up-lbl strong {
     color: var(--danger);
+  }
+  .up.idle .up-lbl strong {
+    color: var(--ink-muted);
   }
   .stem {
     width: 0;
@@ -945,6 +954,9 @@
   }
   .sw.down {
     border-top: 2px dotted var(--danger);
+  }
+  .sw.idle {
+    border-top: 2px dotted var(--border-strong);
   }
   .sw.wired {
     border-top: 2px solid var(--border-strong);

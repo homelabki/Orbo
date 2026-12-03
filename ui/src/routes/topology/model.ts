@@ -6,7 +6,8 @@ import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
-export type LinkStyle = 'active' | 'standby' | 'down' | 'wired' | 'wifi';
+/** `idle`: an uplink not in use (mwan3 disabled), muted rather than red (#199). */
+export type LinkStyle = 'active' | 'standby' | 'down' | 'idle' | 'wired' | 'wifi';
 export type Filter = 'all' | 'wired' | 'wifi';
 
 export interface Device {
@@ -103,7 +104,14 @@ export function build(input: {
       name: u.name || t(`internet.uplink.${u.interface}`),
       role: u.interface === 'wan2' ? 'wan2' : 'wan',
       ...(u.port ? { port: u.port } : {}),
-      style: state === 'online' ? 'active' : state === 'standby' ? 'standby' : 'down',
+      style:
+        state === 'online'
+          ? 'active'
+          : state === 'standby'
+            ? 'standby'
+            : state === 'disabled'
+              ? 'idle'
+              : 'down',
       state,
       uplink: u,
     };
