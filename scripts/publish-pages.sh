@@ -32,11 +32,21 @@ trap 'exit 1' INT TERM
 # `set -e` does not apply inside a tested function, so every step checks itself.
 attempt() {
   rm -rf "$work/pages"
-  if g ls-remote --exit-code --heads "$remote" gh-pages >/dev/null 2>&1; then
+  # Talk to the remote from outside the checkout: actions/checkout v7 keeps its token in a config
+  # file the working copy includes, so inside it `g` would send the Authorization header twice and
+  # GitHub would refuse the request.
+  cd "$work" || return 1
+  # Exit code 2 means the branch does not exist yet; anything else is an error, not an empty site.
+  rc=0
+  g ls-remote --exit-code --heads "$remote" gh-pages >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
     g clone --quiet --depth 1 --branch gh-pages "$remote" "$work/pages" || return 1
-  else
+  elif [ "$rc" -eq 2 ]; then
     git init --quiet "$work/pages" || return 1
     git -C "$work/pages" checkout --quiet -b gh-pages || return 1
+  else
+    echo "gh-pages: cannot reach $remote (git ls-remote exit $rc)" >&2
+    return 1
   fi
   cd "$work/pages" || return 1
   if [ "$mode" = feed ]; then
