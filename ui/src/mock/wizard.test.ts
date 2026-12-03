@@ -1,7 +1,7 @@
 // v0.2 First run: the mock `wizard`, `ports` and `wan` namespaces (docs/api.md).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { unwrap } from '../api/errors';
-import type { WizardPlan } from '../api/types';
+import type { ChangeOp, WizardPlan } from '../api/types';
 import { createMockBackend, type MockBackend } from './backend';
 import { manualClock, type ManualClock } from './clock';
 import { WIFI_PASSWORD } from './fixtures';
@@ -381,6 +381,116 @@ describe('ports', () => {
       '0',
       ['wan_m1_w1'],
     ]);
+  });
+});
+
+// bridge mode (#232)
+describe('wan.setBridge', () => {
+  const WWAN: ChangeOp[] = [
+    {
+      op: 'add' as const,
+      config: 'wireless',
+      type: 'wifi-iface',
+      name: 'wwan',
+      values: { device: 'radio0', mode: 'sta', network: 'wwan', ssid: 'Box-1234', encryption: 'psk2' },
+    },
+    {
+      op: 'add' as const,
+      config: 'network',
+      type: 'interface',
+      name: 'wwan',
+      values: { proto: 'dhcp', metric: '30' },
+    },
+  ];
+
+  it('the wizard plan: bridge needs relayd, then warns and says where Orbo goes', async () => {
+    const plan = await defaults();
+    plan.ports = {
+      roles: Object.fromEntries(Object.keys(plan.ports!.roles).map((d) => [d, 'lan' as const])),
+    };
+    plan.internet = {
+      mode: 'wwan',
+      uplinks: [],
+      wwan: {
+        radio: 'radio0',
+        ssid: 'Box-1234',
+        hidden: false,
+        encryption: 'psk2',
+        key: 'box-wifi-2026',
+        backup: false,
+        bridge: true,
+      },
+    };
+    let v = unwrap(await b.wizard.validate(plan));
+    expect(v.errors.map((e) => [e.field, e.code])).toEqual([['internet.wwan.bridge', 'not-found']]);
+    const job = unwrap(await b.features.install('relayd'));
+    clock.advance(60_000);
+    unwrap(await b.features.job(job.id));
+    v = unwrap(await b.wizard.validate(plan));
+    expect(v.valid).toBe(true);
+    expect(v.reconnect).toMatchObject({
+      bridge: 'on',
+      url: 'http://192.168.254.1:8888',
+      fallback: 'http://192.168.254.1:8888',
+      hostname: 'orbo-home',
+    });
+    expect(v.changes.some((c) => c.config === 'network' && c.section === 'relay' && c.op === 'add')).toBe(
+      true,
+    );
+  });
+
+  async function repeater() {
+    const { roles } = unwrap(await b.ports.getRoles());
+    unwrap(await b.apply.stage(WWAN, 'Repeater mode: internet from Box-1234'));
+    unwrap(await b.ports.setRoles({ ...roles, wan: 'lan', lan1: 'lan' }));
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+  }
+
+  it('needs relayd, a Wi-Fi uplink and no wired uplink', async () => {
+    let r = await b.wan.setBridge(true);
+    expect(!r.ok && r.error.fields).toEqual({ relayd: 'not-found', wwan: 'not-found', wan: 'not-allowed' });
+    const job = unwrap(await b.features.install('relayd'));
+    clock.advance(60_000);
+    expect(unwrap(await b.features.job(job.id)).state).toBe('done');
+    await repeater();
+    r = await b.wan.setBridge(true, { address: '192.168.43.9', mask: 24 });
+    expect(!r.ok && r.error.fields).toEqual({ 'fallback.address': 'overlap' });
+  });
+
+  it('on: relay, DHCP off, open zone, then off puts everything back', async () => {
+    const job = unwrap(await b.features.install('relayd'));
+    clock.advance(60_000);
+    unwrap(await b.features.job(job.id));
+    await repeater();
+    const before = {
+      network: unwrap(await b.uci.get('network')),
+      dhcp: unwrap(await b.uci.get('dhcp')),
+    };
+
+    const on = unwrap(await b.wan.setBridge(true));
+    expect(on).toMatchObject({ address: '192.168.43.27', fallback: '192.168.254.1', port: 8888 });
+    expect(on.status.state).toBe('staged');
+    const net = unwrap(await b.uci.get('network'));
+    expect([net.relay?.proto, net.relay?.network, net.lan?.ipaddr]).toEqual([
+      'relay',
+      ['lan', 'wwan'],
+      '192.168.254.1/24',
+    ]);
+    expect(unwrap(await b.uci.get('dhcp')).lan?.ignore).toBe('1');
+    expect([...new Set(unwrap(await b.apply.diff()).map((c) => c.label))]).toEqual(['Bridge mode']);
+    unwrap(await b.apply.apply(300));
+    unwrap(await b.apply.keep());
+
+    const off = unwrap(await b.wan.setBridge(false));
+    expect(off.fallback).toBe(String(before.network.lan?.ipaddr).split('/')[0]);
+    unwrap(await b.apply.apply(300));
+    unwrap(await b.apply.keep());
+    const net2 = unwrap(await b.uci.get('network'));
+    expect(net2.relay).toBeUndefined();
+    expect(net2.lan?.ipaddr).toBe(before.network.lan?.ipaddr);
+    expect(unwrap(await b.uci.get('dhcp')).lan).toEqual(before.dhcp.lan);
+    expect(unwrap(await b.uci.get('orbo')).bridge).toBeUndefined();
   });
 });
 

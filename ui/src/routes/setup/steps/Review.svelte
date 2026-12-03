@@ -44,6 +44,7 @@
     uplinkNote,
   } from '../review/plan';
   import Reconnect from '../review/Reconnect.svelte';
+  import { BRIDGE_TIMEOUT } from '$lib/bridge/bridge'; // bridge mode (#232)
 
   let { onValid, goTo, registerNext }: StepProps = $props();
 
@@ -169,7 +170,8 @@
     }
     phase = 'applying';
     await apply.refresh();
-    await apply.apply();
+    // bridge mode (#232): the computer needs a new address before it can press Keep.
+    await apply.apply(staged.reconnect?.bridge ? BRIDGE_TIMEOUT : undefined);
     if (!apply.active) {
       const e = apply.error?.error;
       actionError =
@@ -476,7 +478,11 @@
                 <RoleTag role="wan">{t('setup.review.internet.wifiTag')}</RoleTag>
                 <strong>{inet.wwan.ssid}</strong>
                 <span class="muted">
-                  {inet.wwan.backup ? t('setup.review.internet.backup') : t('setup.review.internet.wifi')}
+                  {inet.wwan.backup
+                    ? t('setup.review.internet.backup')
+                    : inet.wwan.bridge
+                      ? t('setup.review.internet.bridge')
+                      : t('setup.review.internet.wifi')}
                 </span>
               </div>
             {/if}

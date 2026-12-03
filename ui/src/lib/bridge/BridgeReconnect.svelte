@@ -1,0 +1,60 @@
+<!--
+  @component
+  bridge mode (#232): the reconnect guide after bridge mode is turned on or off. 1. get a new address
+  (re-plug the cable), 2. open Orbo at its new address (on: from the box's device list by the router's
+  name, or the fallback address with a fixed address on the computer), 3. press Keep changes. The links
+  carry the session (`api/handoff.ts`) so Keep works at the new address.
+-->
+<script lang="ts">
+  import { backend } from '$api';
+  import { handoffUrl } from '$api/handoff';
+  import { t } from '$i18n';
+  import Card from '$lib/components/Card.svelte';
+  import { fixedFor, type BridgeTarget } from './bridge';
+
+  interface Props {
+    target: BridgeTarget;
+    /** The change waits for Keep: show step 3. */
+    confirming: boolean;
+    /** The screen to open at the new address. */
+    to?: string;
+  }
+
+  let { target, confirming, to = '/' }: Props = $props();
+
+  const link = (url: string) => handoffUrl(url, backend.session.handoff(), to);
+  const fb = $derived(target.fallback);
+</script>
+
+<Card title={t(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff')}>
+  <ol>
+    <li>{t(target.on ? 'bridge.reconnect.renewOn' : 'bridge.reconnect.renewOff')}</li>
+    <li>
+      {t('bridge.reconnect.open')} <a href={link(target.url)}>{target.url}</a>
+      {#if target.on}
+        <br />{t('bridge.reconnect.find', { hostname: target.hostname })}
+        {#if fb}
+          <br />{t('bridge.reconnect.fallback', { fixed: fixedFor(fb) })}
+          {#if fb !== target.url}<a href={link(fb)}>{fb}</a>{/if}
+        {/if}
+      {/if}
+    </li>
+    {#if confirming}<li>{t('bridge.reconnect.keep')}</li>{/if}
+  </ol>
+</Card>
+
+<style>
+  ol {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-wrap: anywhere;
+  }
+  a {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--accent);
+  }
+</style>

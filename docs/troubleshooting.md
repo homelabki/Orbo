@@ -52,6 +52,16 @@ then **Open the sign-in page** and sign in. Every device behind the router then 
   instead of its name. This ends when you finish or after 10 minutes.
 - The sign-in expires after a while on many networks: check again.
 
+## I cannot find Orbo after switching to bridge mode
+
+The computer still has its old address: unplug its cable and plug it back in (or turn its Wi-Fi off and on). Then:
+
+- look for the router's name in the box's list of connected devices and open `http://<that address>:8888`;
+- or set the computer to the fixed address `192.168.254.2`, mask `255.255.255.0`, and open `http://192.168.254.1:8888`
+  (Orbo's fallback address on the LAN ports; `10.254.254.1` when the box itself uses 192.168.254.x).
+
+If nobody presses **Keep changes** within 5 minutes, the router goes back to router mode by itself.
+
 ## Something else
 
 Logs › System log, or `logread` over SSH. Open an issue with what you did, what you expected and the

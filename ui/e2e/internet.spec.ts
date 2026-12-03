@@ -88,6 +88,51 @@ test('repeater mode: Wi-Fi only, the Internet ports become LAN ports (#182)', as
   await expect(page.getByText(/internet over Wi-Fi from Neighbour-5G/)).toBeVisible();
 });
 
+test('bridge mode: wired devices on the box network, and back to router mode (#232)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const join = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await join.getByText('Neighbour-5G').click();
+  await join.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await join.getByRole('radio', { name: /Bridge: the box's network/ }).check();
+  await join.getByRole('button', { name: 'Save' }).click();
+
+  // The switch: what bridge mode does, its limits, relayd installed through the package flow.
+  const dialog = page.getByRole('dialog', { name: 'Switch to bridge mode' });
+  await expect(dialog.getByText(/IPv6 is not relayed/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Switch and apply' })).toBeDisabled();
+  await dialog.getByRole('button', { name: /Install relayd/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Install relayd?' })
+    .getByRole('button', { name: 'Install', exact: true })
+    .click();
+  await dialog.getByRole('button', { name: 'Switch and apply' }).click({ timeout: 15_000 });
+
+  // Applied with a long rollback; the guide says where Orbo went.
+  await expect(dialog.getByText('Bridge mode is on. Reconnect to keep it')).toBeVisible();
+  await expect(dialog.getByText(/Re-plug this computer's cable/)).toBeVisible();
+  await expect(dialog.getByText(/in the box's list of devices/)).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'http://192.168.254.1:8888' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Bridge mode: on the network of Neighbour-5G' }),
+  ).toBeVisible();
+
+  // The way back.
+  await page.getByRole('button', { name: 'Back to router mode' }).click();
+  const back = page.getByRole('dialog', { name: 'Back to router mode' });
+  await back.getByRole('button', { name: 'Switch back and apply' }).click();
+  await expect(back.getByText('Router mode is back. Reconnect to keep it')).toBeVisible();
+  await back.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Repeater mode: internet from Neighbour-5G' }),
+  ).toBeVisible();
+});
+
 test('install ddns-scripts, then set up Dynamic DNS', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: /Install ddns-scripts/ }).click();

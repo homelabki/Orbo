@@ -42,7 +42,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
-| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
@@ -58,6 +58,28 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 
 If a feature's package is missing (removed by hand, or optional like per-device traffic history),
 its screen shows what the package does, its size and an **Install** button instead of an error.
+
+## Repeater or bridge: sharing a Wi-Fi uplink
+
+When the router gets its internet from another Wi-Fi (the ISP box's, a neighbour's), it can share it in two ways.
+Choose in the setup wizard (Internet › Join a Wi-Fi network) or on the **Internet** screen.
+
+- **Repeater** (the router's own network): the router keeps its own addresses (for example 192.168.1.x), hands them
+  out and shares the internet with NAT. Every Orbo feature works.
+- **Bridge** (the box's network): devices on the router's Ethernet ports and Wi-Fi get their addresses from the box,
+  as if plugged into it; the box sees them and they see its devices. The router uses relayd, a pseudo-bridge that
+  works with any box (Orbo offers to install it). Orbo's own address on the box's network comes from the box: find
+  the router's name in the box's list of connected devices. Orbo also keeps a fallback address on the LAN ports
+  (192.168.254.1 by default) for a computer set to a fixed address such as 192.168.254.2.
+
+Switching applies with a 5 minute rollback: unplug and plug back your computer's cable (or turn its Wi-Fi off and on)
+so it gets a new address, open Orbo at the address shown, and press **Keep changes**. **Back to router mode** on the
+Internet screen undoes it.
+
+Bridge mode limits: IPv6 is not relayed (IPv4 only); multicast discovery (mDNS, AirPlay, Chromecast, printers found by
+name) may not cross between the box's Wi-Fi and the router's ports; devices with several addresses (virtual machines)
+or protocols other than IPv4 may not work; parental controls, traffic and DNS filtering see less, since the box hands
+out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: most ISP boxes refuse it.
 
 ## Themes and language
 

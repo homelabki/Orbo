@@ -52,6 +52,7 @@
   import DualDetails from '../internet/DualDetails.svelte';
   import Uplink from '../internet/Uplink.svelte';
   import WwanPicker from '../internet/WwanPicker.svelte';
+  import ModeChoice from '$lib/bridge/ModeChoice.svelte'; // bridge mode (#232)
 
   let { draft, onChange, onValid, goTo, registerNext, setView }: StepProps<WizardInternet> = $props();
 
@@ -71,6 +72,8 @@
   });
   let dual: WizardDual | undefined = $state();
   let wwan: WizardWwan | undefined = $state();
+  /** bridge mode (#232): Wi-Fi only, relayed to the LAN ports (the box's network) instead of routed. */
+  let bridged = $state(false);
   let roles: PortRoles = $state({});
   let ports: PortInfo[] = $state([]);
   let modems: ModemInfo[] = $state([]);
@@ -89,7 +92,10 @@
     const v: WizardInternet = { mode, uplinks: needs(mode).map((id) => cleanUplink(store[id])) };
     const backup = mode === 'dual' && !!wwan?.backup;
     if (mode === 'dual') v.dual = dualFor(dual ?? defaultDual(), backup);
-    if (mode === 'wwan' && wwan) v.wwan = { ...wwan, backup: false };
+    if (mode === 'wwan' && wwan) {
+      const { bridge: _b, ...w } = wwan;
+      v.wwan = { ...w, backup: false, ...(bridged ? { bridge: true } : {}) };
+    }
     if (backup) v.wwan = wwan;
     return v;
   });
@@ -101,7 +107,11 @@
     page === 2 ? allErrors : Object.fromEntries(Object.entries(allErrors).filter(([f]) => !onPage2(f))),
   );
   const mwan3Missing = $derived(features.get('mwan3')?.installed === false);
-  const valid = $derived(loaded && Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing));
+  // bridge mode (#232): relayd must be installed first (the choice shows its install card).
+  const relaydMissing = $derived(mode === 'wwan' && bridged && features.get('relayd')?.installed === false);
+  const valid = $derived(
+    loaded && Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing) && !relaydMissing,
+  );
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
   function probe(id: WiredId, again = false) {
@@ -151,6 +161,7 @@
           : base?.internet?.wwan
             ? structuredClone(base.internet.wwan)
             : undefined;
+        bridged = !!wwan?.bridge;
         choice = start?.mode ?? suggested;
         loaded = true;
         for (const id of WIRED) probe(id);
@@ -385,6 +396,17 @@
 
     {#if mode === 'wwan'}
       <WwanPicker value={wwan} {err} {fieldId} onChange={setWwan} />
+      <ModeChoice
+        value={bridged ? 'bridge' : 'repeater'}
+        ssid={wwan?.ssid}
+        onChange={(m) => {
+          bridged = m === 'bridge';
+          server = Object.fromEntries(Object.entries(server).filter(([k]) => k !== 'internet.wwan.bridge'));
+        }}
+      />
+      {#if err('internet.wwan.bridge')}
+        <span class="bridge-error" role="alert">{err('internet.wwan.bridge')}</span>
+      {/if}
     {/if}
 
     {#if mode === 'dual'}
@@ -412,6 +434,10 @@
 {/if}
 
 <style>
+  .bridge-error {
+    color: var(--danger);
+    font-size: 12px;
+  }
   .badges {
     display: flex;
     flex-wrap: wrap;

@@ -209,6 +209,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 409_600,
     version: '1.3.3-r4',
   },
+  /* bridge mode (#232): optional, not a dependency of orbo. */
+  {
+    id: 'relayd',
+    installed: false,
+    packages: ['relayd'],
+    size: 10_240,
+    installed_size: 24_576,
+    version: '2024.02.26~ad0b25ad-r1',
+  },
   // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
   // shows a tailnet.
   {

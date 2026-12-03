@@ -401,6 +401,10 @@ function defaults_of(cfg, ports, ssh) {
 			backup: internet.mode == 'dual',
 		};
 
+		// bridge mode (#232)
+		if (internet.mode == 'wwan' && W.is_bridge(cfg))
+			internet.wwan.bridge = true;
+
 		if (U.opt(ww, 'bssid'))
 			internet.wwan.bssid = U.opt(ww, 'bssid');
 
@@ -408,8 +412,8 @@ function defaults_of(cfg, ports, ssh) {
 			internet.wwan.key = U.opt(ww, 'key');
 	}
 
-	// lan
-	const cidr = U.iface_cidr(cfg?.network?.lan) ?? { address: '192.168.1.1', mask: 24 };
+	// lan (bridge mode #232: the address saved for router mode, not the fallback one)
+	const cidr = W.bridge_routed_lan(cfg) ?? U.iface_cidr(cfg?.network?.lan) ?? { address: '192.168.1.1', mask: 24 };
 	const pool = cfg?.dhcp?.lan;
 	const net = U.net_of(cidr.address, cidr.mask);
 	const start = net + +(U.opt(pool, 'start') ?? 100);
@@ -544,6 +548,16 @@ function wifi_qr(ssid, enc, key) {
 		return `WIFI:T:nopass;S:${esc(ssid)};;`;
 
 	return `WIFI:T:${enc == 'psk2' ? 'WPA' : 'SAE'};S:${esc(ssid)};P:${esc(key)};;`;
+}
+
+/** bridge mode (#232): the plan relays the upstream Wi-Fi to the LAN ports. */
+function bridged_plan(inet) {
+	return type(inet) == 'object' && inet.mode == 'wwan' && inet.wwan?.bridge === true;
+}
+
+/** bridge mode (#232): Orbo's address on the LAN ports, the current one when already bridged. */
+function bridge_fallback_of(ctx) {
+	return (W.is_bridge(ctx?.cfg) ? U.iface_cidr(ctx.cfg.network?.lan) : null) ?? W.bridge_fallback(ctx?.wwan);
 }
 
 /**
@@ -783,7 +797,19 @@ function validate_plan(plan, ctx) {
 
 			if (ww.bssid != null && !match(ww.bssid ?? '', /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/))
 				e('internet.wwan.bssid', 'bad-value');
+
+			// bridge mode (#232): relayd joins the LAN ports to the upstream Wi-Fi.
+			if (ww.bridge != null && type(ww.bridge) != 'bool')
+				e('internet.wwan.bridge', 'bad-value');
+			else if (ww.bridge && inet.mode != 'wwan')
+				e('internet.wwan.bridge', 'bad-value');
+			else if (ww.bridge && !ctx.relayd)
+				e('internet.wwan.bridge', 'not-found', { package: 'relayd' });
 		}
+
+		// bridge mode (#232): turning it on or off moves the browser to another address.
+		if (bridged_plan(inet) != W.is_bridge(cfg))
+			w('internet.wwan.bridge', 'reconnect');
 	}
 
 	// lan
@@ -844,9 +870,10 @@ function validate_plan(plan, ctx) {
 			if (U.is_ipv4(lan.guest?.address) && U.is_ipv4(lan.iot?.address) && is_int(lan.guest.mask, 16, 30) && is_int(lan.iot.mask, 16, 30) && U.overlaps(lan.guest, lan.iot))
 				e('lan.iot.address', 'overlap');
 
-			const was = U.iface_cidr(cfg?.network?.lan);
+			// bridge mode (#232): the LAN address the router has as a router (saved while bridged).
+			const was = W.bridge_routed_lan(cfg) ?? U.iface_cidr(cfg?.network?.lan);
 
-			if (was && was.address != lan.address)
+			if (was && was.address != lan.address && !bridged_plan(inet))
 				w('lan.address', 'reconnect', { url: ui_url(lan.address, ctx.ui_port) });
 		}
 
@@ -959,10 +986,12 @@ function validate_plan(plan, ctx) {
 
 /** WizardValidation.reconnect from the warnings, or null. */
 function reconnect_of(plan, warnings, ctx) {
-	let lan_moved = false, wifi_changed = false, port = false;
+	let lan_moved = false, wifi_changed = false, port = false, bridge = false;
 
 	for (let x in warnings) {
-		if (x.code == 'reconnect' && x.field == 'lan.address')
+		if (x.code == 'reconnect' && x.field == 'internet.wwan.bridge')
+			bridge = true;
+		else if (x.code == 'reconnect' && x.field == 'lan.address')
 			lan_moved = true;
 		else if (x.code == 'reconnect' && substr(x.field, 0, 5) == 'wifi.')
 			wifi_changed = true;
@@ -970,11 +999,25 @@ function reconnect_of(plan, warnings, ctx) {
 			port = true;
 	}
 
-	if (!lan_moved && !wifi_changed && !port)
+	if (!lan_moved && !wifi_changed && !port && !bridge)
 		return null;
 
 	const address = plan?.lan?.address ?? U.iface_cidr(ctx?.cfg?.network?.lan)?.address ?? '192.168.1.1';
 	const r = { url: ui_url(address, ctx?.ui_port) };
+
+	// bridge mode (#232): on, Orbo is at its address from the box (the Wi-Fi uplink's lease, kept when it
+	// is up now) or at the fallback address on the LAN ports; off, at the LAN address of the plan.
+	if (bridge) {
+		const on = bridged_plan(plan?.internet);
+
+		r.bridge = on ? 'on' : 'off';
+		r.hostname = U.sections(ctx?.cfg, 'system', 'system')[0]?.hostname ?? 'OpenWrt';
+
+		if (on) {
+			r.fallback = ui_url(bridge_fallback_of(ctx).address, ctx?.ui_port);
+			r.url = ctx?.wwan ? ui_url(ctx.wwan.address, ctx?.ui_port) : r.fallback;
+		}
+	}
 
 	if (wifi_changed)
 		for (let n in plan.wifi.networks)
@@ -1141,6 +1184,11 @@ function plan_ops(plan, ctx) {
 	P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
 	internet_ops(b, ctx.ports, roles, plan.internet);
 	lan_ops(b, plan.lan);
+
+	// bridge mode (#232): the plan's LAN address is the one saved for router mode (and put back when off).
+	const bridged = bridged_plan(plan.internet);
+
+	W.bridge_ops(b, bridged, { fallback: bridged ? bridge_fallback_of(ctx) : null, lan: { address: plan.lan.address, mask: plan.lan.mask } });
 	wifi_ops(b, plan.wifi);
 
 	system_ops(b, plan.system, ctx.zones);

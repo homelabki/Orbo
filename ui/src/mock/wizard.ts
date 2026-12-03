@@ -21,6 +21,7 @@ import type {
 } from '../api/types';
 import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
+import { bridgeFallback, bridgeOps, isBridge, routedLan, type Cidr } from './bridge'; // bridge mode (#232)
 
 /** VLAN per bridged role (docs/api.md › UCI mapping). */
 const VLAN: Record<'lan' | 'iot' | 'guest', string> = { lan: '1', iot: '30', guest: '40' };
@@ -220,7 +221,7 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   const track = cfg.mwan3?.wan;
 
   const lan = cfg.network?.lan;
-  const cidr = parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
+  const cidr = routedLan(cfg) ?? parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
   const pool = cfg.dhcp?.lan;
   const net = netOf(cidr.address, cidr.mask);
   const start = net + +(opt(pool, 'start') ?? 100);
@@ -307,7 +308,15 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
 export interface PlanContext {
   cfg: Configs;
   passwordSet: boolean;
+  /* bridge mode (#232) */
+  relayd?: boolean;
+  /** The Wi-Fi uplink's address now. */
+  wwan?: Cidr;
 }
+
+/** bridge mode (#232): the plan relays the upstream Wi-Fi to the LAN ports. */
+const bridgedPlan = (plan: WizardPlan) =>
+  plan.internet?.mode === 'wwan' && plan.internet.wwan?.bridge === true;
 
 const STEP_OF: Record<string, WizardStepId> = {
   admin: 'admin',
@@ -446,7 +455,11 @@ export function validatePlan(
       if (se) e('internet.wwan.ssid', se);
       const ke = keyError(ww.encryption, ww.key);
       if (ke) e('internet.wwan.key', ke);
+      // bridge mode (#232)
+      if (ww.bridge && inet.mode !== 'wwan') e('internet.wwan.bridge', 'bad-value');
+      else if (ww.bridge && !ctx.relayd) e('internet.wwan.bridge', 'not-found', { package: 'relayd' });
     }
+    if (bridgedPlan(plan) !== isBridge(cfg)) w('internet.wwan.bridge', 'reconnect');
   }
 
   // lan
@@ -485,8 +498,9 @@ export function validatePlan(
       const { guest: g, iot: io } = lan;
       if (g && io && isIpv4(g.address) && isIpv4(io.address) && int(g.mask, 16, 30) && int(io.mask, 16, 30))
         if (overlaps(g, io)) e('lan.iot.address', 'overlap');
-      const was = parseCidr(opt(cfg.network?.lan, 'ipaddr'));
-      if (was && was.address !== lan.address) w('lan.address', 'reconnect', { url: uiUrl(lan.address) });
+      const was = routedLan(cfg) ?? parseCidr(opt(cfg.network?.lan, 'ipaddr'));
+      if (was && was.address !== lan.address && !bridgedPlan(plan))
+        w('lan.address', 'reconnect', { url: uiUrl(lan.address) });
     }
     if (!int(lan.dhcp?.leasetime, 1, 168)) e('lan.dhcp.leasetime', 'out-of-range');
     if (!DOMAIN.test(lan.domain ?? '')) e('lan.domain', 'bad-value');
@@ -539,24 +553,46 @@ export function wifiQr(ssid: string, enc: WifiEncryption, key?: string): string 
   return `WIFI:T:${enc === 'psk2' ? 'WPA' : 'SAE'};S:${esc(ssid)};P:${esc(key ?? '')};;`;
 }
 
-export function reconnectOf(plan: WizardPlan, warnings: WizardIssue[]): WizardValidation['reconnect'] {
+export function reconnectOf(
+  plan: WizardPlan,
+  warnings: WizardIssue[],
+  ctx?: PlanContext,
+): WizardValidation['reconnect'] {
   const lanMoved = warnings.some((x) => x.field === 'lan.address' && x.code === 'reconnect');
   const wifiIdx = warnings.find((x) => x.code === 'reconnect' && x.field.startsWith('wifi.'));
-  if (!lanMoved && !wifiIdx) return undefined;
+  const bridge = warnings.some((x) => x.field === 'internet.wwan.bridge' && x.code === 'reconnect');
+  if (!lanMoved && !wifiIdx && !bridge) return undefined;
   const home = plan.wifi?.networks.find((n) => n.network === 'lan');
   const address = plan.lan?.address ?? '192.168.1.1';
-  return {
+  const out: NonNullable<WizardValidation['reconnect']> = {
     url: uiUrl(address),
     ...(wifiIdx && home ? { ssid: home.ssid, qr: wifiQr(home.ssid, home.encryption, home.key) } : {}),
   };
+  // bridge mode (#232): see reconnect_of in router/lib/orbo/wizard.uc.
+  if (bridge) {
+    const on = bridgedPlan(plan);
+    const sys = ctx ? sections(ctx.cfg, 'system', 'system')[0] : undefined;
+    out.bridge = on ? 'on' : 'off';
+    out.hostname = opt(sys, 'hostname') ?? 'OpenWrt';
+    if (on && ctx) {
+      out.fallback = uiUrl(fallbackOf(ctx).address);
+      out.url = ctx.wwan ? uiUrl(ctx.wwan.address) : out.fallback;
+    }
+  }
+  return out;
 }
+
+/** bridge mode (#232): Orbo's address on the LAN ports, the current one when already bridged. */
+const fallbackOf = (ctx: PlanContext): Cidr =>
+  (isBridge(ctx.cfg) ? parseCidr(opt(ctx.cfg.network?.lan, 'ipaddr')) : undefined) ??
+  bridgeFallback(ctx.wwan);
 
 /* ── plan to change ops (`wizard stage`, `ports setRoles`) ───────────── */
 
 type Values = Record<string, UciValue>;
 
 /** Builds ops against `cfg`, leaving out values that are already set. */
-class Ops {
+export class Ops {
   readonly ops: ChangeOp[] = [];
   constructor(private readonly cfg: Configs) {}
   section(config: string, name: string) {
@@ -762,11 +798,17 @@ function systemOps(o: Ops, cfg: Configs, plan: WizardPlan) {
 }
 
 /** The ops `wizard stage` makes for a valid plan. */
-export function planOps(plan: WizardPlan, cfg: Configs): ChangeOp[] {
+export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): ChangeOp[] {
   const o = new Ops(cfg);
   portOps(o, cfg, plan.ports!.roles);
   internetOps(o, cfg, plan);
   lanOps(o, cfg, plan);
+  // bridge mode (#232)
+  const bridged = bridgedPlan(plan);
+  bridgeOps(o, cfg, bridged, {
+    ...(bridged ? { fallback: fallbackOf(ctx ?? { cfg, passwordSet: true }) } : {}),
+    lan: { address: plan.lan!.address, mask: plan.lan!.mask },
+  });
   wifiOps(o, cfg, plan);
   systemOps(o, cfg, plan);
   return o.ops;

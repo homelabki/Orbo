@@ -554,4 +554,118 @@ test('scan encryption and bands', () => {
 	eq(W.quality_of({ signal: -75 }), 50);
 });
 
+/* ── bridge mode (#232) ─────────────────────────────────────────────── */
+
+/** A repeater: the stock router joined to a Wi-Fi as its only uplink, with dhcp. */
+function repeater() {
+	const cfg = apply_ops(stock(), W.internet_plan_ops(stock(), { mode: 'wwan', uplinks: [], wwan: WWAN }, {}));
+
+	cfg.dhcp = {
+		cfg01: sec('dnsmasq', 'cfg01', 0, {}),
+		lan: sec('dhcp', 'lan', 1, { interface: 'lan', start: '100', limit: '150', leasetime: '12h', dhcpv4: 'server', dhcpv6: 'server', ra: 'server' }),
+	};
+	return cfg;
+}
+
+test('bridge on: relay interface, fallback LAN address, DHCP off, open wwan zone, mwan3 off, saved settings', () => {
+	const cfg = repeater();
+	const b = W.builder(cfg);
+
+	W.bridge_ops(b, true, { fallback: { address: '192.168.254.1', mask: 24 } });
+
+	const ops = b.ops();
+
+	stageable(cfg, ops);
+	eq(find_op(ops, 'network', 'relay'), { op: 'add', config: 'network', type: 'interface', name: 'relay', values: {
+		proto: 'relay', network: ['lan', 'wwan'], forward_dhcp: '1', forward_bcast: '1',
+	} });
+	eq(find_op(ops, 'network', 'lan')?.values, { ipaddr: '192.168.254.1/24' });
+	eq(find_op(ops, 'dhcp', 'lan')?.values, { ignore: '1', dhcpv4: 'disabled', dhcpv6: 'disabled', ra: 'disabled', ndp: 'disabled' });
+	eq(find_op(ops, 'firewall', 'orbo_wwan')?.values, { input: 'ACCEPT', forward: 'ACCEPT', masq: '', mtu_fix: '' }, 'no NAT');
+	eq(find_op(ops, 'firewall', 'orbo_wwan_lan'), { op: 'add', config: 'firewall', type: 'forwarding', name: 'orbo_wwan_lan', values: { src: 'wwan', dest: 'lan' } });
+	eq(find_op(ops, 'mwan3', 'wwan')?.values, { enabled: '0' });
+	eq(find_op(ops, 'orbo', 'bridge'), { op: 'add', config: 'orbo', type: 'bridge', name: 'bridge', values: {
+		lan_ipaddr: '192.168.1.1/24', mwan3_wwan: '1', dhcp_dhcpv4: 'server', dhcp_dhcpv6: 'server', dhcp_ra: 'server',
+	} });
+	ok(W.is_bridge(apply_ops(cfg, ops)), 'bridged');
+	ok(!W.is_bridge(cfg), 'not before');
+
+	// Again on the bridged router: nothing to do.
+	const b2 = W.builder(apply_ops(cfg, ops));
+
+	W.bridge_ops(b2, true, { fallback: { address: '192.168.254.1', mask: 24 } });
+	eq(b2.ops(), [], 'idempotent');
+});
+
+test('bridge off puts back exactly what was there', () => {
+	const cfg = repeater();
+	const b = W.builder(cfg);
+
+	W.bridge_ops(b, true, { fallback: { address: '10.254.254.1', mask: 24 } });
+
+	const bridged = apply_ops(cfg, b.ops());
+	const b2 = W.builder(bridged);
+
+	W.bridge_ops(b2, false, {});
+
+	const ops = b2.ops();
+
+	stageable(bridged, ops);
+	eq(find_op(ops, 'network', 'relay'), { op: 'delete', config: 'network', section: 'relay' });
+	eq(find_op(ops, 'orbo', 'bridge'), { op: 'delete', config: 'orbo', section: 'bridge' });
+	eq(find_op(ops, 'firewall', 'orbo_wwan_lan'), { op: 'delete', config: 'firewall', section: 'orbo_wwan_lan' });
+
+	const back = apply_ops(bridged, ops);
+
+	eq(back.network, cfg.network, 'network');
+	eq(back.dhcp, cfg.dhcp, 'dhcp');
+	eq(back.firewall, cfg.firewall, 'firewall');
+	eq(back.mwan3, cfg.mwan3, 'mwan3');
+	eq(back.orbo, cfg.orbo, 'orbo');
+
+	// Not bridged: off changes nothing.
+	const b3 = W.builder(cfg);
+
+	W.bridge_ops(b3, false, {});
+	eq(b3.ops(), []);
+});
+
+test('bridge off without saved settings (relayd set up by hand): stock DHCP, given LAN address', () => {
+	const cfg = repeater();
+
+	cfg.network.relay = sec('interface', 'relay', 9, { proto: 'relay', network: ['lan', 'wwan'] });
+	cfg.dhcp.lan.ignore = '1';
+
+	const b = W.builder(cfg);
+
+	W.bridge_ops(b, false, { lan: { address: '192.168.8.1', mask: 24 } });
+
+	const ops = b.ops();
+
+	eq(find_op(ops, 'network', 'lan')?.values, { ipaddr: '192.168.8.1/24' });
+	eq(find_op(ops, 'dhcp', 'lan')?.values, { ignore: '' });
+	eq(find_op(ops, 'network', 'relay')?.op, 'delete');
+	eq(find_op(ops, 'orbo', 'bridge'), null);
+});
+
+test('bridge checks and fallback address', () => {
+	const cfg = repeater();
+	const facts = { relayd: true, wired: false, wwan: { address: '192.168.1.37', mask: 24 } };
+
+	eq(W.bridge_errors(cfg, { enabled: true }, facts), null);
+	eq(W.bridge_errors(cfg, { enabled: 'yes' }, facts), { enabled: 'bad-value' });
+	eq(W.bridge_errors(cfg, { enabled: true }, { ...facts, relayd: false }), { relayd: 'not-found' });
+	eq(W.bridge_errors(cfg, { enabled: true }, { ...facts, wired: true }), { wan: 'not-allowed' });
+	eq(W.bridge_errors(stock(), { enabled: true }, facts), { wwan: 'not-found' });
+	eq(W.bridge_errors(stock(), { enabled: false }, facts), null, 'off needs nothing');
+	eq(W.bridge_errors(cfg, { enabled: true, fallback: { address: '192.168.1.200', mask: 24 } }, facts), { 'fallback.address': 'overlap' });
+	eq(W.bridge_errors(cfg, { enabled: true, fallback: { address: '192.168.254.0', mask: 24 } }, facts), { 'fallback.address': 'bad-value' });
+	eq(W.bridge_errors(cfg, { enabled: true, fallback: { address: '192.168.254.1', mask: 8 } }, facts), { 'fallback.mask': 'out-of-range' });
+	eq(W.bridge_errors(cfg, { enabled: true, fallback: 'x' }, facts), { 'fallback.address': 'bad-value', 'fallback.mask': 'out-of-range' });
+
+	eq(W.bridge_fallback(null), { address: '192.168.254.1', mask: 24 });
+	eq(W.bridge_fallback({ address: '192.168.1.37', mask: 24 }), { address: '192.168.254.1', mask: 24 });
+	eq(W.bridge_fallback({ address: '192.168.254.20', mask: 24 }), { address: '10.254.254.1', mask: 24 });
+});
+
 done();
