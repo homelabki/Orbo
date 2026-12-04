@@ -11,7 +11,7 @@
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { access, popen, writefile, unlink } from 'fs';
+import { access, popen, readfile, writefile, unlink } from 'fs';
 
 const conn = ubus.connect();
 const RADIO = 'orbomesh0';
@@ -65,6 +65,11 @@ if (s?.wpad?.variant == 'basic')
 /* ── a radio without hardware ────────────────────────────────────────── */
 
 const c = cursor();
+// Without radios there may be no /etc/config/wireless at all (the x86 image).
+const had_config = readfile('/etc/config/wireless') != null;
+
+if (!had_config)
+	writefile('/etc/config/wireless', '');
 
 c.set('wireless', RADIO, 'wifi-device');
 c.set('wireless', RADIO, 'type', 'mac80211');
@@ -74,13 +79,16 @@ c.commit('wireless');
 
 s = conn.call('orbo.mesh', 'status', {});
 
-const r = filter(s?.radios ?? [], (x) => x.radio == RADIO)[0];
+const rad = filter(s?.radios ?? [], (x) => x.radio == RADIO)[0];
 
-check('a configured radio is listed with its band', r?.band == '5g', s?.radios);
-check('no phy: nothing said about mesh', r != null && r.mesh == null && r.mesh_ap == null, r);
+check('a configured radio is listed with its band', rad?.band == '5g', s?.radios);
+check('no phy: nothing said about mesh', rad != null && rad.mesh == null && rad.mesh_ap == null, rad);
 
 c.delete('wireless', RADIO);
 c.commit('wireless');
+
+if (!had_config)
+	unlink('/etc/config/wireless');
 
 /* ── through /ubus with the orbo ACL ─────────────────────────────────── */
 
