@@ -332,7 +332,10 @@ export type FeatureId =
   | 'dlna'
   | /* terminal (#202) */ 'terminal'
   | /* bridge mode (#232) */ 'relayd'
-  | /* tailscale (#209) */ 'tailscale';
+  | /* tailscale (#209) */ 'tailscale'
+  | /* backups (#255) */ 'backup-crypt'
+  | 'backup-smb'
+  | 'backup-sftp';
 
 export interface Feature {
   id: FeatureId;
@@ -1832,4 +1835,120 @@ export interface TailscaleStatus {
    * `custom` (one set up by hand: Orbo leaves it alone), `none`.
    */
   firewall: 'orbo' | 'custom' | 'none';
+}
+
+/* ── backups (#255): orbo.backup, automatic configuration backups with history ── */
+
+export type BackupSchedule = 'off' | 'daily' | 'weekly';
+export type BackupRemoteType = 'none' | 'webdav' | 'smb' | 'sftp';
+/** scheduled: by cron; manual: "Back up now"; apply: /etc/config just before a safe apply. */
+export type BackupReason = 'scheduled' | 'manual' | 'apply';
+export type BackupWhere = 'flash' | 'usb';
+
+export interface BackupRemote {
+  type: BackupRemoteType;
+  /** WebDAV folder `http(s)://…`, SMB `//host/share[/folder]`, SFTP `sftp://[user@]host[:port][/folder]`. */
+  url: string;
+  user: string;
+  /** Copies kept on the server (Orbo deletes its own older ones). */
+  keep: number;
+  /** Encrypt with the passphrase (ccrypt, feature `backup-crypt`). */
+  encrypt: boolean;
+}
+
+export interface BackupSettings {
+  schedule: BackupSchedule;
+  /** For `weekly`. */
+  day: Exclude<RebootDay, 'daily'>;
+  /** `HH:MM`, router time. */
+  time: string;
+  /** A copy of /etc/config before each safe apply. */
+  before_apply: boolean;
+  /** Keep the history on a USB drive when one is mounted. */
+  usb: boolean;
+  /** Flash cap, KiB (64–1024). */
+  local_max: number;
+  remote: BackupRemote;
+}
+
+/** `configure` arguments: an empty or missing password or passphrase keeps the saved one. */
+export interface BackupSettingsInput extends Omit<BackupSettings, 'remote'> {
+  remote: BackupRemote & { password?: string; passphrase?: string; clear_password?: boolean };
+}
+
+export interface BackupEntry {
+  /** `YYYYMMDD-HHMMSS` (router time). */
+  id: string;
+  /** Unix seconds. */
+  time: number;
+  reason: BackupReason;
+  /** apply: the change set's labels ("Wi-Fi, DNS"). */
+  label?: string;
+  size: number;
+  /** A whole `sysupgrade -b` archive; otherwise /etc/config only. */
+  full: boolean;
+  where: BackupWhere;
+  /** Config files in it. */
+  configs: number;
+}
+
+export interface BackupSpace {
+  used: number;
+  max: number;
+  /** Free space on the device; null when unknown. */
+  free: number | null;
+}
+
+export interface BackupStatus {
+  settings: BackupSettings & { remote: BackupRemote & { password_set: boolean; passphrase_set: boolean } };
+  /** Where the next copy goes. */
+  where: BackupWhere;
+  flash: BackupSpace;
+  usb: (BackupSpace & { mount: string }) | null;
+  /** Optional tools installed: ccrypt (encryption), mount.cifs (SMB), OpenSSH sftp. */
+  tools: { ccrypt: boolean; cifs: boolean; sftp: boolean };
+  /** SFTP: the router's public key, to add to the server's authorized_keys. */
+  sftp_key: string | null;
+  /** The last scheduled or manual run. */
+  last: { time: number; reason: BackupReason; ok: boolean; error?: string; skipped?: string } | null;
+  /** The last remote copy (`running` while one is being sent). */
+  remote_last: {
+    time?: number;
+    ok?: boolean;
+    type?: BackupRemoteType;
+    name?: string;
+    error?: string;
+    running?: boolean;
+  } | null;
+  /** Unix seconds of the next scheduled copy; null when off. */
+  next: number | null;
+  /** Newest first. */
+  backups: BackupEntry[];
+}
+
+export interface BackupTake {
+  entry?: BackupEntry;
+  /** Nothing changed since the newest full copy: no new copy. */
+  skipped?: 'unchanged';
+  status: BackupStatus;
+}
+
+export interface BackupChange {
+  /** Section name, or `@type[n]` for an anonymous one. */
+  section: string;
+  type: string;
+  change: 'added' | 'removed' | 'changed';
+  /** Absent when the whole section was added or removed. */
+  option?: string;
+  /** Secrets read `(hidden)`. */
+  before?: string | string[];
+  after?: string | string[];
+}
+
+export interface BackupCompare {
+  id: string;
+  /** Another id, or `current`. */
+  against: string;
+  configs: { config: string; change: 'added' | 'removed' | 'changed'; changes: BackupChange[] }[];
+  truncated: boolean;
 }

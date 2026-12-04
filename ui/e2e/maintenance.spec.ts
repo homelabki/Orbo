@@ -88,3 +88,43 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// backups (#255): the automatic backups card: history, compare, restore through safe apply, settings.
+test('automatic backups: compare and restore a copy', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Automatic backups' });
+  const history = card.getByRole('list', { name: 'History' });
+  await expect(history.getByRole('listitem')).toHaveCount(3);
+  await expect(history.getByText('Before: Port forwarding')).toBeVisible();
+
+  await history.getByRole('listitem').nth(1).getByRole('button', { name: 'Compare' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('/etc/config/wireless')).toBeVisible();
+  await expect(dialog.getByText('guest_2g.ssid:')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Restore' }).click();
+  await page.getByRole('button', { name: 'Prepare the restore' }).click();
+  await expect(page.getByText(/settings files ready to restore/)).toBeVisible();
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+});
+
+test('automatic backups: back up now and a remote copy with encryption', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Automatic backups' });
+  await card.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByText('Backup made')).toBeVisible();
+  await expect(card.getByRole('list', { name: 'History' }).getByRole('listitem')).toHaveCount(4);
+
+  await card.getByLabel('Send each regular copy to').selectOption('webdav');
+  await card.getByLabel('Address').fill('https://nas.home/backups');
+  await card.getByRole('switch', { name: 'Encrypt the copy' }).check();
+  await expect(card.getByText('Backup encryption')).toBeVisible();
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Required')).toBeVisible();
+  await card.getByLabel('Passphrase').fill('a long passphrase');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Backup settings saved')).toBeVisible();
+  await expect(card.getByLabel('Passphrase')).toHaveAttribute(
+    'placeholder',
+    'Saved (leave empty to keep it)',
+  );
+});

@@ -42,3 +42,12 @@ config speedtest 'speedtest'
 # network on the Internet screen or press "Check". The page must answer 204 (no content); http:// only.
 config portal 'portal'
 	option url 'http://cp.cloudflare.com/generate_204'
+
+# backups (#255): `config backup 'backup'`, created by /etc/uci-defaults/90-orbo and changed from
+# Maintenance › Automatic backups (orbo.backup configure). schedule 'off'|'daily'|'weekly', day
+# (sun…sat), time (HH:MM): a full `sysupgrade -b` copy, by busybox crond (`# orbo-backup` line).
+# before_apply '1': a copy of /etc/config just before each safe apply (skipped when unchanged).
+# usb '1': keep the history on a USB drive mounted under /mnt (orbo-backups/), else on flash in
+# /etc/orbo-backups, at most local_max KB (64-1024), oldest copies dropped. remote 'none'|'webdav'|
+# 'smb'|'sftp', remote_url, remote_user, remote_keep, encrypt '1' (ccrypt): the only server Orbo
+# sends backups to is the one you set here. The password and passphrase are in /etc/orbo/backup.json.

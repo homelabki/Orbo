@@ -51,6 +51,10 @@
     terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
+    // backups (#255)
+    'backup-crypt': { icon: 'backup', route: '/maintenance' },
+    'backup-smb': { icon: 'backup', route: '/maintenance' },
+    'backup-sftp': { icon: 'backup', route: '/maintenance' },
   };
 
   const status = resource(() => backend.packages.status());

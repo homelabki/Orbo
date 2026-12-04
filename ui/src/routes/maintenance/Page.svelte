@@ -25,6 +25,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
   import { fromBase64, saveFile, upload } from './upload';
+  import AutoBackups from './AutoBackups.svelte'; // backups (#255)
 
   const status = resource(() => backend.maintenance.status());
   const board = resource(() => backend.system.board());
@@ -417,6 +418,11 @@
             })}</pre>
         </details>
       </Card>
+    </div>
+
+    <!-- backups (#255) -->
+    <div>
+      <AutoBackups />
     </div>
 
     <div class="w4">

@@ -999,6 +999,14 @@ function change_labels(s) {
 	return out;
 }
 
+/**
+ * backups (#255): the label of the copy orbo-apply has /usr/libexec/orbo-backup take just before
+ * applying: the caller's change labels ("Wi-Fi, DNS"), '' when none.
+ */
+function backup_label(s, sid) {
+	return join(', ', change_labels({ labels: s?.labels, owner: sid }));
+}
+
 /** State after the change set ended (kept, reverted, rolled back or failed). `at` is wall time. */
 function finish(s, outcome, reason, at) {
 	const last = { outcome, at, changes: s?.changes ?? 0 };
@@ -1123,6 +1131,7 @@ export {
 	finish,
 	vanished,
 	change_labels,
+	backup_label,
 	remember_labels,
 	forget_labels,
 	view

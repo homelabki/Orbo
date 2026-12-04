@@ -392,6 +392,27 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
     },
+
+    /* backups (#255) */
+    backups: {
+      status: () => call('orbo.backup', 'status'),
+      configure: (s) =>
+        call('orbo.backup', 'configure', {
+          schedule: s.schedule,
+          day: s.day,
+          time: s.time,
+          before_apply: s.before_apply,
+          usb: s.usb,
+          local_max: s.local_max,
+          remote: { ...s.remote },
+        }),
+      take: () => call('orbo.backup', 'take', {}, { timeoutMs: 60_000 }),
+      remove: (id) => call('orbo.backup', 'remove', { id }),
+      download: (id) => call('orbo.backup', 'download', { id }, { timeoutMs: 30_000 }),
+      compare: (id, against) =>
+        call('orbo.backup', 'compare', against ? { id, against } : { id }, { timeoutMs: 30_000 }),
+      restore: (id) => call('orbo.backup', 'restore', { id }, { timeoutMs: 60_000 }),
+    },
   };
 }
 

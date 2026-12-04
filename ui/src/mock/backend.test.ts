@@ -235,6 +235,9 @@ describe('fixtures', () => {
       'dlna', // storage (#77)
       'terminal', // terminal (#202)
       'relayd', // bridge mode (#232)
+      'backup-crypt', // backups (#255)
+      'backup-smb',
+      'backup-sftp',
     ]);
     const job = unwrap(await b.features.install('nlbwmon'));
     expect(job.state).toBe('running');
@@ -248,7 +251,7 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'relayd']); // storage (#77), terminal (#202), bridge mode (#232)
+    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'relayd', 'backup-crypt', 'backup-smb', 'backup-sftp']); // storage (#77), terminal (#202), bridge mode (#232), backups (#255)
   });
 
   // internet (#42)
