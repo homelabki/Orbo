@@ -356,7 +356,7 @@ function command(conn, s, cmd) {
 		const target = cmd.kind == 'pause' ? { mac: cmd.mac } : { group: cmd.id };
 
 		safe_apply(conn, ['orbo_parental'], (sid) =>
-			call(conn, 'orbo.parental', cmd.on ? 'pause' : 'resume', { ubus_rpc_session: sid, ...target }) != null);
+			call(conn, 'orbo.parental', cmd.on ? 'pause' : 'resume', { ubus_rpc_session: sid, ...target, label: H.label(cmd) }) != null);
 		break;
 	}
 	}
