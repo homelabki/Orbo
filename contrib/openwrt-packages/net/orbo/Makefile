@@ -36,6 +36,7 @@ define Package/orbo
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
+	+ucode-mod-uclient +ucode-mod-uloop \
 	+mwan3 +sqm-scripts +wireguard-tools \
 	+https-dns-proxy +pppoe-discovery
 endef
@@ -112,6 +113,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
+	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
@@ -267,6 +270,8 @@ if grep -qs '# orbo-backup' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/backup
+# firmware (#252): the online upgrade's RAM state goes (a built image is in /tmp/orbo/system).
+rm -rf /tmp/orbo/firmware
 # procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
 for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
 	uci -q delete system.$$s.respawn_retry
