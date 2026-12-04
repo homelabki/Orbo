@@ -149,6 +149,29 @@ function parse_installed(text) {
 	return out;
 }
 
+/**
+ * apk-world pin (#270): `apk add ./orbo-1.0.1-r1.apk` records `orbo><Q1…=` (that file's checksum)
+ * or `orbo=1.0.1-r1` in /etc/apk/world, and `apk upgrade orbo` then never leaves that version.
+ * Returns the world text with those entries of `names` back to the plain name, or null when none
+ * is pinned. Only the checksum (`><`) and exact (`=`) pins; ranges and tags (`>=`, `@feed`) are the
+ * user's own choice and stay.
+ */
+function unpin_world(text, names) {
+	let changed = false;
+	const words = map(split(trim(text ?? ''), /[ \t\n]+/), (w) => {
+		const m = match(w, /^([A-Za-z0-9][A-Za-z0-9._+-]*)(><.*|=[^=<>~].*)$/);
+
+		if (m && index(names, m[1]) >= 0) {
+			changed = true;
+			return m[1];
+		}
+
+		return w;
+	});
+
+	return changed ? join('\n', filter(words, (w) => w != '')) + '\n' : null;
+}
+
 /** /etc/apk/world → [names] (what was asked for, without version constraints). */
 function parse_world(text) {
 	const out = [];
@@ -575,7 +598,7 @@ function sh_quote(s) {
 
 export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
-	valid_name, names_issues, dep_name, parse_installed, parse_world, split_namever, parse_manifest,
+	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_manifest,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
 	features, feature, feature_packages, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,

@@ -96,6 +96,34 @@ function world() {
 	return P.parse_world(readfile(`${ROOT}/etc/apk/world`));
 }
 
+/**
+ * #270: drops a pin to a local file (`orbo><Q1…`) or an exact version for `names` from
+ * /etc/apk/world, so `apk upgrade` can move them to the feed's version. True when it rewrote it.
+ */
+function unpin(names) {
+	const path = `${ROOT}/etc/apk/world`;
+	const text = P.unpin_world(readfile(path), names);
+
+	if (text == null)
+		return false;
+
+	const tmp = `${path}.orbo-tmp`;
+	const f = open(tmp, 'w', 0644);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	if (!rename(tmp, path)) {
+		unlink(tmp);
+		return false;
+	}
+
+	return true;
+}
+
 /** The image's own world (squashfs images); null on images without /rom. */
 function rom_world() {
 	const t = readfile(`${ROOT}/rom/etc/apk/world`);
@@ -507,6 +535,8 @@ function m_upgrade(req, args) {
 	if (busy(req))
 		return;
 
+	unpin(list);
+
 	const sp = space_check('upgrade', list);
 
 	if (sp)
@@ -553,6 +583,9 @@ function key_fingerprint(pem) {
 }
 
 function m_self(req) {
+	// #270: installed from a copied .apk, Orbo is pinned to that file and would always look up to date.
+	unpin(['orbo', 'orbo-tailscale']);
+
 	// Not the cached upgradable list: right after "Check for updates" it must read the new index.
 	const r = run(`${APK} list --upgradable --manifest orbo 2>/dev/null`);
 	const up = r[1] == 0 ? P.parse_manifest(r[0]) : {};

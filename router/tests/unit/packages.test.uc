@@ -168,6 +168,11 @@ test('installed database, world, names', () => {
 	eq(d.orbo.depends, ['uhttpd', 'mwan3', 'sqm-scripts', 'wireguard-tools']);
 	eq([d.htop.installed_size, d.htop.provides], [180000, ['cmd:htop']]);
 	eq(P.parse_world('a\nb>=2 c=1.0\n d@testing\n'), ['a', 'b', 'c', 'd']);
+	// #270: a pin to a copied .apk (or an exact version) is dropped for the named packages only.
+	eq(P.unpin_world('luci\norbo><Q1Oo7TcEi/bv+Ddgm/ambywEOjAhE=\nnetifyd=1.0\n', ['orbo']), 'luci\norbo\nnetifyd=1.0\n');
+	eq(P.unpin_world('orbo=1.0.1-r1\norbo-tailscale><Q1x=\n', ['orbo', 'orbo-tailscale']), 'orbo\norbo-tailscale\n');
+	eq(P.unpin_world('orbo\nluci\n', ['orbo']), null);
+	eq(P.unpin_world('orbo>=1.1\norbo-x><Q1=\n', ['orbo']), null);
 	eq(P.split_namever('wpad-basic-mbedtls-2025.08.26-r2'), ['wpad-basic-mbedtls', '2025.08.26-r2']);
 	eq(P.split_namever('luci-25.282.41922'), ['luci', '25.282.41922']);
 	eq(P.names_issues(['ok-1', 'bad name']), { 'packages.1': 'bad-name' });
