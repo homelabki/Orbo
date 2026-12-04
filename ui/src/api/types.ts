@@ -330,6 +330,8 @@ export type FeatureId =
   | /* storage (#77) */ 'storage'
   | 'smb'
   | 'dlna'
+  | /* install space (#251) */ 'extroot'
+  | 'ubi'
   | /* terminal (#202) */ 'terminal'
   | /* bridge mode (#232) */ 'relayd'
   | /* tailscale (#209) */ 'tailscale';
@@ -1730,6 +1732,119 @@ export interface StorageFolders {
   path: string;
   folders: string[];
 }
+
+/* install space (#251): extroot on a drive or on unused flash (orbo.storage space) */
+
+/** Where apk writes (`/overlay`). */
+export interface SpaceOverlay {
+  device: string;
+  fs: string;
+  /** Bytes (`df -kP /overlay`). */
+  size: number;
+  free: number;
+  /** The overlay is Orbo's extroot now. */
+  extroot: boolean;
+}
+
+/**
+ * Orbo's extroot: `pending` set up, restart to use it; `active` in use; `missing` set up but the router
+ * started without it; `stopping` turned off, in use until the restart; `manual` made by hand (left alone).
+ */
+export type ExtrootState = 'off' | 'pending' | 'active' | 'missing' | 'stopping' | 'manual';
+
+export interface SpaceExtroot {
+  state: ExtrootState;
+  kind?: 'drive' | 'flash';
+  /** `/dev/sda1`, `ubi0:orbo_extra`. */
+  device?: string;
+  uuid?: string;
+  /** `stopExtra` can turn it off. */
+  revertable: boolean;
+  /** Why a drive cannot be used now. */
+  blocked?: 'no-overlay' | 'no-block' | 'no-mkfs';
+}
+
+export type FlashRole = 'boot' | 'calibration' | 'firmware' | 'backup' | 'vendor' | 'unknown';
+
+/** A `/proc/mtd` partition. Never touched by Orbo. */
+export interface FlashPart {
+  index: number;
+  name: string;
+  size: number;
+  role: FlashRole;
+  /** The UBI device attached to it. */
+  ubi?: string;
+  /** Not attached, but holds a UBI image (a backup firmware slot). */
+  ubi_image?: boolean;
+  in_use: boolean;
+}
+
+export interface FlashVolume {
+  id: number;
+  name: string;
+  size: number;
+  /** `orbo`: Orbo's own `orbo_extra`. */
+  role: 'system' | 'orbo' | 'unknown';
+  in_use: boolean;
+}
+
+export interface FlashUbi {
+  /** `ubi0` */
+  device: string;
+  mtd: number | null;
+  size: number;
+  /** Free LEBs, bytes. */
+  free: number;
+  leb_size: number;
+  /** Holds the overlay. */
+  overlay: boolean;
+  volumes: FlashVolume[];
+}
+
+export type FlashNote =
+  | 'no-overlay'
+  | 'extroot'
+  | 'no-mtd'
+  | 'nor'
+  | 'not-ubi'
+  | 'ubi-full'
+  | 'ubi-small'
+  | 'no-ubifs-extroot'
+  | 'unknown-volume'
+  | 'backup-firmware'
+  | 'other-ubi';
+
+/** The read-only flash report and the one action Orbo may offer (a new UBI volume of free LEBs). */
+export interface FlashReport {
+  parts: FlashPart[];
+  ubi: FlashUbi[];
+  verdict: 'action' | 'info' | 'none';
+  notes: FlashNote[];
+  offer: { ubi: string; size: number; reuse: boolean } | null;
+  /** The offer needs this feature first. */
+  needs?: 'ubi';
+}
+
+export interface SpaceJob {
+  kind: 'drive' | 'flash';
+  device: string;
+  size?: number;
+  state: 'running' | 'done' | 'failed';
+  step: 'prepare' | 'format' | 'volume' | 'config' | 'copy' | 'done';
+  error?: string;
+  /** Unix seconds of the last update. */
+  at: number;
+}
+
+/** `orbo.storage space`. */
+export interface StorageSpace {
+  overlay: SpaceOverlay | null;
+  extroot: SpaceExtroot;
+  flash: FlashReport;
+  job: SpaceJob | null;
+}
+
+/* /install space (#251) */
 
 /* terminal (#202) */
 
