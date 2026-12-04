@@ -1,0 +1,1 @@
+export{n as default}from"./insights-DWl8OlZv.js";
