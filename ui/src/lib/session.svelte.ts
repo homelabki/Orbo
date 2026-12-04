@@ -2,10 +2,11 @@
 // screen shows. The URL is never touched on the way to login, so after signing in again the user lands on the
 // screen they were on (or the deep link they opened).
 import { backend, type ApiError, type Backend, type BoardInfo } from '$api';
+import { access, canUseOrbo, clearAccess, rememberUser, setAcl, storedUser } from './access.svelte'; // accounts (#257)
 
 export type Phase = 'boot' | 'login' | 'app';
-/** Why the login screen is showing, for its message. */
-export type LoginReason = 'expired' | 'signed-out' | null;
+/** Why the login screen is showing, for its message. `no-access` (#257): the account has no Orbo rights. */
+export type LoginReason = 'expired' | 'signed-out' | 'no-access' | null;
 
 /** What the login screen shows before a session exists (rpcd answers nothing without one). */
 export interface RouterHint {
@@ -54,19 +55,33 @@ export async function boot(b: Backend = backend): Promise<void> {
   }
   const r = await api.session.resume();
   session.error = r.ok ? null : r.error;
+  access.username = storedUser();
   if (r.ok && r.data) await enter();
   else session.phase = 'login';
 }
 
-/** The login screen calls this after `session.login` succeeds. */
-export async function signedIn(): Promise<void> {
+/** The login screen calls this after `session.login` succeeds (as `username`, default root). */
+export async function signedIn(username = 'root'): Promise<void> {
   session.reason = null;
   session.error = null;
+  rememberUser(username);
   await enter();
 }
 
-/** Load the board info first so the shell renders complete (model name), then show it. */
+/**
+ * What the account may do (#257), then the board info so the shell renders complete (model name), then
+ * show it. An account without Orbo's rights (one made for LuCI only) is signed out with a message.
+ */
 async function enter() {
+  const a = await api.session.acl();
+  if (a.ok && !canUseOrbo(a.data)) {
+    await api.session.logout();
+    clearAccess();
+    session.phase = 'login';
+    session.reason = 'no-access';
+    return;
+  }
+  setAcl(a.ok ? a.data : null);
   const r = await api.system.board();
   if (r.ok) {
     session.board = r.data;
@@ -82,12 +97,14 @@ async function enter() {
 /** Any call found the session gone (idle timeout, reboot, logout elsewhere). */
 export function expired(): void {
   if (session.phase !== 'app') return;
+  clearAccess();
   session.phase = 'login';
   session.reason = 'expired';
 }
 
 export async function logout(): Promise<void> {
   await api.session.logout();
+  clearAccess();
   session.phase = 'login';
   session.reason = 'signed-out';
 }
@@ -104,6 +121,7 @@ export async function checkSession(): Promise<void> {
 
 /** Back to the login screen without a message (demo restart). */
 export function toLogin(): void {
+  clearAccess();
   session.phase = 'login';
   session.reason = null;
 }

@@ -1,7 +1,8 @@
 <!--
   Sign-in screen (Login board). Shown by App.svelte whenever there is no session; it is not a route, so the
   URL keeps the screen the user wanted and the app opens it after signing in.
-  User is always root (same password as SSH and LuCI). Before a session exists rpcd answers nothing, so the
+  Any rpcd account (#257): root by default, or one from Settings › Accounts (the same sign-in as LuCI). The
+  last user name is remembered on this browser. Before a session exists rpcd answers nothing, so the
   router name and model come from the last successful sign-in on this browser (`routerHint()`).
 -->
 <script lang="ts">
@@ -12,6 +13,7 @@
   import { luciUrl } from '$lib/luci';
   import { VERSION } from '$lib/version';
   import { routerHint, signedIn, type LoginReason } from '$lib/session.svelte';
+  import { storedUser } from '$lib/access.svelte'; // accounts (#257)
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -36,6 +38,7 @@
   const [titleBefore, titleAfter] = t('login.titleHost').split('{host}');
   const subtitle = [hint?.model, isDemo ? null : host].filter(Boolean).join(' · ');
 
+  let username = $state(storedUser());
   let password = $state('');
   let show = $state(false);
   let keep = $state(true);
@@ -78,12 +81,13 @@
     e.preventDefault();
     if (busy || left > 0 || !password) return;
     busy = true;
-    const r = await backend.session.login('root', password, { timeout: loginTimeout(keep) });
+    const user = username.trim() || 'root';
+    const r = await backend.session.login(user, password, { timeout: loginTimeout(keep) });
     busy = false;
     if (r.ok) {
       clearThrottle();
       password = '';
-      await signedIn();
+      await signedIn(user);
       return;
     }
     if (r.error.kind === 'permission-denied' || r.error.kind === 'invalid') {
@@ -116,14 +120,19 @@
         <Banner tone="warning" title={t('login.expired.title')}>{t('login.expired.body')}</Banner>
       {:else if reason === 'signed-out' && !failure}
         <Banner tone="info">{t('login.signedOut')}</Banner>
+      {:else if reason === 'no-access' && !failure}
+        <Banner tone="warning" title={t('login.noAccess.title')}>{t('login.noAccess.body')}</Banner>
       {/if}
 
       <div class="user">
         <TextField
           label={t('login.user')}
-          value="root"
+          bind:value={username}
+          name="username"
+          autocomplete="username"
+          autocapitalize="off"
+          spellcheck="false"
           mono
-          readonly
           icon="user"
           hint={t('login.userHint')}
         />
@@ -164,7 +173,7 @@
         <Banner tone="danger" title={t('login.unreachable')}>{t('login.unreachableBody')}</Banner>
       {/if}
 
-      <Button type="submit" variant="primary" size="lg" disabled={busy || left > 0 || !password}>
+      <Button type="submit" variant="primary" size="lg" readonlyOk disabled={busy || left > 0 || !password}>
         {#if busy}{t('login.signingIn')}
         {:else if left > 0}{t('login.submitWait', { seconds: left })}
         {:else}{t('login.submit')}{/if}

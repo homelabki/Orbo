@@ -1,0 +1,138 @@
+// accounts (#257): the demo's rpcd login sections, following router/ucode/orbo-accounts.uc, and the
+// ACL rpcd gives each role (built from router/acl/orbo.json, so a read-only demo session is refused
+// exactly the calls the router refuses).
+import acl from '../../../router/acl/orbo.json';
+import { err, ok, type Result } from '../api/errors';
+import type { Account, SessionAcl } from '../api/types';
+
+export type Role = 'admin' | 'readonly';
+
+/** An account besides root. The demo keeps the password itself (in this browser's sessionStorage only). */
+export interface MockAccount {
+  username: string;
+  password: string;
+  role: Role;
+}
+
+/** The demo home's read-only account (made in LuCI, say). */
+export const DEMO_ACCOUNTS: MockAccount[] = [
+  { username: 'viewer', password: 'harbor-view-7319', role: 'readonly' },
+];
+
+const scopes = acl.orbo as {
+  read: { ubus: Record<string, string[]> };
+  write: { ubus: Record<string, string[]> };
+};
+const names = (u: Record<string, string[]>) =>
+  Object.entries(u).flatMap(([o, fns]) => fns.map((f) => `${o}.${f}`));
+const WRITES = new Set(names(scopes.write.ubus));
+
+/** Is this mock call name (`object.method`) a write in the ACL? */
+export const isWrite = (call: string): boolean => WRITES.has(call);
+
+/** What `session access` answers for a role (the `orbo` group only, like an Orbo-only router). */
+export function aclFor(role: Role): SessionAcl {
+  const ubus: Record<string, string[]> = {};
+  const add = (u: Record<string, string[]>) => {
+    for (const [o, fns] of Object.entries(u)) ubus[o] = [...(ubus[o] ?? []), ...fns];
+  };
+  add(scopes.read.ubus);
+  if (role === 'admin') add(scopes.write.ubus);
+  return {
+    'access-group': { orbo: role === 'admin' ? ['read', 'write'] : ['read'], unauthenticated: ['read'] },
+    ubus,
+  };
+}
+
+const ROOT: Account = {
+  username: 'root',
+  role: 'admin',
+  root: true,
+  password: 'shadow',
+  read: ['*'],
+  write: ['*'],
+};
+
+export function list(extra: MockAccount[]): Account[] {
+  return [
+    ROOT,
+    ...extra.map((a): Account => ({
+      username: a.username,
+      role: a.role,
+      root: false,
+      password: 'hash',
+      read: ['*'],
+      write: a.role === 'admin' ? ['*'] : [],
+    })),
+  ];
+}
+
+const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
+
+function passwordIssue(pw: unknown): string | null {
+  if (typeof pw !== 'string' || !pw) return 'required';
+  if (/[\n\r\0]/.test(pw)) return 'bad-value';
+  if (new TextEncoder().encode(pw).length > 256) return 'too-long';
+  return [...pw].length < 10 ? 'too-short' : null;
+}
+
+const invalid = (call: string, fields: Record<string, string>) =>
+  err('invalid', 'invalid account', { call, code: 2, fields });
+
+const isRole = (r: unknown): r is Role => r === 'admin' || r === 'readonly';
+
+/** Mutates `extra`. */
+export function add(
+  extra: MockAccount[],
+  a: { username: string; password: string; role: string },
+  call: string,
+): Result<Account[]> {
+  const fields: Record<string, string> = {};
+  if (!a.username) fields.username = 'required';
+  else if (!USERNAME.test(a.username)) fields.username = 'bad-name';
+  const pw = passwordIssue(a.password);
+  if (pw) fields.password = pw;
+  if (!isRole(a.role)) fields.role = a.role ? 'bad-value' : 'required';
+  if (Object.keys(fields).length) return invalid(call, fields);
+  if (a.username === 'root' || extra.some((x) => x.username === a.username))
+    return invalid(call, { username: 'exists' });
+  extra.push({ username: a.username, password: a.password, role: a.role as Role });
+  return ok(list(extra));
+}
+
+function target(extra: MockAccount[], username: string, call: string): Result<MockAccount> {
+  if (!username) return invalid(call, { username: 'required' });
+  if (username === 'root') return invalid(call, { username: 'not-allowed' });
+  const a = extra.find((x) => x.username === username);
+  return a ? ok(a) : invalid(call, { username: 'not-found' });
+}
+
+/** Mutates `extra`. root is always an admin here, so `last-admin` cannot happen in the demo. */
+export function update(
+  extra: MockAccount[],
+  username: string,
+  changes: { role?: string; password?: string },
+  call: string,
+): Result<Account[]> {
+  const t = target(extra, username, call);
+  if (!t.ok) return t;
+  const fields: Record<string, string> = {};
+  if (changes.role !== undefined && !isRole(changes.role)) fields.role = 'bad-value';
+  if (changes.password !== undefined) {
+    const pw = passwordIssue(changes.password);
+    if (pw) fields.password = pw;
+  }
+  if (changes.role === undefined && changes.password === undefined) fields.role = 'required';
+  if (Object.keys(fields).length) return invalid(call, fields);
+  if (changes.role !== undefined) t.data.role = changes.role as Role;
+  if (changes.password !== undefined) t.data.password = changes.password;
+  return ok(list(extra));
+}
+
+/** Mutates `extra`. */
+export function remove(extra: MockAccount[], username: string, call: string): Result<Account[]> {
+  const t = target(extra, username, call);
+  if (!t.ok) return t;
+  extra.splice(extra.indexOf(t.data), 1);
+  return ok(list(extra));
+}
