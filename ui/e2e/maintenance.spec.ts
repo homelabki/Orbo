@@ -66,8 +66,9 @@ test('firmware is checked before it can be installed', async ({ page }) => {
 
 test('scheduled restart and factory reset confirmation', async ({ page }) => {
   await start(page);
-  await page.getByRole('combobox', { name: 'Day' }).selectOption('wed');
-  await page.getByRole('button', { name: 'Save' }).click();
+  const restart = page.getByRole('region', { name: 'Scheduled restart' });
+  await restart.getByRole('combobox', { name: 'Day' }).selectOption('wed');
+  await restart.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Restart schedule saved')).toBeVisible();
   await expect(page.getByText(/Next restart: Wed/)).toBeVisible();
 
