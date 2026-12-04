@@ -54,7 +54,7 @@
     </dl>
   </div>
   {#snippet footer()}
-    <Button variant="primary" onclick={onclose}>{t('common.done')}</Button>
+    <Button variant="primary" readonlyOk onclick={onclose}>{t('common.done')}</Button>
   {/snippet}
 </Modal>
 

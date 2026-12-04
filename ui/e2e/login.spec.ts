@@ -13,7 +13,7 @@ test('wrong password waits, then the right one signs in from the keyboard', asyn
 
   await password(page).fill('wrong');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Wrong password.')).toBeVisible();
+  await expect(page.getByText('Wrong user name or password.')).toBeVisible();
   await expect(page.getByText('Wait 2 seconds before trying again.')).toBeVisible();
   await expect(signInButton(page)).toHaveText(/Sign in \(\d\)/);
   await expect(signInButton(page)).toBeDisabled();

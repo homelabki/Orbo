@@ -9,6 +9,8 @@ export interface Session {
   timeout: number;
   expires: number;
   data?: { username?: string };
+  /** accounts (#257): what rpcd granted this session (also `session.acl()`). */
+  acls?: SessionAcl;
 }
 
 /* ── system ──────────────────────────────────────────────────────────── */
@@ -1918,3 +1920,31 @@ export interface MeshStatus {
   package: string;
 }
 /* /mesh (#250) */
+
+/* ── accounts (#257) ─────────────────────────────────────────────────── */
+
+/**
+ * rpcd's grants for a session (`session access` without an object): ACL group → `read`/`write`,
+ * ubus object → methods, UCI config → `read`/`write`. Names may be fnmatch patterns (`*`).
+ */
+export interface SessionAcl {
+  'access-group'?: Record<string, string[]>;
+  ubus?: Record<string, string[]>;
+  uci?: Record<string, string[]>;
+}
+
+/** admin: read and write everything (root's lists); readonly: read everything; custom: made by hand. */
+export type AccountRole = 'admin' | 'readonly' | 'custom';
+
+/** An rpcd `login` section of /etc/config/rpcd: one sign-in for Orbo and LuCI alike. */
+export interface Account {
+  username: string;
+  role: AccountRole;
+  /** root's own section: never changed here (its password is `admin.setPassword`). */
+  root: boolean;
+  /** How the password is kept: `shadow` (`$p$user`, /etc/shadow), `hash` (crypt), `none` (anyone signs in). */
+  password: 'shadow' | 'hash' | 'none';
+  /** rpcd's ACL group patterns, as in the file. */
+  read: string[];
+  write: string[];
+}

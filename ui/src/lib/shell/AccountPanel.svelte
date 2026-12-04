@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { t } from '$i18n';
+  import { access, readOnly } from '$lib/access.svelte'; // accounts (#257)
   import type { IconName } from '$lib/icons';
   import { getThemePreference, setThemePreference, type ThemePreference } from '$lib/theme';
   import Button from '$lib/components/Button.svelte';
@@ -32,7 +33,10 @@
 </script>
 
 <div class="panel">
-  <p class="who"><Icon name="user" />{t('shell.signedInAs', { user: 'root' })}</p>
+  <p class="who">
+    <Icon name="user" />{t('shell.signedInAs', { user: access.username })}
+    {#if readOnly()}<span class="ro">{t('shell.readOnly')}</span>{/if}
+  </p>
   <div class="theme" role="group" aria-labelledby="{uid}-theme">
     <span class="label" id="{uid}-theme">{t('shell.theme')}</span>
     <div class="seg">
@@ -51,6 +55,9 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .ro {
+    color: var(--ink-muted);
   }
   .who {
     margin: 0;
