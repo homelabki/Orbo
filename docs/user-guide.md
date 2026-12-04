@@ -44,7 +44,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
-| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, the radios and a channel advisor that scans the neighbourhood. |
+| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. |
@@ -85,6 +85,47 @@ out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: mos
 
 Orbo follows the light or dark setting of your device; Settings › Appearance can force one. The
 language is English by default; Settings › Appearance › Language switches to French (Français).
+
+## Orbo on your phone
+
+Orbo can sit on your phone's home screen like an app: it opens full screen, without the browser's
+address bar, with the Orbo icon.
+
+**Add it to the home screen**
+
+- **Android (Chrome):** open Orbo, then the **⋮** menu › **Add to home screen** (or **Install app**).
+- **iPhone and iPad (Safari):** open Orbo, then **Share** › **Add to Home Screen**.
+
+This works on both addresses, `http://<router-ip>:8888` and `https://<router-ip>:8889`. The icon opens
+the address you added it from, so add it from the one you use.
+
+**The "router unreachable" screen (HTTPS only).** Opened from the https address (8889) with the
+router's certificate trusted (below), Orbo keeps its own files on the phone. When the router does not
+answer, for example when you are away from home, it shows *Can't reach your router* instead of a
+browser error, and tries again every 15 seconds. Your settings, the session and everything Orbo reads
+from the router are never kept on the phone; Orbo still only works on your home network. On plain
+http (8888) phones do not allow this (browsers keep it to secure pages), so the icon opens the page
+like a bookmark and a browser error shows when the router is away. After an update (Settings › About
+› Update Orbo) the phone fetches the new version the next time Orbo opens; the old files are deleted.
+
+**Trust the router's certificate.** The router makes its own certificate for 8889, so browsers warn
+about it. Accepting the warning is enough to use Orbo, but not for the offline screen: the phone must
+trust the certificate. The certificate is in `/etc/orbo/orbo.crt` on the router; copy it to a
+computer with `scp -O root@<router-ip>:/etc/orbo/orbo.crt .`, then send it to the phone (mail it to
+yourself, or put it in your cloud drive).
+
+- **Android:** Settings › Security (or *Security & privacy*) › *More security settings* ›
+  *Encryption & credentials* › **Install a certificate** › **CA certificate**, accept the warning
+  and pick `orbo.crt`. The menu names vary between phone brands; search the settings for
+  "certificate". Then open `https://<router-ip>:8889` in Chrome: no warning any more.
+- **iPhone and iPad:** open `orbo.crt` from Mail or Files, then Settings › *Profile Downloaded* ›
+  **Install**. Then Settings › General › About › **Certificate Trust Settings** and turn on full trust
+  for it. Open `https://<router-ip>:8889` in Safari.
+
+Trust it only on your own devices: a trusted certificate lets the router prove it is your router.
+It lasts 825 days and stays the same across Orbo updates; a reset of the router or deleting
+`/etc/orbo` makes a new one, which must be trusted again. To undo, remove it in the same settings
+(Android: *Trusted credentials* › *User*; iPhone: Settings › General › VPN & Device Management).
 
 ## Try it without a router
 

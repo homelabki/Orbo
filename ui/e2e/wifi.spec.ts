@@ -78,3 +78,19 @@ test('add a Wi-Fi network and change a channel', async ({ page }) => {
   await expect(page.getByRole('article', { name: 'Orbo-Visitors' })).toBeVisible();
   await expect(page.getByText('Channel 1 · 20 MHz · 22 dBm')).toBeVisible();
 });
+
+// mesh (#250)
+test('turn fast roaming on for Home → apply → keep', async ({ page }) => {
+  await start(page);
+  const home = page.getByRole('article', { name: 'Orbo-Home' });
+  await expect(home.getByText('Fast roaming')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Orbo-Home' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit Orbo-Home' });
+  const roaming = edit.getByRole('switch', { name: 'Fast roaming' });
+  await expect(edit.getByText(/802\.11v .* needs the full or mesh Wi-Fi package/)).toBeVisible();
+  await roaming.check();
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+  await applyAndKeep(page);
+  await expect(home.getByText('Fast roaming')).toBeVisible();
+});

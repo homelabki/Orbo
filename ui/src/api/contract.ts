@@ -93,6 +93,8 @@ import type { InstallEstimate, InstallTarget } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
+// mesh (#250)
+import type { MeshStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -588,6 +590,15 @@ export interface Backend {
     set(changes: NotifyChanges): R<NotifySettings>;
     /** Sends a test message now through a saved channel. `unknown` with `fields.channel` = the reason (NotifyOutcome). */
     test(channel: NotifyChannelId): R<{ sent: boolean; channel: NotifyChannelId }>;
+  };
+
+  /* mesh (#250) */
+  /**
+   * Fast roaming and mesh (`orbo.mesh`): what the installed wpad can do (802.11r/k/v, 802.11s) and
+   * which radios the driver lets mesh.
+   */
+  mesh: {
+    status(): R<MeshStatus>;
   };
 
   /* accounts (#257) */

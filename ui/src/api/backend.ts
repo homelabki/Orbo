@@ -405,6 +405,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       test: (channel) => call('orbo.notify', 'test', { channel }),
     },
 
+    /* mesh (#250) */
+    mesh: {
+      status: () => call('orbo.mesh', 'status'),
+    },
+
     /* accounts (#257) */
     accounts: {
       list: async () => map(await call<{ accounts: Account[] }>('orbo.accounts', 'list'), (d) => d.accounts),

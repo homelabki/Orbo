@@ -32,6 +32,7 @@
         "orbo.storage": ["folders", "status"],
         "orbo.tailscale": ["status"],
         "orbo.notify": ["get"],
+        "orbo.mesh": ["status"],
         "orbo.accounts": ["list"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
