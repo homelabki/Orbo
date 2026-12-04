@@ -280,7 +280,7 @@
   });
 </script>
 
-<Card title={t('backup.title')} meta={t('backup.meta')}>
+<Card title={t('backup.title')}>
   {#snippet action()}
     <Button variant="primary" icon="backup" disabled={taking || !st} onclick={takeNow}>
       {t('backup.now')}
