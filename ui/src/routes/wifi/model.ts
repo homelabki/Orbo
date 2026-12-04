@@ -9,6 +9,11 @@
 // - new access points are named `<network>_<band>` (`orbo_<network>_<band>` when taken);
 // - a radio is a `wifi-device`: `channel` (a number or `auto`) and `htmode` (`<family><width>`, the family
 //   `HT`/`VHT`/`HE`/`EHT` kept from the current value), `country` on every radio.
+// - mesh (#250): fast roaming is `ieee80211r 1`, `ft_over_ds 0` (over the air), `ieee80211k 1` and, when
+//   the wpad has it (full or mesh variant), `bss_transition 1` (802.11v). WPA2 networks also get
+//   `ft_psk_generate_local 1` (each access point derives the keys itself, nothing exchanged). WPA3 (SAE)
+//   cannot: the wifi scripts then set up the key holders from the mobility domain and the password (the
+//   same on every access point with the same name and password), so `ft_psk_generate_local` stays unset.
 import type { ChangeOp, UciSection, WifiBand } from '$api';
 import { list, Ops, opt, type Configs } from '../internet/ops';
 
@@ -89,6 +94,8 @@ export interface WifiNet {
   key_: string;
   hidden: boolean;
   isolate: boolean;
+  /** mesh (#250): fast roaming (802.11r) is on. */
+  roaming: boolean;
 }
 
 const ORDER = ['lan', 'guest', 'iot'];
@@ -119,6 +126,7 @@ export function readNets(cfg: Configs): WifiNet[] {
         key_: opt(s, 'key') ?? '',
         hidden: opt(s, 'hidden') === '1',
         isolate: opt(s, 'isolate') === '1',
+        roaming: opt(s, 'ieee80211r') === '1',
       };
       out.set(k, n);
     }
@@ -146,6 +154,31 @@ export interface NetSettings {
   key: string;
   bands: WifiBand[];
   hidden: boolean;
+  /** mesh (#250): fast roaming; absent leaves it as it is. */
+  roaming?: boolean;
+}
+
+/** mesh (#250): what the wpad can do for roaming (`orbo.mesh status` › `wpad`). */
+export interface RoamingCaps {
+  ft: boolean;
+  wnm: boolean;
+}
+
+/** mesh (#250): the fast roaming options of an access point, on or off. */
+export function roamingValues(
+  on: boolean,
+  caps?: RoamingCaps,
+  encryption?: Encryption,
+): Record<string, string> {
+  return on
+    ? {
+        ieee80211r: '1',
+        ft_over_ds: '0',
+        ft_psk_generate_local: encryption === 'psk2' ? '1' : '',
+        ieee80211k: '1',
+        bss_transition: caps?.wnm ? '1' : '',
+      }
+    : { ieee80211r: '', ft_over_ds: '', ft_psk_generate_local: '', ieee80211k: '', bss_transition: '' };
 }
 
 export type Errors = Record<string, { code: string; params?: Record<string, string | number> }>;
@@ -170,6 +203,7 @@ export function netErrors(v: NetSettings, cfg: Configs, self?: WifiNet): Errors 
   if (!v.bands.length) out.bands = { code: 'no-band' };
   else if (v.encryption === 'none' && v.bands.includes('6g')) out.bands = { code: 'open-6g' };
   if (!v.network) out.network = { code: 'required' };
+  if (v.roaming && v.encryption === 'none') out.roaming = { code: 'open' };
   return out;
 }
 
@@ -190,8 +224,11 @@ export function toggleOps(cfg: Configs, n: WifiNet, on: boolean): ChangeOp[] {
   return o.ops;
 }
 
-/** Add (no `n`) or change a Wi-Fi network: name, password, security, bands, hidden. */
-export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet): ChangeOp[] {
+/**
+ * Add (no `n`) or change a Wi-Fi network: name, password, security, bands, hidden, fast roaming (#250:
+ * written while on, so 802.11v follows the wpad; turning it off clears the options).
+ */
+export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet, caps?: RoamingCaps): ChangeOp[] {
   const o = new Ops(cfg);
   const radios = readRadios(cfg);
   const enabled = n ? n.enabled : true;
@@ -209,6 +246,9 @@ export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet): ChangeOp[] {
       encryption: encFor(v.encryption, band),
       key: v.encryption === 'none' ? '' : v.key,
       hidden: v.hidden ? '1' : '',
+      ...(v.roaming || (v.roaming === false && n?.roaming)
+        ? roamingValues(v.roaming, caps, encFor(v.encryption, band))
+        : {}),
     };
     if (mine.length) for (const i of mine) o.set('wireless', i.section, { ...values, network: v.network });
     else {

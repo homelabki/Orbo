@@ -50,6 +50,7 @@
     </div>
     <div class="line">
       {#each n.bands as b (b)}<span class="chip">{bandLabel(b)}</span>{/each}
+      {#if n.roaming}<span class="chip">{t('wifi.net.roamingChip')}</span>{/if}
       {#if !n.enabled}<span class="chip off-chip">{t('wifi.net.offChip')}</span>{/if}
     </div>
     <div class={['body', !n.enabled && 'dim']}>

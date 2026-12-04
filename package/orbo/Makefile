@@ -115,6 +115,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
+	# install space (#251): the one-shot extroot job orbo.storage useDrive / useFlash launch (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

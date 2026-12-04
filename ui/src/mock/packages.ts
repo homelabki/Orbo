@@ -163,6 +163,9 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'dlna',
   }),
+  // install space (#251)
+  p('e2fsprogs', '1.47.3-r1', 1000, 'Format drives as ext4 (mkfs.ext4)', { world: true, feature: 'extroot' }),
+  p('ubi-utils', '2.3.0-r1', 230, 'UBI volume tools (ubimkvol, ubirmvol)', { world: true, feature: 'ubi' }),
   // terminal (#202)
   p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
   // bridge mode (#232)

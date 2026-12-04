@@ -4,7 +4,7 @@
   and hidden name. Changing the name or password of the network this browser may be on warns first.
 -->
 <script lang="ts">
-  import type { WifiBand } from '$api';
+  import type { WifiBand, WpadFeatures } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -33,10 +33,12 @@
     net?: WifiNet;
     /** Local networks a new Wi-Fi network can join. */
     networks: string[];
+    /** mesh (#250): what the wpad can do for fast roaming; absent while unknown. */
+    wpad?: WpadFeatures;
     onclose: () => void;
   }
 
-  let { cfg, net: n, networks, onclose }: Props = $props();
+  let { cfg, net: n, networks, wpad, onclose }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let ssid = $state(n?.ssid ?? '');
@@ -50,12 +52,16 @@
   let bands = $state<WifiBand[]>(n ? [...n.bands] : ['2g', '5g']);
   // svelte-ignore state_referenced_locally
   let hidden = $state(n?.hidden ?? false);
+  // svelte-ignore state_referenced_locally
+  let roaming = $state(n?.roaming ?? false);
   let show = $state(false);
   let errors = $state<Errors>({});
   let failure = $state<string | null>(null);
   let busy = $state(false);
 
   const uid = $props.id();
+  // mesh (#250): 802.11r needs a password and a wpad built with it (every one but wpad-mini).
+  const canRoam = $derived(encryption !== 'none' && wpad?.ft !== false);
   const radios = $derived(readRadios(cfg));
   const reconnect = $derived(
     !!n && n.network === 'lan' && n.enabled && (ssid !== n.ssid || (encryption !== 'none' && key !== n.key_)),
@@ -71,11 +77,14 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    const v = { ssid, network, encryption, key: key.trim(), bands, hidden };
+    const v = { ssid, network, encryption, key: key.trim(), bands, hidden, roaming: roaming && canRoam };
     errors = netErrors(v, cfg, n);
     if (Object.keys(errors).length) return;
     busy = true;
-    failure = await stage(netOps(cfg, v, n), t(n ? 'wifi.label.edit' : 'wifi.label.add', { ssid: v.ssid }));
+    failure = await stage(
+      netOps(cfg, v, n, wpad),
+      t(n ? 'wifi.label.edit' : 'wifi.label.add', { ssid: v.ssid }),
+    );
     busy = false;
     if (!failure) onclose();
   }
@@ -160,6 +169,19 @@
       {#if errors.bands}<span class="error" id="{uid}-bands">{err('bands')}</span>{/if}
     </fieldset>
     <Toggle label={t('wifi.form.hidden')} description={t('wifi.form.hiddenText')} bind:checked={hidden} />
+    <!-- mesh (#250): fast roaming 802.11r/k/v -->
+    <Toggle
+      label={t('wifi.form.roaming')}
+      description={encryption === 'none'
+        ? t('wifi.form.roamingOpen')
+        : wpad?.ft === false
+          ? t('wifi.form.roamingNoFt', { package: wpad.package ?? 'wpad' })
+          : wpad && !wpad.wnm
+            ? t('wifi.form.roamingBasic', { package: wpad.package ?? 'wpad' })
+            : t('wifi.form.roamingText')}
+      disabled={!canRoam}
+      bind:checked={roaming}
+    />
     {#if reconnect}
       <Banner tone="warning" title={t('wifi.form.reconnect.title')}>{t('wifi.form.reconnect.body')}</Banner>
     {/if}

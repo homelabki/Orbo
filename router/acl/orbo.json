@@ -29,9 +29,10 @@
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
         "orbo.apps": ["status"],
-        "orbo.storage": ["folders", "status"],
+        "orbo.storage": ["folders", "space", "status"],
         "orbo.tailscale": ["status"],
         "orbo.backup": ["compare", "download", "status"],
+        "orbo.mesh": ["status"],
         "orbo.accounts": ["list"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
@@ -54,7 +55,7 @@
         "orbo.system": ["backup", "factoryReset", "firmwareCheck", "restartWifi", "setQuick", "setSchedule", "sysupgrade", "uploadCancel", "uploadChunk", "uploadStart"],
         "orbo.upnp": ["clear"],
         "orbo.apps": ["reset", "setEnabled"],
-        "orbo.storage": ["eject", "mount"],
+        "orbo.storage": ["eject", "mount", "removeVolume", "stopExtra", "useDrive", "useFlash"],
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
