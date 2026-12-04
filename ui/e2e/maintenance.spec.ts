@@ -95,22 +95,16 @@ test('online upgrade: check, build, install', async ({ page }) => {
   test.setTimeout(90_000);
   await start(page);
   await page.getByRole('button', { name: 'Check for an upgrade' }).click();
-  await expect(page.getByText(/packages in the image, \d+ of them added on top of OpenWrt/)).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page.getByText(/cannot include orbo, orbo-tailscale/)).toBeVisible();
+  await expect(page.getByText(/\d+ packages, \d+ added on top of OpenWrt/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Reinstalled after the restart: orbo, orbo-tailscale')).toBeVisible();
   await page.getByRole('button', { name: 'Build the image' }).click();
-  await expect(
-    page.getByText(/Waiting at the build server|The build server is making your image/),
-  ).toBeVisible();
-  await expect(page.getByText('Image ready and checked')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText(/In the build queue|Building, 1 to 5 minutes/)).toBeVisible();
+  await expect(page.getByText('Built online')).toBeVisible({ timeout: 40_000 });
   // The image is in the upload slot: the Firmware card shows it too.
-  await expect(page.getByText('Built online')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove the file' })).toHaveCount(2);
   await page.getByRole('button', { name: 'Install and restart' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Install OpenWrt 25.12.6?' });
-  await expect(
-    dialog.getByText(/Your settings are kept\. orbo, orbo-tailscale come back by themselves/),
-  ).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Install the new firmware?' });
+  await expect(dialog.getByText(/Your settings are kept/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Install and restart' }).click();
   await expect(page.getByText('Installing the new firmware').first()).toBeVisible();
 });

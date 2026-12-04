@@ -424,7 +424,7 @@
 
     <!-- firmware (#252): online upgrade keeping the installed packages -->
     <div>
-      <OnlineUpgrade onChange={() => void status.reload()} />
+      <OnlineUpgrade onChange={() => void status.reload()} onInstall={() => (confirmFlash = true)} />
     </div>
 
     <div class="w4">
