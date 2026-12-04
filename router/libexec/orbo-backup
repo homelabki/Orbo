@@ -183,39 +183,6 @@ function make_archive(file, full) {
 	return r[1] == 0 ? null : `tar failed: ${trim(r[0])}`;
 }
 
-function take(reason, label) {
-	const s = settings();
-
-	if ((reason == 'apply' && !s.before_apply) || (reason == 'scheduled' && s.schedule == 'off'))
-		return { skipped: 'off' };
-
-	mkdir('/tmp/orbo', 0700);
-	mkdir(TMP, 0700);
-
-	if (!lock('lock'))
-		return fail('conflict', 'another backup is running');
-
-	const out = take_locked(s, reason, label);
-
-	unlock('lock');
-
-	// The status shows the last scheduled or manual run (copies before an apply write nothing more).
-	if (reason != 'apply') {
-		const st = state();
-
-		st.last = { time: time(), reason, ok: !out.error };
-
-		if (out.error)
-			st.last.error = out.error.message;
-		else if (out.skipped)
-			st.last.skipped = out.skipped;
-
-		save_state(st);
-	}
-
-	return out;
-}
-
 function take_locked(s, reason, label) {
 	const full = reason != 'apply';
 	const loc = location(s);
@@ -260,6 +227,39 @@ function take_locked(s, reason, label) {
 		return fail('unknown', `cannot write ${loc.dir}/index.json`);
 
 	return { entry: B.entry_view(entry, loc.where) };
+}
+
+function take(reason, label) {
+	const s = settings();
+
+	if ((reason == 'apply' && !s.before_apply) || (reason == 'scheduled' && s.schedule == 'off'))
+		return { skipped: 'off' };
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(TMP, 0700);
+
+	if (!lock('lock'))
+		return fail('conflict', 'another backup is running');
+
+	const out = take_locked(s, reason, label);
+
+	unlock('lock');
+
+	// The status shows the last scheduled or manual run (copies before an apply write nothing more).
+	if (reason != 'apply') {
+		const st = state();
+
+		st.last = { time: time(), reason, ok: !out.error };
+
+		if (out.error)
+			st.last.error = out.error.message;
+		else if (out.skipped)
+			st.last.skipped = out.skipped;
+
+		save_state(st);
+	}
+
+	return out;
 }
 
 /* ── remote copy ─────────────────────────────────────────────────────── */
