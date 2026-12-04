@@ -107,6 +107,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
+	# connection quality (#254): the pinger busybox crond runs once a minute (no daemon, RAM only)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-quality $(1)/usr/libexec/orbo-quality
 	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
@@ -250,6 +252,12 @@ nft delete table inet orbo_portal 2>/dev/null
 ip -4 rule del priority 790 2>/dev/null
 ip -4 rule del priority 791 2>/dev/null
 ip -4 route flush table 790 2>/dev/null
+# connection quality (#254): the cron line and the RAM samples go.
+if grep -qs '/usr/libexec/orbo-quality' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-quality/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/quality
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.

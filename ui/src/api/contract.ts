@@ -47,6 +47,8 @@ import type {
   WwanScanResult,
 } from './types';
 // traffic (#41)
+// connection quality (#254)
+import type { ConnectionQuality } from './types';
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
 import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
@@ -344,6 +346,8 @@ export interface Backend {
     portalOpen(): R<PortalAccess>;
     /** End the direct access of every device. */
     portalClose(): R<{ closed: boolean }>;
+    /** connection quality (#254): latency, jitter and loss of each uplink over 24 hours. */
+    quality(): R<ConnectionQuality>;
     /**
      * bridge mode (#232): relay the Wi-Fi uplink to the LAN ports with relayd (on) or route again (off).
      * Stages through `orbo.apply` (labels "Bridge mode" / "Router mode"). `fallback`: Orbo's address on

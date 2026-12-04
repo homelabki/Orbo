@@ -74,6 +74,7 @@ import * as storageMock from './storage'; // storage (#77)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as notifyMock from './notify'; // notifications (#253)
+import * as qualityMock from './quality'; // connection quality (#254)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -1350,6 +1351,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok({ client: '192.168.1.20', seconds: 600, router: '192.168.1.1' });
         }),
       portalClose: () => call('orbo.wan.portalClose', () => ok({ closed: true })),
+      // connection quality (#254): 24 h of minute samples, from the clock.
+      quality: () =>
+        call('orbo.wan.quality', (t) =>
+          ok(
+            qualityMock.quality(
+              wz.wanOverview(running(), Math.floor((t - state.start) / 1000)),
+              state.start,
+              t,
+            ),
+          ),
+        ),
       // bridge mode (#232): the checks and ops of `orbo.wan setBridge` (router/lib/orbo/wan.uc).
       setBridge: (enabled, fallback) =>
         call('orbo.wan.setBridge', (t): Result<BridgeChange> => {

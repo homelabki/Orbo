@@ -309,6 +309,9 @@ expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_lu
 vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed" || pass "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
+# connection quality (#254): removal takes the cron line and the RAM samples with it.
+vm "grep -q orbo-quality /etc/crontabs/root" && fail "quality cron line removed" || pass "quality cron line removed"
+vm "[ ! -e /tmp/orbo/quality ]" && pass "quality RAM data removed" || fail "quality RAM data removed"
 # dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
 vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
 vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"
@@ -359,6 +362,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
+# connection quality (#254): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-quality sample' /etc/crontabs/root")" = 1 ] && pass "quality cron line back once after reinstall" || fail "quality cron line back once after reinstall"
 # dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).
 [ "$(vm "grep -c '/usr/libexec/orbo-dns tick' /etc/crontabs/root")" = 1 ] && pass "dns cron line back once after reinstall" || fail "dns cron line back once after reinstall"
 vm "uci show dhcp | grep -q '#505[34]\\|doh_backup'" && fail "dnsmasq not redirected to https-dns-proxy after reinstall" || pass "dnsmasq not redirected to https-dns-proxy after reinstall"

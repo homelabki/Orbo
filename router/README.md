@@ -25,6 +25,7 @@ router/
   libexec/orbo-notify    notifications (#253): sender and periodic checks (busybox crond once a minute, started detached by hotplug and orbo.apply)
   ucode/orbo-notify.uc   notifications (#253): settings in /etc/config/orbo_notify (0600, secrets never answered), Send a test
   libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
+  libexec/orbo-quality   connection quality (#254): pings per uplink → /tmp/orbo/quality (24 h, RAM only), run by busybox crond once a minute
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```

@@ -21,6 +21,16 @@ config traffic 'traffic'
 # `config dns_group 'dnsg_<tag>'` (tag, list). Nothing is downloaded until a list is added and
 # filtering is on, or a group uses it. See docs/api.md › orbo.dns.
 
+# connection quality (#254): once a minute, `count` pings (1-10) to each target and to the gateway of
+# the uplink in use (every uplink with dual WAN), kept in RAM for 24 hours (/tmp/orbo/quality), never
+# on flash. Like the speed test, an exception to "no runtime external requests": ICMP echo only, no data.
+# Targets: `list target '<IPv4>'` (3 at most); none = the uplink's dual-WAN health checks
+# (mwan3 track_ip), else 1.1.1.1 and 9.9.9.9.
+config quality 'quality'
+	option enabled '1'
+	option count '5'
+	option gateway '1'
+
 # speed test (#61): runs only when you start it in Orbo; nothing schedules it.
 # Like the captive portal check below, an exception to "no runtime external requests": Orbo contacts it
 # only during a test you started. Any server with the same two endpoints works: a GET that

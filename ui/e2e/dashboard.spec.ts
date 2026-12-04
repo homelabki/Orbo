@@ -53,3 +53,17 @@ test('turn off guest Wi-Fi → review → apply → keep', async ({ page }) => {
   await expect(sw).not.toBeChecked();
   await expect(page.getByText('Not applied yet')).toBeHidden();
 });
+
+// connection quality (#254): the last 24 hours of each uplink under the Internet card.
+test('internet card sums up the connection quality of the last 24 hours', async ({ page }) => {
+  await start(page);
+  const q = page.getByTestId('quality');
+  await expect(q).toContainText('Last 24 hours');
+  await expect(q).toContainText(
+    /Fiber\s*\d+(\.\d)? ms · jitter \d+(\.\d)? ms · \d+(\.\d)? % lost\s*1 outage, 4 min/,
+  );
+  await expect(q).toContainText(/Cable.*No outage/);
+  await q.getByRole('link', { name: 'Connection quality' }).click();
+  await expect(page).toHaveURL(/#\/internet$/);
+  await expect(page.locator('#quality')).toBeVisible();
+});
