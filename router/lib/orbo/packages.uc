@@ -42,6 +42,12 @@ const FEATURES = [
 	// variants all provide `hostapd` and `wpa-supplicant` with a version, so only one can be installed).
 	// Any wpad with mesh counts as installed. The Wi-Fi restarts while it swaps (`wifi` after it).
 	{ id: 'mesh', packages: ['wpad-mesh-mbedtls'], any: ['wpad-mesh-mbedtls', 'wpad-mesh-openssl', 'wpad-mesh-wolfssl', 'wpad-mbedtls', 'wpad-openssl', 'wpad-wolfssl', 'wpad'], replaces: /^(wpad(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|hostapd(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|wpa-supplicant(-basic|-mini|-p2p|-mesh)?(-(openssl|wolfssl|mbedtls))?)$/, after: '/sbin/wifi' },
+	// backups (#255): optional tools for remote copies, not dependencies of orbo. ccrypt encrypts them
+	// (about 40 KB); mount.cifs sends them to an SMB share; OpenSSH's sftp (with its ssh and
+	// ssh-keygen, which need libopenssl) to an SFTP server. WebDAV needs nothing: uclient-fetch.
+	{ id: 'backup-crypt', packages: ['ccrypt'] },
+	{ id: 'backup-smb', packages: ['cifsmount'] },
+	{ id: 'backup-sftp', packages: ['openssh-sftp-client', 'openssh-client', 'openssh-keygen'] },
 	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).

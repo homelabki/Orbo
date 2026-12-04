@@ -233,6 +233,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* terminal (#202) */ ['terminal', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
 			/* mesh (#250) */ ['mesh', false, null],
+			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
 
@@ -538,7 +539,7 @@ test('mesh: replaces the stock wpad', () => {
 	eq(P.feature_packages(f, {}), { packages: ['wpad-mesh-mbedtls'], args: ['wpad-mesh-mbedtls'], replaces: [] });
 	eq(P.feature_packages(f, { 'wpad-mbedtls': {} }), { packages: ['wpad-mbedtls'] }, 'the full wpad has mesh');
 	eq(P.feature_packages(f, { 'hostapd-mbedtls': {}, 'wpa-supplicant-mbedtls': {} }).replaces, ['hostapd-mbedtls', 'wpa-supplicant-mbedtls']);
-	eq(P.features({ 'wpad-mesh-openssl': {} }, {}, {})[length(P.FEATURES) - 2], { id: 'mesh', installed: true, packages: ['wpad-mesh-openssl'] });
+	eq(filter(P.features({ 'wpad-mesh-openssl': {} }, {}, {}), (x) => x.id == 'mesh')[0], { id: 'mesh', installed: true, packages: ['wpad-mesh-openssl'] });
 
 	const F = global.FAKE;
 

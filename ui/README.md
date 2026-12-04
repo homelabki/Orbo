@@ -43,7 +43,7 @@ To add a screen, add one file; nothing else needs registering:
 | `src/routes/<id>/Page.svelte`   | A screen inside the app shell at `#/<id>`; `#/<id>/a/b` passes `params: ['a', 'b']`. |
 | `src/routes/<id>/Screen.svelte` | A full-screen view without the shell (setup wizard) at `#/<id>`.                     |
 
-Both are lazy-loaded (one chunk per screen) and receive `{ params: string[]; query: URLSearchParams }` (`PageProps` from `src/routes`). Other components in the folder are private to that screen.
+Both are lazy-loaded (one chunk per sidebar group, see docs/performance.md) and receive `{ params: string[]; query: URLSearchParams }` (`PageProps` from `src/routes`). Other components in the folder are private to that screen.
 
 - **Setup wizard:** `#/setup` (`src/routes/setup/`). Step registry, step API, first-access redirect and "Re-run setup" (`rerunSetup()` from `src/routes/setup/status.ts`): `src/routes/setup/README.md`.
 - **Navigation:** the sidebar is `src/routes/nav.ts`, the six design-system groups in a fixed order (Overview, Clients, Network, Security, Insights, System; never a seventh). Every nav item already exists: its `id` is its route and its folder. Until `src/routes/<id>/Page.svelte` exists, it shows a "coming soon" placeholder with a link to LuCI. A route that is neither a page nor a nav item is a 404.

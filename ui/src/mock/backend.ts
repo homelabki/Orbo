@@ -67,6 +67,7 @@ import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
+import * as fwm from './firmware'; // firmware (#252)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
@@ -74,6 +75,7 @@ import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
+import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
@@ -142,6 +144,8 @@ export interface MockState {
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
   system?: sysm.MockSystem;
+  /** firmware (#252): the online upgrade check or build in progress. */
+  firmware?: fwm.MockFirmware;
   /** storage (#77): the USB drive was ejected, automount turned off. */
   storage?: storageMock.MockStorage;
   /** install space (#251): Orbo's extroot, its job, the `orbo_extra` volume. */
@@ -156,6 +160,8 @@ export interface MockState {
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
   tailscale?: tsMock.MockTailscale;
+  /** backups (#255): settings, copies taken and removed in this demo. */
+  backups?: bkMock.MockBackups;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -387,6 +393,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     flash: pk.status(pkSt(), state.installed, state.start).flash!,
     drives: storageMock.status(storageSt(), storageCtx()).drives,
   });
+  /* backups (#255) */
+  const bkSt = () => (state.backups ??= {});
+  const bkCtx = (t: number): bkMock.Ctx => ({
+    start: state.start,
+    now: t,
+    usb: !!state.installed.storage && !storageSt().ejected,
+    installed: state.installed,
+  });
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
     if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
@@ -415,6 +429,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
+  /* firmware (#252): a finished build puts its image in the upload slot. */
+  const fwSt = (): fwm.MockFirmware => (state.firmware ??= {});
+  const fwStatus = (t: number) => fwm.status(fwSt(), sysSt(), t, state.installed);
   const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
     if (!sysm.isIssue(r)) return ok(r);
     return err(r.kind, r.message, {
@@ -429,6 +446,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     state.rebootUntil = t + seconds * 1000;
     state.bootAt = state.rebootUntil;
     if (state.session) state.session.expiresAt = t;
+  }
+  /* firmware (#252) */
+  function fwStart(action: 'check' | 'build', version?: string) {
+    const name = `orbo.firmware.${action}`;
+    return call(name, (t) => {
+      const bad = fwm.versionIssue(version, action === 'build');
+      if (bad) return err('invalid', 'Bad version', { call: name, code: 2, fields: { version: bad } });
+      if (fwm.running(fwSt(), t))
+        return err('conflict', 'a firmware check or build is already running', { call: name, code: 9 });
+      state.firmware = { action, version: version || fwm.TARGET_VERSION, started: t };
+      return ok(fwStatus(t));
+    });
   }
   /* accounts (#257) */
   const accounts = () => (state.accounts ??= acc.DEMO_ACCOUNTS.map((a) => ({ ...a })));
@@ -864,7 +893,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           ),
         ),
       discard: () => step('orbo.apply.discard', () => machine.discard(state.apply)),
-      apply: (timeout) => step('orbo.apply.apply', (t) => machine.apply(state.apply, t, timeout)),
+      apply: (timeout) =>
+        step('orbo.apply.apply', (t) => {
+          // backups (#255): like orbo-apply.uc, a copy of the committed configs just before applying.
+          if (state.apply.sets.length && !busyApply() && bkMock.settingsOf(bkSt()).before_apply) {
+            const labels = [...new Set(state.apply.sets.map((x) => x.label).filter(Boolean))].slice(0, 5);
+            bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+          }
+          return machine.apply(state.apply, t, timeout);
+        }),
       status: () => call<ApplyStatus>('orbo.apply.status', status),
       keep: () =>
         step('orbo.apply.keep', (t) =>
@@ -1775,7 +1812,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* system (#66) */
     maintenance: {
-      status: () => call('orbo.system.status', (t) => ok(sysm.status(sysSt(), t))),
+      status: () =>
+        call('orbo.system.status', (t) => {
+          fwStatus(t); // firmware (#252)
+          return ok(sysm.status(sysSt(), t));
+        }),
       backup: () =>
         call('orbo.system.backup', (t) => {
           const sys = Object.values(current().system ?? {}).find((x) => x['.type'] === 'system');
@@ -1821,6 +1862,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           u.state = 'flashing';
           const view = sysm.uploadView(u)!;
+          if (u.source === 'asu') delete state.firmware; // firmware (#252): RAM state gone after the restart
           // The demo keeps its settings either way; the upload is gone after the restart.
           delete sysSt().upload;
           goOffline(t, sysm.FLASH_SECONDS);
@@ -1862,6 +1904,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.system.factoryReset', (t) => {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
+        }),
+    },
+
+    /* firmware (#252) */
+    firmware: {
+      status: () => call('orbo.firmware.status', (t) => ok(fwStatus(t))),
+      check: (version) => fwStart('check', version),
+      build: (version) => fwStart('build', version),
+      cancel: () =>
+        call('orbo.firmware.cancel', (t) => {
+          const fw = fwSt();
+          if (fwm.running(fw, t)) {
+            fw.cancelledAt = t;
+            return ok(fwStatus(t));
+          }
+          if (sysSt().upload?.source === 'asu') delete sysSt().upload;
+          state.firmware = {};
+          return ok(fwStatus(t));
         }),
     },
 
@@ -2015,6 +2075,111 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.storage.removeVolume', (t) =>
           spaceMock.removeVolume(spaceSt(), spaceCtx(), t, 'orbo.storage.removeVolume'),
         ),
+    },
+
+    /* backups (#255) */
+    backups: {
+      status: () => call('orbo.backup.status', (t) => ok(bkMock.status(bkSt(), bkCtx(t)))),
+      configure: (input) =>
+        call('orbo.backup.configure', (t) => {
+          const bad = bkMock.issues(input, bkSt().secrets);
+          if (Object.keys(bad).length)
+            return err('invalid', 'Bad backup settings', {
+              call: 'orbo.backup.configure',
+              code: 2,
+              fields: bad,
+            });
+          bkMock.configure(bkSt(), input);
+          return ok(bkMock.status(bkSt(), bkCtx(t)));
+        }),
+      take: () =>
+        call('orbo.backup.take', (t) => {
+          const st = bkSt();
+          const entry = bkMock.take(st, bkCtx(t), state.committed, 'manual');
+          const remote = bkMock.settingsOf(st).remote;
+          if (remote.type !== 'none') {
+            // The demo has no server to send to: the copy "arrives" at once.
+            const d = new Date(t);
+            const pad = (n: number) => String(n).padStart(2, '0');
+            st.remote_last = {
+              time: Math.floor(t / 1000),
+              ok: true,
+              type: remote.type,
+              name: `backup-orbo-home-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.tar.gz${remote.encrypt ? '.cpt' : ''}`,
+            };
+          }
+          const status = bkMock.status(st, bkCtx(t));
+          return ok(entry ? { entry, status } : { skipped: 'unchanged' as const, status });
+        }),
+      remove: (id) =>
+        call('orbo.backup.remove', (t) => {
+          const st = bkSt();
+          if (!bkMock.find(st, state.start, id))
+            return err('not-found', 'No such backup', {
+              call: 'orbo.backup.remove',
+              code: 4,
+              fields: { id: 'not-found' },
+            });
+          st.removed = [...(st.removed ?? []), id];
+          st.taken = (st.taken ?? []).filter((e) => e.id !== id);
+          return ok(bkMock.status(st, bkCtx(t)));
+        }),
+      download: (id) =>
+        call('orbo.backup.download', () => {
+          const e = bkMock.find(bkSt(), state.start, id);
+          if (!e)
+            return err('not-found', 'No such backup', {
+              call: 'orbo.backup.download',
+              code: 4,
+              fields: { id: 'not-found' },
+            });
+          return ok({
+            name: `backup-orbo-home-${id}.tar.gz`,
+            size: atob(sysm.DEMO_BACKUP).length,
+            data: sysm.DEMO_BACKUP,
+          });
+        }),
+      compare: (id, against) =>
+        call('orbo.backup.compare', () => {
+          const name = 'orbo.backup.compare';
+          const a = bkMock.find(bkSt(), state.start, id);
+          if (!a)
+            return err('not-found', 'No such backup', { call: name, code: 4, fields: { id: 'not-found' } });
+          const other = against && against !== 'current' ? bkMock.find(bkSt(), state.start, against) : null;
+          if (against && against !== 'current' && !other)
+            return err('not-found', 'No such backup', {
+              call: name,
+              code: 4,
+              fields: { against: 'not-found' },
+            });
+          const after = other ? bkMock.snapshotOf(other) : bkMock.snapshot(state.committed);
+          return ok({
+            id,
+            against: other ? other.id : 'current',
+            ...bkMock.compare(bkMock.snapshotOf(a), after),
+          });
+        }),
+      restore: (id) =>
+        call('orbo.backup.restore', (t) => {
+          const name = 'orbo.backup.restore';
+          const e = bkMock.find(bkSt(), state.start, id);
+          if (!e)
+            return err('not-found', 'No such backup', { call: name, code: 4, fields: { id: 'not-found' } });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const ops = bkMock.restoreOps(bkMock.snapshotOf(e), current());
+          if (state.apply.sets.length) machine.discard(state.apply);
+          if (ops.length) {
+            const x = stageSet(name, ops, bkMock.RESTORE_LABEL);
+            if (x) return x;
+          }
+          return ok({
+            configs: [...bkMock.RESTORE_CONFIGS],
+            skipped: e.full
+              ? ['etc/config/luci', 'etc/config/rpcd', 'etc/config/uhttpd']
+              : ['etc/config/rpcd', 'etc/config/uhttpd'],
+            status: machine.status(state.apply, t),
+          });
+        }),
     },
 
     /* terminal (#202): no router behind the demo, so no shell; open and close follow the plugin. */

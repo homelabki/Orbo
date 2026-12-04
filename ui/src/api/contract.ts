@@ -93,6 +93,10 @@ import type { InstallEstimate, InstallTarget } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
+// backups (#255)
+import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
+// firmware (#252)
+import type { FirmwareStatus } from './types';
 // mesh (#250)
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 
@@ -513,6 +517,23 @@ export interface Backend {
     factoryReset(): R<{ resetting: boolean }>;
   };
 
+  /* firmware (#252) */
+  /**
+   * Online firmware upgrade that keeps the installed packages (`orbo.firmware`, OpenWrt Attended
+   * Sysupgrade). The router (never the browser) asks the build server; a finished build is in
+   * `maintenance`'s upload slot, checked, and `maintenance.sysupgrade({ keep: true })` flashes it.
+   */
+  firmware: {
+    /** Poll every 2 s while `state` is checking, building, downloading or verifying. */
+    status(): R<FirmwareStatus>;
+    /** Reads the server and makes the plan (nothing built). `conflict` while one runs. */
+    check(version?: string): R<FirmwareStatus>;
+    /** Builds `version`, downloads and verifies the image. `conflict` while one runs. */
+    build(version: string): R<FirmwareStatus>;
+    /** Stops a running check or build; otherwise forgets the result and the built image. */
+    cancel(): R<FirmwareStatus>;
+  };
+
   /* apps (#78) */
   /**
    * Per-application traffic (`orbo.apps`) from netifyd (feature `netifyd`). On/off is not staged:
@@ -588,6 +609,27 @@ export interface Backend {
     setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
     /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
     setFirewall(enabled: boolean): R<ApplyStatus>;
+  };
+
+  /* backups (#255) */
+  /**
+   * Automatic configuration backups (`orbo.backup`): a history on flash or a USB drive, filled by
+   * cron, before each safe apply and by "Back up now"; an optional remote copy. Restoring stages the
+   * copy through safe apply (like an uploaded backup).
+   */
+  backups: {
+    status(): R<BackupStatus>;
+    /** Saves the settings and the crontab line (not staged). Secrets left empty are kept. */
+    configure(s: BackupSettingsInput): R<BackupStatus>;
+    /** "Back up now"; the remote copy follows in the background (`status().remote_last`). */
+    take(): R<BackupTake>;
+    remove(id: string): R<BackupStatus>;
+    /** The copy as a `.tar.gz`, base64. */
+    download(id: string): R<SystemBackup>;
+    /** What changed from copy `id` to `against` (another id; default the current configuration). */
+    compare(id: string, against?: string): R<BackupCompare>;
+    /** Stages the copy as one change set ("Restore from backup"). */
+    restore(id: string): R<WizardRestore>;
   };
 
   /* mesh (#250) */

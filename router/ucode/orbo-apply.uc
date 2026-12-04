@@ -559,6 +559,21 @@ function m_discard(ctx) {
 	});
 }
 
+/* backups (#255) */
+const BACKUP_CLI = getenv('ORBO_BACKUP_CLI') ?? '/usr/libexec/orbo-backup';
+
+/**
+ * Hook before each safe apply: `orbo-backup take apply` copies /etc/config (tar, a few hundred ms
+ * at most) unless nothing changed since the newest copy or the option is off. Bounded to 20 s;
+ * a failed copy never stops the apply.
+ */
+function snapshot(label) {
+	if (!fs.access(BACKUP_CLI))
+		return;
+
+	system(`${BACKUP_CLI} take apply '${replace(label ?? '', "'", "'\\''")}' </dev/null >/dev/null 2>&1`, 20000);
+}
+
 function m_apply(ctx, args) {
 	if (!need_session(ctx))
 		return;
@@ -595,6 +610,9 @@ function m_apply(ctx, args) {
 
 			if (!n)
 				return done('invalid', 'nothing staged', { changes: 'none' });
+
+			// backups (#255): /etc/config as it is before this change set, into the history.
+			snapshot(L.backup_label(s, sid));
 
 			const baseline = observe();
 

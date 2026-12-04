@@ -253,6 +253,31 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 307_200,
     version: '2025.08.26~ced4f5c4-r1',
   },
+  // backups (#255): optional tools for remote copies; none in the demo home (WebDAV needs nothing).
+  {
+    id: 'backup-crypt',
+    installed: false,
+    packages: ['ccrypt'],
+    size: 20_480,
+    installed_size: 40_960,
+    version: '1.11-r4',
+  },
+  {
+    id: 'backup-smb',
+    installed: false,
+    packages: ['cifsmount'],
+    size: 133_120,
+    installed_size: 389_120,
+    version: '7.0-r1',
+  },
+  {
+    id: 'backup-sftp',
+    installed: false,
+    packages: ['openssh-sftp-client', 'openssh-client', 'openssh-keygen'],
+    size: 1_720_320,
+    installed_size: 4_403_200,
+    version: '10.0_p1-r1',
+  },
   // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
   // shows a tailnet.
   {
