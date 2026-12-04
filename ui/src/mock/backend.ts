@@ -72,6 +72,7 @@ import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
+import * as meshMock from './mesh'; // mesh (#250)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -1989,6 +1990,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           delete state.terminalAt;
           return ok({ closed });
         }),
+    },
+
+    /* mesh (#250): see mock/mesh.ts. */
+    mesh: {
+      status: () =>
+        call('orbo.mesh.status', () => ok(meshMock.status(running().wireless, !!state.installed.mesh))),
     },
 
     /* accounts (#257) */

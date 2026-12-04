@@ -1884,6 +1884,43 @@ export interface TailscaleStatus {
   firewall: 'orbo' | 'custom' | 'none';
 }
 
+/* mesh (#250) */
+/**
+ * What the installed wpad can do (`orbo.mesh status`). The stock `wpad-basic-mbedtls` has 802.11r and
+ * 802.11k; 802.11v (BSS transition) and 802.11s mesh with SAE need the full or the mesh variant.
+ */
+export interface WpadFeatures {
+  /** 802.11r fast transition (`hostapd -v11r`). */
+  ft: boolean;
+  /** 802.11k neighbour reports. */
+  rrm: boolean;
+  /** 802.11v BSS transition management. */
+  wnm: boolean;
+  /** 802.11s mesh with SAE (`wpa_supplicant -vmesh`). */
+  mesh: boolean;
+  /** The installed package, e.g. `wpad-basic-mbedtls`. */
+  package?: string;
+  variant?: 'basic' | 'mini' | 'mesh' | 'full';
+}
+
+/** A radio and what its driver says about 802.11s (absent: it could not tell). */
+export interface MeshRadio {
+  radio: string;
+  band?: WifiBand;
+  /** The driver can run a mesh point (`iw phy` "Supported interface modes"). */
+  mesh?: boolean;
+  /** …and a mesh point next to access points on the same radio (interface combinations). */
+  mesh_ap?: boolean;
+}
+
+export interface MeshStatus {
+  wpad: WpadFeatures;
+  radios: MeshRadio[];
+  /** The wpad Orbo installs for mesh: `wpad-mesh-mbedtls`. */
+  package: string;
+}
+/* /mesh (#250) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**

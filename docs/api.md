@@ -864,6 +864,21 @@ File `router/ucode/orbo-tailscale.uc`, pure logic in `router/lib/orbo/tailscale.
 
 <!-- /tailscale (#209) -->
 
+<!-- mesh (#250) -->
+## `orbo.mesh` (fast roaming and mesh, #250)
+
+File `router/ucode/orbo-mesh.uc`, pure logic in `router/lib/orbo/mesh.uc` (`orbo.mesh`), unit-tested on the host (`router/tests/unit/mesh.test.uc`). Backend namespace `mesh`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `MeshStatus` `{ wpad: WpadFeatures, radios: MeshRadio[], package: "wpad-mesh-mbedtls" }`. Reads only. |
+
+- `wpad`: the installed wpad / hostapd package (`package`, `variant` `basic` / `mini` / `mesh` / `full`, from `/lib/apk/db/installed`) and what it can do: `ft` (802.11r, `hostapd -v11r`), `rrm` (802.11k neighbour reports), `wnm` (802.11v BSS transition), `mesh` (802.11s with SAE, `wpa_supplicant -vmesh`). From the OpenWrt hostapd Makefile and configs: the stock `wpad-basic-mbedtls` has 802.11r and 802.11k but not `CONFIG_WNM` (802.11v) nor `CONFIG_MESH`; the `mesh` and full variants have all four. The probes win over the variant when the binaries answer.
+- `radios`: every `wifi-device` with `band` and what its driver says (nl80211 `supported_iftypes` and `interface_combinations`, else `iw phy <phy> info`): `mesh` (it can be a mesh point), `mesh_ap` (a mesh point next to access points on the same radio). Absent when neither answers.
+
+Fast roaming has no method: the Wi-Fi screen stages it with `orbo.apply stage` on every access point of a network (`wireless.<ap>`): `ieee80211r 1`, `ft_over_ds 0`, `ieee80211k 1`, `bss_transition 1` only when `wpad.wnm` (an unknown option would stop hostapd), and `ft_psk_generate_local 1` on WPA2 access points. WPA3 (SAE, and the WPA2/WPA3 mix) leaves `ft_psk_generate_local` unset: the wifi scripts then derive the key holders from the mobility domain (by default the first 4 hex digits of the MD5 of the network name) and the password, the same on every access point with the same name and password. Off clears the five options. Not offered on open networks.
+<!-- /mesh (#250) -->
+
 <!-- accounts (#257) -->
 ## `orbo.accounts` (accounts shared with LuCI, #257)
 

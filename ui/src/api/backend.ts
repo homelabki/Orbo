@@ -398,6 +398,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
     },
 
+    /* mesh (#250) */
+    mesh: {
+      status: () => call('orbo.mesh', 'status'),
+    },
+
     /* accounts (#257) */
     accounts: {
       list: async () => map(await call<{ accounts: Account[] }>('orbo.accounts', 'list'), (d) => d.accounts),
