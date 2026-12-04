@@ -7,7 +7,7 @@ Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 410 KB after #238 (fewer chunks, short CSS scope names; 450 KB before it, after #235); 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 450 KB | 419 KB after #274 (one chunk per sidebar group, English packed, call sites by index; 449 KB before it); 410 KB after #238 (fewer chunks, short CSS scope names; 450 KB before it, after #235); 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
 | `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 
@@ -44,6 +44,18 @@ css 32 KB):
   only the wizard uses, its steps load together; 40 KB gzipped), `shared` (lazy modules two screens or
   more use; 32 KB gzipped, fetched with the first screen) and one lazy chunk per screen (3 to 15 KB
   gzipped), plus the search palette and French (about −37 KB gzipped).
+- **One chunk per sidebar group** (#274): the screens of a group in `src/routes/nav.ts` (overview,
+  clients, network, security, insights, system) and what only they use share one lazy chunk (15 to
+  48 KB gzipped). Screens of a group share most of their code and words, so this is about −19 KB
+  gzipped against one chunk per screen; opening a screen fetches its whole group (at most about 160 KB
+  raw on a LAN), and the other screens of the group then open without a fetch.
+- **English packed, keys by index** (`i18nValues` and `i18nIds` in `ui/vite.config.ts`,
+  `ui/src/i18n/pack.ts`, #274): English ships as an array of its strings plus its keys front-coded in
+  one string (each key gives only the segments that differ from the previous one), and a literal key
+  read by `t()` (`t('a.b')`, both sides of `t(on ? 'a.on' : 'a.off')`, the search palette's
+  `keywords()`/`setting()`) becomes its index (`t(42)`). Keys built at run time or held in data stay
+  strings, looked up by name. French strings identical to English ship as null (English is used).
+  About −6 KB gzipped.
 - **Short scoped CSS names** (`cssHash` in `ui/svelte.config.js`, #238): `s` + 4 characters from the
   component's path instead of `svelte-` + a random hash, repeated about 2,900 times in the CSS and the
   markup (−3 KB gzipped).
