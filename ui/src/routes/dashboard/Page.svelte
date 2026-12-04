@@ -43,6 +43,9 @@
     when,
   } from './model';
   import QuickControls from './QuickControls.svelte';
+  // connection quality (#254)
+  import { buckets, lines as qualityLines, stats as qualityStats, within } from '../internet/quality';
+  import { ifaceName } from '$lib/uplinks';
 
   const LIVE = 2000;
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
@@ -59,6 +62,7 @@
   const events = resource(() => backend.events.summary(), { poll: 60_000, connection: null });
   const mwan3 = resource(() => backend.uci.get('mwan3'), { connection: null });
   const lan = resource(() => backend.network.interfaces(), { poll: 60_000, connection: null });
+  const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null }); // #254
 
   // ── live rate ──
   const meter = new RateMeter();
@@ -163,6 +167,38 @@
     return t('dashboard.wan.health', {
       ips: ips.join(t('dashboard.status.and')),
       s: String(i.interval ?? 5),
+    });
+  });
+
+  // ── connection quality (#254): the last 24 hours of each line, the latency as a sparkline ──
+  const day = $derived.by(() => {
+    const q = quality.data;
+    if (!q?.enabled || !wan.data) return [];
+    const to = (q.updated ?? 0) + 60;
+    return qualityLines(q, wan.data).flatMap((l) => {
+      const samples = within(l.samples, to - 86400, to);
+      if (!samples.length) return [];
+      const s = qualityStats(samples, l.id);
+      const ms = (v?: number) => (v === undefined ? '—' : t('internet.quality.ms', { n: v }));
+      return [
+        {
+          id: l.id,
+          name: l.id === 'internet' ? t('internet.quality.internet') : ifaceName(l.id, wan.data),
+          figures: t('dashboard.quality.figures', {
+            ms: ms(s.ms),
+            jitter: ms(s.jitter),
+            loss: s.loss === undefined ? '—' : t('internet.quality.pct', { n: s.loss }),
+          }),
+          outages: s.outages
+            ? t(s.outages === 1 ? 'dashboard.quality.outage' : 'dashboard.quality.outages', {
+                n: s.outages,
+                duration: t('internet.quality.minutes', { n: Math.max(1, s.outageMinutes) }),
+              })
+            : t('dashboard.quality.none'),
+          bad: s.outages > 0,
+          spark: buckets(samples, to - 86400, to, 96).ms,
+        },
+      ];
     });
   });
 
@@ -359,6 +395,27 @@
         {:else}
           <p class="muted small m0">{t('dashboard.wan.none')}</p>
         {/each}
+        {#if day.length}
+          <div class="quality" data-testid="quality">
+            <span class="q-row">
+              <span class="muted tiny">{t('dashboard.quality.title')}</span>
+              <a class="push tiny q-link" href={href('/internet')}>{t('dashboard.quality.more')}</a>
+            </span>
+            {#each day as d (d.id)}
+              <span class="q-row small">
+                {#if day.length > 1}<strong>{d.name}</strong>{/if}
+                <span class="num">{d.figures}</span>
+                <span class={['push', 'num', d.bad ? 'danger' : 'muted']}>{d.outages}</span>
+              </span>
+              <AreaChart
+                label={t('internet.quality.aria', { name: d.name })}
+                height={28}
+                legend={false}
+                series={[{ name: t('internet.quality.latency'), values: d.spark }]}
+              />
+            {/each}
+          </div>
+        {/if}
         {#if tracked}<span class="muted tiny">{tracked}</span>{/if}
       {:else}
         <Skeleton height="160px" />
@@ -710,6 +767,34 @@
     padding: 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
+  }
+  .quality {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .q-link {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .q-link:hover {
+    color: var(--accent-hover);
+  }
+  @media (pointer: coarse) {
+    .q-link {
+      min-height: var(--touch-target);
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+  .q-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    align-items: baseline;
+  }
+  .q-row .danger {
+    color: var(--danger);
   }
   .facts {
     display: grid;
