@@ -135,6 +135,8 @@ export default defineConfig(({ mode }) => {
     server: {
       // `npm run dev` proxies /ubus to a real router: ORBO_ROUTER=http://192.168.1.1:8888 npm run dev
       proxy: process.env.ORBO_ROUTER ? { '/ubus': process.env.ORBO_ROUTER } : undefined,
+      // accounts (#257): the demo's read-only session follows the router's ACL file.
+      fs: { allow: ['.', '../router/acl'] },
     },
     test: {
       environment: 'jsdom',

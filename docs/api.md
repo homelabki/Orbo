@@ -16,9 +16,10 @@ Rules:
 
 | Backend method | ubus call | Arguments | Result |
 | --- | --- | --- | --- |
-| `session.login` | `session login` | `username`, `password`, `timeout` (1800, or 43200 with "Keep me signed in") | `Session` |
+| `session.login` | `session login` | `username` (root, or any rpcd account, #257), `password`, `timeout` (1800, or 43200 with "Keep me signed in") | `Session` |
 | `session.logout` | `session destroy` | | |
 | `session.resume` | `session access` | `scope: "ubus"`, `object: "orbo.apply"`, `function: "status"` | `{ access }` |
+| `session.acl` | `session access` | (none) | `SessionAcl`: the session's grants, `{ "access-group": { group: ["read", "write"] }, ubus: { object: [methods] }, uci: { config: ["read", "write"] } }` (accounts, #257) |
 | `system.board` | `system board` | | `BoardInfo` |
 | `system.info` | `system info` | | `SystemInfo` |
 | `system.reboot` | `system reboot` | | |
@@ -863,10 +864,31 @@ File `router/ucode/orbo-tailscale.uc`, pure logic in `router/lib/orbo/tailscale.
 
 <!-- /tailscale (#209) -->
 
+<!-- accounts (#257) -->
+## `orbo.accounts` (accounts shared with LuCI, #257)
+
+File `router/ucode/orbo-accounts.uc`, pure logic (roles, SHA-256 crypt) in `router/lib/orbo/accounts.uc`. Written directly to `/etc/config/rpcd` (not network configuration, no safe apply); rpcd reads its `login` sections at every sign-in, so nothing is reloaded. Every method answers `{ accounts: Account[] }`, the `login` sections in file order (the first of a duplicated name only).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `list` | | `{ accounts }`. `Account`: `username`, `role` (`admin` = `read '*'` + `write '*'`; `readonly` = `read '*'`, no `write`; `custom` = anything else, e.g. set up by hand), `root` (the `root` section), `password` (`shadow` for `$p$<user>`, `hash` for a crypt hash, `none` when rpcd would let anyone in), `read`, `write` (the ACL group patterns). Never the password or its hash. |
+| `add` | `username` (`[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}`), `password` (10–256 characters, no line break), `role` (`admin` \| `readonly`) | `{ accounts }`. A new section `login_<name>` with `password` = `$5$rounds=1000$<salt>$…` (SHA-256 crypt, computed in ucode with 12 bytes of `/dev/urandom`; musl's `crypt()`, which rpcd calls, checks it). `invalid` with `username`: `required`, `bad-name`, `exists`; `password`: as `orbo.admin setPassword`; `role`: `required`, `bad-value`. |
+| `update` | `username`, `role?`, `password?` (at least one) | `{ accounts }`. A role replaces the `read`/`write` lists (also of a `custom` account); a password replaces the hash (a `$p$<user>` account gets its own hash; `/etc/shadow` is not touched). `invalid` with `username`: `not-found`, `not-allowed` (root); `role`: `bad-value`, `required` (nothing to change), `last-admin`. |
+| `remove` | `username` | `{ accounts }`. Deletes the section. `invalid` with `username`: `not-found`, `not-allowed` (root), `last-admin`. |
+
+- **root is never written**: its section stays as OpenWrt ships it (`$p$root`, `read '*'`, `write '*'`); its password is `orbo.admin setPassword` (`passwd root`).
+- **The last admin stays**: an admin (with a password) cannot be removed or made read-only when no other admin would be left. The UI also refuses removing or demoting the account you are signed in with.
+- **Sessions follow the change**: rpcd gives a session its rights at sign-in and keeps them until it expires, so `remove` and a role change end the account's open sessions (`session list`, then `session destroy` for each with that `username`, Orbo's and LuCI's alike; asynchronous, just after the reply). A new password alone keeps them, like `passwd`.
+- **Read-only is rpcd's**: `read '*'` grants the read part of every ACL group (Orbo's `orbo` and every `luci-*` group), no write part. uhttpd-mod-ubus answers any other call with JSON-RPC `-32002` (Access denied), on Orbo's 8888/8889 and LuCI's port 80 alike; LuCI shows its pages read-only. Like a read-only LuCI user, such an account can read every UCI config Orbo or LuCI can (Wi-Fi keys included).
+- **The UI follows the session** (`session.acl`): without the `orbo` group's `write` (access-group scope), every switch and every primary or danger button is disabled (they all change the router), a banner says the account is read-only, and Settings › Accounts hides Add, Edit and Remove (`orbo.accounts add` not granted). An account without the `orbo` group's `read` (made for LuCI only) is signed out at once with a message.
+- Not here: a "family" role (only pause/resume a group). Pausing goes through safe apply (`orbo.apply stage` + `apply`/`keep` with the caller's session), which is not limited to one config, so it needs its own design (follow-up issue).
+
+<!-- /accounts (#257) -->
+
 ## Later plugins
 
 Each issue adds its methods here and in the contracts.
 
 ## Mock backend (demo build, e2e)
 
-`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`. Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.
+`ui/src/mock/` implements the same `Backend` in the browser with the demo home from the design boards. Sign in as `root` with any non-empty password except `wrong`, or as the read-only `viewer` with `harbor-view-7319` (accounts, #257: a read-only session gets `permission-denied`, code -32002, for every write of the ACL, like rpcd). Safe apply is simulated as above, following `router/ucode/orbo-apply.uc`: checks are `pending` for 5 s then `ok`; a failing check stays `pending` for its grace period, then `fail`, shows `rolling-back` for 3 s and ends with `reason: "check:<id>"`; the countdown rolls back at 0 (`reason: "timeout"`). After a revert or rollback the changes are `staged` again with their labels, and `last` stays until the next change set ends. Keep and revert answer `conflict` when nothing is waiting or the apply belongs to another session. State lives in `sessionStorage` only. The demo build exposes `window.__orboDemo` (`reset`, `expireSession`, `failNextApply(check)`, `downBeforeApply(...checks)`, `applyFromOtherSession(changes?, timeout?)`, `fastForward(seconds)`, `firstRun()`: no root password, not configured) for e2e tests. The v0.2 wizard plugins are simulated in `ui/src/mock/wizard.ts`: `defaults` reads the demo home back as a plan that stages nothing, `stage` turns a plan into ops on the demo config, ports 1–6 are `wan`, `lan1`…`lan5` with port 3 as the request port, and `restore` accepts any gzip data and stages the demo identity.

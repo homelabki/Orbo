@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { backend } from '$api';
 import { session } from '$lib/session.svelte';
+import { access, clearAccess, readOnly } from '$lib/access.svelte';
 import Login from './Login.svelte';
 import { clearThrottle, delayFor, readThrottle, recordFailure, secondsLeft } from './throttle';
 
@@ -14,6 +15,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await backend.session.logout();
+  clearAccess();
 });
 
 describe('throttle', () => {
@@ -39,7 +41,7 @@ describe('Login', () => {
   it('signs in as root with a 12-hour session by default', async () => {
     render(Login);
     expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('root');
-    expect(screen.getByLabelText('User').hasAttribute('readonly')).toBe(true);
+    expect(screen.getByLabelText('User').hasAttribute('readonly')).toBe(false); // accounts (#257)
     expect(screen.getByRole('checkbox', { name: 'Keep me signed in for 12 hours' })).toHaveProperty(
       'checked',
       true,
@@ -64,11 +66,35 @@ describe('Login', () => {
     expect(s.timeout).toBe(1800);
   });
 
+  // accounts (#257)
+  it('signs in with another account, read-only, and remembers the name', async () => {
+    render(Login);
+    await fireEvent.input(screen.getByLabelText('User'), { target: { value: 'viewer' } });
+    await fill('harbor-view-7319');
+    await submit();
+    await waitFor(() => expect(session.phase).toBe('app'));
+    expect(access.username).toBe('viewer');
+    expect(readOnly()).toBe(true);
+    expect(localStorage.getItem('orbo.user')).toBe('viewer');
+    cleanup();
+    render(Login);
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('viewer');
+  });
+
+  it('refuses another account with a wrong password', async () => {
+    render(Login);
+    await fireEvent.input(screen.getByLabelText('User'), { target: { value: 'viewer' } });
+    await fill('demo');
+    await submit();
+    expect(await screen.findByText('Wrong user name or password.')).toBeTruthy();
+    expect(session.phase).toBe('login');
+  });
+
   it('wrong password: error and a countdown on the button', async () => {
     render(Login);
     await fill('wrong');
     await submit();
-    expect(await screen.findByText('Wrong password.')).toBeTruthy();
+    expect(await screen.findByText('Wrong user name or password.')).toBeTruthy();
     expect(screen.getByText('Wait 2 seconds before trying again.')).toBeTruthy();
     const button = screen.getByRole('button', { name: /Sign in \(\d\)/ });
     expect(button).toHaveProperty('disabled', true);

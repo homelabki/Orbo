@@ -2,19 +2,31 @@
   @component
   The bare switch control used by Toggle and QuickToggle: a native checkbox with role="switch".
   Give it an accessible name (wrap it in a <label> or pass aria-label).
+  accounts (#257): turned off for a read-only account (every switch changes the router), unless
+  `readonlyOk` (a setting kept in this browser only).
 -->
 <script lang="ts">
   import type { HTMLInputAttributes } from 'svelte/elements';
+  import { readOnly } from '$lib/access.svelte';
 
   interface Props extends Omit<HTMLInputAttributes, 'class' | 'size' | 'type'> {
     checked?: boolean;
     size?: 'md' | 'lg';
+    /** Stays usable for a read-only account (#257): the switch changes nothing on the router. */
+    readonlyOk?: boolean;
   }
 
-  let { checked = $bindable(false), size = 'md', ...rest }: Props = $props();
+  let { checked = $bindable(false), size = 'md', readonlyOk = false, disabled, ...rest }: Props = $props();
 </script>
 
-<input type="checkbox" role="switch" class={['switch', size === 'lg' && 'lg']} bind:checked {...rest} />
+<input
+  type="checkbox"
+  role="switch"
+  class={['switch', size === 'lg' && 'lg']}
+  bind:checked
+  {...rest}
+  disabled={disabled || (!readonlyOk && readOnly())}
+/>
 
 <style>
   .switch {

@@ -17,6 +17,8 @@
     icon?: IconName;
     tone?: 'info' | 'success' | 'warning' | 'iot';
     checked?: boolean;
+    /** accounts (#257): see Switch. */
+    readonlyOk?: boolean;
     action?: Snippet;
     class?: string;
   }
