@@ -253,7 +253,18 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns', 'openvpn', 'dlna', 'extroot', 'ubi', 'terminal', 'relayd', 'backup-crypt', 'backup-smb', 'backup-sftp']); // storage (#77), install space (#251), terminal (#202), bridge mode (#232), backups (#255)
+    ).toEqual([
+      'ddns',
+      'openvpn',
+      'dlna',
+      'extroot',
+      'ubi',
+      'terminal',
+      'relayd',
+      'backup-crypt',
+      'backup-smb',
+      'backup-sftp',
+    ]); // storage (#77), install space (#251), terminal (#202), bridge mode (#232), backups (#255)
   });
 
   // internet (#42)
