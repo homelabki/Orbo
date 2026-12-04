@@ -2,7 +2,15 @@
 // (the source of truth, unit-tested there). The demo home has the stock wpad-basic-mbedtls (802.11r and
 // k, no 802.11v, no mesh) until the `mesh` feature is installed; every radio's driver can mesh next to its
 // access points.
-import type { MeshBackhaul, MeshStatus, UciSection, UciValue, WifiBand, WpadFeatures } from '../api/types';
+import type {
+  MeshBackhaul,
+  MeshPeer,
+  MeshStatus,
+  UciSection,
+  UciValue,
+  WifiBand,
+  WpadFeatures,
+} from '../api/types';
 import type { BridgeBuilder, Cidr } from './bridge';
 import { overlapsCidr, parseCidr } from './bridge';
 import type { Configs } from './uci';
@@ -163,7 +171,23 @@ export const fallbackOf = (pair: Pair | null): Cidr => {
 
 /* ── status ────────────────────────────────────────────────────────── */
 
-export function status(cfg: Configs, meshInstalled: boolean): MeshStatus {
+/** The satellites of `meshScenario`: the attic one direct, the garden one through it. */
+export const SCENARIO_PEERS: MeshPeer[] = [
+  {
+    mac: '94:83:C4:2A:10:07',
+    signal: -61,
+    rx_rate: 650,
+    tx_rate: 866.7,
+    expected: 412,
+    plink: 'ESTAB',
+    inactive: 40,
+    connected: 86_400,
+    hops: 1,
+  },
+  { mac: '94:83:C4:2A:3F:51', hops: 2, via: '94:83:C4:2A:10:07', metric: 820 },
+];
+
+export function status(cfg: Configs, meshInstalled: boolean, peers: MeshPeer[] = []): MeshStatus {
   const radios = sections(cfg, 'wireless', 'wifi-device').map((s) => ({
     radio: s['.name'],
     ...(typeof s.band === 'string' ? { band: s.band as WifiBand } : {}),
@@ -195,6 +219,7 @@ export function status(cfg: Configs, meshInstalled: boolean): MeshStatus {
       ...(opt(st, 'radio') ? { radio: opt(st, 'radio') } : {}),
     };
   }
+  if (cfg.wireless?.orbo_mesh) out.peers = role === 'main' ? peers.map((p) => ({ ...p })) : [];
   return out;
 }
 

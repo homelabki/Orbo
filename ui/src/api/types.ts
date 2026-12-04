@@ -1935,6 +1935,34 @@ export interface MeshStatus {
   host?: MeshHost;
   /** role `satellite`. */
   satellite?: { backhaul: MeshBackhaul; main?: string; ssid?: string; radio?: string };
+  /** With a Wi-Fi backhaul configured: the mesh peers seen now (empty while the link is down). */
+  peers?: MeshPeer[];
+}
+
+/**
+ * A node at the other end of the backhaul (`iw dev <mesh> station dump`, `mpath dump`): a satellite on
+ * the main router, the main router (and other satellites) on a satellite. Wired satellites are not peers.
+ */
+export interface MeshPeer {
+  /** Its mesh interface MAC. */
+  mac: string;
+  /** dBm. */
+  signal?: number;
+  /** Mbit/s of the last frames each way. */
+  rx_rate?: number;
+  tx_rate?: number;
+  /** Mbit/s the driver expects (802.11s airtime metric input). */
+  expected?: number;
+  /** Peer link state, `ESTAB` when up. */
+  plink?: string;
+  /** ms since its last frame. */
+  inactive?: number;
+  /** Seconds since the link came up. */
+  connected?: number;
+  /** 1: a direct link; more: reached through `via`. */
+  hops: number;
+  via?: string;
+  metric?: number;
 }
 
 export type MeshBackhaul = 'wireless' | 'wired';

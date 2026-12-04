@@ -331,6 +331,46 @@ function role_view(cfg) {
 	return out;
 }
 
+/** The backhaul's interface name from netifd (`wireless.orbo_mesh` → e.g. `phy1-mesh0`), or null. */
+function mesh_ifname() {
+	let st = null;
+
+	try {
+		st = bus().call('network.wireless', 'status', {});
+	}
+	catch (e) {
+		st = null;
+	}
+
+	for (let name, r in (type(st) == 'object' ? st : {}))
+		for (let i in r?.interfaces ?? [])
+			if (i?.section == M.MESH_IFACE && type(i?.ifname) == 'string' && match(i.ifname, /^[A-Za-z0-9_.-]{1,15}$/))
+				return i.ifname;
+
+	return null;
+}
+
+function command_out(cmd) {
+	const p = popen(`${cmd} 2>/dev/null`, 'r');
+
+	if (!p)
+		return null;
+
+	const out = p.read('all');
+
+	return p.close() == 0 ? out : null;
+}
+
+/** Mesh peers (the map, #250): [] while the backhaul is not up. */
+function peers() {
+	const ifname = mesh_ifname();
+
+	if (!ifname)
+		return [];
+
+	return M.peers_of(M.parse_stations(command_out(`iw dev ${ifname} station dump`)), M.parse_mpaths(command_out(`iw dev ${ifname} mpath dump`)));
+}
+
 function m_status() {
 	const c = cursor();
 	const cfg = {};
@@ -338,7 +378,12 @@ function m_status() {
 	for (let n in CONFIGS)
 		cfg[n] = c.get_all(n) ?? {};
 
-	return { wpad: wpad(), radios: radios(cfg.wireless), package: M.MESH_PACKAGE, ...role_view(cfg) };
+	const out = { wpad: wpad(), radios: radios(cfg.wireless), package: M.MESH_PACKAGE, ...role_view(cfg) };
+
+	if (type(cfg.wireless?.[M.MESH_IFACE]) == 'object')
+		out.peers = peers();
+
+	return out;
 }
 
 function m_set_host(ctx, args) {

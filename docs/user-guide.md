@@ -40,7 +40,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | Screen | What it is for |
 | --- | --- |
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
-| **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, and every device behind them. Map or list view. |
+| **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
@@ -80,6 +80,25 @@ Bridge mode limits: IPv6 is not relayed (IPv4 only); multicast discovery (mDNS, 
 name) may not cross between the box's Wi-Fi and the router's ports; devices with several addresses (virtual machines)
 or protocols other than IPv4 may not work; parental controls, traffic and DNS filtering see less, since the box hands
 out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: most ISP boxes refuse it.
+
+## Satellites: extending the Wi-Fi with a second Orbo router
+
+A second router running Orbo can extend the Wi-Fi as a satellite (mesh). On the main router, open **Wi-Fi ›
+Satellites (mesh)**: install the mesh Wi-Fi package when asked (it replaces the standard one; the Wi-Fi restarts
+for a few seconds), pick the radio for the mesh link (5 GHz is faster, 2.4 GHz reaches further) and turn mesh on.
+The radio moves to a fixed channel. Once applied, copy the pairing code.
+
+On the satellite, choose **Satellite of another Orbo router** in the setup wizard (Internet step) or on the
+**Internet** screen, paste the code and pick the link: **Wi-Fi mesh** (an 802.11s link on the main router's
+channel) or **Cable** (from a LAN port of the main router into any port of the satellite). The satellite then
+gets its address from the main router, stops its own DHCP, makes every port a LAN port and serves the main
+router's Home Wi-Fi with fast roaming; Guest and Smart home Wi-Fi stay on the main router. Like bridge mode, it
+applies with a 5 minute rollback and a guide to find Orbo again (the main router's device list, or the fallback
+address `192.168.254.1` with a fixed address on the computer). The map shows each satellite with the link's
+signal and rate. A radio whose driver cannot mesh is named on the Wi-Fi screen; a cable always works.
+
+Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
+several access points with the same name.
 
 ## Themes and language
 

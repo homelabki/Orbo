@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { unwrap } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
 import type { PortInfo, WanStatus } from '$api';
-import { build, headline, nodeOrder, step } from './model';
+import { build, headline, nodeOrder, satelliteSub, satellitesOf, step } from './model';
 import { wire } from './links';
 import Page from './Page.svelte';
 
@@ -46,6 +46,25 @@ describe('topology model', () => {
     expect(tp.other).toEqual([]);
     expect(tp.ports.find((p) => p.devices.some((d) => d.name === 'NAS'))?.speed).toBe(2500);
     expect(headline(tp)).toBe('2 uplinks, 3 Wi-Fi bands and 24 devices');
+    expect(tp.satellites).toEqual([]);
+  });
+
+  // mesh (#250)
+  it('shows the mesh peers as satellites, with signal and rates; relayed ones through the other', async () => {
+    backend.demo.meshScenario();
+    const sats = satellitesOf(unwrap(await backend.mesh.status()));
+    expect(sats.map((s) => [s.name, s.quality, s.via])).toEqual([
+      ['Satellite 10:07', 'good', undefined],
+      ['Satellite 3F:51', 'relay', 'Satellite 10:07'],
+    ]);
+    expect(satelliteSub(sats[0]!)).toBe('-61 dBm · 650/867 Mbps');
+    expect(satelliteSub(sats[1]!)).toBe('through Satellite 10:07');
+    const tp = build({ mesh: unwrap(await backend.mesh.status()) });
+    expect(nodeOrder(tp, 'all').slice(-2)).toEqual(['sat:94:83:C4:2A:10:07', 'sat:94:83:C4:2A:3F:51']);
+    expect(nodeOrder(tp, 'wired')).not.toContain('sat:94:83:C4:2A:10:07');
+    expect(satellitesOf({ ...unwrap(await backend.mesh.status()), role: 'satellite' })[0]!.name).toBe(
+      'Mesh node 10:07',
+    );
   });
 
   it('a member left out of dual WAN is muted, not red (#199, #217)', () => {

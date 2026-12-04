@@ -525,7 +525,7 @@ function satellite_errors(cfg, args, facts) {
 
 				if (!r)
 					e.radio = 'not-found';
-				else if (caps?.mesh === false)
+				else if (caps?.mesh === false || caps?.mesh_ap === false)
 					e.radio = 'not-supported';
 			}
 		}
@@ -666,6 +666,145 @@ function satellite_ops(b, on, opts) {
 		b.remove('wireless', MESH_IFACE);
 }
 
+/* ── peers: the backhaul's other ends (network map) ──────────────────── */
+
+/** Mbit/s of an iw bitrate ("866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2"), or null. */
+function mbit(v) {
+	const m = match(v ?? '', /([0-9.]+) MBit\/s/);
+
+	return m ? +m[1] : null;
+}
+
+/**
+ * `iw dev <mesh> station dump` → [{ mac, signal?, rx_rate?, tx_rate?, expected?, plink?, inactive?,
+ * connected? }]: dBm, Mbit/s, the peer link state (ESTAB when up), ms since the last frame, seconds.
+ */
+function parse_stations(text) {
+	const out = [];
+	let cur = null;
+
+	for (let l in split(text ?? '', '\n')) {
+		const st = match(l, /^Station ([0-9a-fA-F:]{17})/);
+
+		if (st) {
+			cur = { mac: uc(st[1]) };
+			push(out, cur);
+			continue;
+		}
+
+		if (!cur)
+			continue;
+
+		const kv = match(l, /^\s+([a-z ]+):\s*(.*)$/);
+
+		if (!kv)
+			continue;
+
+		const k = kv[1], v = trim(kv[2]);
+		let m;
+
+		switch (k) {
+		case 'signal':
+			m = match(v, /^(-?[0-9]+)/);
+
+			if (m)
+				cur.signal = +m[1];
+
+			break;
+
+		case 'rx bitrate':
+			cur.rx_rate = mbit(v);
+			break;
+
+		case 'tx bitrate':
+			cur.tx_rate = mbit(v);
+			break;
+
+		case 'expected throughput':
+			m = match(v, /^([0-9.]+)/);
+
+			if (m)
+				cur.expected = +m[1];
+
+			break;
+
+		case 'mesh plink':
+			cur.plink = v;
+			break;
+
+		case 'inactive time':
+			m = match(v, /^([0-9]+)/);
+
+			if (m)
+				cur.inactive = +m[1];
+
+			break;
+
+		case 'connected time':
+			m = match(v, /^([0-9]+)/);
+
+			if (m)
+				cur.connected = +m[1];
+
+			break;
+		}
+	}
+
+	for (let p in out)
+		for (let k in ['rx_rate', 'tx_rate'])
+			if (p[k] == null)
+				delete p[k];
+
+	return out;
+}
+
+/** `iw dev <mesh> mpath dump` → [{ dest, next_hop, metric?, hops? }] (header line skipped). */
+function parse_mpaths(text) {
+	const out = [];
+
+	for (let l in split(text ?? '', '\n')) {
+		const f = filter(split(trim(l), /[ \t]+/), (x) => length(x));
+
+		if (length(f) < 3 || !match(f[0], /^[0-9a-fA-F:]{17}$/) || !match(f[1], /^[0-9a-fA-F:]{17}$/))
+			continue;
+
+		const e = { dest: uc(f[0]), next_hop: uc(f[1]) };
+
+		if (match(f[4] ?? '', /^[0-9]+$/))
+			e.metric = +f[4];
+
+		if (match(f[10] ?? '', /^[0-9]+$/))
+			e.hops = +f[10];
+
+		push(out, e);
+	}
+
+	return out;
+}
+
+/**
+ * The mesh peers for the map: the stations with an established peer link (ESTAB), strongest first,
+ * each with `hops` 1; nodes reached through another one (mpath next hop ≠ dest) added with `via`.
+ */
+function peers_of(stations, mpaths) {
+	const out = sort(filter(stations ?? [], (p) => p.plink == null || p.plink == 'ESTAB'),
+		(a, b) => (b.signal ?? -100) - (a.signal ?? -100) || (a.mac < b.mac ? -1 : 1));
+	const seen = {};
+
+	for (let p in out) {
+		p.hops = 1;
+		seen[p.mac] = true;
+	}
+
+	for (let m in mpaths ?? [])
+		if (!seen[m.dest] && m.next_hop != m.dest && m.next_hop != '00:00:00:00:00:00') {
+			seen[m.dest] = true;
+			push(out, { mac: m.dest, via: m.next_hop, hops: m.hops ?? 2, ...(m.metric != null ? { metric: m.metric } : {}) });
+		}
+
+	return out;
+}
+
 export {
 	MESH_PACKAGE,
 	wpad_info,
@@ -697,5 +836,8 @@ export {
 	fallback_of,
 	satellite_radio,
 	satellite_errors,
-	satellite_ops
+	satellite_ops,
+	parse_stations,
+	parse_mpaths,
+	peers_of
 };

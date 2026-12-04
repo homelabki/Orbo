@@ -334,4 +334,46 @@ test('satellite: a radio without a Home access point gets one', () => {
 	eq(on.wireless.lan_5g.bss_transition, null);
 });
 
+
+/* ── peers (network map) ─────────────────────────────────────────────── */
+
+const STATIONS = `Station 94:83:c4:12:34:56 (on phy1-mesh0)
+	inactive time:	30 ms
+	rx bytes:	1234567
+	signal:  	-58 [-60, -61] dBm
+	signal avg:	-59 [-61, -62] dBm
+	tx bitrate:	866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2
+	rx bitrate:	780.0 MBit/s VHT-MCS 8 80MHz short GI VHT-NSS 2
+	expected throughput:	520.312Mbps
+	mesh llid:	1234
+	mesh plink:	ESTAB
+	connected time:	3600 seconds
+Station 94:83:c4:ab:cd:ef (on phy1-mesh0)
+	inactive time:	2000 ms
+	signal:  	-80 dBm
+	tx bitrate:	6.0 MBit/s
+	mesh plink:	LISTEN
+`;
+
+const MPATHS = `DEST ADDR         NEXT HOP          IFACE	SN	METRIC	QLEN	EXPTIME		DTIM	DRET	FLAGS	HOP_COUNT	PATH_CHANGE
+94:83:c4:12:34:56 94:83:c4:12:34:56 phy1-mesh0	12	170	0	3000	100	0	0x15	1	1
+94:83:c4:99:88:77 94:83:c4:12:34:56 phy1-mesh0	5	600	0	2000	100	0	0x15	2	1
+`;
+
+test('mesh peers from iw station dump and mpath dump', () => {
+	const st = M.parse_stations(STATIONS);
+
+	eq(st[0], { mac: '94:83:C4:12:34:56', inactive: 30, signal: -58, tx_rate: 866.7, rx_rate: 780.0, expected: 520.312, plink: 'ESTAB', connected: 3600 });
+	eq([st[1].mac, st[1].plink, st[1].rx_rate], ['94:83:C4:AB:CD:EF', 'LISTEN', null]);
+	eq(M.parse_mpaths(MPATHS), [
+		{ dest: '94:83:C4:12:34:56', next_hop: '94:83:C4:12:34:56', metric: 170, hops: 1 },
+		{ dest: '94:83:C4:99:88:77', next_hop: '94:83:C4:12:34:56', metric: 600, hops: 2 },
+	]);
+
+	const p = M.peers_of(st, M.parse_mpaths(MPATHS));
+
+	eq(map(p, (x) => [x.mac, x.hops, x.via]), [['94:83:C4:12:34:56', 1, null], ['94:83:C4:99:88:77', 2, '94:83:C4:12:34:56']], 'the listening one is not a peer yet');
+	eq(M.peers_of(M.parse_stations(''), M.parse_mpaths(null)), []);
+});
+
 done();

@@ -243,6 +243,19 @@ test('setHost on: staged with its label; status then gives the pairing code', ()
 
 	eq(s.role, 'main');
 	eq([s.host.radio, s.host.band, s.host.channel, s.host.width, s.host.mesh_id], ['radio1', '5g', 36, 80, 'orbo-30313233']);
+	eq(s.peers, [], 'the backhaul is not up (netifd has no interface for it)');
+
+	// Up, with one satellite.
+	F.wireless = { radio1: { up: true, interfaces: [{ section: 'orbo_mesh', ifname: 'phy1-mesh0', config: { mode: 'mesh' } }] } };
+
+	const popen0 = F.popen;
+
+	F.popen = (cmd) => cmd == 'iw dev phy1-mesh0 station dump 2>/dev/null'
+		? { out: 'Station 94:83:c4:12:34:56 (on phy1-mesh0)\n\tsignal:  \t-58 dBm\n\ttx bitrate:\t866.7 MBit/s\n\tmesh plink:\tESTAB\n', rc: 0 }
+		: cmd == 'iw dev phy1-mesh0 mpath dump 2>/dev/null' ? { out: '', rc: 0 } : popen0(cmd);
+	eq(call('status').peers, [{ mac: '94:83:C4:12:34:56', signal: -58, tx_rate: 866.7, plink: 'ESTAB', hops: 1 }]);
+	F.popen = popen0;
+	F.wireless = null;
 
 	const p = M.decode_code(s.host.code);
 

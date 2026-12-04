@@ -33,7 +33,7 @@ import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
-import type { SatelliteChange } from '../api/types'; // mesh (#250)
+import type { MeshPeer, SatelliteChange } from '../api/types'; // mesh (#250)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import * as machine from './apply';
 import * as clients from './clients';
@@ -147,6 +147,8 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
+  meshPeers?: MeshPeer[];
   /** terminal (#202): the open session's start (clock ms), if any. */
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
@@ -215,6 +217,11 @@ export interface DemoControls {
   state(): MockState;
   /** v0.2: behave like a fresh install (no root password, not configured): the wizard runs. */
   firstRun(): void;
+  /**
+   * mesh (#250): a scenario beyond the demo home (which has no mesh nodes): the mesh Wi-Fi package
+   * installed, the router hosting the backhaul on 5 GHz and two satellites linked to it.
+   */
+  meshScenario(): void;
 }
 
 export interface MockBackend extends Backend {
@@ -584,6 +591,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       state.wizard = { passwordSet: false, ssh: { key_only: false, keys: [] } };
       const main = state.committed.orbo?.main;
       if (main) main.configured = '0';
+      save();
+    },
+    meshScenario() {
+      state.installed.mesh = true;
+      const o = new wz.Ops(state.committed);
+      meshMock.hostOps(o, state.committed, true, {
+        radio: 'radio1',
+        meshId: 'orbo-7c3e91a2',
+        key: '4f1d0b6e9a2c58e7d3b1a0f96c4e2d18',
+        wnm: true,
+      });
+      state.committed = replay(state.committed, [{ ops: o.ops }]);
+      state.meshPeers = meshMock.SCENARIO_PEERS.map((p) => ({ ...p }));
       save();
     },
   };
@@ -1996,7 +2016,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* mesh (#250): see mock/mesh.ts. */
     mesh: {
-      status: () => call('orbo.mesh.status', () => ok(meshMock.status(running(), !!state.installed.mesh))),
+      status: () =>
+        call('orbo.mesh.status', () =>
+          ok(meshMock.status(running(), !!state.installed.mesh, state.meshPeers ?? [])),
+        ),
       setHost: (enabled, radio) =>
         call('orbo.mesh.setHost', (t) => {
           const name = 'orbo.mesh.setHost';
