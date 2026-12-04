@@ -11,6 +11,7 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Logo from '$lib/components/Logo.svelte';
+  import { VERSION } from '$lib/version';
   import { NAV } from '../../routes/nav';
 
   interface Props {
@@ -85,6 +86,14 @@
         {#if collapsed}<Icon name="external" size={18} /><span class="sr-only">{t('shell.openLuci')}</span>
         {:else}{t('shell.openLuci')}<Icon name="external" size={13} />{/if}
         <span class="sr-only">{t('shell.newTab')}</span>
+      </a>{/if}
+    {#if !collapsed}<a
+        class="version"
+        href={href('/settings')}
+        title={t('shell.versionAbout')}
+        onclick={() => onNavigate?.()}
+      >
+        {t('shell.version', { version: VERSION })}
       </a>{/if}
     {#if onToggle}
       <Button
@@ -211,6 +220,19 @@
     color: var(--accent-hover);
     text-decoration: underline;
   }
+  .version {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .version:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
   .foot :global(.toggle) {
     margin-left: auto;
   }
@@ -226,12 +248,14 @@
     overflow: visible;
   }
   .large .item,
-  .large .luci {
+  .large .luci,
+  .large .version {
     min-height: var(--touch-target);
   }
   @media (pointer: coarse) {
     .item,
-    .luci {
+    .luci,
+    .version {
       min-height: var(--touch-target);
     }
   }

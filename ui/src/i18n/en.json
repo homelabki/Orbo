@@ -3703,6 +3703,8 @@
   "dashboard.quality.more": "Connection quality",
   "search.setting.quality": "Connection quality",
   "search.kw.quality": "latency, ping, jitter, packet loss, outage, lag, quality",
+  "shell.version": "Orbo {version}",
+  "shell.versionAbout": "Settings › About",
   "offline.title": "Can't reach your router",
   "offline.text": "Orbo only works on the same network as your router. Check that this device is on your home Wi-Fi and that the router is on.",
   "offline.retry": "Try again",
