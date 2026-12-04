@@ -5,6 +5,8 @@
 // Records one event in Orbo's RAM event log (#63). Runs and exits: no daemon.
 //   orbo-event iface|dhcp|net      from /etc/hotplug.d/<subsystem>/90-orbo-events (reads the env)
 //   orbo-event record '<json>'     any other producer (cron jobs, tests): { type, severity, key, params, mac?, iface? }
+// notifications (#253): a new unknown device (dhcp) and the Internet going down or back (iface, also
+// mwan3's connected/disconnected) are queued here and sent by `orbo-notify flush`, started detached.
 // Exit status: 0 recorded or nothing to record, 1 invalid event, 2 usage.
 
 'use strict';
@@ -15,6 +17,8 @@ import { cursor } from 'uci';
 import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
 import * as W from 'orbo.wan';
+import * as N from 'orbo.notify';	// notifications (#253)
+import * as NQ from 'orbo.notifyq';
 
 const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
 const sub = ARGV[0];
@@ -62,10 +66,60 @@ function uplinks(env) {
 	}
 }
 
+/* notifications (#253): only while they are on; never fails the event log. */
+function notify(env) {
+	if (!(sub in ['dhcp', 'iface']))
+		return;
+
+	const cur = cursor();
+	const cfg = NQ.settings(cur);
+	const email = !!fs.access(NQ.MSMTP);
+	const q = NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR });
+	const now = time();
+	let items = [];
+
+	if (sub == 'dhcp' && N.wants(cfg, 'device-new', email)) {
+		const it = q.new_device(env, now, () => NQ.seed_macs(fs, cur));
+
+		if (it)
+			push(items, it);
+	}
+
+	if (sub == 'iface' && N.uplink_of(env.INTERFACE) == env.INTERFACE
+		&& (N.wants(cfg, 'internet', email) || N.wants(cfg, 'failover', email))) {
+		let dual = false;
+
+		try {
+			const conn = connect(null, 3);
+			const dump = conn?.call('network.interface', 'dump');
+
+			conn?.disconnect();
+			dual = E.is_dual(dump ? W.live_overview(fs, cur, dump) : null);
+		}
+		catch (err) {
+			dual = false;
+		}
+
+		q.update((s) => {
+			items = [...items, ...filter(N.uplink_change(s, env.INTERFACE, env.ACTION, dual, now), (i) => cfg.events[i.event])];
+		});
+	}
+
+	if (q.enqueue(items))
+		NQ.spawn_flush();
+}
+
 const env = getenv();
 const e = E.hotplug_event(sub, env, time(), uplinks(env));
 
 if (e)
 	log.record(e, time());
+
+try {
+	notify(env);
+}
+catch (err) {
+	warn(`orbo-event: notify: ${err}\n`);
+}
 
 exit(0);

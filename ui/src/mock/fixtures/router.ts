@@ -218,6 +218,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 2_830_000,
     version: '1.7.7-r1',
   },
+  // notifications (#253): msmtp not installed, so the e-mail channel shows its install card.
+  {
+    id: 'email',
+    installed: false,
+    packages: ['msmtp'],
+    size: 1_490_000,
+    installed_size: 3_620_000,
+    version: '1.8.26-r1',
+  },
   /* bridge mode (#232): optional, not a dependency of orbo. */
   {
     id: 'relayd',

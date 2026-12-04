@@ -1,0 +1,141 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Notifications (#253): sends what is queued and runs the periodic checks. Runs and exits: no daemon.
+//   orbo-notify flush   send the queue now (started detached by orbo-event and orbo.apply)
+//   orbo-notify tick    busybox crond, once a minute: storage almost full, update available (once a
+//                       day, `apk update`), then flush (retries, end of quiet hours, rate limit)
+// Does nothing (no file, no request) while notifications are off. Exit status: 0, 2 usage.
+
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
+import * as C from 'orbo.clients';
+import * as PK from 'orbo.packages';
+import OUI from 'orbo.oui';
+
+const sub = ARGV[0];
+
+if (!(sub in ['flush', 'tick'])) {
+	warn('usage: orbo-notify flush|tick\n');
+	exit(2);
+}
+
+let oui = null;
+
+function vendor(mac) {
+	oui ??= C.oui_decode(OUI);
+	return C.vendor(oui, mac);
+}
+
+const cur = cursor();
+const ctx = NQ.context(fs, cur, vendor);
+const q = NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR });
+
+// Off: leave nothing behind and never contact anything.
+if (!ctx.cfg.enabled) {
+	if (fs.stat(`${q.dir}/queue.json`))
+		q.clear();
+
+	exit(0);
+}
+
+function run(cmd) {
+	const p = fs.popen(cmd, 'r');
+
+	if (!p)
+		return [null, -1];
+
+	const out = p.read('all');
+
+	return [out, p.close()];
+}
+
+function flash() {
+	for (let dir in ['/overlay', '/']) {
+		const r = run(`df -k ${dir} 2>/dev/null`);
+		const d = r[1] == 0 ? PK.parse_df(r[0]) : null;
+
+		if (d)
+			return d;
+	}
+
+	return null;
+}
+
+/** Once a day: fetch the package lists (an outbound request the user opted into) and compare. */
+function check_updates(now) {
+	const s = q.state();
+
+	if (type(s.update_at) != 'int') {
+		q.update((st) => { st.update_at = now + N.UPDATE_FIRST; });
+		return null;
+	}
+
+	if (now < s.update_at)
+		return null;
+
+	q.update((st) => { st.update_at = now + N.UPDATE_EVERY; });
+
+	if (run('apk update -q >/dev/null 2>&1')[1] != 0)
+		return null;
+
+	// orbo.packages caches the upgradable list: the next screen read must see the new lists.
+	fs.unlink('/tmp/orbo/packages/upgradable.json');
+
+	const r = run('apk list --upgradable --manifest 2>/dev/null');
+
+	if (r[1] != 0)
+		return null;
+
+	const it = NQ.update_item(PK.parse_manifest(r[0]), now);
+	let item = null;
+
+	q.update((st) => {
+		const sig = it?.sig;
+
+		if (sig && sig != st.update_sig)
+			item = it;
+
+		if (sig)
+			st.update_sig = sig;
+		else
+			delete st.update_sig;
+	});
+
+	if (item)
+		delete item.sig;
+
+	return item;
+}
+
+if (sub == 'tick') {
+	const now = time();
+	const items = [];
+
+	if (N.wants(ctx.cfg, 'storage', ctx.has_email)) {
+		const fl = flash();
+		let it = null;
+
+		q.update((st) => { it = NQ.storage_item(st, fl, ctx.cfg.storage_pct, now); });
+
+		if (it)
+			push(items, it);
+	}
+
+	if (N.wants(ctx.cfg, 'update', ctx.has_email)) {
+		const it = check_updates(now);
+
+		if (it)
+			push(items, it);
+	}
+
+	q.enqueue(items);
+}
+
+q.flush(ctx);
+exit(0);

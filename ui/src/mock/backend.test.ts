@@ -226,7 +226,7 @@ describe('fixtures', () => {
     expect(hints['3C:22:FB:90:11:AE']).toMatchObject({ name: 'Kids-iPad', ipaddrs: ['192.168.1.57'] });
   });
 
-  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, terminal and relayd, and installs it', async () => {
+  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, terminal, email and relayd, and installs it', async () => {
     const f = unwrap(await b.features.list());
     expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual([
       'nlbwmon',
@@ -234,6 +234,7 @@ describe('fixtures', () => {
       'openvpn',
       'dlna', // storage (#77)
       'terminal', // terminal (#202)
+      'email', // notifications (#253)
       'relayd', // bridge mode (#232)
     ]);
     const job = unwrap(await b.features.install('nlbwmon'));
@@ -248,7 +249,7 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'relayd']); // storage (#77), terminal (#202), bridge mode (#232)
+    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'email', 'relayd']); // storage (#77), terminal (#202), notifications (#253), bridge mode (#232)
   });
 
   // internet (#42)

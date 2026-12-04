@@ -49,6 +49,7 @@
     smb: { icon: 'storage', route: '/storage' },
     dlna: { icon: 'storage', route: '/storage' },
     terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
+    email: { icon: 'bell', route: '/notifications' }, // notifications (#253)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
   };

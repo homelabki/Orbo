@@ -26,6 +26,9 @@ import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
 // reconnect token (#237): Keep/Revert from the router's new address without a session.
 import * as R from 'orbo.reconnect';
+// notifications (#253): a rolled-back change is notified (queued here, sent by orbo-notify flush).
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -72,6 +75,17 @@ function load() {
 	return type(s) == 'object' ? s : L.empty_state();
 }
 
+/* notifications (#253): only while they are on and the rollback event is chosen. */
+function notify_rollbacks(events) {
+	const items = N.rollbacks(events);
+
+	if (!length(items) || !N.wants(NQ.settings(cursor()), 'rollback', !!fs.access(NQ.MSMTP)))
+		return;
+
+	if (NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR }).enqueue(items))
+		NQ.spawn_flush();
+}
+
 /* events (#63): one event per transition of the state file; never fails a save. */
 function record_events(prev, next) {
 	try {
@@ -84,6 +98,8 @@ function record_events(prev, next) {
 
 		for (let e in events)
 			log.record(e, time());
+
+		notify_rollbacks(events);	// notifications (#253)
 	}
 	catch (e) {
 		warn(`orbo.apply: event log: ${e}\n`);

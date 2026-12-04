@@ -73,6 +73,8 @@ import type { BridgeChange } from './types';
 import type { StorageFolders, StorageStatus } from './types';
 // terminal (#202)
 import type { TerminalSession } from './types';
+// notifications (#253)
+import type { NotifyChanges, NotifyChannelId, NotifySettings } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
@@ -565,5 +567,18 @@ export interface Backend {
     setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
     /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
     setFirewall(enabled: boolean): R<ApplyStatus>;
+  };
+
+  /* notifications (#253) */
+  /**
+   * Notifications (`orbo.notify`): ntfy, Telegram and e-mail (optional feature `email`, msmtp) for
+   * router events. Saved at once (not network-affecting); secrets never come back.
+   */
+  notify: {
+    get(): R<NotifySettings>;
+    /** `invalid` with `fields` keyed like `channels.ntfy.topic`. */
+    set(changes: NotifyChanges): R<NotifySettings>;
+    /** Sends a test message now through a saved channel. `unknown` with `fields.channel` = the reason (NotifyOutcome). */
+    test(channel: NotifyChannelId): R<{ sent: boolean; channel: NotifyChannelId }>;
   };
 }
