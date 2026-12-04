@@ -2,7 +2,7 @@
   @component
   Maintenance (#65): backup download and restore (staged through safe apply, so a bad backup rolls
   back), firmware upgrade from an uploaded image that the router checks before flashing (keep
-  settings on by default), the scheduled restart, restarting the router or only Wi-Fi, and the factory
+  settings on by default) or built online with the installed packages (#252, OnlineUpgrade), the scheduled restart, restarting the router or only Wi-Fi, and the factory
   reset behind a typed confirmation. Everything goes through `orbo.system` (#66).
 -->
 <script lang="ts">
@@ -24,7 +24,9 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import OnlineUpgrade from './OnlineUpgrade.svelte'; // firmware (#252)
   import { fromBase64, saveFile, upload } from './upload';
+  import AutoBackups from './AutoBackups.svelte'; // backups (#255)
 
   const status = resource(() => backend.maintenance.status());
   const board = resource(() => backend.system.board());
@@ -350,7 +352,9 @@
           <Stat
             label={t('maint.fw.file')}
             value={fw ? formatSize(fw.size) : t('maint.fw.none')}
-            sub={fw ? fwName || t('maint.fw.uploaded') : t('maint.fw.noneSub')}
+            sub={fw
+              ? fwName || t(fw.source === 'asu' ? 'maint.fw.built' : 'maint.fw.uploaded')
+              : t('maint.fw.noneSub')}
           />
         </div>
 
@@ -417,6 +421,16 @@
             })}</pre>
         </details>
       </Card>
+    </div>
+
+    <!-- backups (#255) -->
+    <div>
+      <AutoBackups />
+    </div>
+
+    <!-- firmware (#252): online upgrade keeping the installed packages -->
+    <div>
+      <OnlineUpgrade onChange={() => void status.reload()} onInstall={() => (confirmFlash = true)} />
     </div>
 
     <div class="w4">

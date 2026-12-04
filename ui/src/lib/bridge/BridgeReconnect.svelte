@@ -28,15 +28,19 @@
   });
   const link = (url: string) => reconnectUrl(url, token, to);
   const fb = $derived(target.fallback);
+  // mesh (#250): the satellite guide speaks of the main router instead of the box.
+  const k = (key: string) =>
+    target.satellite && target.on ? key.replace('bridge.reconnect.', 'mesh.reconnect.') : key;
+  const main = $derived(target.main ?? t('mesh.theMain'));
 </script>
 
-<Card title={t(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff')}>
+<Card title={t(k(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff'))}>
   <ol>
-    <li>{t(target.on ? 'bridge.reconnect.renewOn' : 'bridge.reconnect.renewOff')}</li>
+    <li>{t(k(target.on ? 'bridge.reconnect.renewOn' : 'bridge.reconnect.renewOff'), { main })}</li>
     <li>
       {t('bridge.reconnect.open')} <a href={link(target.url)}>{target.url}</a>
       {#if target.on}
-        <br />{t('bridge.reconnect.find', { hostname: target.hostname })}
+        <br />{t(k('bridge.reconnect.find'), { hostname: target.hostname, main })}
         {#if fb}
           <br />{t('bridge.reconnect.fallback', { fixed: fixedFor(fb) })}
           {#if fb !== target.url}<a href={link(fb)}>{fb}</a>{/if}

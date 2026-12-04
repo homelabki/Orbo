@@ -11,6 +11,7 @@ import {
   setLanguagePreference,
   t,
 } from './index';
+import { packKeys, unpackKeys } from './pack';
 import { ordinal } from '../routes/clients/detail';
 
 const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
@@ -63,8 +64,10 @@ describe('fromValues (#175)', () => {
     const keys = Object.keys(en);
     const values: (string | null)[] = keys.map(() => null);
     values[keys.indexOf('login.submit')] = 'Se connecter';
-    expect(fromValues(values)).toEqual({ 'login.submit': 'Se connecter' });
-    expect(fromValues({ 'app.name': 'Orbo' })).toEqual({ 'app.name': 'Orbo' });
+    expect(fromValues(values)).toBe(values);
+    const fromJson = fromValues({ 'app.name': 'Orbo' });
+    expect(fromJson[keys.indexOf('app.name')]).toBe('Orbo');
+    expect(fromJson.filter((v) => v != null)).toEqual(['Orbo']);
   });
 });
 
@@ -86,5 +89,25 @@ describe('language preference', () => {
   it('ignores an unknown saved language', () => {
     localStorage.setItem('orbo.lang', 'xx');
     expect(getLanguagePreference()).toBe('en');
+  });
+});
+
+describe('packed keys (#274)', () => {
+  it('round-trips every key of en.json, in order', () => {
+    const keys = Object.keys(en);
+    expect(unpackKeys(packKeys(keys))).toEqual(keys);
+  });
+  it('round-trips odd shapes', () => {
+    const keys = [
+      'a',
+      'a.b',
+      'a.b.c',
+      'a.b',
+      'x.',
+      'x..y',
+      'a.b.c.d.e.f.g.h.i.j.k.l',
+      'a.b.c.d.e.f.g.h.i.j.k.m',
+    ];
+    expect(unpackKeys(packKeys(keys))).toEqual(keys);
   });
 });

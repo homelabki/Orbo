@@ -1,11 +1,13 @@
 /// <reference types="vitest/config" />
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, parseAst, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { buildVersion } from './src/lib/buildVersion';
+import { packKeys } from './src/i18n/pack';
+import { NAV } from './src/routes/nav';
 
 // The version the UI shows (login, Settings › About), #200: ORBO_VERSION, else PKG_VERSION from
 // package/orbo/Makefile (the release version, set by scripts/release-prepare.sh), else package.json
@@ -24,18 +26,105 @@ const version = buildVersion(
 // already in the bundle with its keys, so the other languages need not repeat them (about 16 KB
 // gzipped per language). Build only: tests and `npm run dev` import the JSON as it is, and
 // `fromValues()` in src/i18n/index.ts reads both forms. A missing key becomes null (English is used).
+// English itself ships packed (#274, src/i18n/pack.ts): its strings as an array, its keys as one
+// front-coded string (about 5 KB gzipped smaller than the JSON object).
+const enPath = fileURLToPath(new URL('./src/i18n/en.json', import.meta.url));
+const enKeys = (): string[] =>
+  Object.keys(JSON.parse(readFileSync(enPath, 'utf8')) as Record<string, string>);
 function i18nValues(): Plugin {
-  const enPath = fileURLToPath(new URL('./src/i18n/en.json', import.meta.url));
   const dir = fileURLToPath(new URL('./src/i18n/', import.meta.url));
   return {
     name: 'orbo-i18n-values',
     apply: 'build',
     enforce: 'pre',
     transform(code, id) {
-      if (!id.startsWith(dir) || !id.endsWith('.json') || id === enPath) return null;
-      const keys = Object.keys(JSON.parse(readFileSync(enPath, 'utf8')) as Record<string, string>);
+      if (!id.startsWith(dir) || !id.endsWith('.json')) return null;
       const dict = JSON.parse(code) as Record<string, string>;
-      return { code: JSON.stringify(keys.map((k) => dict[k] ?? null)), map: null };
+      if (id === enPath)
+        return {
+          code: JSON.stringify({ k: packKeys(Object.keys(dict)), v: Object.values(dict) }),
+          map: null,
+        };
+      // A string that is the same as in English ("Wi-Fi", "DNS") ships as null too: t() falls back to it.
+      const en = JSON.parse(readFileSync(enPath, 'utf8')) as Record<string, string>;
+      return {
+        code: JSON.stringify(Object.keys(en).map((k) => (dict[k] === en[k] ? null : (dict[k] ?? null)))),
+        map: null,
+      };
+    },
+  };
+}
+
+// i18n ids (#274): in the build, a key written as a literal where `t()` reads it becomes the key's index
+// in en.json (`t('some.key', …)` → `t(42, …)`, also both sides of `t(on ? 'a.on' : 'a.off')`), so the
+// screens do not carry every key in full; `t()` takes either. Also the keys handed to `keywords()` and
+// `setting()` (the search palette, src/lib/search/content.ts), which pass them to `t()`. Keys built at
+// run time (`t(`theme.${v}`)`) or held in other data (`label: 'nav.home'`) stay strings, looked up by name.
+interface Node {
+  type: string;
+  start: number;
+  end: number;
+  [k: string]: unknown;
+}
+function i18nIds(): Plugin {
+  const src = fileURLToPath(new URL('./src/', import.meta.url));
+  let ids: Map<string, number>;
+  return {
+    name: 'orbo-i18n-ids',
+    apply: 'build',
+    enforce: 'post',
+    buildStart() {
+      ids = new Map(enKeys().map((k, i) => [k, i]));
+    },
+    transform(code, id) {
+      if (!id.startsWith(src) || id.includes('/src/sw/') || !/\.(ts|svelte)(\?|$)/.test(id)) return null;
+      if (!/\b(t|keywords|setting)\(/.test(code)) return null;
+      const edits: [number, number, string][] = [];
+      const key = (n: unknown): void => {
+        const node = n as Node | null;
+        if (!node) return;
+        if (node.type === 'Literal' && typeof node.value === 'string') {
+          const i = ids.get(node.value);
+          if (i !== undefined) edits.push([node.start, node.end, String(i)]);
+        } else if (node.type === 'ConditionalExpression') {
+          key(node.consequent);
+          key(node.alternate);
+        } else if (node.type === 'LogicalExpression') {
+          key(node.left);
+          key(node.right);
+        }
+      };
+      const walk = (n: unknown): void => {
+        if (Array.isArray(n)) return n.forEach(walk);
+        if (!n || typeof n !== 'object') return;
+        const node = n as Node;
+        if (node.type === 'CallExpression') {
+          const callee = node.callee as Node & { name?: string };
+          const args = node.arguments as Node[];
+          if (callee.type === 'Identifier' && (callee.name === 't' || callee.name === 'keywords'))
+            key(args[0]);
+          if (
+            callee.type === 'Identifier' &&
+            callee.name === 'setting' &&
+            args[2]?.type === 'ObjectExpression'
+          )
+            for (const p of args[2].properties as Node[]) {
+              const name = (p.key as { name?: string } | undefined)?.name;
+              if (
+                p.type === 'Property' &&
+                !p.computed &&
+                ['title', 'keywords', 'section'].includes(name ?? '')
+              )
+                key(p.value);
+            }
+        }
+        for (const k in node) if (k !== 'type' && k !== 'start' && k !== 'end') walk(node[k]);
+      };
+      walk(parseAst(code));
+      if (!edits.length) return null;
+      let out = code;
+      for (const [s0, e0, r] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, s0) + r + out.slice(e0);
+      return { code: out, map: null };
     },
   };
 }
@@ -85,13 +174,19 @@ function offlineStrings(): Record<string, Record<string, string>> {
 //           the router; the first paint needs nearly all of it anyway, so one file;
 //   setup   used only by the setup wizard (its steps load together);
 //   shared  lazy modules used by two areas or more (models and components that pages share);
-// everything else stays in its own lazy chunk (each screen, the search palette, French).
+//   <group> the screens of one sidebar group (src/routes/nav.ts: overview, network, security, ...) and
+//           what only they use (#274): screens of a group share most of their code and words, so one
+//           file per group is about 19 KB gzipped smaller than one per screen, and the screens next to
+//           each other in the sidebar open without another fetch;
+// everything else stays in its own lazy chunk (the search palette, French). A route folder outside the
+// sidebar (none today but setup) keeps its own chunk.
 interface ChunkModule {
   isEntry: boolean;
   importers: readonly string[];
   dynamicImporters: readonly string[];
 }
 function chunkName(): (id: string, ctx: { getModuleInfo(id: string): ChunkModule | null }) => string | null {
+  const group = new Map(NAV.flatMap((g) => g.items.map((i) => [i.id, g.id] as const)));
   const areas = new Map<string, Set<string>>();
   const root = (id: string, m: ChunkModule): string | null => {
     // The sign-in screen counts as the shell: it is the first paint when signed out, and small.
@@ -126,7 +221,8 @@ function chunkName(): (id: string, ctx: { getModuleInfo(id: string): ChunkModule
     }
     if (a.has('shell')) return 'lib';
     if (a.size && [...a].every((x) => x === 'setup')) return 'setup';
-    return a.size > 1 ? 'shared' : null;
+    if (a.size > 1) return 'shared';
+    return a.size ? (group.get([...a][0]!) ?? null) : null;
   };
 }
 
@@ -140,6 +236,7 @@ export default defineConfig(({ mode }) => {
     base: demo ? '/demo/' : '/',
     plugins: [
       i18nValues(),
+      i18nIds(),
       tailwindcss(),
       svelte(),
       ...(mode === 'test' ? [svelteTesting()] : []),

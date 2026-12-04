@@ -240,6 +240,33 @@ orbo_notify() {
 	fi
 }
 
+# backups (#255): the orbo.backup section, created once (a full copy every Sunday at 03:30, a copy
+# of /etc/config before each safe apply, kept on a USB drive when one is mounted, else at most
+# 256 KB on flash; no remote copy) and its cron line. Orbo's Maintenance page changes both;
+# postrm removes the line.
+orbo_backup() {
+	[ "$(uci -q get orbo.backup)" = backup ] && return 0
+	uci set orbo.backup=backup
+	uci set orbo.backup.schedule='weekly'
+	uci set orbo.backup.day='sun'
+	uci set orbo.backup.time='03:30'
+	uci set orbo.backup.before_apply='1'
+	uci set orbo.backup.usb='1'
+	uci set orbo.backup.local_max='256'
+	uci set orbo.backup.remote='none'
+	uci commit orbo
+
+	local tab=/etc/crontabs/root
+	grep -qsF '# orbo-backup' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo '30 3 * * 0 /usr/libexec/orbo-backup take scheduled # orbo-backup' >> "$tab"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 # connection quality (#254): the cron line of /usr/libexec/orbo-quality (once a minute, never twice;
 # postrm removes it). A few pings per uplink each run, samples in RAM only (/tmp/orbo/quality).
 ORBO_QUALITY_CRON='* * * * * /usr/libexec/orbo-quality sample'
@@ -263,6 +290,7 @@ orbo_dns
 orbo_respawn
 orbo_apps
 orbo_notify
+orbo_backup
 orbo_quality
 
 exit 0

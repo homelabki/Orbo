@@ -24,6 +24,7 @@ import * as U from 'orbo.uciops';
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
+import * as M from 'orbo.mesh';	// mesh (#250)
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
@@ -330,6 +331,30 @@ function wwan_address() {
 	return null;
 }
 
+/** mesh (#250): exit status of `<bin> -v<feature>` (true 0, false 1, null without the binary). */
+function probe(bin, feature) {
+	if (!access(`${ROOT}${bin}`))
+		return null;
+
+	const p = popen(`${bin} -v${feature} >/dev/null 2>&1`, 'r');
+
+	if (!p)
+		return null;
+
+	p.read('all');
+
+	const rc = p.close();
+
+	return rc == 0 ? true : rc == 1 ? false : null;
+}
+
+/** mesh (#250): what the installed wpad can do (as orbo.mesh status), for satellite plans. */
+function wpad_features() {
+	const w = M.wpad_of(M.installed_names(readfile(`${ROOT}/lib/apk/db/installed`)));
+
+	return M.features_of(w, { ft: probe('/usr/sbin/hostapd', '11r'), mesh: probe('/usr/sbin/wpa_supplicant', 'mesh') });
+}
+
 function plan_ctx() {
 	const ports = board_ports();
 	const cfg = snapshot();
@@ -349,6 +374,8 @@ function plan_ctx() {
 		relayd: !!access(`${ROOT}/usr/sbin/relayd`),
 		wwan: wwan_address(),
 		ui_port: ui_port(),
+		// mesh (#250): the driver's own mesh support is checked on the Wi-Fi screen (orbo.mesh status).
+		mesh: { wpad: wpad_features(), radios: [] },
 	};
 }
 

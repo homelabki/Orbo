@@ -97,6 +97,7 @@ Mark each OK / issue. Use real devices for clients.
 - [ ] **apk del**: `apk del orbo`. Ports 8888/8889 close, LuCI still works, `uci show uhttpd` has only `main`, Orbo's cron lines are gone (`cat /etc/crontabs/root`), network still works. `/etc/config/orbo` and `/etc/orbo/` stay (expected). Reinstall: same certificate, settings back.
 - [ ] **Orbo upgrade**: install the previous release, then `apk upgrade orbo` (or `apk add` the new `.apk`): settings and sign-in survive, no wizard.
 - [ ] **sysupgrade keeping settings**: from Maintenance (or `sysupgrade -v <image>`), same or newer OpenWrt 25.12 image, keep settings. After boot: reinstall Orbo (`apk add orbo`; packages are not kept by sysupgrade), it comes back with its settings, certificate, crontab, parental schedules and traffic history (if persistence was on).
+- [ ] **Online upgrade (#252)**: Maintenance › Upgrade online › Check for an upgrade: the plan names the right version and revision, `orbo` (and `orbo-tailscale` if installed) are listed for reinstall, nothing important under "left out". Build the image (1–5 min), Install and restart. After boot: `df /overlay` shows the space the packages used is free again, `apk info` lists the user packages (from `/rom`), and Orbo answers on 8888 within about a minute of the router being online (`logread | grep orbo` shows "reinstalled orbo …", `/etc/init.d/orbo-reinstall` is gone).
 - [ ] **Factory reset** from Maintenance: router comes back with OpenWrt defaults (Orbo gone if it was installed on the overlay), LuCI reachable.
 
 ## 8. Stability
@@ -156,6 +157,7 @@ Copy this table into the device report.
 | 7 | `apk del orbo`, reinstall | | |
 | 7 | Orbo upgrade | | |
 | 7 | sysupgrade keep settings | | |
+| 7b | online upgrade (#252) | | |
 | 7 | Factory reset | | |
 | 8 | 24 h stability, memory | | |
 | 9 | Sign-in screen (s) | | |

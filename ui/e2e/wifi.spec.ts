@@ -94,3 +94,22 @@ test('turn fast roaming on for Home → apply → keep', async ({ page }) => {
   await applyAndKeep(page);
   await expect(home.getByText('Fast roaming')).toBeVisible();
 });
+
+// mesh (#250)
+test('host satellites: install the mesh Wi-Fi package, turn mesh on, show the pairing code', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Satellites (mesh)' });
+  await card.getByRole('button', { name: /Install wpad-mesh-mbedtls/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Install wpad-mesh-mbedtls?' })
+    .getByRole('button', { name: 'Install', exact: true })
+    .click();
+  await expect(card.getByLabel('Radio for the mesh link')).toHaveValue('radio1', { timeout: 15_000 });
+  await card.getByRole('button', { name: 'Turn mesh on' }).click();
+  await applyAndKeep(page);
+  await expect(card.getByText('Mesh link on 5 GHz, channel 44, 80 MHz.')).toBeVisible();
+  await card.getByText('Pairing code').click();
+  await expect(card.getByText(/^ORBO1-/)).toBeVisible();
+});

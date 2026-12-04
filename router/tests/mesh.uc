@@ -103,4 +103,54 @@ check('status over /ubus', h?.result?.[0] == 0 && type(h?.result?.[1]?.wpad) == 
 
 conn.call('session', 'destroy', { ubus_rpc_session: sid });
 
+/* ── setHost / setSatellite: config generation through orbo.apply (nothing applied) ── */
+
+function session() {
+	const id = conn.call('session', 'create', { timeout: 300 }).ubus_rpc_session;
+	const objects = [];
+
+	for (let n in ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'])
+		push(objects, [n, 'read'], [n, 'write']);
+
+	conn.call('session', 'grant', { ubus_rpc_session: id, scope: 'uci', objects });
+	conn.call('session', 'grant', { ubus_rpc_session: id, scope: 'ubus', objects: [['orbo.apply', '*'], ['orbo.mesh', '*']] });
+	return id;
+}
+
+const A = session();
+const apply = (method, args) => conn.call('orbo.apply', method, { ...(args ?? {}), ubus_rpc_session: A });
+const b64url = (str) => replace(replace(replace(b64enc(str), '+', '-'), '/', '_'), /=+$/, '');
+const CODE = 'ORBO1-' + b64url(sprintf('%J', { v: 1, id: 'orbo-1a2b3c4d', k: 'secret-mesh-key-0123', b: '5g', c: 44, w: 80, s: 'Main-Home', e: 'sae-mixed', p: 'main-password-1', l: '192.168.1.1/24', h: 'Orbo-Main' }));
+
+apply('discard');
+
+let r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: true, code: 'nope', backhaul: 'wired' });
+
+check('setSatellite refuses a bad code', r?.result?.[1]?.error?.fields?.code == 'bad-value', r);
+
+r = http_call(A, 'orbo.mesh', 'setHost', { enabled: true, radio: 'radio9' });
+check('setHost refuses without the mesh wpad or radio', r?.result?.[1]?.error?.fields != null, r);
+
+r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: true, code: CODE, backhaul: 'wired' });
+check('setSatellite (cable) stages', r?.result?.[1]?.status?.state == 'staged', r);
+check('the reply names the main router and the fallback', r?.result?.[1]?.main == 'Orbo-Main' && r?.result?.[1]?.fallback == '192.168.254.1', r?.result?.[1]);
+
+const net = conn.call('uci', 'get', { config: 'network', ubus_rpc_session: A })?.values ?? {};
+const dhcp = conn.call('uci', 'get', { config: 'dhcp', ubus_rpc_session: A })?.values ?? {};
+const orbo = conn.call('uci', 'get', { config: 'orbo', ubus_rpc_session: A })?.values ?? {};
+
+check('network.satellite is a DHCP client on the LAN bridge', net.satellite?.proto == 'dhcp' && net.satellite?.device == net.lan?.device, net.satellite);
+check('network.lan on the fallback subnet', index(net.lan?.ipaddr ?? '', '192.168.254.1/') == 0 || index(net.lan?.ipaddr ?? '', '10.254.254.1/') == 0, net.lan);
+check('no DHCP of its own on the LAN', dhcp.lan == null || dhcp.lan.ignore == '1', dhcp.lan);
+check('orbo.mesh keeps what it replaced', orbo.mesh?.role == 'satellite' && orbo.mesh?.backhaul == 'wired' && orbo.mesh?.code == CODE, orbo.mesh);
+check('labelled Satellite mode', 'Satellite mode' in uniq(map(apply('diff')?.changes ?? [], (c) => c.label)));
+
+apply('discard');
+check('discarded', apply('status')?.state == 'idle');
+
+r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: false });
+check('router mode on a router: nothing to stage', r?.result?.[1]?.status?.state == 'idle', r);
+
+conn.call('session', 'destroy', { ubus_rpc_session: A });
+
 exit(failures ? 1 : 0);

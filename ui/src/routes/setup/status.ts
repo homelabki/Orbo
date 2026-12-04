@@ -2,7 +2,7 @@
 // Also the entry point other screens use to re-run the setup (Settings › "Re-run setup").
 import { backend } from '$api';
 import { navigate, route } from '$lib/router.svelte';
-import { resetDraft } from './draft.svelte';
+import { goTo, resetDraft, setSection } from './draft.svelte';
 
 /** Route of the setup wizard. Link to it with `href(SETUP_PATH)`, or call `rerunSetup()`. */
 export const SETUP_PATH = '/setup';
@@ -59,5 +59,18 @@ export async function redirectIfUnconfigured(
 /** Start the setup again from the first step, keeping the current configuration until it is applied. */
 export function rerunSetup(): void {
   resetDraft();
+  navigate(SETUP_PATH);
+}
+
+/**
+ * mesh (#250): satellite mode on or off goes through the wizard's Internet step (it moves every port to
+ * LAN, skips the LAN and Wi-Fi steps and shows the reconnect guide). On: that step opens on the satellite
+ * choice; off: on the router's suggestion.
+ */
+export function setupSatellite(on: boolean): void {
+  resetDraft();
+  if (on)
+    setSection('internet', { mode: 'satellite', uplinks: [], satellite: { code: '', backhaul: 'wireless' } });
+  goTo('internet');
   navigate(SETUP_PATH);
 }

@@ -1,0 +1,147 @@
+// mesh (#250): `orbo.mesh` in the mock, and the satellite plan of the setup wizard.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { unwrap } from '../api/errors';
+import { createMockBackend, INSTALL_MS, type MockBackend } from './backend';
+import { manualClock, type ManualClock } from './clock';
+import { WIFI_PASSWORD } from './fixtures';
+import { decodeCode, encodeCode } from './mesh';
+
+let clock: ManualClock;
+let b: MockBackend;
+
+beforeEach(async () => {
+  clock = manualClock();
+  b = createMockBackend({ clock });
+  unwrap(await b.session.login('root', 'anything'));
+});
+
+async function applyKeep() {
+  unwrap(await b.apply.apply());
+  clock.advance(6000);
+  unwrap(await b.apply.keep());
+}
+
+async function installMesh() {
+  const job = unwrap(await b.features.install('mesh'));
+  clock.advance(INSTALL_MS * 2);
+  expect(unwrap(await b.features.job(job.id)).state).toBe('done');
+}
+
+const CODE = encodeCode({
+  v: 1,
+  id: 'orbo-1a2b3c4d',
+  k: 'secret-mesh-key-0123',
+  b: '5g',
+  c: 44,
+  w: 80,
+  s: 'Main-Home',
+  e: 'sae-mixed',
+  p: 'main-password-1',
+  l: '192.168.1.1/24',
+  h: 'Orbo-Main',
+});
+
+describe('mesh.status', () => {
+  it('has the stock wpad (802.11r and k, no v, no mesh) and no satellites in the demo home', async () => {
+    const s = unwrap(await b.mesh.status());
+    expect(s.wpad).toMatchObject({
+      ft: true,
+      rrm: true,
+      wnm: false,
+      mesh: false,
+      package: 'wpad-basic-mbedtls',
+    });
+    expect(s.role).toBe('off');
+    expect(s.radios.map((r) => r.band)).toEqual(['2g', '5g', '6g']);
+  });
+});
+
+describe('mesh.setHost', () => {
+  it('needs the mesh wpad, then hosts the backhaul and gives a pairing code', async () => {
+    let r = await b.mesh.setHost(true, 'radio1');
+    expect(!r.ok && r.error.fields).toEqual({ package: 'not-found' });
+    await installMesh();
+    expect(unwrap(await b.mesh.status()).wpad).toMatchObject({ wnm: true, mesh: true });
+    r = await b.mesh.setHost(true, 'radio2');
+    expect(!r.ok && r.error.fields).toEqual({ radio: 'bad-value' });
+
+    expect(unwrap(await b.mesh.setHost(true, 'radio1')).status.state).toBe('staged');
+    expect(unwrap(await b.apply.diff()).every((c) => c.label === 'Mesh for satellites')).toBe(true);
+    await applyKeep();
+    const s = unwrap(await b.mesh.status());
+    expect(s.role).toBe('main');
+    expect(s.host).toMatchObject({ radio: 'radio1', band: '5g', channel: 44, width: 80 });
+    const pair = decodeCode(s.host!.code);
+    expect(pair).toMatchObject({
+      b: '5g',
+      c: 44,
+      w: 80,
+      s: 'Orbo-Home',
+      p: WIFI_PASSWORD,
+      l: '192.168.1.1/24',
+    });
+    const home = unwrap(await b.uci.section('wireless', 'home_5g'));
+    expect(home).toMatchObject({ ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', bss_transition: '1' });
+
+    unwrap(await b.mesh.setHost(false));
+    await applyKeep();
+    expect(unwrap(await b.mesh.status()).role).toBe('off');
+    expect((await b.uci.section('wireless', 'orbo_mesh')).ok).toBe(false);
+  });
+});
+
+describe('mesh.setSatellite', () => {
+  it('checks the code; a cable needs no mesh wpad; off brings router mode back', async () => {
+    let r = await b.mesh.setSatellite(true, 'nope', 'wired');
+    expect(!r.ok && r.error.fields).toEqual({ code: 'bad-value' });
+    r = await b.mesh.setSatellite(true, CODE, 'wireless');
+    expect(!r.ok && r.error.fields).toEqual({ package: 'not-found' });
+
+    const c = unwrap(await b.mesh.setSatellite(true, CODE, 'wired'));
+    expect(c).toMatchObject({ fallback: '192.168.254.1', main: 'Orbo-Main', port: 8888 });
+    await applyKeep();
+    const s = unwrap(await b.mesh.status());
+    expect(s).toMatchObject({
+      role: 'satellite',
+      satellite: { backhaul: 'wired', main: 'Orbo-Main', ssid: 'Main-Home' },
+    });
+    expect(unwrap(await b.uci.section('network', 'satellite'))).toMatchObject({ proto: 'dhcp' });
+    expect(unwrap(await b.uci.section('network', 'lan')).ipaddr).toBe('192.168.254.1/24');
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBe('1');
+    expect(Object.values(unwrap(await b.ports.getRoles()).roles).every((x) => x === 'lan')).toBe(true);
+
+    const off = unwrap(await b.mesh.setSatellite(false));
+    expect(off.fallback).toBe('192.168.1.1');
+    await applyKeep();
+    expect(unwrap(await b.mesh.status()).role).toBe('off');
+    expect(unwrap(await b.uci.section('network', 'lan')).ipaddr).toBe('192.168.1.1/24');
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
+  });
+});
+
+describe('the setup wizard', () => {
+  it('stages a satellite plan and reads it back', async () => {
+    await installMesh();
+    const plan = unwrap(await b.wizard.defaults());
+    plan.internet = { mode: 'satellite', uplinks: [], satellite: { code: CODE, backhaul: 'wireless' } };
+    const v = unwrap(await b.wizard.validate(plan));
+    expect(v.errors).toEqual([]);
+    expect(v.reconnect).toMatchObject({ bridge: 'on', satellite: true, main: 'Orbo-Main' });
+    unwrap(await b.wizard.stage(plan));
+    await applyKeep();
+    expect(unwrap(await b.mesh.status()).role).toBe('satellite');
+    expect(unwrap(await b.uci.section('wireless', 'orbo_mesh'))).toMatchObject({
+      mesh_id: 'orbo-1a2b3c4d',
+      key: 'secret-mesh-key-0123',
+    });
+    expect(unwrap(await b.uci.section('wireless', 'radio1')).channel).toBe('44');
+    const back = unwrap(await b.wizard.defaults());
+    expect(back.internet?.mode).toBe('satellite');
+
+    const bad = unwrap(await b.wizard.defaults());
+    bad.internet = { mode: 'satellite', uplinks: [], satellite: { code: 'ORBO1-nope', backhaul: 'wired' } };
+    expect(unwrap(await b.wizard.validate(bad)).errors.map((e) => e.field)).toContain(
+      'internet.satellite.code',
+    );
+  });
+});

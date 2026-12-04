@@ -33,6 +33,7 @@
   import NetCard from './NetCard.svelte';
   import NetModal from './NetModal.svelte';
   import RadiosCard from './RadiosCard.svelte';
+  import MeshCard from './MeshCard.svelte'; // mesh (#250)
   import ShareModal from './ShareModal.svelte';
 
   let { query }: PageProps = $props();
@@ -99,6 +100,7 @@
       if (seen !== null && k !== seen) {
         void cfg.reload();
         void stations.reload();
+        void mesh.reload(); // mesh (#250)
         version++;
       }
       seen = k;
@@ -247,6 +249,12 @@
         onrescan={rescan}
       />
     </div>
+    <!-- mesh (#250): satellites -->
+    {#if mesh.data}
+      <div class="wide" id="wifi-mesh">
+        {#key version}<MeshCard status={mesh.data} />{/key}
+      </div>
+    {/if}
   </div>
 
   {#if advanced}

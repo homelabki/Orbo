@@ -33,6 +33,7 @@ import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
+import type { MeshPeer, SatelliteChange } from '../api/types'; // mesh (#250)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import type { NotifyChanges, NotifyChannelId } from '../api/types'; // notifications (#253)
 import * as machine from './apply';
@@ -67,6 +68,7 @@ import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
+import * as fwm from './firmware'; // firmware (#252)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
@@ -75,6 +77,7 @@ import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as notifyMock from './notify'; // notifications (#253)
+import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
@@ -143,6 +146,8 @@ export interface MockState {
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
   system?: sysm.MockSystem;
+  /** firmware (#252): the online upgrade check or build in progress. */
+  firmware?: fwm.MockFirmware;
   /** storage (#77): the USB drive was ejected, automount turned off. */
   storage?: storageMock.MockStorage;
   /** install space (#251): Orbo's extroot, its job, the `orbo_extra` volume. */
@@ -151,12 +156,16 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
+  meshPeers?: MeshPeer[];
   /** terminal (#202): the open session's start (clock ms), if any. */
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
   tailscale?: tsMock.MockTailscale;
   /** notifications (#253): the settings (secrets included, never answered back). */
   notify?: notifyMock.MockNotify;
+  /** backups (#255): settings, copies taken and removed in this demo. */
+  backups?: bkMock.MockBackups;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -221,6 +230,11 @@ export interface DemoControls {
   state(): MockState;
   /** v0.2: behave like a fresh install (no root password, not configured): the wizard runs. */
   firstRun(): void;
+  /**
+   * mesh (#250): a scenario beyond the demo home (which has no mesh nodes): the mesh Wi-Fi package
+   * installed, the router hosting the backhaul on 5 GHz and two satellites linked to it.
+   */
+  meshScenario(): void;
 }
 
 export interface MockBackend extends Backend {
@@ -383,6 +397,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     flash: pk.status(pkSt(), state.installed, state.start).flash!,
     drives: storageMock.status(storageSt(), storageCtx()).drives,
   });
+  /* backups (#255) */
+  const bkSt = () => (state.backups ??= {});
+  const bkCtx = (t: number): bkMock.Ctx => ({
+    start: state.start,
+    now: t,
+    usb: !!state.installed.storage && !storageSt().ejected,
+    installed: state.installed,
+  });
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
     if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
@@ -411,6 +433,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
+  /* firmware (#252): a finished build puts its image in the upload slot. */
+  const fwSt = (): fwm.MockFirmware => (state.firmware ??= {});
+  const fwStatus = (t: number) => fwm.status(fwSt(), sysSt(), t, state.installed);
   const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
     if (!sysm.isIssue(r)) return ok(r);
     return err(r.kind, r.message, {
@@ -425,6 +450,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     state.rebootUntil = t + seconds * 1000;
     state.bootAt = state.rebootUntil;
     if (state.session) state.session.expiresAt = t;
+  }
+  /* firmware (#252) */
+  function fwStart(action: 'check' | 'build', version?: string) {
+    const name = `orbo.firmware.${action}`;
+    return call(name, (t) => {
+      const bad = fwm.versionIssue(version, action === 'build');
+      if (bad) return err('invalid', 'Bad version', { call: name, code: 2, fields: { version: bad } });
+      if (fwm.running(fwSt(), t))
+        return err('conflict', 'a firmware check or build is already running', { call: name, code: 9 });
+      state.firmware = { action, version: version || fwm.TARGET_VERSION, started: t };
+      return ok(fwStatus(t));
+    });
   }
   /* accounts (#257) */
   const accounts = () => (state.accounts ??= acc.DEMO_ACCOUNTS.map((a) => ({ ...a })));
@@ -608,6 +645,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (main) main.configured = '0';
       save();
     },
+    meshScenario() {
+      state.installed.mesh = true;
+      const o = new wz.Ops(state.committed);
+      meshMock.hostOps(o, state.committed, true, {
+        radio: 'radio1',
+        meshId: 'orbo-7c3e91a2',
+        key: '4f1d0b6e9a2c58e7d3b1a0f96c4e2d18',
+        wnm: true,
+      });
+      state.committed = replay(state.committed, [{ ops: o.ops }]);
+      state.meshPeers = meshMock.SCENARIO_PEERS.map((p) => ({ ...p }));
+      save();
+    },
   };
 
   /* ── v0.2 First run ─────────────────────────────────────────────────── */
@@ -630,6 +680,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
     relayd: !!state.installed.relayd, // bridge mode (#232)
+    meshWpad: !!state.installed.mesh, // mesh (#250)
     ...(wwanAddress() ? { wwan: wwanAddress() } : {}),
   });
 
@@ -846,7 +897,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           ),
         ),
       discard: () => step('orbo.apply.discard', () => machine.discard(state.apply)),
-      apply: (timeout) => step('orbo.apply.apply', (t) => machine.apply(state.apply, t, timeout)),
+      apply: (timeout) =>
+        step('orbo.apply.apply', (t) => {
+          // backups (#255): like orbo-apply.uc, a copy of the committed configs just before applying.
+          if (state.apply.sets.length && !busyApply() && bkMock.settingsOf(bkSt()).before_apply) {
+            const labels = [...new Set(state.apply.sets.map((x) => x.label).filter(Boolean))].slice(0, 5);
+            bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+          }
+          return machine.apply(state.apply, t, timeout);
+        }),
       status: () => call<ApplyStatus>('orbo.apply.status', status),
       keep: () =>
         step('orbo.apply.keep', (t) =>
@@ -1757,7 +1816,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* system (#66) */
     maintenance: {
-      status: () => call('orbo.system.status', (t) => ok(sysm.status(sysSt(), t))),
+      status: () =>
+        call('orbo.system.status', (t) => {
+          fwStatus(t); // firmware (#252)
+          return ok(sysm.status(sysSt(), t));
+        }),
       backup: () =>
         call('orbo.system.backup', (t) => {
           const sys = Object.values(current().system ?? {}).find((x) => x['.type'] === 'system');
@@ -1803,6 +1866,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           u.state = 'flashing';
           const view = sysm.uploadView(u)!;
+          if (u.source === 'asu') delete state.firmware; // firmware (#252): RAM state gone after the restart
           // The demo keeps its settings either way; the upload is gone after the restart.
           delete sysSt().upload;
           goOffline(t, sysm.FLASH_SECONDS);
@@ -1844,6 +1908,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.system.factoryReset', (t) => {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
+        }),
+    },
+
+    /* firmware (#252) */
+    firmware: {
+      status: () => call('orbo.firmware.status', (t) => ok(fwStatus(t))),
+      check: (version) => fwStart('check', version),
+      build: (version) => fwStart('build', version),
+      cancel: () =>
+        call('orbo.firmware.cancel', (t) => {
+          const fw = fwSt();
+          if (fwm.running(fw, t)) {
+            fw.cancelledAt = t;
+            return ok(fwStatus(t));
+          }
+          if (sysSt().upload?.source === 'asu') delete sysSt().upload;
+          state.firmware = {};
+          return ok(fwStatus(t));
         }),
     },
 
@@ -1999,6 +2081,111 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ),
     },
 
+    /* backups (#255) */
+    backups: {
+      status: () => call('orbo.backup.status', (t) => ok(bkMock.status(bkSt(), bkCtx(t)))),
+      configure: (input) =>
+        call('orbo.backup.configure', (t) => {
+          const bad = bkMock.issues(input, bkSt().secrets);
+          if (Object.keys(bad).length)
+            return err('invalid', 'Bad backup settings', {
+              call: 'orbo.backup.configure',
+              code: 2,
+              fields: bad,
+            });
+          bkMock.configure(bkSt(), input);
+          return ok(bkMock.status(bkSt(), bkCtx(t)));
+        }),
+      take: () =>
+        call('orbo.backup.take', (t) => {
+          const st = bkSt();
+          const entry = bkMock.take(st, bkCtx(t), state.committed, 'manual');
+          const remote = bkMock.settingsOf(st).remote;
+          if (remote.type !== 'none') {
+            // The demo has no server to send to: the copy "arrives" at once.
+            const d = new Date(t);
+            const pad = (n: number) => String(n).padStart(2, '0');
+            st.remote_last = {
+              time: Math.floor(t / 1000),
+              ok: true,
+              type: remote.type,
+              name: `backup-orbo-home-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.tar.gz${remote.encrypt ? '.cpt' : ''}`,
+            };
+          }
+          const status = bkMock.status(st, bkCtx(t));
+          return ok(entry ? { entry, status } : { skipped: 'unchanged' as const, status });
+        }),
+      remove: (id) =>
+        call('orbo.backup.remove', (t) => {
+          const st = bkSt();
+          if (!bkMock.find(st, state.start, id))
+            return err('not-found', 'No such backup', {
+              call: 'orbo.backup.remove',
+              code: 4,
+              fields: { id: 'not-found' },
+            });
+          st.removed = [...(st.removed ?? []), id];
+          st.taken = (st.taken ?? []).filter((e) => e.id !== id);
+          return ok(bkMock.status(st, bkCtx(t)));
+        }),
+      download: (id) =>
+        call('orbo.backup.download', () => {
+          const e = bkMock.find(bkSt(), state.start, id);
+          if (!e)
+            return err('not-found', 'No such backup', {
+              call: 'orbo.backup.download',
+              code: 4,
+              fields: { id: 'not-found' },
+            });
+          return ok({
+            name: `backup-orbo-home-${id}.tar.gz`,
+            size: atob(sysm.DEMO_BACKUP).length,
+            data: sysm.DEMO_BACKUP,
+          });
+        }),
+      compare: (id, against) =>
+        call('orbo.backup.compare', () => {
+          const name = 'orbo.backup.compare';
+          const a = bkMock.find(bkSt(), state.start, id);
+          if (!a)
+            return err('not-found', 'No such backup', { call: name, code: 4, fields: { id: 'not-found' } });
+          const other = against && against !== 'current' ? bkMock.find(bkSt(), state.start, against) : null;
+          if (against && against !== 'current' && !other)
+            return err('not-found', 'No such backup', {
+              call: name,
+              code: 4,
+              fields: { against: 'not-found' },
+            });
+          const after = other ? bkMock.snapshotOf(other) : bkMock.snapshot(state.committed);
+          return ok({
+            id,
+            against: other ? other.id : 'current',
+            ...bkMock.compare(bkMock.snapshotOf(a), after),
+          });
+        }),
+      restore: (id) =>
+        call('orbo.backup.restore', (t) => {
+          const name = 'orbo.backup.restore';
+          const e = bkMock.find(bkSt(), state.start, id);
+          if (!e)
+            return err('not-found', 'No such backup', { call: name, code: 4, fields: { id: 'not-found' } });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const ops = bkMock.restoreOps(bkMock.snapshotOf(e), current());
+          if (state.apply.sets.length) machine.discard(state.apply);
+          if (ops.length) {
+            const x = stageSet(name, ops, bkMock.RESTORE_LABEL);
+            if (x) return x;
+          }
+          return ok({
+            configs: [...bkMock.RESTORE_CONFIGS],
+            skipped: e.full
+              ? ['etc/config/luci', 'etc/config/rpcd', 'etc/config/uhttpd']
+              : ['etc/config/rpcd', 'etc/config/uhttpd'],
+            status: machine.status(state.apply, t),
+          });
+        }),
+    },
+
     /* terminal (#202): no router behind the demo, so no shell; open and close follow the plugin. */
     terminal: {
       open: (o) =>
@@ -2060,7 +2247,75 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     /* mesh (#250): see mock/mesh.ts. */
     mesh: {
       status: () =>
-        call('orbo.mesh.status', () => ok(meshMock.status(running().wireless, !!state.installed.mesh))),
+        call('orbo.mesh.status', () =>
+          ok(meshMock.status(running(), !!state.installed.mesh, state.meshPeers ?? [])),
+        ),
+      setHost: (enabled, radio) =>
+        call('orbo.mesh.setHost', (t) => {
+          const name = 'orbo.mesh.setHost';
+          const cfg = current();
+          const fields = meshMock.hostErrors(cfg, enabled, radio, !!state.installed.mesh);
+          if (fields)
+            return err('invalid', 'mesh cannot be changed, nothing was staged', { call: name, fields });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const o = new wz.Ops(cfg);
+          meshMock.hostOps(o, cfg, enabled, {
+            radio,
+            meshId: 'orbo-7c3e91a2',
+            key: '4f1d0b6e9a2c58e7d3b1a0f96c4e2d18',
+            wnm: !!state.installed.mesh,
+          });
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, meshMock.MESH_LABEL[enabled ? 'hostOn' : 'hostOff']);
+            if (e) return e;
+          }
+          const st = status(t);
+          return st.ok ? ok({ status: st.data }) : st;
+        }),
+      setSatellite: (enabled, code, backhaul) =>
+        call('orbo.mesh.setSatellite', (t): Result<SatelliteChange> => {
+          const name = 'orbo.mesh.setSatellite';
+          const cfg = current();
+          const fields = meshMock.satelliteErrors(
+            cfg,
+            { enabled, code, backhaul },
+            { meshWpad: !!state.installed.mesh, bridge: bridgeMock.isBridge(cfg) },
+          );
+          if (fields)
+            return err('invalid', 'satellite mode cannot be changed, nothing was staged', {
+              call: name,
+              fields,
+            });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const pair = enabled ? meshMock.decodeCode(code) : null;
+          const fb = meshMock.fallbackOf(pair);
+          const o = new wz.Ops(cfg);
+          if (enabled) wz.portOps(o, cfg, Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])));
+          meshMock.satelliteOps(o, cfg, enabled, {
+            pair,
+            backhaul,
+            wnm: !!state.installed.mesh,
+            fallback: fb,
+          });
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, meshMock.MESH_LABEL[enabled ? 'satOn' : 'satOff']);
+            if (e) return e;
+          }
+          const st = status(t);
+          if (!st.ok) return st;
+          const routed =
+            bridgeMock.parseCidr(String(cfg.orbo?.mesh?.lan_ipaddr ?? '')) ??
+            bridgeMock.parseCidr(String(cfg.network?.lan?.ipaddr ?? ''));
+          return ok({
+            status: st.data,
+            hostname: String(
+              Object.values(cfg.system ?? {}).find((x) => x['.type'] === 'system')?.hostname ?? 'OpenWrt',
+            ),
+            port: wz.UI_PORT,
+            fallback: enabled ? fb.address : (routed?.address ?? '192.168.1.1'),
+            ...(pair?.h ? { main: pair.h } : {}),
+          });
+        }),
     },
 
     /* accounts (#257) */

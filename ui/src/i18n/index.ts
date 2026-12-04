@@ -4,13 +4,22 @@
 // applied before the app mounts (`initLanguage()` in main.ts); changing it reloads the page, since
 // `t()` is not reactive.
 import en from './en.json';
+import { isPacked, unpackKeys } from './pack';
 
 export type Dictionary = Record<string, string>;
 export type MessageKey = keyof typeof en;
+/** A language's strings in en.json's key order, null (or missing) where it has none. */
+type Strings = readonly (string | null | undefined)[];
 
 const loaders = import.meta.glob<{ default: Dictionary | (string | null)[] }>(['./*.json', '!./en.json']);
 
-let active: Dictionary = en;
+// English: the JSON object itself (tests, dev server) or, in the build, packed (./pack.ts).
+const raw: unknown = en;
+const KEYS: readonly string[] = isPacked(raw) ? unpackKeys(raw.k) : Object.keys(en);
+const EN: Strings = isPacked(raw) ? raw.v : Object.values(en);
+const INDEX = new Map(KEYS.map((k, i) => [k, i]));
+
+let active: Strings = EN;
 let activeLang = 'en';
 
 export const languages = ['en', ...Object.keys(loaders).map((p) => p.slice(2, -5))];
@@ -56,7 +65,7 @@ export function lang(): string {
 
 export async function setLanguage(code: string): Promise<void> {
   if (code === 'en') {
-    active = en;
+    active = EN;
   } else {
     const load = loaders[`./${code}.json`];
     if (!load) throw new Error(`Unknown language: ${code}`);
@@ -67,21 +76,20 @@ export async function setLanguage(code: string): Promise<void> {
 }
 
 /**
- * A loaded translation: the JSON object itself (tests, dev server) or, in the build, the array of its
- * strings in en.json's key order (vite.config.ts › i18nValues), null where a key is missing.
+ * A loaded translation as its strings in en.json's key order: in the build it already is that array
+ * (vite.config.ts › i18nValues, null where a key is missing); tests and the dev server load the JSON
+ * object itself.
  */
-export function fromValues(d: Dictionary | (string | null)[]): Dictionary {
-  if (!Array.isArray(d)) return d;
-  const keys = Object.keys(en);
-  const out: Dictionary = {};
-  d.forEach((v, i) => {
-    if (v != null && i < keys.length) out[keys[i]!] = v;
-  });
-  return out;
+export function fromValues(d: Dictionary | (string | null)[]): Strings {
+  return Array.isArray(d) ? d : KEYS.map((k) => d[k]);
 }
 
-/** Translate `key`, replacing `{name}` placeholders with `params.name`. */
+/**
+ * Translate `key`, replacing `{name}` placeholders with `params.name`. In the build, `t('literal', …)`
+ * calls pass the key's index instead (vite.config.ts › i18nIds).
+ */
 export function t(key: MessageKey | (string & {}), params?: Record<string, string | number>): string {
-  const msg = active[key] ?? (en as Dictionary)[key] ?? key;
+  const i: number | undefined = typeof key === 'number' ? key : INDEX.get(key);
+  const msg = (i === undefined ? undefined : (active[i] ?? EN[i])) ?? String(key);
   return params ? msg.replace(/\{(\w+)\}/g, (m, p: string) => (p in params ? String(params[p]) : m)) : msg;
 }

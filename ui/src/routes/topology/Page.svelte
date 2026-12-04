@@ -1,7 +1,8 @@
 <!--
   @component
   Topology (#37): the network map. Internet and its uplinks, this router, the Ethernet ports with what is
-  plugged in and the wired devices behind them, and the router's Wi-Fi bands with their devices. Map or List
+  plugged in and the wired devices behind them, the router's Wi-Fi bands with their devices, and its mesh
+  satellites with the backhaul's signal and rate (#250). Map or List
   view, filter by connection, device names on or off, and a detail panel for the selected node. Nodes are
   buttons: Tab reaches the map, arrow keys, Home and End move between nodes.
 -->
@@ -33,7 +34,9 @@
     netRole,
     nodeOrder,
     step,
+    satelliteSub,
     type BandNode,
+    type SatelliteNode,
     type Device,
     type Filter,
     type PortNode,
@@ -67,6 +70,8 @@
   }
   const radios = resource(loadRadios, { poll: 60_000, connection: null });
   const devices = resource(() => backend.network.devices(), { poll: 5000, connection: null });
+  // mesh (#250): the backhaul's peers.
+  const mesh = resource(() => backend.mesh.status(), { poll: 30_000, connection: null });
 
   const tp = $derived(
     build({
@@ -75,6 +80,7 @@
       clients: clients.data,
       wireless: radios.data?.status,
       channels: radios.data?.channels,
+      mesh: mesh.data,
     }),
   );
 
@@ -107,7 +113,7 @@
   const lanIp = $derived(lan.data?.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address);
 
   async function refresh() {
-    await Promise.all([clients.reload(), wan.reload(), ports.reload(), radios.reload()]);
+    await Promise.all([clients.reload(), wan.reload(), ports.reload(), radios.reload(), mesh.reload()]);
   }
 
   const chips = $derived([
@@ -123,6 +129,8 @@
     if (p) return p;
     const b = tp.bands.find((x) => x.id === selected);
     if (b) return b;
+    const m = tp.satellites.find((x) => x.id === selected); // mesh (#250)
+    if (m) return m;
     return selected === 'internet' ? ('internet' as const) : ('router' as const);
   });
 
@@ -231,6 +239,13 @@
         'wifi',
         tp.bands.map((b) => ({ id: b.id, devs: b.devices })),
       );
+    // mesh (#250): the satellites, a Wi-Fi branch of their own.
+    if (filter !== 'wired' && tp.satellites.length)
+      branch(
+        'hub:mesh',
+        'wifi',
+        tp.satellites.map((m) => ({ id: m.id, devs: [] })),
+      );
     return e;
   });
 
@@ -303,11 +318,18 @@
   {/if}
 {/snippet}
 
+{#snippet satelliteCard(m: SatelliteNode)}
+  <Card title={m.name} meta={m.peer.mac}>
+    <p class="small m0 num">{satelliteSub(m) || '—'}</p>
+    <Button href={href('/wifi')} iconEnd="chevron-right">{t('topology.open.wifi')}</Button>
+  </Card>
+{/snippet}
+
 {#snippet node(
   id: string,
   title: string,
   sub: string,
-  icon?: 'internet' | 'wifi' | 'lan',
+  icon?: 'internet' | 'wifi' | 'lan' | 'mesh',
   extra = '',
   kicker = '',
 )}
@@ -521,6 +543,23 @@
                     </div>
                   </section>
                 {/if}
+                {#if filter !== 'wired' && tp.satellites.length}
+                  <!-- mesh (#250) -->
+                  <section class="group wifi mesh" aria-label={t('topology.mesh')}>
+                    <span class="hub" data-anchor="hub:mesh">
+                      <Icon name="mesh" size={14} /><span>{t('topology.mesh')}</span><span class="n">
+                        {tp.satellites.length}
+                      </span>
+                    </span>
+                    <div class="cols">
+                      {#each tp.satellites as m (m.id)}
+                        <div class="col">
+                          {@render node(m.id, m.name, satelliteSub(m), 'mesh', `sat ${m.quality}`)}
+                        </div>
+                      {/each}
+                    </div>
+                  </section>
+                {/if}
               </div>
               {#if tp.other.length && filter === 'all'}
                 <div class="other">
@@ -581,6 +620,19 @@
                         <li>
                           <strong>{bandLabel(b.band)}</strong> <span class="muted">· {bandSub(b)}</span>
                           {@render chipsFor(b.devices)}
+                        </li>
+                      {/each}
+                    </ul>
+                  </li>
+                {/if}
+                {#if filter !== 'wired' && tp.satellites.length}
+                  <!-- mesh (#250) -->
+                  <li>
+                    <strong>{t('topology.mesh')}</strong>
+                    <ul>
+                      {#each tp.satellites as m (m.id)}
+                        <li>
+                          <strong>{m.name}</strong> <span class="muted">· {satelliteSub(m)}</span>
                         </li>
                       {/each}
                     </ul>
@@ -687,6 +739,9 @@
           {#if sel.devices.length}{@render chipsFor(sel.devices)}{/if}
           <Button href={href('/lan')} iconEnd="chevron-right">{t('topology.open.lan')}</Button>
         </Card>
+      {:else if sel.kind === 'satellite'}
+        <!-- mesh (#250) -->
+        {@render satelliteCard(sel)}
       {:else}
         <Card title={bandLabel(sel.band)}>
           <div class="tiles">
@@ -1040,8 +1095,13 @@
   .node.port.guest .ico {
     color: var(--role-guest);
   }
-  .node.band .ico {
+  .node.band .ico,
+  .node.sat .ico {
     color: var(--accent);
+  }
+  /* mesh (#250): a weak backhaul shows on the node. */
+  .node.sat.weak .ico {
+    color: var(--warning-ink, var(--warning));
   }
 
   /* Uplinks sit on their link, between the Internet and the router. */
