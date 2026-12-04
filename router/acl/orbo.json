@@ -31,8 +31,11 @@
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "space", "status"],
         "orbo.tailscale": ["status"],
+        "orbo.notify": ["get"],
+        "orbo.backup": ["compare", "download", "status"],
         "orbo.mesh": ["status"],
         "orbo.accounts": ["list"],
+        "orbo.firmware": ["status"],
         "orbo.homeassistant": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
@@ -58,7 +61,11 @@
         "orbo.storage": ["eject", "mount", "removeVolume", "stopExtra", "useDrive", "useFlash"],
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
+        "orbo.mesh": ["setHost", "setSatellite"],
+        "orbo.notify": ["set", "test"],
+        "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
+        "orbo.firmware": ["build", "cancel", "check"],
         "orbo.homeassistant": ["configure", "test"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]

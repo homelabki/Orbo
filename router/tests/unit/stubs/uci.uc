@@ -1,8 +1,9 @@
 // Fake 'uci' module for unit tests: reads global.FAKE.uciconf ({ config: { section: { '.type', options } } }).
 'use strict';
 
-function cursor() {
-	const conf = () => global.FAKE.uciconf;
+function cursor(dir) {
+	// backups (#255): FAKE.uci_dir(dir) gives the configs of another directory (cursor(dir, delta)).
+	const conf = () => (dir != null && global.FAKE.uci_dir) ? global.FAKE.uci_dir(dir) : global.FAKE.uciconf;
 
 	return {
 		get: (config, section, option) => {

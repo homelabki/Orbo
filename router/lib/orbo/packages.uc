@@ -35,8 +35,21 @@ const FEATURES = [
 	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
 	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
 	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
+	// notifications (#253): optional, not a dependency of orbo. msmtp sends the e-mail channel.
+	{ id: 'email', packages: ['msmtp'] },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
 	{ id: 'relayd', packages: ['relayd'] },
+	// mesh (#250): optional, orbo never depends on a wpad variant. wpad-mesh-mbedtls (802.11s with SAE,
+	// and 802.11v) replaces the stock wpad-basic-mbedtls in one apk transaction (`!<old>`: the wpad
+	// variants all provide `hostapd` and `wpa-supplicant` with a version, so only one can be installed).
+	// Any wpad with mesh counts as installed. The Wi-Fi restarts while it swaps (`wifi` after it).
+	{ id: 'mesh', packages: ['wpad-mesh-mbedtls'], any: ['wpad-mesh-mbedtls', 'wpad-mesh-openssl', 'wpad-mesh-wolfssl', 'wpad-mbedtls', 'wpad-openssl', 'wpad-wolfssl', 'wpad'], replaces: /^(wpad(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|hostapd(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|wpa-supplicant(-basic|-mini|-p2p|-mesh)?(-(openssl|wolfssl|mbedtls))?)$/, after: '/sbin/wifi' },
+	// backups (#255): optional tools for remote copies, not dependencies of orbo. ccrypt encrypts them
+	// (about 40 KB); mount.cifs sends them to an SMB share; OpenSSH's sftp (with its ssh and
+	// ssh-keygen, which need libopenssl) to an SFTP server. WebDAV needs nothing: uclient-fetch.
+	{ id: 'backup-crypt', packages: ['ccrypt'] },
+	{ id: 'backup-smb', packages: ['cifsmount'] },
+	{ id: 'backup-sftp', packages: ['openssh-sftp-client', 'openssh-client', 'openssh-keygen'] },
 	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
@@ -46,7 +59,7 @@ const FEATURES = [
 	// mosquitto-client-ssl (libopenssl, about 1.5 MB more), which replaces the plain build: both own
 	// /usr/bin/mosquitto_pub, so its install also asks apk to drop the plain one (`!name`).
 	{ id: 'mqtt', packages: ['mosquitto-client-nossl'], stock: ['mosquitto-client-ssl'] },
-	{ id: 'mqtt_tls', packages: ['mosquitto-client-ssl'], replaces: ['mosquitto-client-nossl', 'libmosquitto-nossl'] },
+	{ id: 'mqtt_tls', packages: ['mosquitto-client-ssl'], any: ['mosquitto-client-ssl'], replaces: /^(mosquitto-client-nossl|libmosquitto-nossl)$/ },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
@@ -379,6 +392,18 @@ const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] 
  * alternative reports variant 'small' (Orbo's build, what install adds) or 'stock' (installed).
  */
 function feature_packages(f, db) {
+	// mesh (#250): one of several packages, replacing what conflicts with it (`args`: what apk adds).
+	if (f.any) {
+		const have = filter(f.any, (p) => db?.[p] != null);
+
+		if (length(have))
+			return { packages: [have[0]] };
+
+		const out = filter(sort(keys(db ?? {})), (n) => match(n, f.replaces) && !(n in f.packages));
+
+		return { packages: [...f.packages], args: [...f.packages, ...map(out, (n) => `!${n}`)], replaces: out };
+	}
+
 	if (!f.stock)
 		return { packages: [...f.packages] };
 
@@ -386,20 +411,6 @@ function feature_packages(f, db) {
 		return { packages: [...f.stock], variant: 'stock' };
 
 	return { packages: [...f.packages], variant: 'small' };
-}
-
-/**
- * home assistant (#258): what `apk add` gets to install a feature: its packages, plus `!name` for each
- * installed package it replaces (apk then removes that one in the same transaction).
- */
-function install_names(f, db) {
-	const out = [...feature_packages(f, db).packages];
-
-	for (let r in f.replaces ?? [])
-		if (db?.[r] != null)
-			push(out, `!${r}`);
-
-	return out;
 }
 
 /**
@@ -576,5 +587,5 @@ export {
 	NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,
-	ORBO_KEY, pem_der, parse_sha256, self_view, install_names
+	ORBO_KEY, pem_der, parse_sha256, self_view
 };

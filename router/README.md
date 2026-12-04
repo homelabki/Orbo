@@ -19,10 +19,15 @@ router/
   init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
   ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   ucode/orbo-accounts.uc accounts (#257): rpcd login sections shared with LuCI (orbo.accounts)
+  ucode/orbo-mesh.uc     mesh (#250): fast roaming caps, mesh satellites and their peers (orbo.mesh)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
+  ucode/orbo-firmware.uc firmware (#252): online upgrade keeping the installed packages (orbo.firmware, Attended Sysupgrade)
+  libexec/orbo-asu       firmware (#252): one-shot runner `orbo.firmware check/build` starts: talks to the ASU server, downloads and checks the image
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  libexec/orbo-notify    notifications (#253): sender and periodic checks (busybox crond once a minute, started detached by hotplug and orbo.apply)
+  ucode/orbo-notify.uc   notifications (#253): settings in /etc/config/orbo_notify (0600, secrets never answered), Send a test
   libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
   libexec/orbo-quality   connection quality (#254): pings per uplink → /tmp/orbo/quality (24 h, RAM only), run by busybox crond once a minute
   ucode/orbo-homeassistant.uc  home assistant (#258): broker settings and test (orbo.homeassistant)
@@ -120,3 +125,7 @@ Install space (#251): `orbo.storage space` (pure logic in `lib/orbo/space.uc`) r
 ## Home Assistant (`orbo.homeassistant`, #258)
 
 `ucode/orbo-homeassistant.uc` saves the broker settings (`orbo.homeassistant`; the password and CA in `/etc/orbo/homeassistant.secret` / `homeassistant-ca.pem`, 0600, never in UCI or a reply) and tests the connection; `libexec/orbo-homeassistant` publishes MQTT discovery and state with `mosquitto_pub` (optional features `mqtt` / `mqtt_tls`), from cron once a minute and from the hotplug hooks. With "Allow control from Home Assistant" only, procd runs `orbo-homeassistant listen` (a kept-open `mosquitto_sub`: the one exception to "no daemon", see [docs/api.md › orbo.homeassistant](../docs/api.md)); each network command gets its own rpcd session and goes through safe apply, kept only once the health checks pass and the broker still answers. Unit tests: `tests/unit/homeassistant.test.uc`; in the VM `tests/homeassistant.uc` runs against a local mosquitto broker.
+
+## Mesh (`orbo.mesh`, #250)
+
+`ucode/orbo-mesh.uc` (pure logic and the op generators in `lib/orbo/mesh.uc`, shared with `orbo.wizard stage`) reports what the installed wpad can do (`hostapd -v11r`, `wpa_supplicant -vmesh`, the package variant: 802.11v and 802.11s need the full or mesh wpad) and which radios the driver lets mesh (nl80211 `supported_iftypes` and `interface_combinations`, else `iw phy`). `setHost` stages the 802.11s backhaul (`wireless.orbo_mesh`, SAE, bridged into lan) on a fixed channel; `setSatellite` stages satellite mode from the main router's pairing code (DHCP client `network.satellite` on the LAN bridge, fallback LAN address, no DHCP, every port LAN, the Home Wi-Fi with fast roaming, the backhaul or a cable). `status` lists the backhaul's peers from `iw dev <mesh> station dump` / `mpath dump`. The mesh wpad is the optional feature `mesh` (`wpad-mesh-mbedtls`, replacing the stock wpad in one apk transaction); orbo never depends on a wpad variant. Unit tests: `tests/unit/mesh.test.uc`, `tests/unit/orbo-mesh.test.uc`, the satellite plan in `tests/unit/wizard.test.uc`; in the VM `tests/mesh.uc` (no radio there: the object, `status`, and the staged satellite ops).

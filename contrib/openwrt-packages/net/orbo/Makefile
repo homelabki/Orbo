@@ -36,6 +36,7 @@ define Package/orbo
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
+	+ucode-mod-uclient +ucode-mod-uloop \
 	+mwan3 +sqm-scripts +wireguard-tools \
 	+https-dns-proxy +pppoe-discovery
 endef
@@ -53,6 +54,7 @@ endef
 define Package/orbo/conffiles
 /etc/config/orbo
 /etc/config/orbo_parental
+/etc/config/orbo_notify
 /etc/orbo/
 /etc/apk/keys/orbo.pem
 /etc/apk/repositories.d/orbo.list
@@ -116,6 +118,14 @@ define Package/orbo/install
 	$(INSTALL_BIN) ./files/init.d/orbo-homeassistant $(1)/etc/init.d/orbo-homeassistant
 	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-homeassistant $(1)/etc/hotplug.d/iface/95-orbo-homeassistant
 	$(INSTALL_DATA) ./files/hotplug/dhcp/95-orbo-homeassistant $(1)/etc/hotplug.d/dhcp/95-orbo-homeassistant
+	# notifications (#253): sender and periodic checks run by busybox crond and hotplug (no daemon);
+	# the settings hold secrets: INSTALL_CONF installs them 0600
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
+	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
+	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
+	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
@@ -276,6 +286,15 @@ if grep -qs '# orbo-reboot' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/system
+# backups (#255): the cron line and the RAM working files go; the history (/etc/orbo-backups, or
+# orbo-backups/ on a USB drive) and orbo.backup stay, like the other settings.
+if grep -qs '# orbo-backup' /etc/crontabs/root; then
+	sed -i '/# orbo-backup/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/backup
+# firmware (#252): the online upgrade's RAM state goes (a built image is in /tmp/orbo/system).
+rm -rf /tmp/orbo/firmware
 # procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.
 for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_retry=.*/\1/p'); do
 	uci -q delete system.$$s.respawn_retry
@@ -290,6 +309,13 @@ if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/apps
+# notifications (#253): the cron line and the RAM queue go. /etc/config/orbo_notify (secrets, 0600)
+# stays once edited (an apk conffile), like the known-device list /etc/orbo/notify-known.
+if grep -qs '/usr/libexec/orbo-notify' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-notify/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/notify
 exit 0
 endef
 

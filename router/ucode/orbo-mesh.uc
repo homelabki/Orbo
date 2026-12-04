@@ -1,34 +1,165 @@
 // Copyright 2026 The Orbo authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// rpcd ucode plugin: ubus object `orbo.mesh` (#250, docs/api.md): what the Wi-Fi daemon and the radios
-// can do for fast roaming (802.11r/k/v) and mesh (802.11s).
+// rpcd ucode plugin: ubus object `orbo.mesh` (#250, docs/api.md): fast roaming (802.11r/k/v) and mesh
+// (802.11s) satellites.
 //
-//   status  the installed wpad and its features, and per radio whether the driver can mesh
+//   status        the installed wpad and its features, per radio whether the driver can mesh, the role
+//                 (main / satellite / off) with the backhaul and the pairing code
+//   setHost       this router hosts the backhaul for satellites (on/off), staged through `orbo.apply stage`
+//   setSatellite  this router becomes a satellite of another one (on/off), staged the same way
 //
-// Pure logic in router/lib/orbo/mesh.uc. Reads only: apk's database, `hostapd -v11r` and
-// `wpa_supplicant -vmesh` (OpenWrt's build-feature probes), nl80211 (else `iw phy <phy> info`).
+// Pure logic and the op generators in router/lib/orbo/mesh.uc (shared with orbo.wizard stage). Reads
+// apk's database, `hostapd -v11r` and `wpa_supplicant -vmesh` (OpenWrt's build-feature probes),
+// nl80211 (else `iw phy <phy> info`). `uci` and `orbo.apply` are rpcd's own objects: called deferred.
 
 'use strict';
 
 import { readfile, popen, access, lsdir } from 'fs';
+import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as M from 'orbo.mesh';
+import * as U from 'orbo.uciops';
+import { board_ports, port_ops } from 'orbo.ports';
+import { is_bridge } from 'orbo.wan';
+import { listen_ports } from 'orbo.safeapply';
 
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const APK_DB = `${ROOT}/lib/apk/db/installed`;
+const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
+
+const STATUS = {
+	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
+	'not-found': UBUS_STATUS_NOT_FOUND,
+	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
+	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
+	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
+};
+
+const CONFIGS = ['network', 'dhcp', 'firewall', 'wireless', 'orbo', 'system'];
+
+let conn = null;
+
+function bus() {
+	conn ??= connect(null, 30);
+	return conn;
+}
+
+/* ── request plumbing (as in orbo-wan.uc) ────────────────────────────── */
+
+function respond(ctx, data, code) {
+	if (ctx.done)
+		return;
+
+	ctx.done = true;
+
+	try {
+		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
+	}
+	catch (e) {
+		// rpcd already answered (request timeout).
+	}
+}
+
+function fail(ctx, kind, message, fields) {
+	const error = { kind, message };
+
+	if (fields)
+		error.fields = fields;
+
+	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
+}
+
+function report(ctx, e) {
+	warn(`orbo.mesh: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	fail(ctx, 'unknown', `${e}`);
+}
 
 function handler(fn) {
 	return (req) => {
+		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
+
 		try {
-			return fn(req, req.args ?? {});
+			const r = fn(ctx, req.args ?? {});
+
+			if (type(r) == 'object')
+				return r;
 		}
 		catch (e) {
-			warn(`orbo.mesh: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return { error: { kind: 'unknown', message: `${e}` } };
+			report(ctx, e);
 		}
+
+		return ctx.done ? null : req.defer();
 	};
 }
+
+/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
+function acall(ctx, object, method, args, cb) {
+	let called = false;
+
+	const once = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			cb(rc, data);
+		}
+		catch (e) {
+			report(ctx, e);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer(object, method, args, once);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		once(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
+}
+
+/** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
+function session_configs(ctx, names, done, i, out) {
+	i ??= 0;
+	out ??= {};
+
+	if (i >= length(names))
+		return done(out);
+
+	acall(ctx, 'uci', 'get', { config: names[i], ubus_rpc_session: ctx.sid }, (rc, data) => {
+		if (rc == UBUS_STATUS_PERMISSION_DENIED)
+			return fail(ctx, 'permission-denied', `uci get ${names[i]} denied`);
+
+		out[names[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : null;
+		session_configs(ctx, names, done, i + 1, out);
+	});
+}
+
+/** Stages `ops` (nothing when empty: then `orbo.apply status`) and replies { status, ...extra }. */
+function stage(ctx, ops, label, extra) {
+	const method = length(ops) ? 'stage' : 'status';
+	const a = length(ops) ? { ops, label } : {};
+
+	acall(ctx, 'orbo.apply', method, { ...a, ubus_rpc_session: ctx.sid }, (rc, data) => {
+		if (rc == UBUS_STATUS_OK)
+			return respond(ctx, { status: data, ...(extra ?? {}) });
+
+		if (data?.error)
+			return respond(ctx, data, rc);
+
+		fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
+	});
+}
+
+/* ── facts ───────────────────────────────────────────────────────────── */
 
 /** Exit status of a probe (`<bin> -v<feature>`): true (0), false (1), null without the binary. */
 function probe(bin, feature) {
@@ -126,14 +257,203 @@ function radios(wireless) {
 	return out;
 }
 
-function m_status() {
-	const wireless = cursor().get_all('wireless') ?? {};
+/** `n` random bytes as lowercase hex (the mesh id and key of a new backhaul). */
+function random_hex(n) {
+	const raw = substr(readfile('/dev/urandom', n) ?? '', 0, n);
+	let out = '';
 
-	return { wpad: wpad(), radios: radios(wireless), package: M.MESH_PACKAGE };
+	for (let i = 0; i < length(raw); i++)
+		out += sprintf('%02x', ord(raw, i));
+
+	return length(out) == 2 * n ? out : substr(sprintf('%08x%08x%08x%08x', time(), clock()?.[1] ?? 0, n * 7919, time() * 31), 0, 2 * n);
+}
+
+function read_board() {
+	try {
+		return json(readfile(BOARD) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function ui_port() {
+	const c = cursor();
+	const out = [...listen_ports(c.get('uhttpd', 'orbo', 'listen_http')), ...listen_ports(c.get('uhttpd', 'orbo', 'listen_https'))];
+
+	return length(out) ? out[0] : 8888;
+}
+
+function hostname_of(cfg) {
+	return U.opt(U.sections(cfg, 'system', 'system')[0], 'hostname') ?? 'OpenWrt';
+}
+
+/* ── methods ─────────────────────────────────────────────────────────── */
+
+/** The role part of `status` from a config (committed). */
+function role_view(cfg) {
+	const role = M.role_of(cfg);
+	const st = cfg?.orbo?.[M.STATE];
+	const out = { role };
+
+	if (role == 'main') {
+		const m = cfg?.wireless?.[M.MESH_IFACE];
+		const radio = U.opt(m, 'device');
+		const rs = cfg?.wireless?.[radio];
+		const pair = M.pair_of(cfg);
+
+		out.host = {
+			radio,
+			band: U.opt(rs, 'band'),
+			channel: +(U.opt(rs, 'channel') ?? 0),
+			width: M.width_of(U.opt(rs, 'htmode')),
+			mesh_id: U.opt(m, 'mesh_id'),
+		};
+
+		if (pair && length(pair.s) && length(pair.p) >= 8)
+			out.host.code = M.encode_code(pair);
+	}
+	else if (role == 'satellite') {
+		const pair = M.decode_code(U.opt(st, 'code'));
+
+		out.satellite = { backhaul: U.opt(st, 'backhaul') == 'wired' ? 'wired' : 'wireless' };
+
+		if (pair?.h)
+			out.satellite.main = pair.h;
+
+		if (pair?.s)
+			out.satellite.ssid = pair.s;
+
+		if (U.opt(st, 'radio'))
+			out.satellite.radio = U.opt(st, 'radio');
+	}
+
+	return out;
+}
+
+/** The backhaul's interface name from netifd (`wireless.orbo_mesh` → e.g. `phy1-mesh0`), or null. */
+function mesh_ifname() {
+	let st = null;
+
+	try {
+		st = bus().call('network.wireless', 'status', {});
+	}
+	catch (e) {
+		st = null;
+	}
+
+	for (let name, r in (type(st) == 'object' ? st : {}))
+		for (let i in r?.interfaces ?? [])
+			if (i?.section == M.MESH_IFACE && type(i?.ifname) == 'string' && match(i.ifname, /^[A-Za-z0-9_.-]{1,15}$/))
+				return i.ifname;
+
+	return null;
+}
+
+function command_out(cmd) {
+	const p = popen(`${cmd} 2>/dev/null`, 'r');
+
+	if (!p)
+		return null;
+
+	const out = p.read('all');
+
+	return p.close() == 0 ? out : null;
+}
+
+/** Mesh peers (the map, #250): [] while the backhaul is not up. */
+function peers() {
+	const ifname = mesh_ifname();
+
+	if (!ifname)
+		return [];
+
+	return M.peers_of(M.parse_stations(command_out(`iw dev ${ifname} station dump`)), M.parse_mpaths(command_out(`iw dev ${ifname} mpath dump`)));
+}
+
+function m_status() {
+	const c = cursor();
+	const cfg = {};
+
+	for (let n in CONFIGS)
+		cfg[n] = c.get_all(n) ?? {};
+
+	const out = { wpad: wpad(), radios: radios(cfg.wireless), package: M.MESH_PACKAGE, ...role_view(cfg) };
+
+	if (type(cfg.wireless?.[M.MESH_IFACE]) == 'object')
+		out.peers = peers();
+
+	return out;
+}
+
+function m_set_host(ctx, args) {
+	if (!ctx.sid)
+		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
+
+	session_configs(ctx, CONFIGS, (cfg) => {
+		const w = wpad();
+		const bad = M.host_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless) });
+
+		if (bad)
+			return fail(ctx, 'invalid', 'mesh cannot be changed, nothing was staged', bad);
+
+		const b = U.builder(cfg);
+
+		M.host_ops(b, args.enabled, { radio: args.radio, mesh_id: `orbo-${random_hex(4)}`, key: random_hex(16), wnm: w.wnm });
+		stage(ctx, b.ops(), M.LABEL[args.enabled ? 'host_on' : 'host_off']);
+	});
+}
+
+function m_set_satellite(ctx, args) {
+	if (!ctx.sid)
+		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
+
+	session_configs(ctx, CONFIGS, (cfg) => {
+		const w = wpad();
+		const bad = M.satellite_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless), bridge: is_bridge(cfg) });
+
+		if (bad)
+			return fail(ctx, 'invalid', 'satellite mode cannot be changed, nothing was staged', bad);
+
+		const on = args.enabled;
+		const pair = on ? M.decode_code(args.code) : null;
+		const b = U.builder(cfg);
+
+		// Every Ethernet port joins the LAN bridge: a cable from the main router works in any of them.
+		if (on) {
+			const ports = board_ports(read_board());
+			const roles = {};
+
+			for (let p in ports)
+				roles[p.device] = 'lan';
+
+			if (length(ports))
+				port_ops(b, ports, roles, {});
+		}
+
+		const fallback = on ? M.fallback_of(pair) : null;
+
+		M.satellite_ops(b, on, { pair, backhaul: args.backhaul, wnm: w.wnm, fallback });
+
+		const st = cfg?.orbo?.[M.STATE];
+		const routed = U.parse_cidr(U.opt(st, 'lan_ipaddr')) ?? U.iface_cidr(cfg?.network?.lan);
+		const extra = {
+			hostname: hostname_of(cfg),
+			port: ui_port(),
+			fallback: on ? fallback.address : (routed?.address ?? '192.168.1.1'),
+		};
+
+		if (on && pair.h)
+			extra.main = pair.h;
+
+		stage(ctx, b.ops(), M.LABEL[on ? 'sat_on' : 'sat_off'], extra);
+	});
 }
 
 return {
 	'orbo.mesh': {
 		status: { args: {}, call: handler(m_status) },
+		setHost: { args: { enabled: false, radio: '' }, call: handler(m_set_host) },
+		setSatellite: { args: { enabled: false, code: '', backhaul: '' }, call: handler(m_set_satellite) },
 	},
 };

@@ -8,6 +8,7 @@
 
 import { test, eq, ok, done } from 't';
 import * as M from 'orbo.mesh';
+import * as U from 'orbo.uciops';
 
 const IW_ATH11K = `Wiphy phy1
 	wiphy index: 1
@@ -95,84 +96,284 @@ test('mesh support from iw phy info', () => {
 	eq(M.mesh_of_iw(null), null);
 });
 
-/* ── the plugin ──────────────────────────────────────────────────────── */
+/* ── roles: the op generators ────────────────────────────────────────── */
 
-const dir = sourcepath(0, true) + '/../../ucode/';
 
-function fake() {
-	global.FAKE = {
-		files: {
-			'/lib/apk/db/installed': 'P:hostapd-common\nV:1\n\nP:wpad-basic-mbedtls\nV:2025.08.26-r1\n',
-			'/usr/sbin/hostapd': '',
-			'/usr/sbin/wpa_supplicant': '',
+function home() {
+	return {
+		network: {
+			lan: { '.type': 'interface', '.name': 'lan', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1/24' },
+			guest: { '.type': 'interface', '.name': 'guest', device: 'br-guest', proto: 'static', ipaddr: '192.168.40.1/24' },
 		},
-		dirs: {},
-		listings: { '/sys/devices/platform/soc/c000000.wifi/ieee80211': ['phy0', 'phy1'] },
-		uciconf: {
-			wireless: {
-				radio0: { '.type': 'wifi-device', band: '2g', path: 'platform/soc/c000000.wifi' },
-				radio1: { '.type': 'wifi-device', band: '5g', path: 'platform/soc/c000000.wifi+1' },
-				radio2: { '.type': 'wifi-device', band: '6g', phy: 'phy9' },
-				default_radio0: { '.type': 'wifi-iface', device: 'radio0', mode: 'ap' },
-			},
+		dhcp: { lan: { '.type': 'dhcp', '.name': 'lan', interface: 'lan', dhcpv4: 'server', dhcpv6: 'server', ra: 'server' } },
+		wireless: {
+			radio0: { '.type': 'wifi-device', '.name': 'radio0', '.index': 0, band: '2g', channel: '6', htmode: 'HE20' },
+			radio1: { '.type': 'wifi-device', '.name': 'radio1', '.index': 1, band: '5g', channel: 'auto', htmode: 'HE160' },
+			home_2g: { '.type': 'wifi-iface', '.name': 'home_2g', '.index': 2, device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Orbo-Home', encryption: 'sae-mixed', key: 'maple-harbor-7319' },
+			home_5g: { '.type': 'wifi-iface', '.name': 'home_5g', '.index': 3, device: 'radio1', mode: 'ap', network: 'lan', ssid: 'Orbo-Home', encryption: 'sae-mixed', key: 'maple-harbor-7319' },
+			guest_2g: { '.type': 'wifi-iface', '.name': 'guest_2g', '.index': 4, device: 'radio0', mode: 'ap', network: 'guest', ssid: 'Orbo-Guest', encryption: 'psk2', key: 'sunny-guest-2026' },
 		},
-		popen: (cmd) => {
-			if (cmd == '/usr/sbin/hostapd -v11r >/dev/null 2>&1')
-				return { out: '', rc: 0 };
-
-			if (cmd == '/usr/sbin/wpa_supplicant -vmesh >/dev/null 2>&1')
-				return { out: '', rc: 1 };
-
-			if (cmd == 'iw phy phy0 info 2>/dev/null')
-				return { out: IW_NOMESH, rc: 0 };
-
-			if (cmd == 'iw phy phy1 info 2>/dev/null')
-				return { out: IW_ATH11K, rc: 0 };
-
-			return { out: '', rc: 1 };
-		},
+		orbo: { main: { '.type': 'orbo', '.name': 'main' } },
+		system: { cfg01: { '.type': 'system', '.name': 'cfg01', hostname: 'Orbo-Home' } },
 	};
 }
 
-fake();
+/** The config after `ops` (sets, adds, deletes by name). */
+function after(cfg, ops) {
+	const c = json(sprintf('%J', cfg));
 
-const api = loadfile(dir + 'orbo-mesh.uc')()['orbo.mesh'];
+	for (let o in ops) {
+		c[o.config] ??= {};
 
-function call(method, args) {
-	return api[method].call({ args: args ?? {} });
+		if (o.op == 'delete')
+			delete c[o.config][o.section];
+		else if (o.op == 'add')
+			c[o.config][o.name] = { '.type': o.type, '.name': o.name, ...o.values };
+		else
+			for (let k, v in o.values) {
+				if (v == '' || (type(v) == 'array' && !length(v)))
+					delete c[o.config][o.section][k];
+				else
+					c[o.config][o.section][k] = v;
+			}
+	}
+
+	return c;
 }
 
-test('status: the stock wpad and the radios', () => {
-	fake();
+const FULL = { ft: true, rrm: true, wnm: true, mesh: true };
+const CAPS = [{ radio: 'radio0', band: '2g', mesh: true, mesh_ap: true }, { radio: 'radio1', band: '5g', mesh: true, mesh_ap: true }];
 
-	const s = call('status');
+test('channels and widths of the backhaul', () => {
+	eq(M.backhaul_channel({ band: '5g', channel: '44', htmode: 'HE80' }), { channel: 44, width: 80 });
+	eq(M.backhaul_channel({ band: '5g', channel: 'auto', htmode: 'HE160' }), { channel: 36, width: 80 });
+	eq(M.backhaul_channel({ band: '5g', channel: '100', htmode: 'VHT80' }), { channel: 36, width: 80 }, 'radar channel');
+	eq(M.backhaul_channel({ band: '2g', channel: '11', htmode: 'HT40' }), { channel: 11, width: 20 });
+	eq(M.htmode_for('HE160', '5g', 80), 'HE80');
+	eq(M.htmode_for('HT20', '5g', 80), 'HT40');
+	eq(M.htmode_for(null, '2g', 20), 'HT20');
+});
 
-	eq(s.wpad, { ft: true, rrm: true, wnm: false, mesh: false, package: 'wpad-basic-mbedtls', variant: 'basic' });
-	eq(s.package, 'wpad-mesh-mbedtls');
-	eq(s.radios, [
-		{ radio: 'radio0', band: '2g', mesh: false, mesh_ap: false },
-		{ radio: 'radio1', band: '5g', mesh: true, mesh_ap: true },
-		{ radio: 'radio2', band: '6g' },
+test('host errors: wpad, radio, driver, role', () => {
+	const c = home();
+
+	eq(M.host_errors(c, { enabled: true, radio: 'radio1' }, { wpad: FULL, radios: CAPS }), null);
+	eq(M.host_errors(c, { enabled: true, radio: 'radio1' }, { wpad: { mesh: false }, radios: CAPS }), { package: 'not-found' });
+	eq(M.host_errors(c, { enabled: true }, { wpad: FULL }), { radio: 'required' });
+	eq(M.host_errors(c, { enabled: true, radio: 'radio9' }, { wpad: FULL }), { radio: 'not-found' });
+	eq(M.host_errors(c, { enabled: true, radio: 'radio1' }, { wpad: FULL, radios: [{ radio: 'radio1', mesh: true, mesh_ap: false }] }), { radio: 'not-supported' });
+	eq(M.host_errors(c, { enabled: 'yes' }, {}), { enabled: 'bad-value' });
+	eq(M.host_errors(c, { enabled: false }, {}), null);
+
+	c.orbo.mesh = { '.type': 'mesh', role: 'satellite' };
+	eq(M.host_errors(c, { enabled: true, radio: 'radio1' }, { wpad: FULL, radios: CAPS }), { role: 'not-allowed' });
+});
+
+test('host on: the backhaul on a fixed channel, roaming on Home; off puts the channel back', () => {
+	const c = home();
+	const b = U.builder(c);
+
+	M.host_ops(b, true, { radio: 'radio1', mesh_id: 'orbo-1a2b3c4d', key: 'secret-mesh-key-0123', wnm: true });
+
+	const on = after(c, b.ops());
+
+	eq(M.role_of(on), 'main');
+	eq(on.wireless.orbo_mesh, { '.type': 'wifi-iface', '.name': 'orbo_mesh', device: 'radio1', mode: 'mesh', mesh_id: 'orbo-1a2b3c4d', encryption: 'sae', key: on.wireless.orbo_mesh.key, network: 'lan', mesh_fwding: '1' });
+	eq([on.wireless.radio1.channel, on.wireless.radio1.htmode], ['36', 'HE80']);
+	eq(on.orbo.mesh.channel, 'auto', 'saved');
+	eq(on.orbo.mesh.htmode, 'HE160', 'saved');
+	eq([on.wireless.home_5g.ieee80211r, on.wireless.home_5g.ft_over_ds, on.wireless.home_5g.ieee80211k, on.wireless.home_5g.bss_transition], ['1', '0', '1', '1']);
+	eq(on.wireless.guest_2g.ieee80211r, null, 'guest untouched');
+
+	// Again: nothing to do (the key and mesh id are kept).
+	const b2 = U.builder(on);
+
+	M.host_ops(b2, true, { radio: 'radio1', mesh_id: 'other', key: 'other-key-123456', wnm: true });
+	eq(b2.ops(), []);
+
+	const p = M.pair_of(on);
+
+	eq([p.id, p.b, p.c, p.w, p.s, p.e, p.p, p.l, p.h], ['orbo-1a2b3c4d', '5g', 36, 80, 'Orbo-Home', 'sae-mixed', 'maple-harbor-7319', '192.168.1.1/24', 'Orbo-Home']);
+	eq(M.decode_code(M.encode_code(p)), p, 'the code round-trips');
+
+	const b3 = U.builder(on);
+
+	M.host_ops(b3, false);
+
+	const off = after(on, b3.ops());
+
+	eq(M.role_of(off), 'off');
+	eq(off.wireless.orbo_mesh, null);
+	eq([off.wireless.radio1.channel, off.wireless.radio1.htmode], ['auto', 'HE160']);
+
+	const b4 = U.builder(home());
+
+	M.host_ops(b4, false);
+	eq(b4.ops(), [], 'off on a router without mesh');
+});
+
+test('host: moving the backhaul to the other radio gives the first its channel back', () => {
+	const c = home();
+	let b = U.builder(c);
+
+	M.host_ops(b, true, { radio: 'radio1', mesh_id: 'orbo-1', key: 'secret-mesh-key-0123', wnm: false });
+
+	const on = after(c, b.ops());
+
+	b = U.builder(on);
+	M.host_ops(b, true, { radio: 'radio0', wnm: false });
+
+	const moved = after(on, b.ops());
+
+	eq(moved.wireless.orbo_mesh.device, 'radio0');
+	eq([moved.wireless.radio1.channel, moved.wireless.radio1.htmode], ['auto', 'HE160']);
+	eq([moved.wireless.radio0.channel, moved.wireless.radio0.htmode], ['6', 'HE20']);
+	eq(moved.orbo.mesh.radio, 'radio0');
+	eq(moved.wireless.home_2g.bss_transition, null, 'no 802.11v without it');
+});
+
+test('pairing codes: bad ones are refused', () => {
+	const p = { v: 1, id: 'orbo-1', k: 'secret-mesh-key-0123', b: '5g', c: 36, w: 80, s: 'Home', e: 'sae-mixed', p: 'password1' };
+
+	ok(M.decode_code(M.encode_code(p)) != null);
+	eq(M.decode_code(`  ${M.encode_code(p)}\n`), p, 'spaces around');
+	eq(M.decode_code('hello'), null);
+	eq(M.decode_code('ORBO1-!!!'), null);
+	eq(M.decode_code(M.encode_code({ ...p, v: 2 })), null);
+	eq(M.decode_code(M.encode_code({ ...p, b: '6g' })), null);
+	eq(M.decode_code(M.encode_code({ ...p, w: 160 })), null);
+	eq(M.decode_code(M.encode_code({ ...p, p: 'short' })), null);
+	eq(M.decode_code(M.encode_code({ ...p, id: 'a b' })), null);
+	eq(M.decode_code(null), null);
+});
+
+function code() {
+	return M.encode_code({ v: 1, id: 'orbo-1a2b3c4d', k: 'secret-mesh-key-0123', b: '5g', c: 44, w: 80, s: 'Main-Home', e: 'sae-mixed', p: 'main-password-1', l: '192.168.254.1/24', h: 'Orbo-Main' });
+}
+
+test('satellite errors', () => {
+	const c = home();
+	const f = { wpad: FULL, radios: CAPS };
+
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wireless' }, f), null);
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wired' }, { wpad: { mesh: false } }), null, 'wired needs no mesh wpad');
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wireless' }, { wpad: { mesh: false } }), { package: 'not-found' });
+	eq(M.satellite_errors(c, { enabled: true, code: 'nope', backhaul: 'wired' }, f), { code: 'bad-value' });
+	eq(M.satellite_errors(c, { enabled: true, backhaul: 'air' }, f), { code: 'required', backhaul: 'bad-value' });
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wireless' }, { wpad: FULL, radios: [{ radio: 'radio1', mesh: false }] }), { radio: 'not-supported' });
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wired' }, { ...f, bridge: true }), { bridge: 'not-allowed' });
+
+	delete c.wireless.radio1;
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wireless' }, f), { radio: 'not-found' });
+});
+
+test('satellite on (wireless): DHCP from the main router, fallback, its Wi-Fi, the backhaul; off restores', () => {
+	const c = home();
+	const pair = M.decode_code(code());
+	let b = U.builder(c);
+
+	M.satellite_ops(b, true, { pair, backhaul: 'wireless', wnm: true, fallback: M.fallback_of(pair) });
+
+	const on = after(c, b.ops());
+
+	eq(M.role_of(on), 'satellite');
+	eq(on.network.lan.ipaddr, '10.254.254.1/24', 'fallback outside the main LAN (192.168.254.0/24 here)');
+	eq(on.network.satellite, { '.type': 'interface', '.name': 'satellite', device: 'br-lan', proto: 'dhcp' });
+	eq([on.dhcp.lan.ignore, on.dhcp.lan.dhcpv4, on.dhcp.lan.ra], ['1', 'disabled', 'disabled']);
+	eq([on.wireless.home_5g.ssid, on.wireless.home_5g.key, on.wireless.home_5g.encryption, on.wireless.home_5g.ieee80211r], ['Main-Home', 'main-password-1', 'sae-mixed', '1']);
+	eq(on.wireless.guest_2g.disabled, '1', 'guest stays on the main router');
+	eq([on.wireless.radio1.channel, on.wireless.radio1.htmode], ['44', 'HE80']);
+	eq([on.wireless.orbo_mesh.device, on.wireless.orbo_mesh.mesh_id, on.wireless.orbo_mesh.key, on.wireless.orbo_mesh.mode], ['radio1', 'orbo-1a2b3c4d', 'secret-mesh-key-0123', 'mesh']);
+	eq([on.orbo.mesh.lan_ipaddr, on.orbo.mesh.dhcp_dhcpv4, on.orbo.mesh.aps_off, on.orbo.mesh.radio, on.orbo.mesh.channel], ['192.168.1.1/24', 'server', ['guest_2g'], 'radio1', 'auto']);
+	eq(M.decode_code(on.orbo.mesh.code), pair);
+
+	// Again: nothing to do.
+	b = U.builder(on);
+	M.satellite_ops(b, true, { pair, backhaul: 'wireless', wnm: true, fallback: M.fallback_of(pair) });
+	eq(b.ops(), []);
+
+	// Wired: the backhaul goes, the radio gets its channel back.
+	b = U.builder(on);
+	M.satellite_ops(b, true, { pair, backhaul: 'wired', wnm: true });
+
+	const wired = after(on, b.ops());
+
+	eq(wired.wireless.orbo_mesh, null);
+	eq(wired.wireless.radio1.channel, 'auto');
+	eq(wired.orbo.mesh.backhaul, 'wired');
+	eq(wired.orbo.mesh.radio, null);
+
+	b = U.builder(on);
+	M.satellite_ops(b, false);
+
+	const off = after(on, b.ops());
+
+	eq(M.role_of(off), 'off');
+	eq(off.network.lan.ipaddr, '192.168.1.1/24');
+	eq(off.network.satellite, null);
+	eq([off.dhcp.lan.ignore, off.dhcp.lan.dhcpv4, off.dhcp.lan.ra], [null, 'server', 'server']);
+	eq(off.wireless.guest_2g.disabled, null);
+	eq(off.wireless.orbo_mesh, null);
+	eq(off.wireless.radio1.channel, 'auto');
+	eq(off.wireless.home_5g.ssid, 'Main-Home', 'the Wi-Fi keeps the main router name');
+});
+
+test('satellite: a radio without a Home access point gets one', () => {
+	const c = home();
+
+	delete c.wireless.home_5g;
+
+	const pair = M.decode_code(code());
+	const b = U.builder(c);
+
+	M.satellite_ops(b, true, { pair, backhaul: 'wired', wnm: false });
+
+	const on = after(c, b.ops());
+
+	eq([on.wireless.lan_5g.device, on.wireless.lan_5g.mode, on.wireless.lan_5g.network, on.wireless.lan_5g.ssid], ['radio1', 'ap', 'lan', 'Main-Home']);
+	eq(on.wireless.lan_5g.bss_transition, null);
+});
+
+
+/* ── peers (network map) ─────────────────────────────────────────────── */
+
+const STATIONS = `Station 94:83:c4:12:34:56 (on phy1-mesh0)
+	inactive time:	30 ms
+	rx bytes:	1234567
+	signal:  	-58 [-60, -61] dBm
+	signal avg:	-59 [-61, -62] dBm
+	tx bitrate:	866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2
+	rx bitrate:	780.0 MBit/s VHT-MCS 8 80MHz short GI VHT-NSS 2
+	expected throughput:	520.312Mbps
+	mesh llid:	1234
+	mesh plink:	ESTAB
+	connected time:	3600 seconds
+Station 94:83:c4:ab:cd:ef (on phy1-mesh0)
+	inactive time:	2000 ms
+	signal:  	-80 dBm
+	tx bitrate:	6.0 MBit/s
+	mesh plink:	LISTEN
+`;
+
+const MPATHS = `DEST ADDR         NEXT HOP          IFACE	SN	METRIC	QLEN	EXPTIME		DTIM	DRET	FLAGS	HOP_COUNT	PATH_CHANGE
+94:83:c4:12:34:56 94:83:c4:12:34:56 phy1-mesh0	12	170	0	3000	100	0	0x15	1	1
+94:83:c4:99:88:77 94:83:c4:12:34:56 phy1-mesh0	5	600	0	2000	100	0	0x15	2	1
+`;
+
+test('mesh peers from iw station dump and mpath dump', () => {
+	const st = M.parse_stations(STATIONS);
+
+	eq(st[0], { mac: '94:83:C4:12:34:56', inactive: 30, signal: -58, tx_rate: 866.7, rx_rate: 780.0, expected: 520.312, plink: 'ESTAB', connected: 3600 });
+	eq([st[1].mac, st[1].plink, st[1].rx_rate], ['94:83:C4:AB:CD:EF', 'LISTEN', null]);
+	eq(M.parse_mpaths(MPATHS), [
+		{ dest: '94:83:C4:12:34:56', next_hop: '94:83:C4:12:34:56', metric: 170, hops: 1 },
+		{ dest: '94:83:C4:99:88:77', next_hop: '94:83:C4:12:34:56', metric: 600, hops: 2 },
 	]);
-});
 
-test('status: wpad-mesh installed', () => {
-	fake();
-	global.FAKE.files['/lib/apk/db/installed'] = 'P:wpad-mesh-mbedtls\nV:1\n';
-	global.FAKE.popen = (cmd) => ({ out: '', rc: index(cmd, ' -v') > 0 ? 0 : 1 });
+	const p = M.peers_of(st, M.parse_mpaths(MPATHS));
 
-	const s = call('status');
-
-	eq(s.wpad, { ft: true, rrm: true, wnm: true, mesh: true, package: 'wpad-mesh-mbedtls', variant: 'mesh' });
-	ok(length(filter(s.radios, (r) => r.mesh != null)) == 0, 'iw failed: nothing said about mesh');
-});
-
-test('status: no wpad at all', () => {
-	fake();
-	global.FAKE.files = {};
-	global.FAKE.uciconf = {};
-
-	eq(call('status'), { wpad: { ft: false, rrm: false, wnm: false, mesh: false }, radios: [], package: 'wpad-mesh-mbedtls' });
+	eq(map(p, (x) => [x.mac, x.hops, x.via]), [['94:83:C4:12:34:56', 1, null], ['94:83:C4:99:88:77', 2, '94:83:C4:12:34:56']], 'the listening one is not a peer yet');
+	eq(M.peers_of(M.parse_stations(''), M.parse_mpaths(null)), []);
 });
 
 done();

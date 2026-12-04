@@ -168,10 +168,36 @@ export const FEATURE_PKGS: Pkg[] = [
   p('ubi-utils', '2.3.0-r1', 230, 'UBI volume tools (ubimkvol, ubirmvol)', { world: true, feature: 'ubi' }),
   // terminal (#202)
   p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
+  // notifications (#253)
+  p('msmtp', '1.8.26-r1', 160, 'Simple sendmail SMTP forwarding (with SSL support)', {
+    world: true,
+    feature: 'email',
+  }),
   // bridge mode (#232)
   p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
     world: true,
     feature: 'relayd',
+  }),
+  // mesh (#250)
+  p(
+    'wpad-mesh-mbedtls',
+    '2025.08.26~ced4f5c4-r1',
+    300,
+    'IEEE 802.1x Auth/Supplicant with 802.11s mesh and SAE',
+    {
+      world: true,
+      feature: 'mesh',
+    },
+  ),
+  // backups (#255)
+  p('ccrypt', '1.11-r4', 40, 'Encrypt and decrypt files with a passphrase', {
+    world: true,
+    feature: 'backup-crypt',
+  }),
+  p('cifsmount', '7.0-r1', 380, 'Mount Windows (SMB) shares', { world: true, feature: 'backup-smb' }),
+  p('openssh-sftp-client', '10.0_p1-r1', 4300, 'OpenSSH SFTP client', {
+    world: true,
+    feature: 'backup-sftp',
   }),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
   p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
@@ -250,6 +276,8 @@ const byName = (n: string) => ALL.find((x) => x.name === n);
 export function installedNames(st: MockPackages, features: Record<string, boolean>): string[] {
   const out = new Set(BASE.map((x) => x.name));
   for (const f of FEATURE_PKGS) if (features[f.feature!]) out.add(f.name);
+  // mesh (#250): wpad-mesh-mbedtls replaced the stock wpad.
+  if (features.mesh) out.delete('wpad-basic-mbedtls');
   for (const n of st.added) out.add(n);
   for (const n of st.removed) out.delete(n);
   return [...out].sort();

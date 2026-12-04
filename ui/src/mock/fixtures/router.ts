@@ -235,6 +235,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 2_830_000,
     version: '1.7.7-r1',
   },
+  // notifications (#253): msmtp not installed, so the e-mail channel shows its install card.
+  {
+    id: 'email',
+    installed: false,
+    packages: ['msmtp'],
+    size: 1_490_000,
+    installed_size: 3_620_000,
+    version: '1.8.26-r1',
+  },
   /* bridge mode (#232): optional, not a dependency of orbo. */
   {
     id: 'relayd',
@@ -243,6 +252,40 @@ export const FEATURES: (Feature & { version: string })[] = [
     size: 10_240,
     installed_size: 24_576,
     version: '2024.02.26~ad0b25ad-r1',
+  },
+  /* mesh (#250): optional, replaces the stock wpad-basic-mbedtls (orbo never depends on a wpad variant). */
+  {
+    id: 'mesh',
+    installed: false,
+    packages: ['wpad-mesh-mbedtls'],
+    size: 412_000,
+    installed_size: 307_200,
+    version: '2025.08.26~ced4f5c4-r1',
+  },
+  // backups (#255): optional tools for remote copies; none in the demo home (WebDAV needs nothing).
+  {
+    id: 'backup-crypt',
+    installed: false,
+    packages: ['ccrypt'],
+    size: 20_480,
+    installed_size: 40_960,
+    version: '1.11-r4',
+  },
+  {
+    id: 'backup-smb',
+    installed: false,
+    packages: ['cifsmount'],
+    size: 133_120,
+    installed_size: 389_120,
+    version: '7.0-r1',
+  },
+  {
+    id: 'backup-sftp',
+    installed: false,
+    packages: ['openssh-sftp-client', 'openssh-client', 'openssh-keygen'],
+    size: 1_720_320,
+    installed_size: 4_403_200,
+    version: '10.0_p1-r1',
   },
   // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
   // shows a tailnet.

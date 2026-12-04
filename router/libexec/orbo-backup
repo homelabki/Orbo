@@ -1,0 +1,539 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Automatic configuration backups (#255), installed as /usr/libexec/orbo-backup. Not a daemon:
+//   take scheduled        busybox crond (the `# orbo-backup` line orbo.backup configure writes):
+//                         a full `sysupgrade -k -b` archive into the history, then the remote copy
+//   take apply [label]    orbo.apply, just before each safe apply: /etc/config as it is before the
+//                         change (tar, cheap), skipped when nothing changed since the newest copy
+//   take manual           orbo.backup take ("Back up now"): like scheduled, without the remote copy
+//                         (the plugin starts `push` detached)
+//   push <id>             send one copy to the remote (WebDAV, SMB or SFTP), encrypted when asked
+//   remove <id>, prune    delete one copy; apply the size caps again
+// Prints one JSON object. The history is on a USB drive when one is mounted under /mnt and the
+// option is on, else on flash (/etc/orbo-backups), size-capped, oldest copies dropped first.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access } from 'fs';
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as B from 'orbo.backup';
+
+const FLASH = getenv('ORBO_BACKUP_DIR') ?? B.FLASH_DIR;
+const TMP = getenv('ORBO_BACKUP_TMP') ?? B.TMP;
+const STATE = `${FLASH}/state.json`;
+const SYSUPGRADE = '/sbin/sysupgrade';
+const LOCK_STALE = 300;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function write_file(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	const n = f.write(data);
+
+	f.close();
+
+	if (n != length(data)) {
+		unlink(tmp);
+		return false;
+	}
+
+	return rename(tmp, path);
+}
+
+function save(path, data) {
+	return write_file(path, sprintf('%J', data));
+}
+
+/** [output, exit code] of a command. */
+function run(cmd) {
+	const p = fs.popen(cmd, 'r');
+
+	if (!p)
+		return ['', -1];
+
+	const out = p.read('all') ?? '';
+
+	return [out, p.close()];
+}
+
+function lock(name) {
+	const path = `${TMP}/${name}`;
+
+	// The safe-apply hook may come while cron takes a copy: wait for it (a few seconds at most).
+	for (let i = 0; i < 40; i++) {
+		if (mkdir(path, 0700))
+			return true;
+
+		const s = stat(path);
+
+		if (s && time() - s.mtime > LOCK_STALE)
+			rmdir(path);
+		else
+			sleep(250);
+	}
+
+	return false;
+}
+
+function unlock(name) {
+	rmdir(`${TMP}/${name}`);
+}
+
+function settings() {
+	return B.settings(cursor().get_all('orbo', 'backup'));
+}
+
+function hostname() {
+	let host = null;
+
+	cursor().foreach('system', 'system', (s) => { host ??= s.hostname; });
+	return host;
+}
+
+/** Where new copies go: { where, dir }. */
+function location(s) {
+	const m = s.usb ? B.usb_mount(readfile('/proc/mounts')) : null;
+
+	if (m) {
+		const dir = `${m}/${B.USB_SUB}`;
+
+		mkdir(dir, 0700);
+
+		if (stat(dir)?.type == 'directory')
+			return { where: 'usb', dir };
+	}
+
+	mkdir(FLASH, 0700);
+	return { where: 'flash', dir: FLASH };
+}
+
+/** Both histories: [{ where, dir, entries }] (USB only when mounted). */
+function locations() {
+	const out = [{ where: 'flash', dir: FLASH, entries: B.entries_of(load(`${FLASH}/index.json`)) }];
+	const m = B.usb_mount(readfile('/proc/mounts'));
+
+	if (m)
+		push(out, { where: 'usb', dir: `${m}/${B.USB_SUB}`, entries: B.entries_of(load(`${m}/${B.USB_SUB}/index.json`)) });
+
+	return out;
+}
+
+function write_index(dir, entries) {
+	return save(`${dir}/index.json`, { version: 1, entries });
+}
+
+function state() {
+	const st = load(STATE);
+
+	return type(st) == 'object' ? st : {};
+}
+
+function save_state(st) {
+	mkdir(FLASH, 0700);
+	save(STATE, st);
+}
+
+/** Applies the caps of `where` to `entries`; deletes the dropped files; returns the kept ones. */
+function capped(s, where, dir, entries) {
+	const c = B.caps(s, where);
+	const r = B.prune(entries, c.bytes, c.entries);
+
+	for (let e in r[1])
+		unlink(`${dir}/${B.file_of(e)}`);
+
+	return r[0];
+}
+
+function fail(kind, message) {
+	return { error: { kind, message } };
+}
+
+/* ── take ────────────────────────────────────────────────────────────── */
+
+function make_archive(file, full) {
+	unlink(file);
+
+	if (full) {
+		// -k adds the list of installed packages (/etc/backup/installed_packages.txt).
+		let r = run(`${SYSUPGRADE} -k -b ${B.sh_quote(file)} 2>&1`);
+
+		if (r[1] != 0)
+			r = run(`${SYSUPGRADE} -b ${B.sh_quote(file)} 2>&1`);
+
+		return r[1] == 0 ? null : `sysupgrade -b failed: ${trim(r[0])}`;
+	}
+
+	const r = run(`tar -czf ${B.sh_quote(file)} -C / etc/config 2>&1`);
+
+	return r[1] == 0 ? null : `tar failed: ${trim(r[0])}`;
+}
+
+function take_locked(s, reason, label) {
+	const full = reason != 'apply';
+	const loc = location(s);
+	const entries = B.entries_of(load(`${loc.dir}/index.json`));
+	const files = B.manifest(run('md5sum /etc/config/* 2>/dev/null')[0]);
+
+	if (!length(files))
+		return fail('unknown', 'cannot read /etc/config');
+
+	if (B.unchanged(entries[-1], files, full))
+		return { skipped: 'unchanged', id: entries[-1].id };
+
+	const id = B.new_id(localtime(), map(entries, (e) => e.id));
+	const tmp = `${TMP}/${id}.tar.gz`;
+	const err = make_archive(tmp, full);
+	const data = err ? null : readfile(tmp);
+
+	unlink(tmp);
+
+	if (data == null)
+		return fail('unknown', err ?? 'no archive');
+
+	if (loc.where == 'flash') {
+		const free = B.df_free(run(`df -kP ${B.sh_quote(loc.dir)} 2>/dev/null`)[0]);
+
+		if (free != null && free - length(data) < B.FLASH_FREE_MIN)
+			return fail('no-space', 'not enough free flash for a backup');
+	}
+
+	if (!write_file(`${loc.dir}/${id}.tar.gz`, data))
+		return fail('unknown', `cannot write ${loc.dir}`);
+
+	const entry = { id, time: time(), reason, full, size: length(data), files };
+	const l = B.label_of(label);
+
+	if (l)
+		entry.label = l;
+
+	const kept = capped(s, loc.where, loc.dir, [...entries, entry]);
+
+	if (!write_index(loc.dir, kept))
+		return fail('unknown', `cannot write ${loc.dir}/index.json`);
+
+	return { entry: B.entry_view(entry, loc.where) };
+}
+
+function take(reason, label) {
+	const s = settings();
+
+	if ((reason == 'apply' && !s.before_apply) || (reason == 'scheduled' && s.schedule == 'off'))
+		return { skipped: 'off' };
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(TMP, 0700);
+
+	if (!lock('lock'))
+		return fail('conflict', 'another backup is running');
+
+	const out = take_locked(s, reason, label);
+
+	unlock('lock');
+
+	// The status shows the last scheduled or manual run (copies before an apply write nothing more).
+	if (reason != 'apply') {
+		const st = state();
+
+		st.last = { time: time(), reason, ok: !out.error };
+
+		if (out.error)
+			st.last.error = out.error.message;
+		else if (out.skipped)
+			st.last.skipped = out.skipped;
+
+		save_state(st);
+	}
+
+	return out;
+}
+
+/* ── remote copy ─────────────────────────────────────────────────────── */
+
+function find(id) {
+	for (let l in locations())
+		for (let e in l.entries)
+			if (e.id == id)
+				return { ...l, entry: e, file: `${l.dir}/${B.file_of(e)}` };
+
+	return null;
+}
+
+function send(s, sec, file, name, drop) {
+	const r = B.parse_remote(s.remote.type, s.remote.url);
+
+	if (!r)
+		return { ok: false, error: 'bad remote address' };
+
+	if (s.remote.type == 'webdav') {
+		const res = run(B.webdav_cmd('PUT', r.base + name, file, s.remote.user, sec.password));
+		const out = B.fetch_result(res[0], res[1]);
+
+		if (out.ok)
+			for (let n in drop)
+				run(B.webdav_cmd('DELETE', r.base + n, null, s.remote.user, sec.password));
+
+		return out;
+	}
+
+	if (s.remote.type == 'smb') {
+		if (!access(B.TOOLS.cifs))
+			return { ok: false, error: 'cifsmount is not installed' };
+
+		const mnt = `${TMP}/mnt`, cred = `${TMP}/cifs.cred`;
+
+		mkdir(mnt, 0700);
+
+		if (!write_file(cred, B.cifs_credentials(s.remote.user, sec.password)))
+			return { ok: false, error: 'cannot write the credentials' };
+
+		const m = run(`${B.TOOLS.cifs} ${B.sh_quote(r.unc)} ${mnt} -o credentials=${cred},noserverino 2>&1`);
+
+		unlink(cred);
+
+		if (m[1] != 0)
+			return { ok: false, error: substr(trim(m[0]) || `mount.cifs exit code ${m[1]}`, 0, 200) };
+
+		const dir = length(r.dir) ? `${mnt}/${r.dir}` : mnt;
+		const c = run(`mkdir -p ${B.sh_quote(dir)} && cp ${B.sh_quote(file)} ${B.sh_quote(`${dir}/${name}`)} 2>&1`);
+
+		if (c[1] == 0)
+			for (let n in drop)
+				unlink(`${dir}/${n}`);
+
+		run(`umount ${mnt} 2>&1`);
+		rmdir(mnt);
+
+		return c[1] == 0 ? { ok: true } : { ok: false, error: substr(trim(c[0]) || 'copy failed', 0, 200) };
+	}
+
+	if (s.remote.type == 'sftp') {
+		if (!access(B.TOOLS.sftp) || !access(B.TOOLS.ssh))
+			return { ok: false, error: 'the OpenSSH SFTP client is not installed' };
+
+		if (!access(B.SFTP_KEY))
+			return { ok: false, error: 'no SFTP key yet: save the settings again' };
+
+		const batch = `${TMP}/sftp.batch`;
+
+		write_file(batch, B.sftp_batch(r.dir, file, name, drop));
+
+		const res = run(B.sftp_cmd(r, length(s.remote.user) ? s.remote.user : r.user, batch));
+
+		unlink(batch);
+
+		if (res[1] == 0)
+			return { ok: true };
+
+		const lines = filter(split(trim(res[0]), '\n'), (l) => length(trim(l)));
+
+		return { ok: false, error: substr(length(lines) ? lines[-1] : `sftp exit code ${res[1]}`, 0, 200) };
+	}
+
+	return { ok: false, error: 'no remote' };
+}
+
+function push_locked(id) {
+	const s = settings();
+
+	if (s.remote.type == 'none')
+		return { skipped: 'off' };
+
+	const found = find(id);
+
+	if (!found)
+		return fail('not-found', `no backup ${id}`);
+
+	const sec = load(B.SECRETS) ?? {};
+	let file = found.file;
+	let enc = null;
+
+	if (s.remote.encrypt) {
+		if (!access(B.TOOLS.ccrypt))
+			return fail('not-found', 'ccrypt is not installed');
+
+		if (!length(sec.passphrase ?? ''))
+			return fail('invalid', 'no passphrase');
+
+		const key = `${TMP}/key`;
+
+		enc = `${TMP}/${id}.tar.gz.cpt`;
+
+		if (!write_file(key, `${sec.passphrase}\n`))
+			return fail('unknown', 'cannot write the key file');
+
+		const r = run(`${B.TOOLS.ccrypt} -e -k ${key} < ${B.sh_quote(file)} > ${B.sh_quote(enc)} 2>/dev/null`);
+
+		unlink(key);
+
+		if (r[1] != 0) {
+			unlink(enc);
+			return fail('unknown', 'encryption failed');
+		}
+
+		file = enc;
+	}
+
+	const st = state();
+	const name = B.remote_name(hostname(), localtime(found.entry.time), !!enc);
+	const rot = B.remote_rotate(st.pushed, name, s.remote.keep);
+	const res = send(s, sec, file, name, rot[1]);
+
+	if (enc)
+		unlink(enc);
+
+	const st2 = state();
+
+	st2.remote = { time: time(), ok: res.ok, type: s.remote.type, name };
+
+	if (!res.ok)
+		st2.remote.error = res.error;
+	else
+		st2.pushed = rot[0];
+
+	save_state(st2);
+
+	return res.ok ? { pushed: name } : fail('unknown', res.error);
+}
+
+function push_copy(id) {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(TMP, 0700);
+
+	if (!lock('plock'))
+		return fail('conflict', 'another remote copy is running');
+
+	const st = state();
+	const started = time();
+
+	st.remote = { ...(st.remote ?? {}), running: true };
+	save_state(st);
+
+	let out;
+
+	try {
+		out = push_locked(id);
+	}
+	catch (e) {
+		out = fail('unknown', `${e}`);
+	}
+
+	const st2 = state();
+
+	if (st2.remote) {
+		delete st2.remote.running;
+
+		// Failed before sending (no tool, no passphrase): push_locked recorded nothing.
+		if (out.error && (st2.remote.time ?? 0) < started)
+			st2.remote = { time: time(), ok: false, type: settings().remote.type, error: out.error.message };
+
+		save_state(st2);
+	}
+
+	unlock('plock');
+	return out;
+}
+
+/* ── remove, prune ───────────────────────────────────────────────────── */
+
+function remove(id) {
+	if (!B.valid_id(id))
+		return fail('invalid', 'bad id');
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(TMP, 0700);
+
+	if (!lock('lock'))
+		return fail('conflict', 'another backup is running');
+
+	let out = fail('not-found', `no backup ${id}`);
+
+	for (let l in locations()) {
+		const keep = filter(l.entries, (e) => e.id != id);
+
+		if (length(keep) != length(l.entries)) {
+			unlink(`${l.dir}/${id}.tar.gz`);
+			write_index(l.dir, keep);
+			out = { removed: id };
+		}
+	}
+
+	unlock('lock');
+	return out;
+}
+
+function prune_all() {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(TMP, 0700);
+
+	if (!lock('lock'))
+		return fail('conflict', 'another backup is running');
+
+	const s = settings();
+	let dropped = 0;
+
+	for (let l in locations()) {
+		const kept = capped(s, l.where, l.dir, l.entries);
+
+		if (length(kept) != length(l.entries)) {
+			dropped += length(l.entries) - length(kept);
+			write_index(l.dir, kept);
+		}
+	}
+
+	unlock('lock');
+	return { dropped };
+}
+
+/* ── main ────────────────────────────────────────────────────────────── */
+
+function main(argv) {
+	const cmd = argv[0];
+
+	if (cmd == 'take' && index(B.REASONS, argv[1]) >= 0) {
+		const out = take(argv[1], argv[2]);
+
+		// Scheduled copies also go to the remote, right away (cron has time).
+		if (argv[1] == 'scheduled' && out.entry && settings().remote.type != 'none')
+			out.push = push_copy(out.entry.id);
+
+		return out;
+	}
+
+	if (cmd == 'push' && B.valid_id(argv[1]))
+		return push_copy(argv[1]);
+
+	if (cmd == 'remove')
+		return remove(argv[1]);
+
+	if (cmd == 'prune')
+		return prune_all();
+
+	return fail('invalid', 'usage: orbo-backup take scheduled|manual|apply [label] | push <id> | remove <id> | prune');
+}
+
+let out;
+
+try {
+	out = main(ARGV);
+}
+catch (e) {
+	out = fail('unknown', `${e}`);
+}
+
+print(sprintf('%J\n', out));
+exit(out?.error ? 1 : 0);

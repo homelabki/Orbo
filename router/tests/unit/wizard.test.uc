@@ -530,4 +530,72 @@ test('bridge: plan ops, round trip, and back to router mode', () => {
 	eq([routed.firewall.orbo_wwan.masq, routed.firewall.orbo_wwan_lan], ['1', null]);
 });
 
+/* ── mesh (#250): satellite mode ─────────────────────────────────────── */
+
+import * as M from 'orbo.mesh';
+
+const SAT_CODE = M.encode_code({ v: 1, id: 'orbo-1a2b3c4d', k: 'secret-mesh-key-0123', b: '5g', c: 44, w: 80, s: 'Main-Home', e: 'sae-mixed', p: 'main-password-1', l: '192.168.1.1/24', h: 'Orbo-Main' });
+const MESH_WPAD = { wpad: { ft: true, rrm: true, wnm: true, mesh: true }, radios: [] };
+
+function satellite_plan(backhaul) {
+	const p = F.router_plan();
+
+	p.internet = { mode: 'satellite', uplinks: [], satellite: { code: SAT_CODE, backhaul: backhaul ?? 'wireless' } };
+	return p;
+}
+
+test('satellite: checks the code and the mesh wpad; warns that the address changes', () => {
+	const ctx = { ...router, mesh: MESH_WPAD };
+
+	eq(codes(errors(satellite_plan(), { ...router, mesh: { wpad: { mesh: false } } })), { 'internet.satellite.backhaul': 'internet:not-found' });
+	eq(codes(errors(satellite_plan('wired'), { ...router, mesh: { wpad: { mesh: false } } })), {}, 'wired: any wpad');
+
+	const bad = satellite_plan();
+
+	bad.internet.satellite.code = 'ORBO1-nope';
+	eq(codes(errors(bad, ctx)), { 'internet.satellite.code': 'internet:bad-value' });
+
+	const r = W.validate_plan(satellite_plan(), ctx);
+
+	eq(codes(r.errors), {});
+	ok(codes(r.warnings)['internet.satellite'] == 'internet:reconnect', 'reconnect warning');
+
+	const rc = W.reconnect_of(satellite_plan(), r.warnings, ctx);
+
+	eq([rc.bridge, rc.satellite, rc.url, rc.fallback, rc.main], ['on', true, 'http://192.168.254.1:8888', 'http://192.168.254.1:8888', 'Orbo-Main']);
+	eq(rc.ssid, null, 'no Wi-Fi step on a satellite');
+});
+
+test('satellite: plan ops (every port LAN, DHCP client, backhaul), round trip, back to router mode', () => {
+	const ctx = { ...router, mesh: MESH_WPAD };
+	const ops = W.plan_ops(satellite_plan(), ctx);
+
+	ok(stageable(ops, ctx.cfg), 'stageable');
+
+	const cfg = F.apply_ops(F.stock_router(), ops);
+
+	eq([cfg.network.satellite.proto, cfg.network.lan.ipaddr, cfg.network.wan.disabled], ['dhcp', '192.168.254.1/24', '1']);
+	eq([cfg.dhcp.lan.ignore, cfg.orbo.mesh.role, cfg.orbo.mesh.lan_ipaddr], ['1', 'satellite', '192.168.1.1/24']);
+	eq([cfg.wireless.orbo_mesh.mode, cfg.wireless.orbo_mesh.mesh_id], ['mesh', 'orbo-1a2b3c4d']);
+
+	const sctx = { ...ctx, cfg };
+	const back = W.defaults_of(cfg, F.ROUTER_PORTS, { key_only: false, keys: [] });
+
+	eq([back.internet.mode, back.internet.satellite.backhaul], ['satellite', 'wireless'], 'read back as a satellite');
+	eq([back.lan.address, back.lan.mask], ['192.168.1.1', 24], 'the router-mode LAN address');
+	eq(errors(back, sctx), []);
+	eq(W.validate_plan(back, sctx).warnings, [], 'no reconnect');
+	eq(W.plan_ops(back, sctx), [], 'stages nothing');
+
+	// Back to router mode with a wired uplink.
+	const routed_plan = F.router_plan();
+	const r = W.validate_plan(routed_plan, sctx);
+
+	eq(W.reconnect_of(routed_plan, r.warnings, sctx).bridge, 'off');
+
+	const routed = F.apply_ops(cfg, W.plan_ops(routed_plan, sctx));
+
+	eq([routed.network.satellite, routed.orbo.mesh, routed.network.lan.ipaddr, routed.dhcp.lan.ignore, routed.wireless.orbo_mesh], [null, null, '192.168.1.1/24', null, null]);
+});
+
 done();

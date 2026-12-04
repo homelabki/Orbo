@@ -45,6 +45,7 @@
   } from '../review/plan';
   import Reconnect from '../review/Reconnect.svelte';
   import { BRIDGE_TIMEOUT } from '$lib/bridge/bridge'; // bridge mode (#232)
+  import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
 
   let { onValid, goTo, registerNext }: StepProps = $props();
 
@@ -253,6 +254,7 @@
       return t(
         i.dual?.policy === 'balance' ? 'setup.review.internet.balance' : 'setup.review.internet.failover',
       );
+    if (i.mode === 'satellite') return t('setup.review.internet.satellite'); // mesh (#250)
     return t(i.mode === 'wwan' ? 'setup.review.internet.wwan' : 'setup.review.internet.single');
   });
   const priorityOf = (id: string) => {
@@ -486,6 +488,14 @@
                 </span>
               </div>
             {/if}
+            {#if inet.mode === 'satellite' && inet.satellite}
+              <!-- mesh (#250) -->
+              <div class="kv">
+                <RoleTag role="lan">{t('setup.review.internet.satelliteTag')}</RoleTag>
+                <strong>{mainOfCode(inet.satellite.code) ?? t('mesh.theMain')}</strong>
+                <span class="muted">{t(`mesh.backhaul.${inet.satellite.backhaul}`)}</span>
+              </div>
+            {/if}
             {#if inet.mode === 'dual' && inet.dual?.track_ip.length}
               {@render kv(t('setup.review.internet.checks'), inet.dual.track_ip.join(' / '), true)}
             {/if}
@@ -497,7 +507,7 @@
         </Card>
       {/if}
 
-      {#if plan.lan}
+      {#if plan.lan && plan.internet?.mode !== 'satellite'}
         {@const lan = plan.lan}
         <Card title={t('setup.review.lan.title')}>
           {#snippet action()}{@render edit('lan')}{/snippet}
@@ -524,7 +534,7 @@
         </Card>
       {/if}
 
-      {#if plan.wifi}
+      {#if plan.wifi && plan.internet?.mode !== 'satellite'}
         {@const wifi = plan.wifi}
         <Card title={stepLabel('wifi')} meta={wifi.country}>
           {#snippet action()}{@render edit('wifi')}{/snippet}

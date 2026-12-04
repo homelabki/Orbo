@@ -68,6 +68,8 @@
       url: reconnect.url,
       hostname: reconnect.hostname ?? 'OpenWrt',
       ...(reconnect.fallback ? { fallback: reconnect.fallback } : {}),
+      ...(reconnect.satellite ? { satellite: true } : {}),
+      ...(reconnect.main ? { main: reconnect.main } : {}),
     }}
     {confirming}
     to="/setup"

@@ -202,6 +202,10 @@ function upload_view(st) {
 	if (st.check)
 		out.check = st.check;
 
+	// firmware (#252): built by the Attended Sysupgrade server (orbo.firmware), not uploaded.
+	if (st.source == 'asu')
+		out.source = 'asu';
+
 	return out;
 }
 

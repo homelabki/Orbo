@@ -208,3 +208,17 @@ test('connection quality: graph per uplink, outage and failovers marked', async 
   await expect(card.getByText(/No Internet/)).toHaveCount(0);
   await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 and its gateway 5 times each');
 });
+
+// mesh (#250): satellite mode goes through the setup wizard's Internet step.
+test('make this router a satellite: opens the wizard on the satellite choice (#250)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Make this router a satellite' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'How does this router reach the internet?',
+  );
+  await expect(page.getByRole('radio', { name: /Satellite of another Orbo router/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(page.getByLabel('Pairing code of the main router')).toBeVisible();
+});

@@ -1,0 +1,30 @@
+# notifications (#253): ntfy, Telegram and e-mail for router events. Edited from Orbo › Notifications.
+# Mode 0600 (root only) and not readable through the UI's UCI access: it holds secrets (the ntfy topic
+# and token, the Telegram bot token, the e-mail password), which Orbo never sends back to the browser.
+# Nothing is sent anywhere until notifications are on and a channel is set up: then the router (never
+# the browser) contacts only the services configured here. See docs/api.md › orbo.notify.
+
+config notify 'main'
+	option enabled '0'
+	# Events: device-new internet failover storage update rollback (no list = all of them).
+	# Quiet hours (local time): notifications wait and go out as one message when they end.
+	option quiet '0'
+	option quiet_start '22:00'
+	option quiet_end '07:00'
+	# At most this many messages per hour (1-60); the rest are grouped into the next one.
+	option rate_limit '10'
+	# Storage almost full: flash use in percent (50-99).
+	option storage_pct '90'
+
+config channel 'ntfy'
+	option enabled '0'
+	option server 'https://ntfy.sh'
+
+config channel 'telegram'
+	option enabled '0'
+
+# E-mail needs msmtp (optional feature "email", installed from Orbo).
+config channel 'email'
+	option enabled '0'
+	option port '587'
+	option security 'starttls'

@@ -40,7 +40,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | Screen | What it is for |
 | --- | --- |
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
-| **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, and every device behind them. Map or list view. |
+| **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
@@ -54,7 +54,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
 | **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, quick toggles, setup wizard, About. |
 | **Integrations** | Home Assistant: the router shows up in Home Assistant by itself through your MQTT broker (presence of your devices, Internet up or down, speeds, connected devices, latency), with optional switches for Wi-Fi, guest Wi-Fi and pausing devices, and a restart button. |
-| **Maintenance** | Backup and restore, firmware upgrade, scheduled restart, restart, factory reset. |
+| **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset. |
 | **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |
 
 If a feature's package is missing (removed by hand, or optional like per-device traffic history),
@@ -102,6 +102,26 @@ it within a minute. Anyone allowed to publish on your broker can use these contr
 **Remove from Home Assistant** clears what the router published, and Home Assistant removes the
 router. Without a broker, Home Assistant's own OpenWrt (ubus) integration can track presence with a
 read-only account of its own (Settings › Accounts); the Integrations screen shows the lines to add.
+
+## Satellites: extending the Wi-Fi with a second Orbo router
+
+A second router running Orbo can extend the Wi-Fi as a satellite (mesh). On the main router, open **Wi-Fi ›
+Satellites (mesh)**: install the mesh Wi-Fi package when asked (it replaces the standard one; the Wi-Fi restarts
+for a few seconds), pick the radio for the mesh link (5 GHz is faster, 2.4 GHz reaches further) and turn mesh on.
+The radio moves to a fixed channel. Once applied, unfold the pairing code and copy it. *Back to router mode* on
+a satellite's Internet screen re-runs the wizard's Internet step.
+
+On the satellite, choose **Satellite of another Orbo router** in the setup wizard (Internet step; the
+**Internet** screen's *Make this router a satellite* opens it there), paste the code and pick the link: **Wi-Fi mesh** (an 802.11s link on the main router's
+channel) or **Cable** (from a LAN port of the main router into any port of the satellite). The satellite then
+gets its address from the main router, stops its own DHCP, makes every port a LAN port and serves the main
+router's Home Wi-Fi with fast roaming; Guest and Smart home Wi-Fi stay on the main router. Like bridge mode, it
+applies with a 5 minute rollback and a guide to find Orbo again (the main router's device list, or the fallback
+address `192.168.254.1` with a fixed address on the computer). The map shows each satellite with the link's
+signal and rate. A radio whose driver cannot mesh is named on the Wi-Fi screen; a cable always works.
+
+Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
+several access points with the same name.
 
 ## Themes and language
 

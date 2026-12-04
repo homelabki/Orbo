@@ -2,11 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure logic of `orbo.mesh` (#250, router/ucode/orbo-mesh.uc): which wpad is installed and what it can
-// do (fast roaming 802.11r/k/v, 802.11s mesh), and which radios the driver lets mesh. No I/O; the
-// plugin reads apk's database, runs `hostapd -v<feature>` and asks nl80211 (or `iw phy`).
+// do (fast roaming 802.11r/k/v, 802.11s mesh), which radios the driver lets mesh, the pairing code, and
+// the op generators of the two roles, shared with `orbo.wizard stage`:
+//
+//   main       hosts the backhaul: wifi-iface `orbo_mesh` (mode mesh, 802.11s, SAE, bridged into lan) on
+//              one radio with a fixed channel off radar channels, fast roaming on the Home access points
+//   satellite  joins it (wireless: the same `orbo_mesh` on the band and channel of the code; wired: a
+//              cable into a LAN port): the LAN bridge gets its address by DHCP from the main router
+//              (`network.satellite`, proto dhcp), `network.lan` keeps a fallback address so Orbo stays
+//              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming
+//
+// What a role replaced is saved in `orbo.mesh` (type `mesh`) and put back when it is turned off.
+// No I/O; the plugin reads apk's database, runs `hostapd -v<feature>` and asks nl80211 (or `iw phy`).
 // Installed as /usr/share/ucode/orbo/mesh.uc, imported as 'orbo.mesh'.
 
 'use strict';
+
+import * as U from 'orbo.uciops';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -171,6 +183,628 @@ function mesh_of_iw(text) {
 	return mesh_of_wiphy([{ supported_iftypes: types, interface_combinations: combos }]);
 }
 
+/* ── roles and the pairing code ──────────────────────────────────────── */
+
+/** Section names. */
+const MESH_IFACE = 'orbo_mesh';
+const SAT_NET = 'satellite';
+const STATE = 'mesh';
+
+const LABEL = { host_on: 'Mesh for satellites', host_off: 'Mesh off', sat_on: 'Satellite mode', sat_off: 'Router mode' };
+
+/** Bands Orbo meshes on. 6 GHz is left out: few drivers mesh there. */
+const MESH_BANDS = ['2g', '5g'];
+
+/** A fixed channel for the backhaul when the radio is on `auto` or on a radar (DFS) channel. */
+const DEFAULT_CHANNEL = { '2g': 6, '5g': 36 };
+
+const CODE_PREFIX = 'ORBO1-';
+
+/** Orbo's address on the LAN ports of a satellite, the first outside the main router's network. */
+const FALLBACKS = [{ address: '192.168.254.1', mask: 24 }, { address: '10.254.254.1', mask: 24 }];
+
+/** `dhcp.lan` options a satellite turns off, saved as `orbo.mesh.dhcp_<option>`. */
+const DHCP_OPTS = ['ignore', 'dhcpv4', 'dhcpv6', 'ra', 'ndp'];
+const STOCK_DHCP = { ignore: '', dhcpv4: 'server', dhcpv6: 'server', ra: 'server', ndp: '' };
+const ROUTED_LAN = { address: '192.168.1.1', mask: 24 };
+
+const ENC = ['sae-mixed', 'sae', 'psk2'];
+
+function is_str(v) {
+	return type(v) == 'string';
+}
+
+/** 'main', 'satellite' or 'off', from `orbo.mesh.role`. */
+function role_of(cfg) {
+	const r = U.opt(cfg?.orbo?.[STATE], 'role');
+
+	return r in ['main', 'satellite'] ? r : 'off';
+}
+
+function is_dfs(band, ch) {
+	return band == '5g' && ch >= 52 && ch <= 144;
+}
+
+/** Width in MHz of an htmode (default 20). */
+function width_of(htmode) {
+	const m = match(is_str(htmode) ? htmode : '', /^(HT|VHT|HE|EHT)(20|40|80|160|320)/);
+
+	return m ? +m[2] : 20;
+}
+
+/** The htmode of `width` in the radio's own family (HT/VHT/HE/EHT). */
+function htmode_for(htmode, band, width) {
+	const fam = match(is_str(htmode) ? htmode : '', /^(HT|VHT|HE|EHT)/)?.[1] ?? (band == '2g' ? 'HT' : 'VHT');
+
+	if (fam == 'HT' && width > 40)
+		width = 40;
+
+	return `${fam}${width}`;
+}
+
+/**
+ * The backhaul channel and width of a radio: its own when fixed and off radar channels, else the
+ * default of the band. 5 GHz at most 80 MHz (160 MHz always touches a radar channel or 165).
+ */
+function backhaul_channel(radio) {
+	const band = U.opt(radio, 'band');
+	const ch = +(U.opt(radio, 'channel') ?? 'auto');
+	let width = width_of(U.opt(radio, 'htmode'));
+
+	if (band == '5g' && width > 80)
+		width = 80;
+
+	if (band == '2g' && width > 20)
+		width = 20;
+
+	const fixed = type(ch) == 'int' && ch > 0 && !is_dfs(band, ch);
+
+	return { channel: fixed ? ch : DEFAULT_CHANNEL[band], width };
+}
+
+function b64url(s) {
+	return replace(replace(replace(b64enc(s), '+', '-'), '/', '_'), /=+$/, '');
+}
+
+function b64url_dec(s) {
+	s = replace(replace(s, '-', '+'), '_', '/');
+
+	while (length(s) % 4)
+		s += '=';
+
+	return b64dec(s);
+}
+
+/** The pairing code a satellite needs: `ORBO1-` + base64url of the JSON of `pair`. */
+function encode_code(pair) {
+	return CODE_PREFIX + b64url(sprintf('%J', pair));
+}
+
+/**
+ * A pairing code → { v, id (mesh id), k (mesh key), b (band), c (channel), w (width), s (Home SSID),
+ * e (encryption), p (Wi-Fi password), l (the main router's LAN, CIDR), h (its hostname) }, or null.
+ */
+function decode_code(code) {
+	if (!is_str(code))
+		return null;
+
+	code = trim(code);
+
+	if (substr(code, 0, length(CODE_PREFIX)) != CODE_PREFIX || length(code) > 1024)
+		return null;
+
+	let p = null;
+
+	try {
+		p = json(b64url_dec(substr(code, length(CODE_PREFIX))) ?? 'null');
+	}
+	catch (e) {
+		p = null;
+	}
+
+	if (type(p) != 'object' || p.v != 1)
+		return null;
+
+	if (!is_str(p.id) || !match(p.id, /^[A-Za-z0-9_.-]{1,32}$/) || !is_str(p.k) || length(p.k) < 8 || length(p.k) > 63)
+		return null;
+
+	if (!(p.b in MESH_BANDS) || type(p.c) != 'int' || p.c < 1 || p.c > 196 || !(p.w in [20, 40, 80]))
+		return null;
+
+	if (!is_str(p.s) || length(p.s) < 1 || length(p.s) > 32 || !(p.e in ENC) || !is_str(p.p) || length(p.p) < 8 || length(p.p) > 64)
+		return null;
+
+	if (p.l != null && U.parse_cidr(p.l) == null)
+		return null;
+
+	return p;
+}
+
+/** Access points (`wifi-iface` mode ap) of a network. */
+function aps_of(cfg, network) {
+	return filter(U.sections(cfg, 'wireless', 'wifi-iface'), (s) =>
+		(U.opt(s, 'mode') ?? 'ap') == 'ap' && U.list(s, 'network')[0] == network);
+}
+
+/** The radios: [{ name, band }] in section order. */
+function radios_of(cfg) {
+	return map(U.sections(cfg, 'wireless', 'wifi-device'), (s) => ({ name: s['.name'], band: U.opt(s, 'band') }));
+}
+
+/** The fast roaming options (the Wi-Fi screen's, ui/src/routes/wifi/model.ts roamingValues). */
+function roaming_values(wnm, enc) {
+	return { ieee80211r: '1', ft_over_ds: '0', ft_psk_generate_local: enc == 'psk2' ? '1' : '', ieee80211k: '1', bss_transition: wnm ? '1' : '' };
+}
+
+/** The pairing code of a main router (null when it hosts no backhaul). */
+function pair_of(cfg) {
+	const m = cfg?.wireless?.[MESH_IFACE];
+
+	if (role_of(cfg) != 'main' || type(m) != 'object')
+		return null;
+
+	const radio = cfg?.wireless?.[U.opt(m, 'device')];
+	const band = U.opt(radio, 'band');
+	const home = filter(aps_of(cfg, 'lan'), (s) => U.opt(cfg?.wireless?.[U.opt(s, 'device')], 'band') != '6g')[0] ?? aps_of(cfg, 'lan')[0];
+	const lan = U.iface_cidr(cfg?.network?.lan);
+	const sys = U.sections(cfg, 'system', 'system')[0];
+	let enc = U.opt(home, 'encryption') ?? 'sae-mixed';
+
+	if (!(enc in ENC))
+		enc = 'sae-mixed';
+
+	const p = {
+		v: 1,
+		id: U.opt(m, 'mesh_id'),
+		k: U.opt(m, 'key'),
+		b: band,
+		c: +(U.opt(radio, 'channel') ?? 0),
+		w: width_of(U.opt(radio, 'htmode')),
+		s: U.opt(home, 'ssid') ?? '',
+		e: enc,
+		p: U.opt(home, 'key') ?? '',
+	};
+
+	if (lan)
+		p.l = `${lan.address}/${lan.mask}`;
+
+	if (U.opt(sys, 'hostname'))
+		p.h = U.opt(sys, 'hostname');
+
+	return p;
+}
+
+/* ── main router: the backhaul ───────────────────────────────────────── */
+
+/**
+ * Field errors of `setHost` args ({ enabled, radio? }), or null. `facts`: { wpad: features_of(), radios:
+ * [{ radio, band, mesh?, mesh_ap? }] }.
+ */
+function host_errors(cfg, args, facts) {
+	const e = {};
+
+	if (type(args?.enabled) != 'bool')
+		e.enabled = 'bad-value';
+	else if (args.enabled) {
+		if (role_of(cfg) == 'satellite')
+			e.role = 'not-allowed';
+
+		if (!facts?.wpad?.mesh)
+			e.package = 'not-found';
+
+		const r = args.radio;
+		const s = is_str(r) ? cfg?.wireless?.[r] : null;
+
+		if (!is_str(r) || !length(r))
+			e.radio = 'required';
+		else if (s?.['.type'] != 'wifi-device')
+			e.radio = 'not-found';
+		else if (!(U.opt(s, 'band') in MESH_BANDS))
+			e.radio = 'bad-value';
+		else {
+			const caps = filter(facts?.radios ?? [], (x) => x.radio == r)[0];
+
+			if (caps?.mesh === false || caps?.mesh_ap === false)
+				e.radio = 'not-supported';
+		}
+
+		if (U.opt(s, 'disabled') == '1' && !e.radio)
+			e.radio = 'disabled';
+	}
+
+	return length(keys(e)) ? e : null;
+}
+
+/**
+ * The backhaul on or off. `opts`: { radio, mesh_id, key, wnm } (on; mesh_id and key are kept from the
+ * current `orbo_mesh` when there is one). On: the radio gets a fixed channel (backhaul_channel), the
+ * Home access points fast roaming. Off: `orbo_mesh` removed, the radio's channel and width put back.
+ */
+function host_ops(b, on, opts) {
+	const cur = b.section('wireless', MESH_IFACE);
+	const st = b.section('orbo', STATE);
+
+	if (!on) {
+		if (role_of(b.cfg) != 'main' && !cur)
+			return;
+
+		const was = U.opt(st, 'radio');
+
+		if (was && b.has('wireless', was))
+			b.set('wireless', was, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? U.opt(b.section('wireless', was), 'htmode') });
+
+		b.remove('wireless', MESH_IFACE);
+		b.remove('orbo', STATE);
+		return;
+	}
+
+	const r = opts.radio, radio = b.section('wireless', r);
+	const old = role_of(b.cfg) == 'main' ? U.opt(st, 'radio') : null;
+
+	// Another radio than before: the old one gets its own channel back first.
+	if (old && old != r && b.has('wireless', old))
+		b.set('wireless', old, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? '' });
+
+	if (old != r)
+		b.ensure('orbo', STATE, STATE, { role: 'main', radio: r, channel: U.opt(radio, 'channel') ?? 'auto', htmode: U.opt(radio, 'htmode') ?? '' });
+
+	const band = U.opt(radio, 'band');
+	const bh = backhaul_channel(radio);
+
+	b.set('wireless', r, { channel: `${bh.channel}`, htmode: htmode_for(U.opt(radio, 'htmode'), band, bh.width), disabled: '' });
+
+	b.ensure('wireless', 'wifi-iface', MESH_IFACE, {
+		device: r,
+		mode: 'mesh',
+		mesh_id: U.opt(cur, 'mesh_id') ?? opts.mesh_id,
+		encryption: 'sae',
+		key: U.opt(cur, 'key') ?? opts.key,
+		network: 'lan',
+		mesh_fwding: '1',
+		disabled: '',
+	});
+
+	for (let s in aps_of(b.cfg, 'lan'))
+		b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+}
+
+/* ── satellite ───────────────────────────────────────────────────────── */
+
+/** The fallback LAN address of a satellite, outside the main router's LAN (`pair.l`). */
+function fallback_of(pair) {
+	const main = U.parse_cidr(pair?.l);
+
+	for (let c in FALLBACKS)
+		if (!main || !U.overlaps(c, main))
+			return { ...c };
+
+	return { ...FALLBACKS[0] };
+}
+
+/** The satellite's radio for a code's band: the first radio of that band, or null. */
+function satellite_radio(cfg, pair) {
+	for (let r in radios_of(cfg))
+		if (r.band == pair?.b)
+			return r.name;
+
+	return null;
+}
+
+/**
+ * Field errors of `setSatellite` args ({ enabled, code?, backhaul? }), or null. `facts`: { wpad, radios
+ * (as host_errors), bridge (bridge mode is on) }.
+ */
+function satellite_errors(cfg, args, facts) {
+	const e = {};
+
+	if (type(args?.enabled) != 'bool')
+		e.enabled = 'bad-value';
+	else if (args.enabled) {
+		if (role_of(cfg) == 'main')
+			e.role = 'not-allowed';
+
+		if (facts?.bridge)
+			e.bridge = 'not-allowed';
+
+		const pair = decode_code(args.code);
+
+		if (!is_str(args.code) || !length(trim(args.code)))
+			e.code = 'required';
+		else if (!pair)
+			e.code = 'bad-value';
+
+		if (!(args.backhaul in ['wireless', 'wired']))
+			e.backhaul = 'bad-value';
+		else if (args.backhaul == 'wireless') {
+			if (!facts?.wpad?.mesh)
+				e.package = 'not-found';
+
+			if (pair) {
+				const r = satellite_radio(cfg, pair);
+				const caps = filter(facts?.radios ?? [], (x) => x.radio == r)[0];
+
+				if (!r)
+					e.radio = 'not-found';
+				else if (caps?.mesh === false || caps?.mesh_ap === false)
+					e.radio = 'not-supported';
+			}
+		}
+	}
+
+	return length(keys(e)) ? e : null;
+}
+
+/**
+ * Satellite mode on or off. `opts` (on): { pair (decode_code), backhaul, wnm, fallback? }. The ports
+ * all becoming LAN ports is the caller's (orbo.ports port_ops, it needs the board). Off: the saved LAN
+ * address and DHCP back, `network.satellite` and the backhaul removed, Guest and Smart home Wi-Fi on
+ * again; the Home Wi-Fi keeps the main router's name.
+ */
+function satellite_ops(b, on, opts) {
+	const lan = b.section('network', 'lan'), pool = b.section('dhcp', 'lan');
+	const st = b.section('orbo', STATE);
+	const is_sat = role_of(b.cfg) == 'satellite';
+
+	if (!on) {
+		if (!is_sat)
+			return;
+
+		const routed = U.parse_cidr(U.opt(st, 'lan_ipaddr')) ?? ROUTED_LAN;
+
+		if (lan)
+			b.set('network', 'lan', { ipaddr: `${routed.address}/${routed.mask}`, netmask: '' });
+
+		b.remove('network', SAT_NET);
+
+		if (pool) {
+			const v = {};
+
+			for (let o in DHCP_OPTS)
+				v[o] = U.opt(st, `dhcp_${o}`) ?? STOCK_DHCP[o];
+
+			b.set('dhcp', 'lan', v);
+		}
+
+		for (let n in U.list(st, 'aps_off'))	// (a set on a section gone since does nothing)
+			if (b.has('wireless', n))
+				b.set('wireless', n, { disabled: '' });
+
+		const r = U.opt(st, 'radio');
+
+		if (r && b.has('wireless', r))
+			b.set('wireless', r, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? U.opt(b.section('wireless', r), 'htmode') });
+
+		b.remove('wireless', MESH_IFACE);
+		b.remove('orbo', STATE);
+		return;
+	}
+
+	const pair = opts.pair;
+	const fb = opts.fallback ?? fallback_of(pair);
+	const radio = opts.backhaul == 'wireless' ? satellite_radio(b.cfg, pair) : null;
+
+	if (!is_sat) {
+		const saved = { role: 'satellite', lan_ipaddr: '', aps_off: [] };
+		const cidr = U.iface_cidr(lan) ?? ROUTED_LAN;
+
+		saved.lan_ipaddr = `${cidr.address}/${cidr.mask}`;
+
+		for (let o in DHCP_OPTS)
+			saved[`dhcp_${o}`] = U.opt(pool, o) ?? '';
+
+		for (let net in ['guest', 'iot'])
+			for (let s in aps_of(b.cfg, net))
+				if (U.opt(s, 'disabled') != '1')
+					push(saved.aps_off, s['.name']);
+
+		b.ensure('orbo', STATE, STATE, saved);
+	}
+
+	// The radio of the wireless backhaul: its channel saved (once), to put back.
+	const was_radio = is_sat ? U.opt(st, 'radio') : null;
+
+	if (radio && radio != was_radio) {
+		const rs = b.section('wireless', radio);
+
+		b.set('orbo', STATE, { radio, channel: U.opt(rs, 'channel') ?? 'auto', htmode: U.opt(rs, 'htmode') ?? '' });
+	}
+	else if (!radio && was_radio)
+		b.set('orbo', STATE, { radio: '', channel: '', htmode: '' });
+
+	if (was_radio && was_radio != radio && b.has('wireless', was_radio))
+		b.set('wireless', was_radio, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? '' });
+
+	b.set('orbo', STATE, { backhaul: opts.backhaul, code: encode_code(pair) });
+
+	if (lan) {
+		b.set('network', 'lan', { proto: 'static', ipaddr: `${fb.address}/${fb.mask}`, netmask: '', gateway: '' });
+		b.ensure('network', 'interface', SAT_NET, { device: U.opt(lan, 'device') ?? 'br-lan', proto: 'dhcp', disabled: '' });
+	}
+
+	if (pool)
+		b.set('dhcp', 'lan', { ignore: '1', dhcpv4: 'disabled', dhcpv6: 'disabled', ra: 'disabled', ndp: 'disabled' });
+
+	// The main router's Home Wi-Fi, with fast roaming, on every radio. The wizard writes the access
+	// points itself (`opts.home_aps`: [{ name, band }]); only the roaming options are added to them.
+	const live = (net) => filter(aps_of(b.cfg, net), (s) => b.has('wireless', s['.name']));
+	const homes = live('lan');
+
+	for (let a in opts.home_aps ?? [])
+		b.set('wireless', a.name, roaming_values(opts.wnm, a.band == '6g' ? 'sae' : pair.e));
+
+	for (let r in (opts.home_aps ? [] : radios_of(b.cfg))) {
+		if (!(r.band in ['2g', '5g', '6g']))
+			continue;
+
+		const enc = r.band == '6g' ? 'sae' : pair.e;
+		const v = { ssid: pair.s, encryption: enc, key: pair.p, disabled: '', hidden: '', ...roaming_values(opts.wnm, enc) };
+		const mine = filter(homes, (s) => U.opt(s, 'device') == r.name);
+
+		if (length(mine))
+			for (let s in mine)
+				b.set('wireless', s['.name'], v);
+		else
+			b.ensure('wireless', 'wifi-iface', b.has('wireless', `lan_${r.band}`) ? `orbo_lan_${r.band}` : `lan_${r.band}`, { device: r.name, mode: 'ap', network: 'lan', ...v });
+
+		b.set('wireless', r.name, { disabled: '' });
+	}
+
+	// Guest and Smart home Wi-Fi stay on the main router (their networks are routed there).
+	for (let net in ['guest', 'iot'])
+		for (let s in live(net))
+			b.set('wireless', s['.name'], { disabled: '1' });
+
+	if (radio) {
+		const rs = b.section('wireless', radio);
+
+		b.set('wireless', radio, { channel: `${pair.c}`, htmode: htmode_for(U.opt(rs, 'htmode'), pair.b, pair.w), disabled: '' });
+		b.ensure('wireless', 'wifi-iface', MESH_IFACE, {
+			device: radio, mode: 'mesh', mesh_id: pair.id, encryption: 'sae', key: pair.k, network: 'lan', mesh_fwding: '1', disabled: '',
+		});
+	}
+	else
+		b.remove('wireless', MESH_IFACE);
+}
+
+/* ── peers: the backhaul's other ends (network map) ──────────────────── */
+
+/** Mbit/s of an iw bitrate ("866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2"), or null. */
+function mbit(v) {
+	const m = match(v ?? '', /([0-9.]+) MBit\/s/);
+
+	return m ? +m[1] : null;
+}
+
+/**
+ * `iw dev <mesh> station dump` → [{ mac, signal?, rx_rate?, tx_rate?, expected?, plink?, inactive?,
+ * connected? }]: dBm, Mbit/s, the peer link state (ESTAB when up), ms since the last frame, seconds.
+ */
+function parse_stations(text) {
+	const out = [];
+	let cur = null;
+
+	for (let l in split(text ?? '', '\n')) {
+		const st = match(l, /^Station ([0-9a-fA-F:]{17})/);
+
+		if (st) {
+			cur = { mac: uc(st[1]) };
+			push(out, cur);
+			continue;
+		}
+
+		if (!cur)
+			continue;
+
+		const kv = match(l, /^\s+([a-z ]+):\s*(.*)$/);
+
+		if (!kv)
+			continue;
+
+		const k = kv[1], v = trim(kv[2]);
+		let m;
+
+		switch (k) {
+		case 'signal':
+			m = match(v, /^(-?[0-9]+)/);
+
+			if (m)
+				cur.signal = +m[1];
+
+			break;
+
+		case 'rx bitrate':
+			cur.rx_rate = mbit(v);
+			break;
+
+		case 'tx bitrate':
+			cur.tx_rate = mbit(v);
+			break;
+
+		case 'expected throughput':
+			m = match(v, /^([0-9.]+)/);
+
+			if (m)
+				cur.expected = +m[1];
+
+			break;
+
+		case 'mesh plink':
+			cur.plink = v;
+			break;
+
+		case 'inactive time':
+			m = match(v, /^([0-9]+)/);
+
+			if (m)
+				cur.inactive = +m[1];
+
+			break;
+
+		case 'connected time':
+			m = match(v, /^([0-9]+)/);
+
+			if (m)
+				cur.connected = +m[1];
+
+			break;
+		}
+	}
+
+	for (let p in out)
+		for (let k in ['rx_rate', 'tx_rate'])
+			if (p[k] == null)
+				delete p[k];
+
+	return out;
+}
+
+/** `iw dev <mesh> mpath dump` → [{ dest, next_hop, metric?, hops? }] (header line skipped). */
+function parse_mpaths(text) {
+	const out = [];
+
+	for (let l in split(text ?? '', '\n')) {
+		const f = filter(split(trim(l), /[ \t]+/), (x) => length(x));
+
+		if (length(f) < 3 || !match(f[0], /^[0-9a-fA-F:]{17}$/) || !match(f[1], /^[0-9a-fA-F:]{17}$/))
+			continue;
+
+		const e = { dest: uc(f[0]), next_hop: uc(f[1]) };
+
+		if (match(f[4] ?? '', /^[0-9]+$/))
+			e.metric = +f[4];
+
+		if (match(f[10] ?? '', /^[0-9]+$/))
+			e.hops = +f[10];
+
+		push(out, e);
+	}
+
+	return out;
+}
+
+/**
+ * The mesh peers for the map: the stations with an established peer link (ESTAB), strongest first,
+ * each with `hops` 1; nodes reached through another one (mpath next hop ≠ dest) added with `via`.
+ */
+function peers_of(stations, mpaths) {
+	const out = sort(filter(stations ?? [], (p) => p.plink == null || p.plink == 'ESTAB'),
+		(a, b) => (b.signal ?? -100) - (a.signal ?? -100) || (a.mac < b.mac ? -1 : 1));
+	const seen = {};
+
+	for (let p in out) {
+		p.hops = 1;
+		seen[p.mac] = true;
+	}
+
+	for (let m in mpaths ?? [])
+		if (!seen[m.dest] && m.next_hop != m.dest && m.next_hop != '00:00:00:00:00:00') {
+			seen[m.dest] = true;
+			push(out, { mac: m.dest, via: m.next_hop, hops: m.hops ?? 2, ...(m.metric != null ? { metric: m.metric } : {}) });
+		}
+
+	return out;
+}
+
 export {
 	MESH_PACKAGE,
 	wpad_info,
@@ -179,5 +813,31 @@ export {
 	features_of,
 	combo_allows,
 	mesh_of_wiphy,
-	mesh_of_iw
+	mesh_of_iw,
+	MESH_IFACE,
+	SAT_NET,
+	STATE,
+	LABEL,
+	MESH_BANDS,
+	DEFAULT_CHANNEL,
+	FALLBACKS,
+	role_of,
+	is_dfs,
+	width_of,
+	htmode_for,
+	backhaul_channel,
+	encode_code,
+	decode_code,
+	pair_of,
+	roaming_values,
+	aps_of,
+	host_errors,
+	host_ops,
+	fallback_of,
+	satellite_radio,
+	satellite_errors,
+	satellite_ops,
+	parse_stations,
+	parse_mpaths,
+	peers_of
 };

@@ -9,6 +9,9 @@
 #   POST /__up             reads the body (Content-Length or chunked, as uclient-fetch sends it)
 #   GET  /generate_204, /portal   204, and a redirect to /login: the captive portal check (#185)
 #   GET  /stats            {"down": bytes sent, "up": bytes received, "get": n, "post": n}
+#   PUT, DELETE /dav/<name>  a WebDAV folder in memory for backups (#255): 201 Created / 204, Basic
+#                          auth me:secret required; GET /dav/ lists {name: size}, GET /dav/<name> the file
+import base64
 import json
 import sys
 import threading
@@ -19,6 +22,8 @@ BLOCK = b"\0" * 65536
 MAX = 200 * 1000 * 1000
 lock = threading.Lock()
 stats = {"down": 0, "up": 0, "get": 0, "post": 0}
+dav = {}
+DAV_AUTH = "Basic " + base64.b64encode(b"me:secret").decode()
 
 
 def count(key, n):
@@ -39,8 +44,53 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def dav_name(self):
+        path = urlparse(self.path).path
+        return path[len("/dav/"):] if path.startswith("/dav/") else None
+
+    def dav_authorized(self):
+        if self.headers.get("Authorization") == DAV_AUTH:
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="dav"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
+    def do_PUT(self):
+        name = self.dav_name()
+        if not name or "/" in name:
+            return self.reply(404, b"not found\n")
+        body = self.read_bytes()
+        if not self.dav_authorized():
+            return None
+        with lock:
+            dav[name] = body
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
+    def do_DELETE(self):
+        name = self.dav_name()
+        if not self.dav_authorized():
+            return None
+        with lock:
+            found = dav.pop(name, None) is not None
+        self.send_response(204 if found else 404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return None
+
     def do_GET(self):
         url = urlparse(self.path)
+        name = self.dav_name()
+        if name is not None:
+            with lock:
+                if name == "":
+                    return self.reply(200, json.dumps({k: len(v) for k, v in dav.items()}).encode(), "application/json")
+                body = dav.get(name)
+            return self.reply(200, body, "application/octet-stream") if body is not None else self.reply(404, b"not found\n")
         if url.path == "/stats":
             with lock:
                 body = json.dumps(stats).encode()
@@ -98,6 +148,19 @@ class Handler(BaseHTTPRequestHandler):
             left -= got
             total += got
         return total
+
+    def read_bytes(self):
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            out = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    while self.rfile.readline() not in (b"\r\n", b"\n", b""):
+                        pass
+                    return out
+                out += self.rfile.read(size)
+                self.rfile.readline()
+        return self.rfile.read(int(self.headers.get("Content-Length", "0")))
 
     def do_POST(self):
         if urlparse(self.path).path != "/__up":

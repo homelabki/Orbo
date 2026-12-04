@@ -70,6 +70,7 @@ export const NAV: NavGroup[] = [
       { id: 'packages', icon: 'packages', label: 'nav.packages' },
       { id: 'storage', icon: 'storage', label: 'nav.storage' }, // storage (#77)
       { id: 'terminal', icon: 'terminal', label: 'nav.terminal' }, // terminal (#202)
+      { id: 'notifications', icon: 'bell', label: 'nav.notifications' }, // notifications (#253)
     ],
   },
 ];

@@ -53,6 +53,8 @@
   import Uplink from '../internet/Uplink.svelte';
   import WwanPicker from '../internet/WwanPicker.svelte';
   import ModeChoice from '$lib/bridge/ModeChoice.svelte'; // bridge mode (#232)
+  import SatelliteForm from '$lib/mesh/SatelliteForm.svelte'; // mesh (#250)
+  import type { MeshSatellitePlan } from '$api';
 
   let { draft, onChange, onValid, goTo, registerNext, setView }: StepProps<WizardInternet> = $props();
 
@@ -60,6 +62,7 @@
     { id: 'single', icon: 'internet' },
     { id: 'dual', icon: 'backup' },
     { id: 'wwan', icon: 'wifi' },
+    { id: 'satellite', icon: 'mesh' }, // mesh (#250)
   ];
   const uid = $props.id();
 
@@ -74,6 +77,8 @@
   let wwan: WizardWwan | undefined = $state();
   /** bridge mode (#232): Wi-Fi only, relayed to the LAN ports (the box's network) instead of routed. */
   let bridged = $state(false);
+  /** mesh (#250): a satellite of another Orbo router. */
+  let sat = $state<MeshSatellitePlan>({ code: '', backhaul: 'wireless' });
   let roles: PortRoles = $state({});
   let ports: PortInfo[] = $state([]);
   let modems: ModemInfo[] = $state([]);
@@ -97,6 +102,7 @@
       v.wwan = { ...w, backup: false, ...(bridged ? { bridge: true } : {}) };
     }
     if (backup) v.wwan = wwan;
+    if (mode === 'satellite') v.satellite = { code: sat.code.trim(), backhaul: sat.backhaul }; // mesh (#250)
     return v;
   });
   /** Fields of the Dual WAN details page: checked there, not on the first page. */
@@ -109,8 +115,16 @@
   const mwan3Missing = $derived(features.get('mwan3')?.installed === false);
   // bridge mode (#232): relayd must be installed first (the choice shows its install card).
   const relaydMissing = $derived(mode === 'wwan' && bridged && features.get('relayd')?.installed === false);
+  // mesh (#250): a Wi-Fi backhaul needs the mesh Wi-Fi package first (the form shows its install card).
+  const meshMissing = $derived(
+    mode === 'satellite' && sat.backhaul === 'wireless' && features.get('mesh')?.installed === false,
+  );
   const valid = $derived(
-    loaded && Object.keys(errors).length === 0 && !(page === 2 && mwan3Missing) && !relaydMissing,
+    loaded &&
+      Object.keys(errors).length === 0 &&
+      !(page === 2 && mwan3Missing) &&
+      !relaydMissing &&
+      !meshMissing,
   );
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
@@ -162,6 +176,7 @@
             ? structuredClone(base.internet.wwan)
             : undefined;
         bridged = !!wwan?.bridge;
+        if (start?.satellite) sat = structuredClone(start.satellite); // mesh (#250)
         choice = start?.mode ?? suggested;
         loaded = true;
         for (const id of WIRED) probe(id);
@@ -407,6 +422,22 @@
       {#if err('internet.wwan.bridge')}
         <span class="bridge-error" role="alert">{err('internet.wwan.bridge')}</span>
       {/if}
+    {/if}
+
+    {#if mode === 'satellite'}
+      <!-- mesh (#250) -->
+      <SatelliteForm
+        value={sat}
+        id={fieldId('internet.satellite.code')}
+        error={err('internet.satellite.code')}
+        backhaulError={err('internet.satellite.backhaul') ?? err('internet.satellite.radio')}
+        onChange={(v) => {
+          sat = v;
+          server = Object.fromEntries(
+            Object.entries(server).filter(([k]) => !k.startsWith('internet.satellite')),
+          );
+        }}
+      />
     {/if}
 
     {#if mode === 'dual'}

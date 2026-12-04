@@ -41,6 +41,9 @@
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import WwanModal from './WwanModal.svelte';
+  import { setupSatellite } from '../setup/status'; // mesh (#250)
+  import Card from '$lib/components/Card.svelte'; // mesh (#250)
+  import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
 
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
   const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
@@ -111,6 +114,9 @@
     el?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
   }
 
+  /** mesh (#250): the main router's name, from the pairing code this satellite keeps. */
+  const satelliteMain = (c: Configs) => mainOfCode(opt(c.orbo?.mesh, 'code') ?? '');
+
   const advanced = $derived.by(() => {
     const c = cfg.data;
     if (!c) return null;
@@ -147,7 +153,23 @@
     <Button variant="primary" icon="plus" onclick={toAdd}>{t('internet.add.title')}</Button>
   </div>
 
-  {#if isBridge(c)}
+  {#if opt(c.orbo?.mesh, 'role') === 'satellite'}
+    <!-- mesh (#250) -->
+    <Banner
+      tone="info"
+      icon="mesh"
+      title={t('internet.satellite.title', { main: satelliteMain(c) ?? t('mesh.theMain') })}
+    >
+      {t('internet.satellite.body', {
+        address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
+      })}
+      {#snippet actions()}
+        <Button size="sm" onclick={() => setupSatellite(false)}>
+          {t('internet.satellite.off')}
+        </Button>
+      {/snippet}
+    </Banner>
+  {:else if isBridge(c)}
     <!-- bridge mode (#232) -->
     <Banner
       tone="info"
@@ -241,6 +263,19 @@
     <div class="half" id="ipv6">
       <Ipv6Card cfg={c} overview={ov} />
     </div>
+    <!-- mesh (#250) -->
+    {#if opt(c.orbo?.mesh, 'role') !== 'satellite' && opt(c.orbo?.mesh, 'role') !== 'main' && !isBridge(c)}
+      <div class="wide" id="satellite">
+        <Card title={t('internet.satellite.cardTitle')}>
+          <p class="muted">{t('internet.satellite.cardText')}</p>
+          {#snippet action()}
+            <Button size="sm" icon="mesh" onclick={() => setupSatellite(true)}>
+              {t('internet.satellite.on')}
+            </Button>
+          {/snippet}
+        </Card>
+      </div>
+    {/if}
   </div>
 
   {#if advanced}

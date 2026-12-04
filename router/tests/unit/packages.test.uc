@@ -231,7 +231,10 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
+			/* notifications (#253) */ ['email', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
+			/* mesh (#250) */ ['mesh', false, null],
+			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null],
 			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null]]);
 });
@@ -534,10 +537,36 @@ test('home assistant (#258): mqtt counts either client build, mqtt_tls replaces 
 
 	eq(P.feature_packages(mqtt, {}).packages, ['mosquitto-client-nossl']);
 	eq(P.feature_packages(mqtt, { 'mosquitto-client-ssl': {} }).packages, ['mosquitto-client-ssl'], 'the TLS build counts');
-	eq(P.install_names(tls, {}), ['mosquitto-client-ssl']);
-	eq(P.install_names(tls, { 'mosquitto-client-nossl': {}, 'libmosquitto-nossl': {} }),
-		['mosquitto-client-ssl', '!mosquitto-client-nossl', '!libmosquitto-nossl'], 'apk drops the plain build');
-	eq(P.install_names(mqtt, { 'mosquitto-client-nossl': {} }), ['mosquitto-client-nossl']);
+	eq(P.feature_packages(tls, {}).args, ['mosquitto-client-ssl']);
+	eq(P.feature_packages(tls, { 'mosquitto-client-nossl': {}, 'libmosquitto-nossl': {} }).args,
+		['mosquitto-client-ssl', '!libmosquitto-nossl', '!mosquitto-client-nossl'], 'apk drops the plain build');
+	eq(P.feature_packages(tls, { 'mosquitto-client-ssl': {} }), { packages: ['mosquitto-client-ssl'] }, 'installed');
+});
+
+// mesh (#250): wpad-mesh-mbedtls replaces the installed wpad in one transaction, then the Wi-Fi restarts.
+test('mesh: replaces the stock wpad', () => {
+	const f = P.feature('mesh');
+
+	eq(P.feature_packages(f, { 'wpad-basic-mbedtls': {}, 'hostapd-common': {} }),
+		{ packages: ['wpad-mesh-mbedtls'], args: ['wpad-mesh-mbedtls', '!wpad-basic-mbedtls'], replaces: ['wpad-basic-mbedtls'] });
+	eq(P.feature_packages(f, {}), { packages: ['wpad-mesh-mbedtls'], args: ['wpad-mesh-mbedtls'], replaces: [] });
+	eq(P.feature_packages(f, { 'wpad-mbedtls': {} }), { packages: ['wpad-mbedtls'] }, 'the full wpad has mesh');
+	eq(P.feature_packages(f, { 'hostapd-mbedtls': {}, 'wpa-supplicant-mbedtls': {} }).replaces, ['hostapd-mbedtls', 'wpa-supplicant-mbedtls']);
+	eq(filter(P.features({ 'wpad-mesh-openssl': {} }, {}, {}), (x) => x.id == 'mesh')[0], { id: 'mesh', installed: true, packages: ['wpad-mesh-openssl'] });
+
+	const F = global.FAKE;
+
+	F.files['/lib/apk/db/installed'] += 'P:wpad-basic-mbedtls\nV:2025.08.26-r1\nI:700000\n\n';
+	F.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
+	F.wall = T0 + 600;
+	F.system = [];
+	F.sim['wpad-mesh-mbedtls !wpad-basic-mbedtls'] = '(1/2) Purging wpad-basic-mbedtls (2025.08.26-r1)\n(2/2) Installing wpad-mesh-mbedtls (2025.08.26-r1)\nAfter this operation, 300 KiB of additional disk space will be used.\n';
+
+	const j = call('install', { feature: 'mesh' }).data;
+	const cmd = filter(F.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
+
+	eq([j.action, j.packages], ['install', ['wpad-mesh-mbedtls']]);
+	ok(index(cmd, "add '\\''wpad-mesh-mbedtls'\\'' '\\''!wpad-basic-mbedtls'\\'' && { /sbin/wifi >/dev/null 2>&1; true; }") > 0, cmd);
 });
 
 done();
