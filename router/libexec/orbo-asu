@@ -340,6 +340,7 @@ function local_facts() {
 		board,
 		db,
 		world: P.parse_world(readfile(`${ROOT}/etc/apk/world`)),
+		rom_world: readfile(`${ROOT}/rom/etc/apk/world`) != null ? P.parse_world(readfile(`${ROOT}/rom/etc/apk/world`)) : null,
 		server: rtrim(server, '/'),
 		efi: !!stat('/sys/firmware/efi'),
 		meminfo_max: ram_max(),

@@ -70,10 +70,11 @@ const DB = join('\n', [
 	'P:uhttpd', 'V:6', '', 'P:uhttpd-mod-ubus', 'V:7', '', 'P:rpcd', 'V:8', '', 'P:mwan3', 'V:9', '',
 	'P:kmod-tun', 'V:2', '',
 	'P:libubox20260101', 'V:12', 'p:so:libubox.so.20260101', '',
+	'P:libold1', 'V:1', '', 'P:needs-old', 'V:1', 'D:libold1', '',
 	'P:base-files', 'V:1', '', 'P:dnsmasq', 'V:2', '', 'P:firewall4', 'V:3', '', 'P:uclient-fetch', 'V:4', '',
 	'P:ipq-wifi-netgear_rbk350', 'V:1', '', 'P:old-tool', 'V:1', '', 'P:luci-app-sqm', 'V:11', '', 'P:gone-pkg', 'V:1', '',
 ]) + '\n';
-const WORLD = 'base-files\ndnsmasq\nfirewall4\nuclient-fetch\nipq-wifi-netgear_rbk350\norbo\norbo-tailscale\nold-tool\nluci-app-sqm>=11\ngone-pkg\n';
+const WORLD = 'libold1\nbase-files\ndnsmasq\nfirewall4\nuclient-fetch\nipq-wifi-netgear_rbk350\norbo\norbo-tailscale\nold-tool\nluci-app-sqm>=11\ngone-pkg\n';
 
 const BOARD = {
 	board_name: 'netgear,rbr350', rootfs_type: 'squashfs',
@@ -250,9 +251,13 @@ test('package plan: Orbo dependencies built in, Orbo feed packages reinstalled, 
 	eq(p.packages, ['base-files', 'dnsmasq', 'firewall4', 'ipq-wifi-netgear_rbk350', 'kmod-tun', 'libubox20260101', 'luci-app-sqm',
 		'mwan3', 'new-tool', 'rpcd', 'uclient-fetch', 'uhttpd', 'uhttpd-mod-ubus']);
 	eq(p.reinstall, ['orbo', 'orbo-tailscale']);
-	eq(p.missing, ['gone-pkg'], 'not in the index: left out');
+	eq(p.missing, ['gone-pkg'], 'not in the index: left out (libold1, a dependency, silently)');
 	eq(p.renamed, [{ from: 'old-tool', to: 'new-tool' }], 'later changes wait for their revision');
 	eq(p.added, ['kmod-tun', 'libubox20260101', 'luci-app-sqm', 'mwan3', 'new-tool', 'rpcd', 'uhttpd', 'uhttpd-mod-ubus']);
+
+	const q = A.plan_packages(installed, world, A.target_defaults(PROFILES, 'netgear_rbr350'), avail, [], 'r1', ['luci-app-sqm', 'mwan3']);
+
+	eq(q.added, ['kmod-tun', 'libubox20260101', 'rpcd', 'uhttpd', 'uhttpd-mod-ubus'], 'the running image\'s own packages are not "added"');
 });
 
 test('first-boot script: feed and key restored, init script retries apk add', () => {

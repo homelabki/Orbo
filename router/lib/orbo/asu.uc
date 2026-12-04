@@ -179,9 +179,13 @@ function provider(db, name) {
  * The list is absolute (`diff_packages: true`, like owut): every package asked for now, the
  * installed defaults, and the dependencies of the Orbo feed packages (so `apk add orbo` after the
  * upgrade only adds Orbo itself). Renames listed in `changes` up to the target revision apply.
+ * A package the target lacks is left out: silently when another installed package depends on it
+ * (an ABI-versioned library such as libubox20260213 in the image's world: the build pulls the
+ * new one), else listed in `missing`. `added`: not in the target's defaults nor in `rom_world`
+ * (the running image's own world), i.e. what was installed on top.
  * → { packages, reinstall, missing, renamed, added }
  */
-function plan_packages(db, world, defaults, available, changes, to_rev) {
+function plan_packages(db, world, defaults, available, changes, to_rev, rom_world) {
 	const want = {};
 	const reinstall = [];
 
@@ -222,6 +226,18 @@ function plan_packages(db, world, defaults, available, changes, to_rev) {
 		push(renamed, { from: c.source, to: c.target ?? null });
 	}
 
+	const needed = {};
+
+	for (let p, info in db)
+		for (let d in info.depends ?? []) {
+			needed[d] = true;
+
+			const prov = provider(db, d);
+
+			if (prov)
+				needed[prov] = true;
+		}
+
 	const packages = [], missing = [], added = [];
 
 	for (let name in sort(keys(want))) {
@@ -229,13 +245,15 @@ function plan_packages(db, world, defaults, available, changes, to_rev) {
 			continue;
 
 		if (available[name] == null && index(NO_INDEX, name) < 0) {
-			push(missing, name);
+			if (!needed[name])
+				push(missing, name);
+
 			continue;
 		}
 
 		push(packages, name);
 
-		if (index(defaults ?? [], name) < 0 && index(NO_INDEX, name) < 0)
+		if (index(defaults ?? [], name) < 0 && index(rom_world ?? [], name) < 0 && index(NO_INDEX, name) < 0)
 			push(added, name);
 	}
 
@@ -429,7 +447,7 @@ function prepare(io, local, version) {
 
 	const defaults = target_defaults(profiles, profile);
 	const changes = overview.branches?.[branch_of(version)]?.package_changes;
-	const pk = plan_packages(local.db ?? {}, local.world ?? [], defaults, available, changes, profiles.version_code);
+	const pk = plan_packages(local.db ?? {}, local.world ?? [], defaults, available, changes, profiles.version_code, local.rom_world);
 	const allow = overview.server?.allow_defaults === true;
 	const plan = {
 		version,

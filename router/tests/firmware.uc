@@ -132,9 +132,10 @@ sh(`uhttpd -p 127.0.0.1:${PORT} -h ${WWW} -x /api 2>&1`);
 sleep(1000);
 check('the stand-in server answers', index(sh(`uclient-fetch -q -O - ${BASE}/json/v1/overview.json 2>/dev/null`), 'upstream_url') >= 0);
 
-const had = stat('/etc/config/attendedsysupgrade') != null;
+// The runner reads the first `server` section (like owut): put ours there alone, restore afterwards.
+const saved = readfile('/etc/config/attendedsysupgrade');
 
-sh(`touch /etc/config/attendedsysupgrade; uci set attendedsysupgrade.orbo_test=server; uci set attendedsysupgrade.orbo_test.url='${BASE}'; uci commit attendedsysupgrade`);
+writefile('/etc/config/attendedsysupgrade', `config server 'server'\n\toption url '${BASE}'\n`);
 
 /* ── check ───────────────────────────────────────────────────────────── */
 
@@ -176,9 +177,9 @@ check('cancel forgets the result and the image', res[1]?.state == 'idle' && conn
 /* ── cleanup ─────────────────────────────────────────────────────────── */
 
 sh(`kill $(pgrep -f 'uhttpd -p 127.0.0.1:${PORT}') 2>/dev/null; rm -rf ${WWW}`);
-sh('uci -q delete attendedsysupgrade.orbo_test; uci -q commit attendedsysupgrade');
-
-if (!had && length(trim(readfile('/etc/config/attendedsysupgrade') ?? '')) == 0)
+if (saved != null)
+	writefile('/etc/config/attendedsysupgrade', saved);
+else
 	unlink('/etc/config/attendedsysupgrade');
 
 exit(failures ? 1 : 0);
