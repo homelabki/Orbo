@@ -215,6 +215,13 @@ else
   fail "index.html content"
 fi
 
+# Home-screen app (#256): the manifest with a JSON type (uhttpd maps .json), the worker as JavaScript.
+content_type() { curl -ks -o /dev/null -w '%{content_type}' --max-time 10 "$1" || true; }
+for f in manifest.json:application/json sw.js:javascript icons/icon-maskable-512.png:image/png; do
+  ct=$(content_type "https://127.0.0.1:$p_https/${f%%:*}")
+  case "$ct" in *"${f#*:}"*) pass "8889 serves /${f%%:*} as $ct" ;; *) fail "8889 /${f%%:*}: type '$ct', want ${f#*:}" ;; esac
+done
+
 # Certificate CN/SAN, for the log.
 echo | openssl s_client -connect "127.0.0.1:$p_https" 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName -enddate >"$logs/certificate.txt" 2>&1 || true
 
