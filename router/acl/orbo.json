@@ -18,7 +18,7 @@
         "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
-        "orbo.wan": ["detect", "portalCheck", "status", "wwanScan"],
+        "orbo.wan": ["detect", "portalCheck", "quality", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
         "orbo.dns": ["log", "status"],
         "orbo.parental": ["status"],
@@ -31,6 +31,7 @@
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "status"],
         "orbo.tailscale": ["status"],
+        "orbo.accounts": ["list"],
         "orbo.firmware": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
@@ -56,6 +57,7 @@
         "orbo.storage": ["eject", "mount"],
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
+        "orbo.accounts": ["add", "remove", "update"],
         "orbo.firmware": ["build", "cancel", "check"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]

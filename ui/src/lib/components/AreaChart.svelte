@@ -2,13 +2,22 @@
   @component
   A light inline-SVG line chart with the first series filled (live throughput, usage history). No chart library.
   Series 1 is download (chart-1), series 2 upload (chart-2), at most three. Put the current value in `current`
-  ("312 Mbps") so people do not have to read the line.
+  ("312 Mbps") so people do not have to read the line. A NaN value is a gap in the line (nothing measured).
+  `marks` (connection quality, #254) shade stretches (`from`-`to`, 0-1 across the chart) or draw a line at `from`.
 -->
 <script lang="ts" module>
   export interface Series {
     name: string;
     values: number[];
     current?: string;
+  }
+
+  /** A shaded stretch (outage) or, without `to`, a vertical line (failover); positions 0-1. */
+  export interface Mark {
+    from: number;
+    to?: number;
+    tone: 'danger' | 'warning';
+    label: string;
   }
 </script>
 
@@ -24,17 +33,45 @@
     label?: string;
     legend?: boolean;
     fill?: boolean;
+    marks?: Mark[];
     class?: string;
   }
 
-  let { series, height = 160, max, xLabels, label, legend = true, fill = true, class: cls }: Props = $props();
+  let {
+    series,
+    height = 160,
+    max,
+    xLabels,
+    label,
+    legend = true,
+    fill = true,
+    marks = [],
+    class: cls,
+  }: Props = $props();
 
   const W = 600;
-  const top = $derived(max ?? Math.max(1, ...series.flatMap((s) => s.values)) * 1.1);
+  const top = $derived(max ?? Math.max(1, ...series.flatMap((s) => s.values.filter(Number.isFinite))) * 1.1);
 
-  function points(values: number[]): string[] {
+  /** Points of a series; null for a value that is not a number (a gap). */
+  function points(values: number[]): (string | null)[] {
     const n = Math.max(values.length - 1, 1);
-    return values.map((v, i) => `${((i * W) / n).toFixed(1)},${(height - (v / top) * height).toFixed(1)}`);
+    return values.map((v, i) =>
+      Number.isFinite(v) ? `${((i * W) / n).toFixed(1)},${(height - (v / top) * height).toFixed(1)}` : null,
+    );
+  }
+
+  /** SVG path through the points, a new segment after each gap. */
+  function path(pts: (string | null)[]): string {
+    let d = '';
+    let pen = false;
+    for (const p of pts) {
+      if (p === null) pen = false;
+      else {
+        d += `${pen ? 'L' : 'M'}${p} `;
+        pen = true;
+      }
+    }
+    return d.trim();
   }
 
   const lines = $derived(series.slice(0, 3).map((s) => points(s.values)));
@@ -66,12 +103,31 @@
     {#each [0, 0.5, 1] as f (f)}
       <line x1="0" x2={W} y1={f * height} y2={f * height} class="grid" vector-effect="non-scaling-stroke" />
     {/each}
-    {#each lines as pts, i (i)}
-      {#if i === 0 && fill && pts.length > 0}
-        <path d="M0,{height} L{pts.join(' L')} L{W},{height} Z" class="area" />
+    {#each marks as m, i (i)}
+      {#if m.to !== undefined}
+        <rect x={m.from * W} y="0" width={Math.max((m.to - m.from) * W, 2)} {height} class={['band', m.tone]}>
+          <title>{m.label}</title>
+        </rect>
+      {:else}
+        <line
+          x1={m.from * W}
+          x2={m.from * W}
+          y1="0"
+          y2={height}
+          class={['mark', m.tone]}
+          vector-effect="non-scaling-stroke"
+        >
+          <title>{m.label}</title>
+        </line>
       {/if}
-      <polyline
-        points={pts.join(' ')}
+    {/each}
+    {#each lines as pts, i (i)}
+      {@const shown = pts.filter((p) => p !== null)}
+      {#if i === 0 && fill && shown.length > 0}
+        <path d="M0,{height} L{shown.join(' L')} L{W},{height} Z" class="area" />
+      {/if}
+      <path
+        d={path(pts)}
         class={['line', `c${i + 1}`]}
         stroke-linejoin="round"
         vector-effect="non-scaling-stroke"
@@ -146,6 +202,25 @@
   }
   .line.c3 {
     stroke: var(--chart-3);
+  }
+  .band {
+    fill-opacity: 0.16;
+  }
+  .band.danger {
+    fill: var(--danger);
+  }
+  .band.warning {
+    fill: var(--warning);
+  }
+  .mark {
+    stroke-width: 2;
+    stroke-dasharray: 4 3;
+  }
+  .mark.danger {
+    stroke: var(--danger);
+  }
+  .mark.warning {
+    stroke: var(--warning);
   }
   .axis {
     display: flex;

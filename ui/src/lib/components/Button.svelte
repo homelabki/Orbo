@@ -3,11 +3,14 @@
   Triggers an action; label it with what happens ("Keep changes"). One `primary` per view.
   `href` renders a link. With `iconOnly`, the children become the visually hidden accessible name
   (or pass `aria-label`). `sm` is desktop-only; on touch screens every size grows to the 44 px target.
+  accounts (#257): a `primary` or `danger` button (a change) is disabled for a read-only account,
+  unless `readonlyOk` (it changes nothing on the router: Done, Close…). Links are never disabled.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
   import type { IconName } from '$lib/icons';
+  import { readOnly } from '$lib/access.svelte';
   import Icon from './Icon.svelte';
 
   interface Props extends Omit<HTMLButtonAttributes, 'class'> {
@@ -22,6 +25,8 @@
     rel?: string;
     class?: string;
     children?: Snippet;
+    /** Stays usable for a read-only account (#257). */
+    readonlyOk?: boolean;
   }
 
   let {
@@ -34,8 +39,12 @@
     type = 'button',
     class: cls,
     children,
+    readonlyOk = false,
+    disabled,
     ...rest
   }: Props = $props();
+
+  const locked = $derived(!readonlyOk && (variant === 'primary' || variant === 'danger') && readOnly());
 
   const classes = $derived(['btn', variant, size, iconOnly && 'icon-only', cls]);
   const iconSize = $derived(size === 'lg' ? 18 : 16);
@@ -54,7 +63,7 @@
 {#if href}
   <a {href} class={classes} {...rest as HTMLAnchorAttributes}>{@render content()}</a>
 {:else}
-  <button {type} class={classes} {...rest}>{@render content()}</button>
+  <button {type} class={classes} {...rest} disabled={disabled || locked}>{@render content()}</button>
 {/if}
 
 <style>

@@ -73,6 +73,8 @@ import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
+import * as acc from './accounts'; // accounts (#257)
+import * as qualityMock from './quality'; // connection quality (#254)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
 export const WRONG_PASSWORD = 'wrong';
@@ -85,6 +87,8 @@ const STATE_VERSION = 2;
 interface MockSession {
   id: string;
   username: string;
+  /** accounts (#257); absent = admin (state saved before it existed). */
+  role?: acc.Role;
   /** Idle timeout, seconds (absent in state saved before it existed). */
   timeout?: number;
   /** ms */
@@ -124,6 +128,8 @@ export interface MockState {
   clientNames?: clients.ClientNames;
   /** wifi scan (#45): last scan per radio (clock ms), for the 5-minute cache. */
   wifiScans?: Record<string, number>;
+  /** accounts (#257): rpcd logins besides root (DEMO_ACCOUNTS until changed). */
+  accounts?: acc.MockAccount[];
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
   /** dns (#56): last "Update now" (ms). */
@@ -326,6 +332,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         return err('session-expired', 'Session expired', { call: name, code: -32002 });
       }
       s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
+      // accounts (#257): rpcd refuses a read-only session every write of the ACL (uhttpd answers -32002).
+      if (s.role === 'readonly' && acc.isWrite(name)) {
+        save();
+        return err('permission-denied', 'Access denied', { call: name, code: -32002 });
+      }
     }
     const r = fn(t);
     recordApply(mark, t); // events (#63)
@@ -409,6 +420,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return ok(fwStatus(t));
     });
   }
+  /* accounts (#257) */
+  const accounts = () => (state.accounts ??= acc.DEMO_ACCOUNTS.map((a) => ({ ...a })));
   /* settings (#64) */
   const adminStatus = (): AdminStatus => ({
     password_set: state.wizard.passwordSet,
@@ -731,15 +744,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call<Session>(
           'session.login',
           (t) => {
-            if (username !== 'root' || !password || password === WRONG_PASSWORD)
+            // accounts (#257): root with any password but `wrong`; the other accounts with their own.
+            const other = accounts().find((a) => a.username === username);
+            const role: acc.Role | null =
+              username === 'root' ? 'admin' : other && other.password === password ? other.role : null;
+            if (!role || !password || password === WRONG_PASSWORD)
               return err('permission-denied', 'Access denied', { call: 'session.login', code: -32002 });
             const timeout = opts?.timeout ?? SESSION_TIMEOUT;
-            state.session = { id: sessionId(), username, timeout, expiresAt: t + timeout * 1000 };
+            state.session = { id: sessionId(), username, role, timeout, expiresAt: t + timeout * 1000 };
             return ok({
               ubus_rpc_session: state.session.id,
               timeout,
               expires: timeout,
               data: { username },
+              acls: acc.aclFor(role),
             });
           },
           { auth: false },
@@ -763,6 +781,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
+      acl: () => call('session.acl', () => ok(acc.aclFor(state.session?.role ?? 'admin'))), // accounts (#257)
     },
 
     system: {
@@ -1364,6 +1383,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok({ client: '192.168.1.20', seconds: 600, router: '192.168.1.1' });
         }),
       portalClose: () => call('orbo.wan.portalClose', () => ok({ closed: true })),
+      // connection quality (#254): 24 h of minute samples, from the clock.
+      quality: () =>
+        call('orbo.wan.quality', (t) =>
+          ok(
+            qualityMock.quality(
+              wz.wanOverview(running(), Math.floor((t - state.start) / 1000)),
+              state.start,
+              t,
+            ),
+          ),
+        ),
       // bridge mode (#232): the checks and ops of `orbo.wan setBridge` (router/lib/orbo/wan.uc).
       setBridge: (enabled, fallback) =>
         call('orbo.wan.setBridge', (t): Result<BridgeChange> => {
@@ -1999,6 +2029,21 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const closed = state.terminalAt !== undefined;
           delete state.terminalAt;
           return ok({ closed });
+        }),
+    },
+
+    /* accounts (#257) */
+    accounts: {
+      list: () => call('orbo.accounts.list', () => ok(acc.list(accounts()))),
+      add: (a) => call('orbo.accounts.add', () => acc.add(accounts(), a, 'orbo.accounts.add')),
+      update: (username, changes) =>
+        call('orbo.accounts.update', () => acc.update(accounts(), username, changes, 'orbo.accounts.update')),
+      remove: (username) =>
+        call('orbo.accounts.remove', () => {
+          const r = acc.remove(accounts(), username, 'orbo.accounts.remove');
+          // rpcd keeps a removed account's sessions until they time out; the demo ends them now.
+          if (r.ok && state.session?.username === username) state.session = null;
+          return r;
         }),
     },
   };

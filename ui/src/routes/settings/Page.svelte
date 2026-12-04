@@ -1,6 +1,6 @@
 <!--
   @component
-  Settings (#64): the root password and SSH sign-in (`orbo.admin`), Force HTTPS and how long you stay
+  Settings (#64): the root password and SSH sign-in (`orbo.admin`), the accounts shared with LuCI (#257), Force HTTPS and how long you stay
   signed in, the router's name, time zone and clock, theme and language, the dashboard's quick toggles,
   re-running the setup wizard, and About. Hostname, time zone and Force HTTPS are staged into safe apply
   (the quick toggles are saved on the router right away, the same component as the dashboard's "Customize"); Force HTTPS is only offered over HTTPS so the redirect cannot cut this browser off.
@@ -31,6 +31,7 @@
   import { toast } from '$lib/toast.svelte';
   import Segmented from '../internet/Segmented.svelte';
   import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
+  import AccountsCard from './AccountsCard.svelte'; // accounts (#257)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
   import { forceHttps, hostnameError, httpsOps, routerOps, systemSection, type Configs } from './model';
 
@@ -270,6 +271,8 @@
           />
         </div>
       </Card>
+
+      <AccountsCard />
 
       <Card title={t('settings.access.title')}>
         <div class="row">

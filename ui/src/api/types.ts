@@ -9,6 +9,8 @@ export interface Session {
   timeout: number;
   expires: number;
   data?: { username?: string };
+  /** accounts (#257): what rpcd granted this session (also `session.acl()`). */
+  acls?: SessionAcl;
 }
 
 /* ── system ──────────────────────────────────────────────────────────── */
@@ -662,6 +664,54 @@ export interface WanOverview {
   modems: ModemInfo[];
   /** Policy of the default mwan3 rule, when mwan3 is configured. */
   policy?: 'failover' | 'balance';
+}
+
+/* ── connection quality (#254) ─────────────────────────────────────── */
+
+/**
+ * Role of an uplink during one minute: carrying traffic, mwan3's backup, or down (netifd down, or
+ * mwan3 marked it offline).
+ */
+export type QualityState = 'up' | 'standby' | 'down';
+
+/** One minute of an uplink (`orbo.wan quality`). Figures are absent when nothing was measured. */
+export interface QualitySample {
+  /** Start of the minute, Unix seconds. */
+  t: number;
+  state: QualityState;
+  /** Median round trip to the targets, ms. */
+  ms?: number;
+  /** Mean change between consecutive replies, ms. */
+  jitter?: number;
+  /** Lost pings to the targets, percent (0-100). */
+  loss?: number;
+  /** Median round trip to the uplink's gateway, ms (local link vs. the provider). */
+  gw?: number;
+  gw_loss?: number;
+}
+
+export interface UplinkQuality {
+  interface: UplinkId;
+  /** Addresses pinged. */
+  targets: string[];
+  /** Gateway pinged as well, when there is one. */
+  gateway?: string;
+  /** Up to 24 hours, one per minute, oldest first. Minutes without a run have no sample. */
+  samples: QualitySample[];
+}
+
+/** Latency, jitter and loss over 24 hours (`orbo.wan quality`), kept in the router's RAM. */
+export interface ConnectionQuality {
+  /** `orbo.quality.enabled`. Off: nothing is pinged, `uplinks` is empty. */
+  enabled: boolean;
+  /** Seconds between samples (60). */
+  interval: number;
+  /** Pings per target and sample. */
+  count: number;
+  /** Every uplink with samples. Outside dual WAN only the uplink in use was measured each minute. */
+  uplinks: UplinkQuality[];
+  /** Time of the newest sample. */
+  updated?: number;
 }
 
 /** What answered on a port when the router probed it (`orbo.wan detect`). Probing changes no config. */
@@ -1926,4 +1976,32 @@ export interface FirmwareStatus {
   error?: { code: FirmwareErrorCode; message: string; params?: Record<string, unknown> };
   started?: number;
   finished?: number;
+}
+
+/* ── accounts (#257) ─────────────────────────────────────────────────── */
+
+/**
+ * rpcd's grants for a session (`session access` without an object): ACL group → `read`/`write`,
+ * ubus object → methods, UCI config → `read`/`write`. Names may be fnmatch patterns (`*`).
+ */
+export interface SessionAcl {
+  'access-group'?: Record<string, string[]>;
+  ubus?: Record<string, string[]>;
+  uci?: Record<string, string[]>;
+}
+
+/** admin: read and write everything (root's lists); readonly: read everything; custom: made by hand. */
+export type AccountRole = 'admin' | 'readonly' | 'custom';
+
+/** An rpcd `login` section of /etc/config/rpcd: one sign-in for Orbo and LuCI alike. */
+export interface Account {
+  username: string;
+  role: AccountRole;
+  /** root's own section: never changed here (its password is `admin.setPassword`). */
+  root: boolean;
+  /** How the password is kept: `shadow` (`$p$user`, /etc/shadow), `hash` (crypt), `none` (anyone signs in). */
+  password: 'shadow' | 'hash' | 'none';
+  /** rpcd's ACL group patterns, as in the file. */
+  read: string[];
+  write: string[];
 }

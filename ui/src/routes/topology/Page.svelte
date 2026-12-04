@@ -392,7 +392,7 @@
         </button>
       {/each}
     </div>
-    <div class="push"><Toggle label={t('topology.names')} bind:checked={names} /></div>
+    <div class="push"><Toggle label={t('topology.names')} readonlyOk bind:checked={names} /></div>
   </div>
 
   <div class="grid">

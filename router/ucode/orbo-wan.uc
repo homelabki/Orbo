@@ -12,6 +12,8 @@
 //             runtime state only ('orbo.portal')
 //   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
 //             through `orbo.apply stage` (never writes UCI itself)
+//   quality   latency, jitter and loss of each uplink over 24 h (#254): what the cron sampler
+//             /usr/libexec/orbo-quality keeps in RAM ('orbo.quality')
 //
 // netifd is a separate daemon, so its calls are synchronous. `iwinfo`, `uci` and `orbo.apply` are served
 // by rpcd itself: a blocking call from here would wait on itself, so those calls are deferred.
@@ -25,6 +27,7 @@ import * as W from 'orbo.wan';
 import * as U from 'orbo.uciops';
 import * as S from 'orbo.speedtest';
 import * as P from 'orbo.portal';
+import * as Q from 'orbo.quality';
 import { tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
 
@@ -32,6 +35,7 @@ const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe'
 const MWAN3TRACK = '/var/run/mwan3track';
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
 const RELAYD = '/usr/sbin/relayd';
+const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 
 const STATUS = {
 	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
@@ -188,6 +192,21 @@ function m_status(ctx) {
 	}
 
 	respond(ctx, W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg)));
+}
+
+/* ── connection quality (#254) ───────────────────────────────────────── */
+
+function m_quality(ctx) {
+	let ring = null;
+
+	try {
+		ring = json(fs.readfile(`${QUALITY}/ring.json`) ?? 'null');
+	}
+	catch (e) {
+		// a half-written file: the next minute's is whole (written to .tmp, then renamed)
+	}
+
+	respond(ctx, Q.view(Q.settings(cursor().get_all('orbo', 'quality')), ring, time()));
 }
 
 /* ── detect ──────────────────────────────────────────────────────────── */
@@ -617,5 +636,6 @@ return {
 		portalOpen: { args: {}, call: handler(m_portal_open) },
 		portalClose: { args: {}, call: handler(m_portal_close) },
 		setBridge: { args: { enabled: false, fallback: {} }, call: handler(m_set_bridge) },
+		quality: { args: {}, call: handler(m_quality) },
 	},
 };
