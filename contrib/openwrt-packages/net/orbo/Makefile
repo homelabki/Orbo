@@ -269,7 +269,7 @@ if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
 fi
 rm -rf /tmp/orbo/apps
 # notifications (#253): the cron line and the RAM queue go. /etc/config/orbo_notify (secrets, 0600)
-# and the known-device list /etc/orbo/notify-known stay, like /etc/config/orbo.
+# stays once edited (an apk conffile), like the known-device list /etc/orbo/notify-known.
 if grep -qs '/usr/libexec/orbo-notify' /etc/crontabs/root; then
 	sed -i '/\/usr\/libexec\/orbo-notify/d' /etc/crontabs/root
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart

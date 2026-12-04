@@ -252,7 +252,7 @@ function create(fs, opts) {
 	 * wait. Only one process sends at a time (the others return 'busy'). `ctx`: { cfg, has_email,
 	 * host, tz, vendor, now() }. Returns 'sent', 'failed', 'empty', 'off', 'quiet', 'limited', 'wait' or 'busy'.
 	 */
-	function flush(ctx) {
+	function flush_once(ctx) {
 		const r = locked('send.lock', 'xn', () => {
 			let out = 'empty';
 
@@ -326,6 +326,29 @@ function create(fs, opts) {
 		});
 
 		return r === false ? 'busy' : (r ?? 'failed');
+	}
+
+	/**
+	 * flush_once() until nothing more can go now. A notification queued while another process was
+	 * sending found send.lock taken ('busy'); the sender looks at the queue again after letting go of
+	 * the lock, so that notification does not wait for the next cron tick.
+	 */
+	function flush(ctx) {
+		let r = 'empty';
+
+		for (let i = 0; i < 3; i++) {
+			const x = flush_once(ctx);
+
+			if (x == 'busy')
+				return i ? r : x;
+
+			r = x;
+
+			if (!(x in ['sent', 'empty']) || !length(queue()))
+				break;
+		}
+
+		return r;
 	}
 
 	/** { queued, last } for the UI. */

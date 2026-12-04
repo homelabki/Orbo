@@ -332,7 +332,8 @@ vm "grep -q orbo-apps /etc/crontabs/root" && fail "apps cron line removed" || pa
 vm "[ ! -e /tmp/orbo/apps ] && [ ! -e /usr/libexec/orbo-apps ]" && pass "apps collector and RAM data removed" || fail "apps collector and RAM data removed"
 # notifications (#253): the cron line, the sender and the RAM queue go; the settings (secrets, 0600) stay.
 vm "grep -q orbo-notify /etc/crontabs/root" && fail "notifications cron line removed" || pass "notifications cron line removed"
-vm "[ ! -e /tmp/orbo/notify ] && [ ! -e /usr/libexec/orbo-notify ] && [ -f /etc/config/orbo_notify ]" && pass "notification sender and queue removed, settings kept" || fail "notification sender and queue removed, settings kept"
+vm "[ ! -e /usr/libexec/orbo-notify ]" && pass "notification sender removed" || fail "notification sender removed"
+vm "[ ! -e /tmp/orbo/notify ]" && pass "notification queue removed" || { fail "notification queue removed"; vm "ls -la /tmp/orbo/notify; cat /tmp/orbo/notify/*.json" 2>&1 | sed 's/^/    /'; }
 
 # self-update (#225): apk handles the feed list and the key as conffiles; log what removal left.
 log "after apk del: $(vm 'ls /etc/apk/repositories.d/ /etc/apk/keys/ 2>&1' | tr '\n' ' ')"

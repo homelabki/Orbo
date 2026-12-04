@@ -26,7 +26,10 @@ let failures = 0;
 
 function check(name, cond, detail) {
 	printf('%s %s%s\n', cond ? 'ok  ' : 'FAIL', name, (!cond && detail != null) ? sprintf(' — %J', detail) : '');
-	if (!cond) failures++;
+	if (!cond) {
+		failures++;
+		printf('     state %s\n     queue %s\n', readfile('/tmp/orbo/notify/state.json') ?? '-', readfile('/tmp/orbo/notify/queue.json') ?? '-');
+	}
 	return cond;
 }
 
@@ -87,6 +90,20 @@ while (true) {
 		const m = match(hl, /[Cc]ontent-[Ll]ength: *([0-9]+)/);
 		let body = substr(req, index(req, '\\r\\n\\r\\n') + 4);
 		while (m && length(body) < +m[1]) { const d = c.recv(4096); if (d == null || d == '') break; body += d; }
+		// uclient-fetch sends the body chunked.
+		if (match(hl, /Transfer-Encoding: chunked/i)) {
+			while (index(body, '\r\n0\r\n') < 0 && substr(body, 0, 3) != '0\r\n') { const d = c.recv(4096); if (d == null || d == '') break; body += d; }
+			let out = '', rest = body;
+			while (true) {
+				const i = index(rest, '\r\n');
+				if (i < 0) break;
+				const n = hex(substr(rest, 0, i));
+				if (!n) break;
+				out += substr(rest, i + 2, n);
+				rest = substr(rest, i + 2 + n + 2);
+			}
+			body = out;
+		}
 		log({ head: hl, body });
 		const st = trim(readfile(dir + '/status') ?? '200');
 		c.send('HTTP/1.1 ' + st + ' X\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok');
