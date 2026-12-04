@@ -19,6 +19,7 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import ToastRegion from '$lib/components/ToastRegion.svelte';
   import { apply } from '$lib/apply/apply.svelte';
+  import { access, readOnly } from '$lib/access.svelte'; // accounts (#257)
   import ApplyLayer from '$lib/apply/ApplyLayer.svelte';
   import ApplyPill from '$lib/apply/ApplyPill.svelte';
   import ReconnectKeep from '$lib/apply/ReconnectKeep.svelte'; // reconnect token (#237)
@@ -123,6 +124,16 @@
     bind:heading
   >
     {#snippet banner()}
+      {#if readOnly()}
+        <Banner
+          tone="info"
+          icon="eye"
+          class="readonly"
+          title={t('access.readOnly.title', { user: access.username })}
+        >
+          {t('access.readOnly.body')}
+        </Banner>
+      {/if}
       <ApplyLayer />
     {/snippet}
     {#snippet status()}

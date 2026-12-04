@@ -7,6 +7,7 @@
 <script lang="ts">
   import { backend } from '$api';
   import { t } from '$i18n';
+  import { readOnly } from '$lib/access.svelte'; // accounts (#257)
   import Button from '$lib/components/Button.svelte';
   import { describeError } from '$lib/states/describe';
   import { toast } from '$lib/toast.svelte';
@@ -56,7 +57,7 @@
       <input
         type="checkbox"
         checked={on}
-        disabled={!quick.loaded || busy || (!on && chosen.length >= MAX_QUICK)}
+        disabled={!quick.loaded || busy || readOnly() || (!on && chosen.length >= MAX_QUICK)}
         onchange={(e) => toggle(o.id, e.currentTarget.checked)}
       />
       <span>{o.label}</span>
@@ -67,7 +68,7 @@
     <Button
       size="sm"
       variant="ghost"
-      disabled={!quick.loaded || busy}
+      disabled={!quick.loaded || busy || readOnly()}
       onclick={() => save(() => quick.reset())}
     >
       {t('dashboard.quick.reset')}

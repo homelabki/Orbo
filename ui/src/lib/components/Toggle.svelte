@@ -11,6 +11,8 @@
     label: string;
     description?: string;
     checked?: boolean;
+    /** accounts (#257): see Switch. */
+    readonlyOk?: boolean;
     size?: 'md' | 'lg';
     class?: string;
   }

@@ -28,7 +28,7 @@ function cursor(dir) {
 		foreach: (config, type_, fn) => {
 			for (let name, s in conf()[config] ?? {})
 				if (type_ == null || s['.type'] == type_)
-					fn(json(sprintf('%J', s)));
+					fn({ '.name': name, ...json(sprintf('%J', s)) });
 
 			return true;
 		},
@@ -42,6 +42,21 @@ function cursor(dir) {
 				c[section][option] = value;
 			else
 				return false;
+
+			return true;
+		},
+
+		// accounts (#257): an option, or the whole section without one.
+		delete: (config, section, option) => {
+			const c = conf()[config];
+
+			if (!c?.[section])
+				return false;
+
+			if (option == null)
+				delete c[section];
+			else
+				delete c[section][option];
 
 			return true;
 		},

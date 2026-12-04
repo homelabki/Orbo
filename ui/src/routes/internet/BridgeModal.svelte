@@ -89,7 +89,7 @@
   </div>
   {#snippet footer()}
     {#if target}
-      <Button variant="primary" onclick={onclose}>{t('common.done')}</Button>
+      <Button variant="primary" readonlyOk onclick={onclose}>{t('common.done')}</Button>
     {:else}
       <Button onclick={onclose} disabled={busy}>{t('common.cancel')}</Button>
       <Button variant="primary" onclick={() => void go()} disabled={busy || missing}>

@@ -9,6 +9,12 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.adminPassword',
     icon: 'user',
   }),
+  // accounts (#257)
+  setting('settings', 'accounts', {
+    title: 'search.setting.accounts',
+    keywords: 'search.kw.accounts',
+    icon: 'user',
+  }),
   setting('settings', 'timezone', { title: 'search.setting.timezone', keywords: 'search.kw.timezone' }),
   setting('settings', 'theme', { title: 'search.setting.theme', keywords: 'search.kw.theme', icon: 'moon' }),
   // self-update (#225)
