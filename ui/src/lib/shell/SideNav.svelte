@@ -221,6 +221,9 @@
     text-decoration: underline;
   }
   .version {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
     color: var(--ink-muted);
     font-size: 12px;
     text-decoration: none;
@@ -245,12 +248,14 @@
     overflow: visible;
   }
   .large .item,
-  .large .luci {
+  .large .luci,
+  .large .version {
     min-height: var(--touch-target);
   }
   @media (pointer: coarse) {
     .item,
-    .luci {
+    .luci,
+    .version {
       min-height: var(--touch-target);
     }
   }

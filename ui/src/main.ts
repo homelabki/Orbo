@@ -3,9 +3,11 @@ import { isDemo } from '$api';
 import { applyTheme } from '$lib/theme';
 import { initLanguage } from '$i18n';
 import { takeReconnect } from '$api/handoff'; // reconnect token (#237)
+import { registerWorker } from '$lib/pwa'; // home-screen app (#256)
 import './app.css';
 
 applyTheme();
+registerWorker();
 // Before the router reads the address: a reconnect link's token leaves the address bar for this tab.
 takeReconnect();
 // The saved language (#80) loads before the first render, so nothing flashes in English.
