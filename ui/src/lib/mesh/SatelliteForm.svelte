@@ -53,12 +53,7 @@
   />
   <p class="muted">{t(`mesh.backhaul.${value.backhaul}.text`)}</p>
   {#if backhaulError}<span class="error" role="alert">{backhaulError}</span>{/if}
-  <ul class="muted">
-    <li>{t('mesh.form.ports')}</li>
-    <li>{t('mesh.form.dhcp')}</li>
-    <li>{t('mesh.form.wifi')}</li>
-    <li>{t('mesh.form.guest')}</li>
-  </ul>
+  <p class="muted">{t('mesh.form.what')}</p>
   {#if missing}
     <InstallCard feature="mesh" {store} />
   {/if}
@@ -70,13 +65,9 @@
     flex-direction: column;
     gap: 10px;
   }
-  p,
-  ul {
+  p {
     margin: 0;
     font-size: 13px;
-  }
-  ul {
-    padding-left: 18px;
   }
   .muted {
     color: var(--ink-muted);

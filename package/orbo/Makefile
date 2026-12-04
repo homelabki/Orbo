@@ -113,6 +113,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
 	# terminal (#202): the per-session ttyd watchdog orbo.terminal open launches (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
+	# install space (#251): the one-shot extroot job orbo.storage useDrive / useFlash launch (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

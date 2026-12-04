@@ -41,7 +41,7 @@
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import WwanModal from './WwanModal.svelte';
-  import SatelliteModal from './SatelliteModal.svelte'; // mesh (#250)
+  import { setupSatellite } from '../setup/status'; // mesh (#250)
   import Card from '$lib/components/Card.svelte'; // mesh (#250)
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
 
@@ -95,8 +95,7 @@
     | { kind: 'pppoe' }
     | { kind: 'modem' }
     | { kind: 'wwan' }
-    | { kind: 'bridge'; on: boolean } // bridge mode (#232)
-    | { kind: 'satellite'; on: boolean }; // mesh (#250)
+    | { kind: 'bridge'; on: boolean }; // bridge mode (#232)
   let dialog = $state<Dialog | null>(null);
 
   async function removeWwan() {
@@ -161,16 +160,11 @@
       icon="mesh"
       title={t('internet.satellite.title', { main: satelliteMain(c) ?? t('mesh.theMain') })}
     >
-      {t(
-        opt(c.orbo?.mesh, 'backhaul') === 'wired'
-          ? 'internet.satellite.bodyWired'
-          : 'internet.satellite.body',
-        {
-          address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
-        },
-      )}
+      {t('internet.satellite.body', {
+        address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
+      })}
       {#snippet actions()}
-        <Button size="sm" onclick={() => (dialog = { kind: 'satellite', on: false })}>
+        <Button size="sm" onclick={() => setupSatellite(false)}>
           {t('internet.satellite.off')}
         </Button>
       {/snippet}
@@ -275,7 +269,7 @@
         <Card title={t('internet.satellite.cardTitle')}>
           <p class="muted">{t('internet.satellite.cardText')}</p>
           {#snippet action()}
-            <Button size="sm" icon="mesh" onclick={() => (dialog = { kind: 'satellite', on: true })}>
+            <Button size="sm" icon="mesh" onclick={() => setupSatellite(true)}>
               {t('internet.satellite.on')}
             </Button>
           {/snippet}
@@ -314,12 +308,6 @@
     />
   {:else if dialog?.kind === 'bridge'}
     <BridgeModal on={dialog.on} cfg={c} overview={ov} onclose={() => (dialog = null)} />
-  {:else if dialog?.kind === 'satellite'}
-    <SatelliteModal
-      on={dialog.on}
-      routed={(opt(c.orbo?.mesh, 'lan_ipaddr') ?? '').split('/')[0] || undefined}
-      onclose={() => (dialog = null)}
-    />
   {:else if dialog}
     <UplinkModal
       mode={dialog.kind}

@@ -495,7 +495,6 @@
                 <strong>{mainOfCode(inet.satellite.code) ?? t('mesh.theMain')}</strong>
                 <span class="muted">{t(`mesh.backhaul.${inet.satellite.backhaul}`)}</span>
               </div>
-              <p class="muted">{t('setup.review.internet.satelliteText')}</p>
             {/if}
             {#if inet.mode === 'dual' && inet.dual?.track_ip.length}
               {@render kv(t('setup.review.internet.checks'), inet.dual.track_ip.join(' / '), true)}

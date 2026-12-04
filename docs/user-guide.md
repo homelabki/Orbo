@@ -86,10 +86,11 @@ out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: mos
 A second router running Orbo can extend the Wi-Fi as a satellite (mesh). On the main router, open **Wi-Fi ›
 Satellites (mesh)**: install the mesh Wi-Fi package when asked (it replaces the standard one; the Wi-Fi restarts
 for a few seconds), pick the radio for the mesh link (5 GHz is faster, 2.4 GHz reaches further) and turn mesh on.
-The radio moves to a fixed channel. Once applied, copy the pairing code.
+The radio moves to a fixed channel. Once applied, unfold the pairing code and copy it. *Back to router mode* on
+a satellite's Internet screen re-runs the wizard's Internet step.
 
-On the satellite, choose **Satellite of another Orbo router** in the setup wizard (Internet step) or on the
-**Internet** screen, paste the code and pick the link: **Wi-Fi mesh** (an 802.11s link on the main router's
+On the satellite, choose **Satellite of another Orbo router** in the setup wizard (Internet step; the
+**Internet** screen's *Make this router a satellite* opens it there), paste the code and pick the link: **Wi-Fi mesh** (an 802.11s link on the main router's
 channel) or **Cable** (from a LAN port of the main router into any port of the satellite). The satellite then
 gets its address from the main router, stops its own DHCP, makes every port a LAN port and serves the main
 router's Home Wi-Fi with fast roaming; Guest and Smart home Wi-Fi stay on the main router. Like bridge mode, it

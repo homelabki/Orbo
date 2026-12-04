@@ -226,13 +226,15 @@ describe('fixtures', () => {
     expect(hints['3C:22:FB:90:11:AE']).toMatchObject({ name: 'Kids-iPad', ipaddrs: ['192.168.1.57'] });
   });
 
-  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, terminal, relayd and mesh, and installs it', async () => {
+  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, extroot, ubi, terminal, relayd and mesh, and installs it', async () => {
     const f = unwrap(await b.features.list());
     expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual([
       'nlbwmon',
       'ddns',
       'openvpn',
       'dlna', // storage (#77)
+      'extroot', // install space (#251)
+      'ubi',
       'terminal', // terminal (#202)
       'relayd', // bridge mode (#232)
       'mesh', // mesh (#250)
@@ -249,7 +251,7 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'relayd', 'mesh']); // storage (#77), terminal (#202), bridge mode (#232), mesh (#250)
+    ).toEqual(['ddns', 'openvpn', 'dlna', 'extroot', 'ubi', 'terminal', 'relayd', 'mesh']); // storage (#77), install space (#251), terminal (#202), bridge mode (#232), mesh (#250)
   });
 
   // internet (#42)

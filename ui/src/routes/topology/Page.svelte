@@ -319,37 +319,8 @@
 {/snippet}
 
 {#snippet satelliteCard(m: SatelliteNode)}
-  <Card title={m.name}>
-    {#snippet action()}
-      <Badge tone={m.quality === 'good' ? 'success' : m.quality === 'weak' ? 'warning' : 'neutral'}>
-        {t(`topology.sat.q.${m.quality}`)}
-      </Badge>
-    {/snippet}
-    <div class="tiles">
-      <Stat
-        label={t('topology.sat.signal')}
-        value={m.peer.signal !== undefined ? t('topology.sat.dbm', { n: m.peer.signal }) : '—'}
-      />
-      <Stat
-        label={t('topology.sat.rates')}
-        value={m.peer.rx_rate !== undefined || m.peer.tx_rate !== undefined
-          ? t('topology.sat.rate', {
-              rx: Math.round(m.peer.rx_rate ?? 0),
-              tx: Math.round(m.peer.tx_rate ?? 0),
-            })
-          : '—'}
-      />
-    </div>
-    <dl class="dl">
-      <dt>{t('topology.sat.mac')}</dt>
-      <dd class="num">{m.peer.mac}</dd>
-      {#if m.via}<dt>{t('topology.sat.through')}</dt>
-        <dd>{m.via}</dd>{/if}
-      {#if m.peer.expected !== undefined}<dt>{t('topology.sat.expected')}</dt>
-        <dd class="num">{t('topology.mbps', { n: Math.round(m.peer.expected) })}</dd>{/if}
-      {#if m.peer.connected !== undefined}<dt>{t('topology.sat.up')}</dt>
-        <dd>{t('topology.sat.hours', { n: Math.floor(m.peer.connected / 3600) })}</dd>{/if}
-    </dl>
+  <Card title={m.name} meta={m.peer.mac}>
+    <p class="small m0 num">{satelliteSub(m) || '—'}</p>
     <Button href={href('/wifi')} iconEnd="chevron-right">{t('topology.open.wifi')}</Button>
   </Card>
 {/snippet}
@@ -583,14 +554,7 @@
                     <div class="cols">
                       {#each tp.satellites as m (m.id)}
                         <div class="col">
-                          {@render node(
-                            m.id,
-                            m.name,
-                            satelliteSub(m),
-                            'mesh',
-                            `sat ${m.quality}`,
-                            t(`topology.sat.q.${m.quality}`),
-                          )}
+                          {@render node(m.id, m.name, satelliteSub(m), 'mesh', `sat ${m.quality}`)}
                         </div>
                       {/each}
                     </div>

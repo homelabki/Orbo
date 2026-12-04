@@ -96,7 +96,7 @@ test('turn fast roaming on for Home → apply → keep', async ({ page }) => {
 });
 
 // mesh (#250)
-test('host satellites: install the mesh Wi-Fi package, turn mesh on, copy the pairing code', async ({
+test('host satellites: install the mesh Wi-Fi package, turn mesh on, show the pairing code', async ({
   page,
 }) => {
   await start(page);
@@ -109,7 +109,7 @@ test('host satellites: install the mesh Wi-Fi package, turn mesh on, copy the pa
   await expect(card.getByLabel('Radio for the mesh link')).toHaveValue('radio1', { timeout: 15_000 });
   await card.getByRole('button', { name: 'Turn mesh on' }).click();
   await applyAndKeep(page);
-  await expect(card.getByText('The mesh link is on 5 GHz, channel 44 at 80 MHz')).toBeVisible();
-  await card.getByRole('button', { name: 'Show' }).click();
+  await expect(card.getByText('Mesh link on 5 GHz, channel 44, 80 MHz.')).toBeVisible();
+  await card.getByText('Pairing code').click();
   await expect(card.getByText(/^ORBO1-/)).toBeVisible();
 });

@@ -29,7 +29,8 @@
   const link = (url: string) => reconnectUrl(url, token, to);
   const fb = $derived(target.fallback);
   // mesh (#250): the satellite guide speaks of the main router instead of the box.
-  const k = (key: string) => (target.satellite ? key.replace('bridge.reconnect.', 'mesh.reconnect.') : key);
+  const k = (key: string) =>
+    target.satellite && target.on ? key.replace('bridge.reconnect.', 'mesh.reconnect.') : key;
   const main = $derived(target.main ?? t('mesh.theMain'));
 </script>
 

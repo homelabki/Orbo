@@ -48,6 +48,8 @@
     storage: { icon: 'storage', route: '/storage' },
     smb: { icon: 'storage', route: '/storage' },
     dlna: { icon: 'storage', route: '/storage' },
+    extroot: { icon: 'storage', route: '/storage' }, // install space (#251)
+    ubi: { icon: 'storage', route: '/storage' },
     terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     mesh: { icon: 'mesh', route: '/wifi' }, // mesh (#250)

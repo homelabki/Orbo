@@ -106,13 +106,13 @@ test('Internet: satellite of another Orbo router, over a cable (#250)', async ({
   };
   await openInternet(page);
   await page.getByRole('radio', { name: /Satellite of another Orbo router/ }).click();
-  await expect(page.getByText('Every Ethernet port becomes a LAN port.')).toBeVisible();
+  await expect(page.getByText(/All ports become LAN/)).toBeVisible();
   // A Wi-Fi mesh needs the mesh package first.
   await expect(page.getByRole('button', { name: /Install wpad-mesh-mbedtls/ })).toBeVisible();
   await page.getByRole('radio', { name: 'Cable' }).click();
   await page.getByLabel('Pairing code of the main router').fill('nope');
   await page.keyboard.press('Tab');
-  await expect(page.getByText(/This is not a pairing code/)).toBeVisible();
+  await expect(page.getByText(/Not a pairing code/)).toBeVisible();
   await expect(next(page)).toBeDisabled();
   await page
     .getByLabel('Pairing code of the main router')

@@ -8,4 +8,10 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.storageShare',
     icon: 'storage',
   }),
+  // install space (#251)
+  setting('storage', 'space', {
+    title: 'search.setting.storageSpace',
+    keywords: 'search.kw.storageSpace',
+    icon: 'storage',
+  }),
 ];

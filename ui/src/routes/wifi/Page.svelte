@@ -252,7 +252,7 @@
     <!-- mesh (#250): satellites -->
     {#if mesh.data}
       <div class="wide" id="wifi-mesh">
-        {#key version}<MeshCard status={mesh.data} satellites={mesh.data.peers?.length} />{/key}
+        {#key version}<MeshCard status={mesh.data} />{/key}
       </div>
     {/if}
   </div>

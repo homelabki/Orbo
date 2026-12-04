@@ -2,8 +2,8 @@
   @component
   mesh (#250): satellites. Off: what it does, the mesh Wi-Fi package to install first (it replaces the stock
   wpad), the radio for the backhaul (radios whose driver cannot mesh say so) and Turn on. On: the backhaul
-  (band, fixed channel, width), the pairing code a satellite needs (hidden until shown: it holds the Wi-Fi
-  password) and Turn off. A satellite points to the Internet screen. Changes are staged into safe apply.
+  (band, fixed channel, width), the pairing code a satellite needs (folded: it holds the Wi-Fi password)
+  and Turn off. A satellite points to the Internet screen. Changes are staged into safe apply.
 -->
 <script lang="ts">
   import { backend, type MeshStatus } from '$api';
@@ -18,29 +18,20 @@
   import { features } from '$lib/states/features.svelte';
   import InstallCard from '$lib/states/InstallCard.svelte';
   import { href } from '$lib/router.svelte';
-  import { toast } from '$lib/toast.svelte';
   import { bandLabel } from './format';
 
-  interface Props {
-    status: MeshStatus;
-    /** Satellites seen now (#250, the network map), when known. */
-    satellites?: number;
-  }
-
-  let { status: s, satellites }: Props = $props();
+  let { status: s }: { status: MeshStatus } = $props();
 
   $effect(() => {
     void features.ensure();
   });
   // svelte-ignore state_referenced_locally
   let radio = $state(suggestedRadio(s) ?? '');
-  let show = $state(false);
-  let copied = $state(false);
   let busy = $state(false);
   let failure = $state<string | null>(null);
 
   const usable = $derived(s.radios.filter((r) => !radioBlocker(r)));
-  const blocked = $derived(s.radios.filter((r) => radioBlocker(r) && r.band !== '6g'));
+  const blocked = $derived(s.radios.filter((r) => radioBlocker(r)?.startsWith('driver')));
   // Installed since the status was read: the feature list says so first.
   const missing = $derived(!s.wpad.mesh && features.get('mesh')?.installed !== true);
 
@@ -55,18 +46,6 @@
     if (!r.ok) {
       const d = describeError(r.error);
       failure = `${d.reason} ${d.fix}`;
-      return;
-    }
-    toast({ tone: 'info', title: t(on ? 'mesh.host.staged' : 'mesh.host.stagedOff') });
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(s.host?.code ?? '');
-      copied = true;
-      setTimeout(() => (copied = false), 2000);
-    } catch {
-      copied = false;
     }
   }
 </script>
@@ -80,28 +59,13 @@
       </p>
     {:else if s.role === 'main' && s.host}
       {@const h = s.host}
-      <p>
-        {t('mesh.host.backhaul', { band: bandLabel(h.band), channel: h.channel, width: h.width })}
-        {#if satellites !== undefined}
-          {satellites === 1 ? t('mesh.host.satOne') : t('mesh.host.sats', { n: satellites })}
-        {/if}
-      </p>
+      <p>{t('mesh.host.backhaul', { band: bandLabel(h.band), channel: h.channel, width: h.width })}</p>
       {#if h.code}
-        <div class="code">
-          <span class="label">{t('mesh.host.code')}</span>
-          <code class:blur={!show}>{show ? h.code : '••••••••••••••••••••••••'}</code>
-          <div class="row">
-            <Button size="sm" variant="ghost" onclick={() => (show = !show)} aria-pressed={show}>
-              {t(show ? 'wifi.hide' : 'wifi.show')}
-            </Button>
-            <Button size="sm" icon="check" onclick={() => void copy()}>
-              {t(copied ? 'mesh.host.copied' : 'mesh.host.copy')}
-            </Button>
-          </div>
+        <details>
+          <summary>{t('mesh.host.code')}</summary>
+          <code>{h.code}</code>
           <p class="muted small">{t('mesh.host.codeHint')}</p>
-        </div>
-      {:else}
-        <Banner tone="warning" flat>{t('mesh.host.noCode')}</Banner>
+        </details>
       {/if}
       <div>
         <Button variant="danger-quiet" onclick={() => void set(false)} disabled={busy}>
@@ -154,16 +118,13 @@
   .small {
     font-size: 12px;
   }
-  .code {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .label {
+  summary {
     font-weight: 600;
-    font-size: 13px;
+    cursor: pointer;
   }
   code {
+    display: block;
+    margin: 6px 0;
     font-family: var(--font-mono);
     font-size: 12px;
     overflow-wrap: anywhere;
@@ -171,9 +132,5 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm, 8px);
     background: var(--surface-2, transparent);
-  }
-  .row {
-    display: flex;
-    gap: 8px;
   }
 </style>

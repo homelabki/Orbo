@@ -229,6 +229,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
+			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
 			/* mesh (#250) */ ['mesh', false, null],

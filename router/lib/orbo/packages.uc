@@ -29,6 +29,9 @@ const FEATURES = [
 	{ id: 'storage', packages: ['block-mount', 'kmod-usb-storage', 'kmod-fs-vfat', 'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3'] },
 	{ id: 'smb', packages: ['ksmbd-server'] },
 	{ id: 'dlna', packages: ['minidlna'] },
+	// install space (#251): optional. Extroot on a drive (mkfs.ext4), or on a new UBI volume of free flash.
+	{ id: 'extroot', packages: ['e2fsprogs', 'block-mount'] },
+	{ id: 'ubi', packages: ['ubi-utils', 'block-mount'] },
 	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
 	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
 	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
