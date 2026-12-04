@@ -357,6 +357,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       mount: () => call('orbo.storage', 'mount'),
       eject: (device) => call('orbo.storage', 'eject', { device }),
       folders: (path) => call('orbo.storage', 'folders', { path }),
+      // install space (#251)
+      space: () => call('orbo.storage', 'space'),
+      useDrive: (device, confirm) => call('orbo.storage', 'useDrive', { device, confirm }),
+      useFlash: (size) => call('orbo.storage', 'useFlash', { size }),
+      stopExtra: () => call('orbo.storage', 'stopExtra'),
+      removeVolume: () => call('orbo.storage', 'removeVolume'),
     },
 
     /* terminal (#202) */

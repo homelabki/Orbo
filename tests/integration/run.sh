@@ -74,6 +74,11 @@ exit 0
 EOF
 prepare_rootfs "$work/rootfs.img" 512 "$work/99-orbo-ci" /etc/uci-defaults/99-orbo-ci
 
+# install space (#251): a blank second disk (vdb), a drive the router could use. The tests only
+# check that Orbo lists it and refuses to touch it (the VM has no overlay to move).
+rm -f "$work/extra.img"
+truncate -s 128M "$work/extra.img"
+
 p_ssh=$(free_port); p_http=$(free_port); p_https=$(free_port); p_luci=$(free_port)
 log "ports: ssh $p_ssh, 8888 -> $p_http, 8889 -> $p_https, 80 -> $p_luci"
 
@@ -83,7 +88,7 @@ args=$(qemu_args "$work/rootfs.img" "$p_ssh-192.168.1.1:22" "$p_http-192.168.1.1
   "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80")
 log "$QEMU $args"
 eval "set -- $args"
-"$QEMU" "$@" -serial "file:$logs/console.log" -monitor none -display none \
+"$QEMU" "$@" -drive "file=$work/extra.img,if=none,format=raw,id=hd1" -device virtio-blk-pci,drive=hd1 -serial "file:$logs/console.log" -monitor none -display none \
   -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
 st_pid=

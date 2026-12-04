@@ -118,6 +118,8 @@ define Package/orbo/install
 	# the settings hold secrets: INSTALL_CONF installs them 0600
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_notify $(1)/etc/config/orbo_notify
+	# install space (#251): the one-shot extroot job orbo.storage useDrive / useFlash launch (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

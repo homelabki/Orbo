@@ -209,6 +209,23 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 409_600,
     version: '1.3.3-r4',
   },
+  // install space (#251): not installed, so the Space for apps card shows the install step.
+  {
+    id: 'extroot',
+    installed: false,
+    packages: ['e2fsprogs', 'block-mount'],
+    size: 412_000,
+    installed_size: 1_052_672,
+    version: '1.47.3-r1',
+  },
+  {
+    id: 'ubi',
+    installed: false,
+    packages: ['ubi-utils', 'block-mount'],
+    size: 98_000,
+    installed_size: 266_240,
+    version: '2.3.0-r1',
+  },
   // terminal (#202): not installed, so the Terminal screen shows its install card.
   {
     id: 'terminal',

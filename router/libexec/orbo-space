@@ -1,0 +1,245 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// install space (#251), installed as /usr/libexec/orbo-space. Not a daemon: orbo.storage useDrive /
+// useFlash start it detached; it runs once and exits, writing its progress to
+// /tmp/orbo/space/job.json (`{ kind, device, state, step, error?, at }`).
+//
+//   orbo-space drive /dev/sda1          extroot on a drive: unmount, mkfs.ext4, fstab, copy /overlay
+//   orbo-space flash ubi0 <bytes> 0|1   extroot on a new UBI volume `orbo_extra` of free LEBs
+//                                       (1: delete Orbo's unused orbo_extra first, to make it again)
+//
+// fstab (written before the copy, so the copy carries it): `orbo_extroot` (uuid, target /overlay,
+// orbo_kind, orbo_device, orbo_boot = this boot's id) and `orbo_rwm` (the flash overlay device at
+// /rwm, so Orbo can turn the extroot off while it is in use). Nothing takes effect before the next
+// restart; on any failure both sections are disabled again (and a new volume deleted). It never
+// touches anything but the given drive or its own volume.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, popen, lsdir, access } from 'fs';
+import { cursor } from 'uci';
+import * as S from 'orbo.storage';
+import * as X from 'orbo.space';
+
+const DIR = getenv('ORBO_SPACE_DIR') ?? '/tmp/orbo/space';
+const MNT = `${DIR}/mnt`;
+const BLOCK = '/sbin/block';
+const MKFS = '/usr/sbin/mkfs.ext4';
+const UBIMKVOL = '/usr/sbin/ubimkvol';
+const UBIRMVOL = '/usr/sbin/ubirmvol';
+const Q = S.shquote;
+
+let job = {};
+
+function save(patch) {
+	job = { ...job, ...patch, at: time() };
+	mkdir('/tmp/orbo', 0755);
+	mkdir(DIR, 0700);
+
+	const f = open(`${DIR}/job.json.tmp`, 'w', 0600);
+
+	if (f) {
+		f.write(sprintf('%J', job));
+		f.close();
+		rename(`${DIR}/job.json.tmp`, `${DIR}/job.json`);
+	}
+}
+
+function fail(code) {
+	save({ state: 'failed', error: code });
+	return 1;
+}
+
+function sh(cmd) {
+	return system(`${cmd} </dev/null >/dev/null 2>&1`);
+}
+
+function out(cmd) {
+	const p = popen(cmd, 'r');
+
+	if (!p)
+		return '';
+
+	const o = p.read('all');
+
+	p.close();
+	return o ?? '';
+}
+
+function overlay_device() {
+	for (let m in S.parse_mounts(readfile('/proc/mounts')))
+		if (m.mount == '/overlay')
+			return m.device;
+
+	return null;
+}
+
+function write_fstab(uuid, rwm, kind, device) {
+	const c = cursor();
+	const sec = (name, opts) => {
+		if (c.get('fstab', name) == null)
+			c.set('fstab', name, 'mount');
+
+		for (let k, v in opts)
+			c.set('fstab', name, k, v);
+	};
+
+	sec(X.SEC_EXTROOT, {
+		uuid, target: '/overlay', enabled: '1', orbo_kind: kind, orbo_device: device,
+		orbo_boot: trim(readfile('/proc/sys/kernel/random/boot_id') ?? ''),
+	});
+
+	if (rwm)
+		sec(X.SEC_RWM, { device: rwm, target: '/rwm', enabled: '1' });
+
+	c.commit('fstab');
+}
+
+function undo_fstab() {
+	const c = cursor();
+
+	for (let n in [X.SEC_EXTROOT, X.SEC_RWM])
+		if (c.get('fstab', n) != null)
+			c.set('fstab', n, 'enabled', '0');
+
+	c.commit('fstab');
+}
+
+/** Mounted at MNT already: config, copy, unmount. `undo()` cleans up what came before. */
+function finish(dev, uuid, kind, label, undo) {
+	save({ step: 'config' });
+	write_fstab(uuid, overlay_device(), kind, label);
+
+	save({ step: 'copy' });
+
+	if (sh(`tar -C /overlay -cf - . | tar -C ${Q(MNT)} -xf -`) != 0) {
+		sh(`umount ${Q(MNT)}`);
+		undo_fstab();
+		undo();
+		return fail('copy');
+	}
+
+	sh('sync');
+	sh(`umount ${Q(MNT)}`);
+	save({ state: 'done', step: 'done' });
+	return 0;
+}
+
+function drive(dev) {
+	save({ kind: 'drive', device: dev, state: 'running', step: 'prepare' });
+
+	if (S.device_issue(dev) || !S.candidate(replace(dev, /^\/dev\//, '')))
+		return fail('bad-device');
+
+	const ov = overlay_device();
+
+	if (!ov)
+		return fail('no-overlay');
+
+	if (ov == dev)
+		return fail('is-overlay');
+
+	// Never a disk the system runs from (orbo.storage lists none; checked again here).
+	for (let m in S.parse_mounts(readfile('/proc/mounts')))
+		if (m.mount in S.SYSTEM_MOUNTS && index(m.device, '/dev/') == 0 && S.disk_of(m.device) == S.disk_of(dev))
+			return fail('bad-device');
+
+	if (!access(MKFS))
+		return fail('no-mkfs');
+
+	for (let mp in S.mounts_of(S.parse_mounts(readfile('/proc/mounts')), dev))
+		if (sh(`umount ${Q(mp)}`) != 0)
+			return fail('in-use');
+
+	save({ step: 'format' });
+
+	if (sh(`${MKFS} -F -q -E nodiscard -L orbo-extroot ${Q(dev)}`) != 0)
+		return fail('format');
+
+	const uuid = X.uuid_of(S.parse_block_info(out(`${BLOCK} info ${Q(dev)} 2>/dev/null`)), dev);
+
+	if (!uuid)
+		return fail('no-uuid');
+
+	mkdir(MNT, 0700);
+
+	if (sh(`mount -t ext4 ${Q(dev)} ${Q(MNT)}`) != 0)
+		return fail('mount');
+
+	return finish(dev, uuid, 'drive', dev, () => null);
+}
+
+function volume_dev(ubi) {
+	for (let u in X.read_ubi(readfile, lsdir))
+		if (u.device == ubi)
+			for (let v in u.volumes)
+				if (v.name == X.VOLUME)
+					return `/dev/${ubi}_${v.id}`;
+
+	return null;
+}
+
+function flash(ubi, size, reuse) {
+	save({ kind: 'flash', device: `${ubi}:${X.VOLUME}`, size: +size, state: 'running', step: 'prepare' });
+
+	if (!match(ubi ?? '', /^ubi[0-9]+$/) || !match(size ?? '', /^[0-9]+$/) || +size < X.MIN_VOLUME)
+		return fail('bad-volume');
+
+	if (!overlay_device())
+		return fail('no-overlay');
+
+	if (!access(UBIMKVOL))
+		return fail('no-ubi-utils');
+
+	const rm = () => sh(`${UBIRMVOL} /dev/${ubi} -N ${X.VOLUME}`);
+
+	if (reuse == '1' && volume_dev(ubi) && rm() != 0)
+		return fail('volume');
+
+	save({ step: 'volume' });
+
+	if (sh(`${UBIMKVOL} /dev/${ubi} -N ${X.VOLUME} -s ${size}`) != 0)
+		return fail('volume');
+
+	const dev = volume_dev(ubi);
+
+	if (!dev) {
+		rm();
+		return fail('volume');
+	}
+
+	// An empty UBI volume is formatted by its first UBIFS mount.
+	save({ step: 'format' });
+	mkdir(MNT, 0700);
+
+	if (sh(`mount -t ubifs ${ubi}:${X.VOLUME} ${Q(MNT)}`) != 0) {
+		rm();
+		return fail('format');
+	}
+
+	const uuid = X.uuid_of(S.parse_block_info(out(`${BLOCK} info 2>/dev/null`)), dev);
+
+	if (!uuid) {
+		// fstools without UBIFS extroot: block-mount could not use the volume at boot.
+		sh(`umount ${Q(MNT)}`);
+		rm();
+		return fail('no-ubifs-extroot');
+	}
+
+	return finish(dev, uuid, 'flash', `${ubi}:${X.VOLUME}`, rm);
+}
+
+// router/tests/unit/space-job.test.uc loads this file and calls these itself.
+if (global.ORBO_SPACE_TEST)
+	return { drive, flash, job: () => job };
+
+if (ARGV[0] == 'drive' && length(ARGV) == 2)
+	exit(drive(ARGV[1]));
+
+if (ARGV[0] == 'flash' && length(ARGV) == 4)
+	exit(flash(ARGV[1], ARGV[2], ARGV[3]));
+
+warn('usage: orbo-space drive /dev/<drive> | orbo-space flash ubi<N> <bytes> 0|1\n');
+exit(2);

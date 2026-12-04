@@ -71,6 +71,7 @@ import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
 import * as storageMock from './storage'; // storage (#77)
+import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as notifyMock from './notify'; // notifications (#253)
@@ -144,6 +145,8 @@ export interface MockState {
   system?: sysm.MockSystem;
   /** storage (#77): the USB drive was ejected, automount turned off. */
   storage?: storageMock.MockStorage;
+  /** install space (#251): Orbo's extroot, its job, the `orbo_extra` volume. */
+  space?: spaceMock.MockSpace;
   /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
@@ -360,9 +363,25 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* storage (#77) */
   const storageSt = () => (state.storage ??= {});
-  const storageCtx = (): storageMock.StorageCtx => ({
+  const storageCtx = (): storageMock.StorageCtx => {
+    // install space (#251): the drive Orbo formatted; the overlay (a system disk) while extroot is on.
+    const sp = state.space;
+    const on =
+      sp?.setup?.kind === 'drive' &&
+      (sp.stopAt !== undefined ? sp.stopAt === state.bootAt : sp.setup.bootAt !== state.bootAt);
+    return {
+      installed: state.installed,
+      minidlna: running().minidlna,
+      ...(sp?.formatted ? { extroot: { device: sp.formatted, active: on } } : {}),
+    };
+  };
+  /* install space (#251) */
+  const spaceSt = () => (state.space ??= {});
+  const spaceCtx = (): spaceMock.SpaceCtx => ({
     installed: state.installed,
-    minidlna: running().minidlna,
+    bootAt: state.bootAt,
+    flash: pk.status(pkSt(), state.installed, state.start).flash!,
+    drives: storageMock.status(storageSt(), storageCtx()).drives,
   });
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
@@ -1959,6 +1978,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       folders: (path) =>
         call('orbo.storage.folders', () =>
           storageMock.folders(storageSt(), storageCtx(), path, 'orbo.storage.folders'),
+        ),
+      // install space (#251)
+      space: () => call('orbo.storage.space', (t) => ok(spaceMock.space(spaceSt(), spaceCtx(), t))),
+      useDrive: (device, confirm) =>
+        call('orbo.storage.useDrive', (t) =>
+          spaceMock.useDrive(spaceSt(), spaceCtx(), device, confirm, t, 'orbo.storage.useDrive'),
+        ),
+      useFlash: (size) =>
+        call('orbo.storage.useFlash', (t) =>
+          spaceMock.useFlash(spaceSt(), spaceCtx(), size, t, 'orbo.storage.useFlash'),
+        ),
+      stopExtra: () =>
+        call('orbo.storage.stopExtra', (t) =>
+          spaceMock.stopExtra(spaceSt(), spaceCtx(), t, 'orbo.storage.stopExtra'),
+        ),
+      removeVolume: () =>
+        call('orbo.storage.removeVolume', (t) =>
+          spaceMock.removeVolume(spaceSt(), spaceCtx(), t, 'orbo.storage.removeVolume'),
         ),
     },
 
