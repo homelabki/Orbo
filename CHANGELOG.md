@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.0 (2026-12-04)
+
+[Compare v1.1.1...v1.2.0](https://github.com/homelabki/Orbo/compare/v1.1.1...v1.2.0)
+
+New: mesh (fast roaming, satellites by Wi-Fi or cable, satellites on the map), notifications (ntfy, Telegram, e-mail), Home Assistant over MQTT, automatic backups, firmware upgrades that keep your packages (Attended Sysupgrade), more room to install packages (extroot, unused flash), a connection quality graph, several accounts shared with LuCI, Orbo as a phone app, and the version in the menu. An Orbo installed from a copied `.apk` now updates from Settings › About too.
+
+**Not yet tried on a real router:** mesh satellites (needs two routers), the online firmware build for your board, real notification delivery, Home Assistant, extroot and the flash volume, the PWA on iOS. **Known issue:** the Terminal page may fail with "ttyd did not start" (#271).
+
+### Features
+
+- **router:** Home Assistant over MQTT discovery ([#258](https://github.com/homelabki/Orbo/pull/258)) ([#273](https://github.com/homelabki/Orbo/pull/273))
+- **router:** notifications to ntfy, Telegram and e-mail ([#253](https://github.com/homelabki/Orbo/pull/253)) ([#262](https://github.com/homelabki/Orbo/pull/262))
+- **router:** mesh satellites, wired or 802.11s backhaul, satellites on the map ([#250](https://github.com/homelabki/Orbo/pull/250)) ([#272](https://github.com/homelabki/Orbo/pull/272))
+- **router:** automatic configuration backups with history ([#265](https://github.com/homelabki/Orbo/pull/265))
+- **router:** firmware upgrade that keeps installed packages (Attended Sysupgrade) ([#260](https://github.com/homelabki/Orbo/pull/260))
+- **ui:** show the Orbo version in the side navigation ([#269](https://github.com/homelabki/Orbo/pull/269))
+- **router:** more room for packages: extroot on a drive or unused flash ([#261](https://github.com/homelabki/Orbo/pull/261))
+- **router:** fast roaming 802.11r/k/v, orbo.mesh status ([#250](https://github.com/homelabki/Orbo/pull/250)) ([#266](https://github.com/homelabki/Orbo/pull/266))
+- **ui:** install Orbo as an app on the phone (PWA) ([#267](https://github.com/homelabki/Orbo/pull/267))
+- **router:** several accounts shared with LuCI, incl. read-only ([#264](https://github.com/homelabki/Orbo/pull/264))
+- **router:** connection quality over time per uplink ([#259](https://github.com/homelabki/Orbo/pull/259))
+
+### Fixes
+
+- **packaging:** drop the world pin of a copied .apk before updating Orbo ([#276](https://github.com/homelabki/Orbo/pull/276))
+
+### Other
+
+- **ui:** win back 30 KB of the gzipped bundle ([#274](https://github.com/homelabki/Orbo/pull/274)) ([#275](https://github.com/homelabki/Orbo/pull/275))
+
 ## 1.1.1 (2026-12-03)
 
 [Compare v1.1.0...v1.1.1](https://github.com/homelabki/Orbo/compare/v1.1.0...v1.1.1)
