@@ -25,25 +25,42 @@ export interface StorageCtx {
   installed: Record<string, boolean>;
   /** The running `minidlna` config, if any. */
   minidlna?: UciConfig;
+  /** install space (#251): the drive was made the install space (formatted); `active` after the restart. */
+  extroot?: { device: string; active: boolean };
 }
 
 export function status(st: MockStorage, c: StorageCtx): StorageStatus {
   // Without kmod-usb-storage the drive is not seen at all.
+  const ex = c.extroot?.device === DEMO_DRIVE.device ? c.extroot : undefined;
   const drives: StorageDrive[] = !c.installed.storage
     ? []
-    : [
-        st.ejected
-          ? {
+    : ex?.active
+      ? [] // install space (#251): the overlay now, a system disk
+      : ex
+        ? [
+            {
               device: DEMO_DRIVE.device,
-              label: 'Photos',
-              fs: 'exfat',
-              uuid: DEMO_DRIVE.uuid,
+              label: 'orbo-extroot',
+              fs: 'ext4',
+              uuid: 'e7f1c2a4-0b5d-4c3e-9a61-2f8d7b3c1e90',
               mount: null,
               size: 64_021_856_256,
               usb: true,
-            }
-          : { ...DEMO_DRIVE },
-      ];
+            },
+          ]
+        : [
+            st.ejected
+              ? {
+                  device: DEMO_DRIVE.device,
+                  label: 'Photos',
+                  fs: 'exfat',
+                  uuid: DEMO_DRIVE.uuid,
+                  mount: null,
+                  size: 64_021_856_256,
+                  usb: true,
+                }
+              : { ...DEMO_DRIVE },
+          ];
   const dlnaOn = Object.values(c.minidlna ?? {}).some((s) => s['.type'] === 'minidlna' && s.enabled === '1');
   return {
     drives,

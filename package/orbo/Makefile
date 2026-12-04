@@ -119,6 +119,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-homeassistant $(1)/etc/init.d/orbo-homeassistant
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/95-orbo-homeassistant $(1)/etc/hotplug.d/iface/95-orbo-homeassistant
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/dhcp/95-orbo-homeassistant $(1)/etc/hotplug.d/dhcp/95-orbo-homeassistant
+	# install space (#251): the one-shot extroot job orbo.storage useDrive / useFlash launch (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

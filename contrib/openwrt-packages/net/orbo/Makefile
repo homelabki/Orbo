@@ -116,6 +116,7 @@ define Package/orbo/install
 	$(INSTALL_BIN) ./files/init.d/orbo-homeassistant $(1)/etc/init.d/orbo-homeassistant
 	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-homeassistant $(1)/etc/hotplug.d/iface/95-orbo-homeassistant
 	$(INSTALL_DATA) ./files/hotplug/dhcp/95-orbo-homeassistant $(1)/etc/hotplug.d/dhcp/95-orbo-homeassistant
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

@@ -226,13 +226,15 @@ describe('fixtures', () => {
     expect(hints['3C:22:FB:90:11:AE']).toMatchObject({ name: 'Kids-iPad', ipaddrs: ['192.168.1.57'] });
   });
 
-  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, terminal, relayd and mqtt, and installs it', async () => {
+  it('lists every feature installed except nlbwmon, ddns, openvpn, dlna, extroot, ubi, terminal, relayd and mqtt, and installs it', async () => {
     const f = unwrap(await b.features.list());
     expect(f.filter((x) => !x.installed).map((x) => x.id)).toEqual([
       'nlbwmon',
       'ddns',
       'openvpn',
       'dlna', // storage (#77)
+      'extroot', // install space (#251)
+      'ubi',
       'terminal', // terminal (#202)
       'relayd', // bridge mode (#232)
       'mqtt', // home assistant (#258)
@@ -250,7 +252,7 @@ describe('fixtures', () => {
       unwrap(await b.features.list())
         .filter((x) => !x.installed)
         .map((x) => x.id),
-    ).toEqual(['ddns', 'openvpn', 'dlna', 'terminal', 'relayd', 'mqtt', 'mqtt_tls']); // storage (#77), terminal (#202), bridge mode (#232)
+    ).toEqual(['ddns', 'openvpn', 'dlna', 'extroot', 'ubi', 'terminal', 'relayd', 'mqtt', 'mqtt_tls']); // storage (#77), install space (#251), terminal (#202), bridge mode (#232), home assistant (#258)
   });
 
   // internet (#42)

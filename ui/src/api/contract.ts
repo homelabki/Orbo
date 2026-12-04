@@ -78,6 +78,8 @@ import type { AppsStatus } from './types';
 import type { BridgeChange } from './types';
 // storage (#77)
 import type { StorageFolders, StorageStatus } from './types';
+// install space (#251)
+import type { StorageSpace } from './types';
 // terminal (#202)
 import type { TerminalSession } from './types';
 // tailscale (#209)
@@ -94,6 +96,8 @@ import type { InstallEstimate, InstallTarget } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
+// mesh (#250)
+import type { MeshStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -540,6 +544,17 @@ export interface Backend {
     eject(device: string): R<StorageStatus>;
     /** DLNA folders (#171): the sub-folders of a drive's mount point or a share folder, one level. */
     folders(path: string): R<StorageFolders>;
+    /* install space (#251) */
+    /** The overlay, Orbo's extroot and the read-only flash report. */
+    space(): R<StorageSpace>;
+    /** Start the extroot job on a drive (erases it). `confirm` repeats the device. */
+    useDrive(device: string, confirm: string): R<StorageSpace>;
+    /** Start the job that makes a UBI volume of free flash (`flash.offer.size`) the install space. */
+    useFlash(size: number): R<StorageSpace>;
+    /** Turn Orbo's extroot off (from the next restart when it is in use). */
+    stopExtra(): R<StorageSpace>;
+    /** Delete Orbo's unused `orbo_extra` UBI volume. */
+    removeVolume(): R<StorageSpace>;
   };
 
   /* terminal (#202) */
@@ -576,6 +591,15 @@ export interface Backend {
     setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
     /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
     setFirewall(enabled: boolean): R<ApplyStatus>;
+  };
+
+  /* mesh (#250) */
+  /**
+   * Fast roaming and mesh (`orbo.mesh`): what the installed wpad can do (802.11r/k/v, 802.11s) and
+   * which radios the driver lets mesh.
+   */
+  mesh: {
+    status(): R<MeshStatus>;
   };
 
   /* accounts (#257) */
