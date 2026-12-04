@@ -48,6 +48,13 @@ apk add ./orbo-X.Y.Z-r1.apk
 
 Without the key from step 1, apk asks for `--allow-untrusted` (`apk add --allow-untrusted ./orbo-X.Y.Z-r1.apk`); check the file against `SHA256SUMS` first. The dependencies (uhttpd, rpcd, mwan3, sqm-scripts, wireguard-tools, ...) still come from the OpenWrt feeds, hence `apk update`. The package installs the key and the feed, so later updates come from the feed (check the key's fingerprint as in step 1).
 
+apk remembers a package added from a file as pinned to that file (`orbo><Q1…=` in `/etc/apk/world`), so `apk upgrade orbo` keeps the old version (#270). From 1.2.0, *Check for updates* and *Update Orbo* in Settings › About remove that pin first. By hand, or from an older version:
+
+```sh
+sed -i 's/^orbo><.*/orbo/' /etc/apk/world
+apk update && apk upgrade orbo
+```
+
 ## Tailscale on a router with little flash (orbo-tailscale)
 
 OpenWrt's `tailscale` package installs a 28 MB binary. On routers with less free space, the feed also has `orbo-tailscale`. It is an unofficial build of the open-source Tailscale client by Orbo, not a Tailscale Inc. product, and is optional: `orbo` does not depend on it.
