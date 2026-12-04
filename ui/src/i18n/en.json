@@ -3610,7 +3610,6 @@
   "notify.error.too-long": "Too long.",
   "notify.error.not-allowed": "Not allowed.",
   "notify.error.not-found": "Install msmtp first.",
-  "reconnect.failed": "This link no longer works. Sign in to check your changes.",
   "internet.quality.title": "Connection quality",
   "internet.quality.lastHour": "Last hour",
   "internet.quality.lastDay": "Last 24 hours",
