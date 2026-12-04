@@ -3579,5 +3579,7 @@
   "dashboard.quality.none": "Aucune coupure",
   "dashboard.quality.more": "Qualité de la connexion",
   "search.setting.quality": "Qualité de la connexion",
-  "search.kw.quality": "latence, ping, gigue, perte de paquets, coupure, lag, qualité"
+  "search.kw.quality": "latence, ping, gigue, perte de paquets, coupure, lag, qualité",
+  "shell.version": "Orbo {version}",
+  "shell.versionAbout": "Paramètres › À propos"
 }

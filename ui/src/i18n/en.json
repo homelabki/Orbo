@@ -3579,5 +3579,7 @@
   "dashboard.quality.none": "No outage",
   "dashboard.quality.more": "Connection quality",
   "search.setting.quality": "Connection quality",
-  "search.kw.quality": "latency, ping, jitter, packet loss, outage, lag, quality"
+  "search.kw.quality": "latency, ping, jitter, packet loss, outage, lag, quality",
+  "shell.version": "Orbo {version}",
+  "shell.versionAbout": "Settings › About"
 }
