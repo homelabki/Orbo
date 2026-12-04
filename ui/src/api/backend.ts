@@ -461,6 +461,14 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       remove: async (username) =>
         map(await call<{ accounts: Account[] }>('orbo.accounts', 'remove', { username }), (d) => d.accounts),
     },
+
+    /* home assistant (#258) */
+    homeassistant: {
+      status: () => call('orbo.homeassistant', 'status'),
+      configure: (input) => call('orbo.homeassistant', 'configure', { ...input }),
+      // A broker that does not answer: mosquitto_pub is stopped after 8 s on the router.
+      test: (input) => call('orbo.homeassistant', 'test', { ...input }, { timeoutMs: 20_000 }),
+    },
   };
 }
 

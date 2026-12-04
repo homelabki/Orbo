@@ -76,6 +76,7 @@ import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
+import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
@@ -162,6 +163,8 @@ export interface MockState {
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
   tailscale?: tsMock.MockTailscale;
+  /** home assistant (#258): broker settings (the password kept, never returned). */
+  homeassistant?: haMock.MockHomeAssistant;
   /** notifications (#253): the settings (secrets included, never answered back). */
   notify?: notifyMock.MockNotify;
   /** backups (#255): settings, copies taken and removed in this demo. */
@@ -548,6 +551,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (j.feature === 'smb') state.committed.ksmbd ??= ksmbdConfig(); // storage (#77)
       if (j.feature === 'dlna') state.committed.minidlna ??= minidlnaConfig(); // storage (#77)
       if (j.feature === 'tailscale') state.tailscale = { enabled: true, signedIn: false }; // tailscale (#209)
+      if (j.feature === 'mqtt_tls') state.installed.mqtt = true; // home assistant (#258): either build counts
     }
     return {
       id,
@@ -2332,6 +2336,31 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return r;
         }),
     },
+
+    /* home assistant (#258): not set up in the demo home; see mock/homeassistant.ts. */
+    homeassistant: (() => {
+      const st = () => (state.homeassistant ??= {});
+      const client = () => (state.installed.mqtt_tls ? 'ssl' : state.installed.mqtt ? 'nossl' : null);
+      const invalid = (name: string, i: Pick<ApiError, 'kind' | 'message' | 'fields'>) =>
+        err(i.kind, i.message, { call: name, code: 2, ...(i.fields ? { fields: i.fields } : {}) });
+      return {
+        status: () => call('orbo.homeassistant.status', (t) => ok(haMock.status(st(), client(), t))),
+        configure: (input) =>
+          call('orbo.homeassistant.configure', (t) => {
+            const bad = haMock.configure(st(), input, client(), t);
+            return bad ? invalid('orbo.homeassistant.configure', bad) : ok(haMock.status(st(), client(), t));
+          }),
+        test: (input) =>
+          call(
+            'orbo.homeassistant.test',
+            () => {
+              const r = haMock.test(st(), input, client());
+              return 'kind' in r ? invalid('orbo.homeassistant.test', r) : ok(r);
+            },
+            { delay: (opts.latency ?? 0) + 600 },
+          ),
+      };
+    })(),
   };
 }
 

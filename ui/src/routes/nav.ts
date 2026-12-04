@@ -65,6 +65,7 @@ export const NAV: NavGroup[] = [
     label: 'nav.group.system',
     items: [
       { id: 'settings', icon: 'settings', label: 'nav.settings' },
+      { id: 'integrations', icon: 'home', label: 'nav.integrations' }, // home assistant (#258)
       { id: 'maintenance', icon: 'maintenance', label: 'nav.maintenance' },
       { id: 'packages', icon: 'packages', label: 'nav.packages' },
       { id: 'storage', icon: 'storage', label: 'nav.storage' }, // storage (#77)

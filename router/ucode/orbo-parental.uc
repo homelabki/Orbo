@@ -247,7 +247,17 @@ function pauser(pause) {
 		if (bad)
 			return fail(ctx, 'invalid', `invalid ${pause ? 'pause' : 'resume'} target, nothing was staged`, bad);
 
-		stage(ctx, (raw) => P.pause_ops(raw, t, pause, time()));
+		// home assistant (#258): a caller's own label ("Home Assistant: pause …") replaces the default one.
+		const label = given(args.label);
+
+		stage(ctx, (raw) => {
+			const r = P.pause_ops(raw, t, pause, time());
+
+			if (r[0] && type(label) == 'string')
+				r[1] = substr(label, 0, 120);
+
+			return r;
+		});
 	};
 }
 
@@ -258,7 +268,7 @@ return {
 		deleteGroup: { args: { id: '' }, call: handler(m_delete_group) },
 		setSchedule: { args: { schedule: {} }, call: handler(m_set_schedule) },
 		deleteSchedule: { args: { id: '' }, call: handler(m_delete_schedule) },
-		pause: { args: { group: '', mac: '', minutes: 0 }, call: handler(pauser(true)) },
-		resume: { args: { group: '', mac: '' }, call: handler(pauser(false)) },
+		pause: { args: { group: '', mac: '', minutes: 0, label: '' }, call: handler(pauser(true)) },
+		resume: { args: { group: '', mac: '', label: '' }, call: handler(pauser(false)) },
 	},
 };

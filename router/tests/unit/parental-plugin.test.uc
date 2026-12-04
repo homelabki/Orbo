@@ -130,7 +130,8 @@ function commit() {
 
 test('signature', () => {
 	eq(sort(keys(api)), ['deleteGroup', 'deleteSchedule', 'pause', 'resume', 'setGroup', 'setSchedule', 'status']);
-	eq(api.pause.args, { group: '', mac: '', minutes: 0 });
+	eq(api.pause.args, { group: '', mac: '', minutes: 0, label: '' });
+	eq(api.resume.args, { group: '', mac: '', label: '' });
 });
 
 test('status: groups, schedules and state in the router time zone', () => {

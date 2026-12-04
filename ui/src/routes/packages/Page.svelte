@@ -55,6 +55,9 @@
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     mesh: { icon: 'mesh', route: '/wifi' }, // mesh (#250)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
+    // home assistant (#258)
+    mqtt: { icon: 'home', route: '/integrations' },
+    mqtt_tls: { icon: 'home', route: '/integrations' },
     // backups (#255)
     'backup-crypt': { icon: 'backup', route: '/maintenance' },
     'backup-smb': { icon: 'backup', route: '/maintenance' },

@@ -35,7 +35,8 @@
         "orbo.backup": ["compare", "download", "status"],
         "orbo.mesh": ["status"],
         "orbo.accounts": ["list"],
-        "orbo.firmware": ["status"]
+        "orbo.firmware": ["status"],
+        "orbo.homeassistant": ["status"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     },
@@ -64,7 +65,8 @@
         "orbo.notify": ["set", "test"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
-        "orbo.firmware": ["build", "cancel", "check"]
+        "orbo.firmware": ["build", "cancel", "check"],
+        "orbo.homeassistant": ["configure", "test"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
     }

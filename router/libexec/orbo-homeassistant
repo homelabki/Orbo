@@ -1,0 +1,456 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Home Assistant over MQTT (#258), installed as /usr/libexec/orbo-homeassistant. Pure logic in
+// router/lib/orbo/homeassistant.uc; see docs/api.md "orbo.homeassistant".
+//
+//   tick                   busybox crond, once a minute (line added by uci-defaults/90-orbo): one
+//                          publish, two 30 s apart with `interval 30`. Exits at once when off.
+//   publish [--discovery]  one publish now (the plugin after a change, hotplug); --discovery sends
+//                          the discovery document even when it did not change
+//   event                  from /etc/hotplug.d/{iface,dhcp}/95-orbo-homeassistant: Internet up or
+//                          down, a new device; publishes a few seconds later, at most every 5 s
+//   offline | forget       availability offline; forget also clears the discovery and the state
+//                          (Home Assistant then removes the device)
+//   listen                 commands (opt-in): run by procd (/etc/init.d/orbo-homeassistant) only while
+//                          the integration and its commands are on. mosquitto_sub, kept connected,
+//                          prints each command; network changes go through safe apply.
+//
+// Publishing is one mosquitto_pub per message (it has no connect timeout: each is killed after 10 s).
+// The broker address, user and password are in an options file (RUN_DIR, 0600) that mosquitto_pub
+// reads from $XDG_CONFIG_HOME, so the password is never on a command line.
+
+'use strict';
+
+import { readfile, open, mkdir, rmdir, unlink, stat, access, popen, chmod } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as H from 'orbo.homeassistant';
+
+const RUN = getenv('ORBO_HA_DIR') ?? H.RUN_DIR;
+const SECRET = getenv('ORBO_HA_SECRET') ?? H.SECRET;
+const CA = getenv('ORBO_HA_CA') ?? H.CA_FILE;
+const LOCK_STALE = 120;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function write(path, data) {
+	const f = open(path, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(data);
+	f.close();
+	chmod(path, 0600);
+
+	return true;
+}
+
+function settings() {
+	return H.settings(cursor().get_all('orbo', 'homeassistant'));
+}
+
+/** The options file for mosquitto_pub and mosquitto_sub, rendered from UCI and the secret. */
+function render(s) {
+	mkdir('/var/run/orbo', 0700);
+	mkdir(RUN, 0700);
+
+	const opts = H.client_options(s, rtrim(readfile(SECRET) ?? '', '\n'), access(CA) ? CA : null);
+
+	write(`${RUN}/mosquitto_pub`, opts);
+	write(`${RUN}/mosquitto_sub`, opts);
+}
+
+/** One mosquitto_pub: { ok, rc, error?, message? }. */
+function pub(topic, opts, wait) {
+	const p = popen(H.pub_cmd(RUN, H.pub_args(topic, opts), wait ?? 10), 'r');
+
+	if (!p)
+		return { ok: false, rc: 1, error: 'unknown', message: 'popen failed' };
+
+	const out = p.read('all');
+
+	p.close();
+
+	return H.pub_result(out);
+}
+
+function lock() {
+	const path = `${RUN}/lock`;
+
+	if (mkdir(path, 0700))
+		return true;
+
+	const s = stat(path);
+
+	if (s && time() - s.mtime > LOCK_STALE) {
+		rmdir(path);
+		return !!mkdir(path, 0700);
+	}
+
+	return false;
+}
+
+function call(conn, object, method, args) {
+	try {
+		return conn.call(object, method, args ?? {});
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** The router's name, model and versions for the discovery document. */
+function info(conn, cur) {
+	const b = call(conn, 'system', 'board') ?? {};
+	const db = readfile('/lib/apk/db/installed') ?? '';
+	const v = match(db, /(^|\n)P:orbo\nV:([^\n]+)/);
+	let ip = cur.get('network', 'lan', 'ipaddr');
+
+	ip = split(type(ip) == 'array' ? (ip[0] ?? '') : (ip ?? ''), '/')[0];
+
+	return {
+		name: b.hostname ?? 'Orbo',
+		model: b.model,
+		sw: b.release?.description,
+		version: v?.[2],
+		url: ip ? `http://${ip}:8888/` : null,
+	};
+}
+
+/** What the state and the discovery are built from. */
+function gather(conn, cur, s) {
+	const now = time();
+	const sys = call(conn, 'system', 'info');
+
+	return {
+		now,
+		uptime: sys?.uptime,
+		wan: call(conn, 'orbo.wan', 'status'),
+		traffic: call(conn, 'orbo.traffic', 'summary', { limit: 1 }),
+		clients: call(conn, 'orbo.clients', 'list')?.clients,
+		quality: load('/tmp/orbo/quality/ring.json'),
+		wireless: s.commands ? cur.get_all('wireless') : null,
+		parental: s.commands ? call(conn, 'orbo.parental', 'status') : null,
+	};
+}
+
+function remember(r, extra) {
+	const last = load(`${RUN}/last.json`) ?? {};
+	const out = { ...last, ...(extra ?? {}), at: time(), ok: r.ok };
+
+	if (r.ok) {
+		delete out.error;
+		delete out.message;
+	}
+	else {
+		out.error = r.error;
+		out.message = r.message;
+	}
+
+	write(`${RUN}/last.json`, sprintf('%J', out));
+}
+
+/** One publish: the discovery document when it changed (or `force`), then the state. */
+function publish_once(force) {
+	const s = settings();
+
+	if (!s.enabled || s.host == '' || s.node_id == '' || !access(H.PUB))
+		return 0;
+
+	render(s);
+
+	if (!lock())
+		return 0;
+
+	try {
+		const cur = cursor();
+		const conn = connect(null, 15);
+		const d = gather(conn, cur, s);
+		const t = H.topics(s);
+		const prev = load(`${RUN}/discovery.json`);
+		const doc = H.discovery(s, info(conn, cur), d);
+		const text = sprintf('%J', doc);
+		const st = stat(`${RUN}/discovery.json`);
+
+		if (force || prev?.text != text || !st || time() - st.mtime >= H.REDISCOVER) {
+			const full = H.with_removed(json(text), prev?.platforms);
+
+			write(`${RUN}/discovery.msg`, sprintf('%J', full));
+
+			const r = pub(t.discovery, { retain: true, file: `${RUN}/discovery.msg` });
+
+			unlink(`${RUN}/discovery.msg`);
+
+			if (!r.ok) {
+				remember(r);
+				rmdir(`${RUN}/lock`);
+				return 1;
+			}
+
+			write(`${RUN}/discovery.json`, sprintf('%J', { text, platforms: H.platforms(doc) }));
+			pub(t.status, { retain: true, message: 'online' });
+		}
+
+		write(`${RUN}/state.msg`, sprintf('%J', H.state(s, d)));
+
+		const r = pub(t.state, { retain: true, file: `${RUN}/state.msg` });
+
+		unlink(`${RUN}/state.msg`);
+		remember(r, r.ok ? { published: time() } : null);
+	}
+	catch (e) {
+		warn(`orbo-homeassistant: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(`${RUN}/lock`);
+
+	return 0;
+}
+
+/** availability offline; `forget`: also an empty retained discovery and state (HA removes the device). */
+function offline(forget) {
+	const s = settings();
+
+	if (s.host == '' || s.node_id == '' || !access(H.PUB))
+		return 0;
+
+	render(s);
+
+	const t = H.topics(s);
+
+	if (forget) {
+		pub(t.discovery, { retain: true });
+		pub(t.state, { retain: true });
+		pub(t.status, { retain: true });
+		unlink(`${RUN}/discovery.json`);
+	}
+	else {
+		pub(t.status, { retain: true, message: 'offline' });
+	}
+
+	return 0;
+}
+
+/** hotplug: only the events Home Assistant cares about, at most one publish every 5 s. */
+function event() {
+	const a = getenv('ACTION');
+
+	if (!(a in ['ifup', 'ifdown', 'ifup-failed', 'connected', 'disconnected', 'add', 'del']))
+		return 0;
+
+	const s = settings();
+
+	if (!s.enabled)
+		return 0;
+
+	mkdir('/var/run/orbo', 0700);
+	mkdir(RUN, 0700);
+
+	const st = stat(`${RUN}/event`);
+
+	if (st && time() - st.mtime < 5)
+		return 0;
+
+	write(`${RUN}/event`, `${a}\n`);
+	sleep(3000);
+
+	return publish_once(false);
+}
+
+/* ── commands (listen) ───────────────────────────────────────────────── */
+
+function log(msg) {
+	warn(`orbo-homeassistant: ${msg}\n`);
+}
+
+/**
+ * A network change from Home Assistant, through safe apply like any other: a session of its own
+ * (rights on `configs` only), stage, apply with the 60 s rollback, then keep once the health checks
+ * pass and the broker still answers (H.verdict), else revert. See docs/api.md for why.
+ */
+function safe_apply(conn, configs, stage) {
+	const sid = call(conn, 'session', 'create', { timeout: 600 })?.ubus_rpc_session;
+
+	if (!sid)
+		return log('no rpcd session');
+
+	const objects = [];
+
+	for (let c in configs)
+		push(objects, [c, 'read'], [c, 'write']);
+
+	call(conn, 'session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
+
+	const done = (msg) => {
+		call(conn, 'session', 'destroy', { ubus_rpc_session: sid });
+		log(msg);
+	};
+
+	if (!stage(sid))
+		return done(`staging refused: ${conn.error() ?? 'nothing to change'}`);
+
+	if (!call(conn, 'orbo.apply', 'apply', { ubus_rpc_session: sid, timeout: 60 }))
+		return done(`apply refused (another change waiting for Keep, or nothing to change): ${conn.error() ?? ''}`);
+
+	const t0 = clock(true)[0];
+
+	for (let i = 0; i < 40; i++) {
+		sleep(2000);
+
+		const st = call(conn, 'orbo.apply', 'status', { ubus_rpc_session: sid });
+		const elapsed = clock(true)[0] - t0;
+		const settled = st?.state == 'confirming' && elapsed >= 5 &&
+			!length(filter(st.checks ?? [], (c) => c.status == 'pending' || c.status == 'fail'));
+		const v = H.verdict(st, settled ? pub(H.topics(settings()).status, { retain: true, message: 'online' }).ok : false, elapsed);
+
+		if (v == 'keep') {
+			call(conn, 'orbo.apply', 'keep', { ubus_rpc_session: sid });
+			return done('applied and kept');
+		}
+
+		if (v == 'revert') {
+			call(conn, 'orbo.apply', 'revert', { ubus_rpc_session: sid });
+			return done('reverted: a health check failed or the broker stopped answering');
+		}
+
+		if (v == 'gone')
+			return done('rolled back');
+	}
+
+	return done('no answer from orbo.apply');
+}
+
+function command(conn, s, cmd) {
+	switch (cmd.kind) {
+	case 'birth':
+		return publish_once(true);
+
+	case 'reboot':
+		log('restart requested by Home Assistant');
+		pub(H.topics(s).status, { retain: true, message: 'offline' });
+		return call(conn, 'system', 'reboot');
+
+	case 'wifi': {
+		const r = H.wifi_ops(cursor().get_all('wireless'), cmd.section, cmd.on);
+
+		if (!r[0])
+			return log(`unknown Wi-Fi network ${cmd.section}`);
+
+		safe_apply(conn, ['wireless'], (sid) =>
+			call(conn, 'orbo.apply', 'stage', { ubus_rpc_session: sid, ops: r[0], label: H.label(cmd, r[1].ssid) }) != null);
+		break;
+	}
+
+	case 'pause':
+	case 'group': {
+		const target = cmd.kind == 'pause' ? { mac: cmd.mac } : { group: cmd.id };
+
+		safe_apply(conn, ['orbo_parental'], (sid) =>
+			call(conn, 'orbo.parental', cmd.on ? 'pause' : 'resume', { ubus_rpc_session: sid, ...target, label: H.label(cmd) }) != null);
+		break;
+	}
+	}
+
+	// The new state at once (waits for a cron run holding the lock).
+	for (let i = 0; i < 10 && stat(`${RUN}/lock`); i++)
+		sleep(1000);
+
+	return publish_once(false);
+}
+
+function listen() {
+	const s = settings();
+
+	if (!H.listens(s) || !access(H.SUB)) {
+		log('commands are off or mosquitto_sub is missing');
+		return 1;
+	}
+
+	render(s);
+
+	const t = H.topics(s);
+	const conn = connect(null, 60);
+	const p = popen(`XDG_CONFIG_HOME=${H.q(RUN)} exec ${H.SUB} -v -q 1 -R -k 30 ` +
+		`--will-topic ${H.q(t.status)} --will-payload offline --will-retain --will-qos 1 ` +
+		`-t ${H.q(t.commands)} -t ${H.q(t.birth)} </dev/null 2>&1`, 'r');
+
+	if (!p)
+		return 1;
+
+	// The will says offline when this connection drops; say online now it is up.
+	sleep(1000);
+	pub(t.status, { retain: true, message: 'online' });
+
+	for (let line = p.read('line'); line != null && line != ''; line = p.read('line')) {
+		const cmd = H.parse_command(s, rtrim(line, '\r\n'));
+
+		if (!cmd) {
+			if (index(line, ' ') < 0)
+				log(trim(line));	// mosquitto_sub's own message (connection lost, refused)
+
+			continue;
+		}
+
+		try {
+			command(conn, s, cmd);
+		}
+		catch (e) {
+			log(`${e}`);
+		}
+	}
+
+	p.close();
+
+	return 1;	// procd starts it again (the broker went away)
+}
+
+// router/tests/unit/homeassistant-runner.test.uc loads this file and calls the functions itself.
+if (global.ORBO_HA_TEST)
+	return { publish_once, offline, event, command, listen, safe_apply };
+
+switch (ARGV[0]) {
+case 'tick': {
+	const s = settings();
+
+	if (!s.enabled)
+		exit(0);
+
+	publish_once(false);
+
+	if (s.interval == 30) {
+		sleep(30000);
+		publish_once(false);
+	}
+
+	exit(0);
+}
+
+case 'publish':
+	exit(publish_once(ARGV[1] == '--discovery'));
+
+case 'event':
+	exit(event());
+
+case 'offline':
+	exit(offline(false));
+
+case 'forget':
+	exit(offline(true));
+
+case 'listen':
+	exit(listen());
+
+default:
+	warn('usage: orbo-homeassistant tick | publish [--discovery] | event | offline | forget | listen\n');
+	exit(2);
+}

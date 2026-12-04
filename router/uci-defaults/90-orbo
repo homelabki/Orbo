@@ -283,6 +283,22 @@ orbo_quality() {
 	fi
 }
 
+# home assistant (#258): the cron line of /usr/libexec/orbo-homeassistant (once a minute, never twice;
+# postrm removes it). It exits at once unless the integration is turned on in Settings > Integrations.
+ORBO_HA_CRON='* * * * * /usr/libexec/orbo-homeassistant tick'
+
+orbo_homeassistant() {
+	local tab=/etc/crontabs/root
+	grep -qsF '/usr/libexec/orbo-homeassistant' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo "$ORBO_HA_CRON" >> "$tab"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
@@ -292,5 +308,6 @@ orbo_apps
 orbo_notify
 orbo_backup
 orbo_quality
+orbo_homeassistant
 
 exit 0

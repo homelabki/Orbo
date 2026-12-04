@@ -30,6 +30,10 @@ router/
   ucode/orbo-notify.uc   notifications (#253): settings in /etc/config/orbo_notify (0600, secrets never answered), Send a test
   libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
   libexec/orbo-quality   connection quality (#254): pings per uplink → /tmp/orbo/quality (24 h, RAM only), run by busybox crond once a minute
+  ucode/orbo-homeassistant.uc  home assistant (#258): broker settings and test (orbo.homeassistant)
+  libexec/orbo-homeassistant   home assistant (#258): MQTT discovery and state, run by busybox crond once a minute and by hotplug; `listen` for commands
+  init.d/orbo-homeassistant    home assistant (#258): procd listener for Home Assistant's commands, only while they are allowed
+  hotplug/{iface,dhcp}/95-orbo-homeassistant  home assistant (#258): publish at once on Internet up/down and new devices
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```
@@ -117,6 +121,10 @@ Install space (#251): `orbo.storage space` (pure logic in `lib/orbo/space.uc`) r
 ## Accounts (`orbo.accounts`, #257)
 
 `ucode/orbo-accounts.uc` (roles and SHA-256 crypt in `lib/orbo/accounts.uc`) manages the rpcd `login` sections of `/etc/config/rpcd`, the sign-in that LuCI uses too: admin (`read '*'`, `write '*'`) or read-only (`read '*'`). New passwords are `$5$rounds=1000$…` hashes computed in ucode (no mkpasswd on OpenWrt; `uhttpd -m` is unsalted and takes the password in argv) and checked by rpcd through musl's `crypt()`. root's section is never written and the last admin is kept. Removing an account or changing its role ends its open sessions (`session list` / `session destroy`, deferred). Unit tests: `tests/unit/accounts.test.uc` (crypt vectors, roles, the plugin on a fake rpcd config); in the VM `tests/accounts.uc` signs in with a read-only and an admin account through rpcd's `session login` and checks `session access` (Orbo's and LuCI's groups), a hand-made `uhttpd -m` account, and that a removed account's session is gone; `tests/integration/run.sh` repeats the read-only check over HTTP on Orbo's `/ubus` and through LuCI's sign-in form.
+
+## Home Assistant (`orbo.homeassistant`, #258)
+
+`ucode/orbo-homeassistant.uc` saves the broker settings (`orbo.homeassistant`; the password and CA in `/etc/orbo/homeassistant.secret` / `homeassistant-ca.pem`, 0600, never in UCI or a reply) and tests the connection; `libexec/orbo-homeassistant` publishes MQTT discovery and state with `mosquitto_pub` (optional features `mqtt` / `mqtt_tls`), from cron once a minute and from the hotplug hooks. With "Allow control from Home Assistant" only, procd runs `orbo-homeassistant listen` (a kept-open `mosquitto_sub`: the one exception to "no daemon", see [docs/api.md › orbo.homeassistant](../docs/api.md)); each network command gets its own rpcd session and goes through safe apply, kept only once the health checks pass and the broker still answers. Unit tests: `tests/unit/homeassistant.test.uc`; in the VM `tests/homeassistant.uc` runs against a local mosquitto broker.
 
 ## Mesh (`orbo.mesh`, #250)
 

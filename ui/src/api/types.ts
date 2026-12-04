@@ -341,7 +341,9 @@ export type FeatureId =
   | /* tailscale (#209) */ 'tailscale'
   | /* backups (#255) */ 'backup-crypt'
   | 'backup-smb'
-  | 'backup-sftp';
+  | 'backup-sftp'
+  | /* home assistant (#258) */ 'mqtt'
+  | 'mqtt_tls';
 
 export interface Feature {
   id: FeatureId;
@@ -2438,4 +2440,69 @@ export interface Account {
   /** rpcd's ACL group patterns, as in the file. */
   read: string[];
   write: string[];
+}
+
+/* ── home assistant (#258) ───────────────────────────────────────────── */
+
+/** Home Assistant over MQTT discovery (`orbo.homeassistant`). The password is never returned. */
+export interface HomeAssistantSettings {
+  enabled: boolean;
+  /** Broker host name or address; empty until set. */
+  host: string;
+  port: number;
+  username: string;
+  tls: boolean;
+  /** TLS without checking the broker's host name (a certificate for an IP address, for example). */
+  tls_insecure: boolean;
+  /** Home Assistant's discovery prefix (`homeassistant`). */
+  prefix: string;
+  /** Seconds between two state messages (30 or 60). */
+  interval: 30 | 60;
+  /** Which devices get a presence tracker: named in Orbo or with a fixed IP, every device, none. */
+  trackers: 'named' | 'all' | 'none';
+  /** Switches and the restart button: Home Assistant may change things (through safe apply). */
+  commands: boolean;
+  /** `orbo_<LAN MAC>`, set at the first save. */
+  node_id: string;
+}
+
+export type HomeAssistantError =
+  'not-installed' | 'needs-ssl' | 'auth' | 'tls' | 'dns' | 'refused' | 'unreachable' | 'timeout' | 'unknown';
+
+export interface HomeAssistantStatus {
+  settings: HomeAssistantSettings;
+  /** A password is stored (root-only file on the router). */
+  password_set: boolean;
+  /** A custom CA certificate is stored. */
+  ca_set: boolean;
+  /** Installed MQTT client: `nossl` (no TLS) or `ssl`; null when none. */
+  client: 'nossl' | 'ssl' | null;
+  /** The commands listener is connected (procd instance running). */
+  listening: boolean;
+  topics?: {
+    discovery: string;
+    status: string;
+    state: string;
+    commands: string;
+    test: string;
+    birth: string;
+  };
+  /** Last publish (Unix seconds). */
+  last?: { at: number; ok: boolean; published?: number; error?: HomeAssistantError; message?: string };
+}
+
+/** `configure` input: absent fields keep their value; `password: ""` and `ca: ""` remove them. */
+export type HomeAssistantInput = Partial<Omit<HomeAssistantSettings, 'node_id'>> & {
+  password?: string;
+  /** PEM certificate of the CA that signed the broker's certificate. */
+  ca?: string;
+  /** With `enabled: false`: also remove the device from Home Assistant. */
+  forget?: boolean;
+};
+
+export interface HomeAssistantTest {
+  ok: boolean;
+  error?: HomeAssistantError;
+  /** mosquitto_pub's own message. */
+  message?: string;
 }

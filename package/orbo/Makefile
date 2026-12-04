@@ -115,6 +115,12 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
 	# terminal (#202): the per-session ttyd watchdog orbo.terminal open launches (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
+	# home assistant (#258): MQTT publisher run by busybox crond and hotplug, and the procd listener
+	# for commands (only while turned on), its init script and hotplug hooks
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-homeassistant $(1)/usr/libexec/orbo-homeassistant
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-homeassistant $(1)/etc/init.d/orbo-homeassistant
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/95-orbo-homeassistant $(1)/etc/hotplug.d/iface/95-orbo-homeassistant
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/dhcp/95-orbo-homeassistant $(1)/etc/hotplug.d/dhcp/95-orbo-homeassistant
 	# notifications (#253): sender and periodic checks run by busybox crond and hotplug (no daemon);
 	# the settings hold secrets: INSTALL_CONF installs them 0600
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
@@ -173,6 +179,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
+# home assistant (#258): boot start of the commands listener (no instance unless turned on).
+/etc/init.d/orbo-homeassistant enable
+/etc/init.d/orbo-homeassistant restart
 # self-update (#225): the package adds Orbo's feed in repositories.d/orbo.list. When another feed
 # list already has it (customfeeds.list from the manual install steps), comment ours out so apk
 # does not read the feed twice.
@@ -199,6 +208,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-parental disable 2>/dev/null
 /etc/init.d/orbo-https disable 2>/dev/null
 /etc/init.d/orbo-smb-users disable 2>/dev/null
+/etc/init.d/orbo-homeassistant stop 2>/dev/null
+/etc/init.d/orbo-homeassistant disable 2>/dev/null
 exit 0
 endef
 
@@ -265,6 +276,13 @@ if grep -qs '/usr/libexec/orbo-quality' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/quality
+# home assistant (#258): the cron line and the RAM files go; the settings, password and CA
+# (/etc/config/orbo, /etc/orbo) stay like the certificate.
+if grep -qs '/usr/libexec/orbo-homeassistant' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-homeassistant/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /var/run/orbo/homeassistant
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.

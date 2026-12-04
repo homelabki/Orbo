@@ -54,6 +54,12 @@ const FEATURES = [
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
 	{ id: 'tailscale', packages: ['orbo-tailscale'], stock: ['tailscale'] },
+	// home assistant (#258): optional, not a dependency of orbo. The MQTT client tools without TLS
+	// (about 100 KB with libmosquitto); the TLS build counts too when it is there. TLS needs
+	// mosquitto-client-ssl (libopenssl, about 1.5 MB more), which replaces the plain build: both own
+	// /usr/bin/mosquitto_pub, so its install also asks apk to drop the plain one (`!name`).
+	{ id: 'mqtt', packages: ['mosquitto-client-nossl'], stock: ['mosquitto-client-ssl'] },
+	{ id: 'mqtt_tls', packages: ['mosquitto-client-ssl'], any: ['mosquitto-client-ssl'], replaces: /^(mosquitto-client-nossl|libmosquitto-nossl)$/ },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
