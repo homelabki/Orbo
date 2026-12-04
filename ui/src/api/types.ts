@@ -666,6 +666,54 @@ export interface WanOverview {
   policy?: 'failover' | 'balance';
 }
 
+/* ── connection quality (#254) ─────────────────────────────────────── */
+
+/**
+ * Role of an uplink during one minute: carrying traffic, mwan3's backup, or down (netifd down, or
+ * mwan3 marked it offline).
+ */
+export type QualityState = 'up' | 'standby' | 'down';
+
+/** One minute of an uplink (`orbo.wan quality`). Figures are absent when nothing was measured. */
+export interface QualitySample {
+  /** Start of the minute, Unix seconds. */
+  t: number;
+  state: QualityState;
+  /** Median round trip to the targets, ms. */
+  ms?: number;
+  /** Mean change between consecutive replies, ms. */
+  jitter?: number;
+  /** Lost pings to the targets, percent (0-100). */
+  loss?: number;
+  /** Median round trip to the uplink's gateway, ms (local link vs. the provider). */
+  gw?: number;
+  gw_loss?: number;
+}
+
+export interface UplinkQuality {
+  interface: UplinkId;
+  /** Addresses pinged. */
+  targets: string[];
+  /** Gateway pinged as well, when there is one. */
+  gateway?: string;
+  /** Up to 24 hours, one per minute, oldest first. Minutes without a run have no sample. */
+  samples: QualitySample[];
+}
+
+/** Latency, jitter and loss over 24 hours (`orbo.wan quality`), kept in the router's RAM. */
+export interface ConnectionQuality {
+  /** `orbo.quality.enabled`. Off: nothing is pinged, `uplinks` is empty. */
+  enabled: boolean;
+  /** Seconds between samples (60). */
+  interval: number;
+  /** Pings per target and sample. */
+  count: number;
+  /** Every uplink with samples. Outside dual WAN only the uplink in use was measured each minute. */
+  uplinks: UplinkQuality[];
+  /** Time of the newest sample. */
+  updated?: number;
+}
+
 /** What answered on a port when the router probed it (`orbo.wan detect`). Probing changes no config. */
 export interface WanDetect {
   device: string;
