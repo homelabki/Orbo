@@ -109,6 +109,9 @@ for (let c in ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wirele
 conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
 
 const apply = (method, args) => conn.call('orbo.apply', method, { ...(args ?? {}), ubus_rpc_session: sid });
+// Not the configuration of the newest copy, so the copy before the apply is not skipped as unchanged.
+sh("echo '# backup test 0' >> /etc/config/orbo");
+
 const before = length(bk('status').backups);
 
 let s = apply('stage', { ops: [{ op: 'set', config: 'orbo', section: 'main', values: { backup_test: '1' } }], label: 'Backup test' });
