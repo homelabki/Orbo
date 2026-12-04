@@ -332,6 +332,7 @@ export type FeatureId =
   | 'dlna'
   | /* terminal (#202) */ 'terminal'
   | /* bridge mode (#232) */ 'relayd'
+  | /* mesh (#250) */ 'mesh'
   | /* tailscale (#209) */ 'tailscale';
 
 export interface Feature {
@@ -862,14 +863,19 @@ export interface WizardDual {
 
 /** Step "Internet". */
 export interface WizardInternet {
-  /** `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only. */
-  mode: 'single' | 'dual' | 'wwan';
+  /**
+   * `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only; `satellite` (mesh #250):
+   * a satellite of another Orbo router, no uplink of its own (every port LAN, no Local network and Wi-Fi steps).
+   */
+  mode: 'single' | 'dual' | 'wwan' | 'satellite';
   /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
   uplinks: WizardUplink[];
   /** Required in `dual` mode. */
   dual?: WizardDual;
   /** Required in `wwan` mode; optional backup in `dual` mode. */
   wwan?: WizardWwan;
+  /** mesh (#250): required in `satellite` mode. */
+  satellite?: MeshSatellitePlan;
 }
 
 export interface WizardSubnet {
@@ -982,6 +988,11 @@ export interface WizardValidation {
     fallback?: string;
     /** The router's name in the upstream box's device list. */
     hostname?: string;
+    /* mesh (#250) */
+    /** Satellite mode turns on (`bridge: "on"`) or off: the guide speaks of the main router, not the box. */
+    satellite?: boolean;
+    /** Satellite on: the main router's name (its device list has this router). */
+    main?: string;
   };
 }
 
@@ -1916,5 +1927,42 @@ export interface MeshStatus {
   radios: MeshRadio[];
   /** The wpad Orbo installs for mesh: `wpad-mesh-mbedtls`. */
   package: string;
+  /** `main`: hosts the backhaul for satellites; `satellite`: one of another router; `off`. */
+  role: 'main' | 'satellite' | 'off';
+  /** role `main`: the backhaul (an 802.11s mesh point bridged into the LAN). */
+  host?: MeshHost;
+  /** role `satellite`. */
+  satellite?: { backhaul: MeshBackhaul; main?: string; ssid?: string; radio?: string };
+}
+
+export type MeshBackhaul = 'wireless' | 'wired';
+
+export interface MeshHost {
+  radio: string;
+  band: WifiBand;
+  /** The fixed channel and width the satellites use too. */
+  channel: number;
+  width: number;
+  mesh_id: string;
+  /** What a satellite needs (`ORBO1-…`): the mesh id and key, channel, the Home Wi-Fi. Absent without a Home Wi-Fi password. */
+  code?: string;
+}
+
+/** What the setup wizard and `setSatellite` take. */
+export interface MeshSatellitePlan {
+  /** The main router's pairing code (`MeshHost.code`). */
+  code: string;
+  backhaul: MeshBackhaul;
+}
+
+/** `setSatellite`'s reply: where Orbo will be (as `BridgeChange`). */
+export interface SatelliteChange {
+  status: ApplyStatus;
+  hostname: string;
+  port: number;
+  /** On: Orbo's fallback address on the LAN ports; off: the router's LAN address again. */
+  fallback: string;
+  /** On: the main router's name, from the code. */
+  main?: string;
 }
 /* /mesh (#250) */

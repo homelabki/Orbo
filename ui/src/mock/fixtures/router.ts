@@ -227,6 +227,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 24_576,
     version: '2024.02.26~ad0b25ad-r1',
   },
+  /* mesh (#250): optional, replaces the stock wpad-basic-mbedtls (orbo never depends on a wpad variant). */
+  {
+    id: 'mesh',
+    installed: false,
+    packages: ['wpad-mesh-mbedtls'],
+    size: 412_000,
+    installed_size: 307_200,
+    version: '2025.08.26~ced4f5c4-r1',
+  },
   // tailscale (#209): optional (Orbo's slim build); the demo home has it, signed in, so the Tailscale screen
   // shows a tailnet.
   {

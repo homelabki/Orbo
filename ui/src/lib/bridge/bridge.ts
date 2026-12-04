@@ -23,6 +23,10 @@ export interface BridgeTarget {
   fallback?: string;
   /** The name to look for in the box's list of devices. */
   hostname: string;
+  /** mesh (#250): satellite mode, not bridge mode: the main router hands out the address. */
+  satellite?: boolean;
+  /** mesh (#250): the main router's name. */
+  main?: string;
 }
 
 const url = (address: string, port: number) => `http://${address}:${port}`;

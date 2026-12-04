@@ -33,6 +33,7 @@ import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
+import type { SatelliteChange } from '../api/types'; // mesh (#250)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import * as machine from './apply';
 import * as clients from './clients';
@@ -595,6 +596,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
     relayd: !!state.installed.relayd, // bridge mode (#232)
+    meshWpad: !!state.installed.mesh, // mesh (#250)
     ...(wwanAddress() ? { wwan: wwanAddress() } : {}),
   });
 
@@ -1976,8 +1978,73 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* mesh (#250): see mock/mesh.ts. */
     mesh: {
-      status: () =>
-        call('orbo.mesh.status', () => ok(meshMock.status(running().wireless, !!state.installed.mesh))),
+      status: () => call('orbo.mesh.status', () => ok(meshMock.status(running(), !!state.installed.mesh))),
+      setHost: (enabled, radio) =>
+        call('orbo.mesh.setHost', (t) => {
+          const name = 'orbo.mesh.setHost';
+          const cfg = current();
+          const fields = meshMock.hostErrors(cfg, enabled, radio, !!state.installed.mesh);
+          if (fields)
+            return err('invalid', 'mesh cannot be changed, nothing was staged', { call: name, fields });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const o = new wz.Ops(cfg);
+          meshMock.hostOps(o, cfg, enabled, {
+            radio,
+            meshId: 'orbo-7c3e91a2',
+            key: '4f1d0b6e9a2c58e7d3b1a0f96c4e2d18',
+            wnm: !!state.installed.mesh,
+          });
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, meshMock.MESH_LABEL[enabled ? 'hostOn' : 'hostOff']);
+            if (e) return e;
+          }
+          const st = status(t);
+          return st.ok ? ok({ status: st.data }) : st;
+        }),
+      setSatellite: (enabled, code, backhaul) =>
+        call('orbo.mesh.setSatellite', (t): Result<SatelliteChange> => {
+          const name = 'orbo.mesh.setSatellite';
+          const cfg = current();
+          const fields = meshMock.satelliteErrors(
+            cfg,
+            { enabled, code, backhaul },
+            { meshWpad: !!state.installed.mesh, bridge: bridgeMock.isBridge(cfg) },
+          );
+          if (fields)
+            return err('invalid', 'satellite mode cannot be changed, nothing was staged', {
+              call: name,
+              fields,
+            });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const pair = enabled ? meshMock.decodeCode(code) : null;
+          const fb = meshMock.fallbackOf(pair);
+          const o = new wz.Ops(cfg);
+          if (enabled) wz.portOps(o, cfg, Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])));
+          meshMock.satelliteOps(o, cfg, enabled, {
+            pair,
+            backhaul,
+            wnm: !!state.installed.mesh,
+            fallback: fb,
+          });
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, meshMock.MESH_LABEL[enabled ? 'satOn' : 'satOff']);
+            if (e) return e;
+          }
+          const st = status(t);
+          if (!st.ok) return st;
+          const routed =
+            bridgeMock.parseCidr(String(cfg.orbo?.mesh?.lan_ipaddr ?? '')) ??
+            bridgeMock.parseCidr(String(cfg.network?.lan?.ipaddr ?? ''));
+          return ok({
+            status: st.data,
+            hostname: String(
+              Object.values(cfg.system ?? {}).find((x) => x['.type'] === 'system')?.hostname ?? 'OpenWrt',
+            ),
+            port: wz.UI_PORT,
+            fallback: enabled ? fb.address : (routed?.address ?? '192.168.1.1'),
+            ...(pair?.h ? { main: pair.h } : {}),
+          });
+        }),
     },
   };
 }

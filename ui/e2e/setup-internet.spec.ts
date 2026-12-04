@@ -88,3 +88,37 @@ test('Internet: Wi-Fi as a bridge needs relayd, installed from the step (#232)',
   await page.getByText('Advanced details').click();
   await expect(page.getByText(/config interface 'relay'/)).toBeVisible();
 });
+
+// mesh (#250): a satellite of another Orbo router skips the Local network and Wi-Fi steps.
+test('Internet: satellite of another Orbo router, over a cable (#250)', async ({ page }) => {
+  const pair = {
+    v: 1,
+    id: 'orbo-1a2b3c4d',
+    k: 'secret-mesh-key-0123',
+    b: '5g',
+    c: 44,
+    w: 80,
+    s: 'Main-Home',
+    e: 'sae-mixed',
+    p: 'main-password-1',
+    l: '192.168.1.1/24',
+    h: 'Orbo-Main',
+  };
+  await openInternet(page);
+  await page.getByRole('radio', { name: /Satellite of another Orbo router/ }).click();
+  await expect(page.getByText('Every Ethernet port becomes a LAN port.')).toBeVisible();
+  // A Wi-Fi mesh needs the mesh package first.
+  await expect(page.getByRole('button', { name: /Install wpad-mesh-mbedtls/ })).toBeVisible();
+  await page.getByRole('radio', { name: 'Cable' }).click();
+  await page.getByLabel('Pairing code of the main router').fill('nope');
+  await page.keyboard.press('Tab');
+  await expect(page.getByText(/This is not a pairing code/)).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+  await page
+    .getByLabel('Pairing code of the main router')
+    .fill('ORBO1-' + Buffer.from(JSON.stringify(pair)).toString('base64url'));
+  await expect(next(page)).toHaveText('Next: System');
+  await next(page).click();
+  await expect(heading(page)).toHaveText('Last details');
+  await expect(page.getByRole('list').getByText('LAN', { exact: true })).toHaveCount(0);
+});

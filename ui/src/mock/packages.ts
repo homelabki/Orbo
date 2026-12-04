@@ -170,6 +170,17 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'relayd',
   }),
+  // mesh (#250)
+  p(
+    'wpad-mesh-mbedtls',
+    '2025.08.26~ced4f5c4-r1',
+    300,
+    'IEEE 802.1x Auth/Supplicant with 802.11s mesh and SAE',
+    {
+      world: true,
+      feature: 'mesh',
+    },
+  ),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
   p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
     world: true,
@@ -247,6 +258,8 @@ const byName = (n: string) => ALL.find((x) => x.name === n);
 export function installedNames(st: MockPackages, features: Record<string, boolean>): string[] {
   const out = new Set(BASE.map((x) => x.name));
   for (const f of FEATURE_PKGS) if (features[f.feature!]) out.add(f.name);
+  // mesh (#250): wpad-mesh-mbedtls replaced the stock wpad.
+  if (features.mesh) out.delete('wpad-basic-mbedtls');
   for (const n of st.added) out.add(n);
   for (const n of st.removed) out.delete(n);
   return [...out].sort();

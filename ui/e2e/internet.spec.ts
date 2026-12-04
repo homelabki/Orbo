@@ -208,3 +208,46 @@ test('connection quality: graph per uplink, outage and failovers marked', async 
   await expect(card.getByText(/No Internet/)).toHaveCount(0);
   await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 and its gateway 5 times each');
 });
+
+// mesh (#250): a satellite of another Orbo router, wired, and back to router mode.
+test('satellite mode over a cable, and back to router mode (#250)', async ({ page }) => {
+  const pair = {
+    v: 1,
+    id: 'orbo-1a2b3c4d',
+    k: 'secret-mesh-key-0123',
+    b: '5g',
+    c: 44,
+    w: 80,
+    s: 'Main-Home',
+    e: 'sae-mixed',
+    p: 'main-password-1',
+    l: '192.168.1.1/24',
+    h: 'Orbo-Main',
+  };
+  const code = 'ORBO1-' + Buffer.from(JSON.stringify(pair)).toString('base64url');
+  await start(page);
+  await page.getByRole('button', { name: 'Make this router a satellite' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Make this router a satellite' });
+  await dialog.getByLabel('Pairing code of the main router').fill('hello');
+  await dialog.getByRole('radio', { name: 'Cable' }).click();
+  await dialog.getByRole('button', { name: 'Make it a satellite and apply' }).click();
+  await expect(dialog.getByText('This is not a pairing code.', { exact: false })).toBeVisible();
+  await dialog.getByLabel('Pairing code of the main router').fill(code);
+  await dialog.getByRole('button', { name: 'Make it a satellite and apply' }).click();
+
+  await expect(dialog.getByText('Satellite mode is on. Reconnect to keep it')).toBeVisible();
+  await expect(dialog.getByText(/to get an address from Orbo-Main/)).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'http://192.168.254.1:8888' }).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Satellite of Orbo-Main' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Back to router mode' }).click();
+  const back = page.getByRole('dialog', { name: 'Back to router mode' });
+  await back.getByRole('button', { name: 'Switch back and apply' }).click();
+  await expect(back.getByText('Router mode is back. Reconnect to keep it')).toBeVisible();
+  await back.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByRole('button', { name: 'Make this router a satellite' })).toBeVisible();
+});

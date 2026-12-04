@@ -22,6 +22,7 @@ import type {
 import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
 import { bridgeFallback, bridgeOps, isBridge, routedLan, type Cidr } from './bridge'; // bridge mode (#232)
+import * as meshMock from './mesh'; // mesh (#250)
 
 /** VLAN per bridged role (docs/api.md › UCI mapping). */
 const VLAN: Record<'lan' | 'iot' | 'guest', string> = { lan: '1', iot: '30', guest: '40' };
@@ -221,7 +222,9 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   const track = cfg.mwan3?.wan;
 
   const lan = cfg.network?.lan;
-  const cidr = routedLan(cfg) ?? parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
+  const cidr = routedLan(cfg) ??
+    (meshMock.roleOf(cfg) === 'satellite' ? parseCidr(opt(cfg.orbo?.mesh, 'lan_ipaddr')) : undefined) ??
+    parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
   const pool = cfg.dhcp?.lan;
   const net = netOf(cidr.address, cidr.mask);
   const start = net + +(opt(pool, 'start') ?? 100);
@@ -266,7 +269,7 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   return {
     admin: { ssh: { key_only: ssh.key_only, keys: [...ssh.keys] } },
     ports: { roles },
-    internet: {
+    internet: satelliteOf(cfg) ?? {
       mode: ids.length >= 2 ? 'dual' : 'single',
       uplinks: ids.map((id) => uplinkOf(cfg, id)),
       ...(ids.length >= 2
@@ -303,6 +306,17 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   };
 }
 
+/** mesh (#250): a satellite reads back as such, with the code it was paired with. */
+function satelliteOf(cfg: Configs): NonNullable<WizardPlan['internet']> | undefined {
+  const code = opt(cfg.orbo?.mesh, 'code');
+  if (meshMock.roleOf(cfg) !== 'satellite' || !meshMock.decodeCode(code)) return undefined;
+  const backhaul = opt(cfg.orbo?.mesh, 'backhaul') === 'wired' ? 'wired' : 'wireless';
+  return { mode: 'satellite', uplinks: [], satellite: { code: code!, backhaul } };
+}
+
+/** mesh (#250): the plan makes this router a satellite. */
+const satellitePlan = (plan: WizardPlan) => plan.internet?.mode === 'satellite' && !!plan.internet.satellite;
+
 /* ── validation (`wizard validate`) ──────────────────────────────────── */
 
 export interface PlanContext {
@@ -312,6 +326,8 @@ export interface PlanContext {
   relayd?: boolean;
   /** The Wi-Fi uplink's address now. */
   wwan?: Cidr;
+  /** mesh (#250): the mesh wpad is installed. */
+  meshWpad?: boolean;
 }
 
 /** bridge mode (#232): the plan relays the upstream Wi-Fi to the LAN ports. */
@@ -394,7 +410,8 @@ export function validatePlan(
       const devs = Object.keys(roles).filter((d) => roles[d] === wan);
       devs.slice(1).forEach((d) => e(`ports.roles.${d}`, 'too-many'));
     }
-    if (mode !== 'wwan' && !Object.values(roles).includes('wan')) e('ports.roles', 'no-wan');
+    if (mode !== 'wwan' && mode !== 'satellite' && !Object.values(roles).includes('wan'))
+      e('ports.roles', 'no-wan');
     const here = requestPort();
     if (here && roles[here] && roles[here] !== 'lan')
       (roles[here] === 'off' ? e : w)(`ports.roles.${here}`, 'request-port');
@@ -403,7 +420,7 @@ export function validatePlan(
   // internet
   const inet = plan.internet;
   if (inet) {
-    const n = { single: 1, dual: 2, wwan: 0 }[inet.mode];
+    const n = { single: 1, dual: 2, wwan: 0, satellite: 0 }[inet.mode];
     if (n === undefined) e('internet.mode', 'bad-value');
     else if ((inet.uplinks ?? []).length !== n)
       e('internet.uplinks', n > (inet.uplinks ?? []).length ? 'required' : 'too-many');
@@ -460,6 +477,23 @@ export function validatePlan(
       else if (ww.bridge && !ctx.relayd) e('internet.wwan.bridge', 'not-found', { package: 'relayd' });
     }
     if (bridgedPlan(plan) !== isBridge(cfg)) w('internet.wwan.bridge', 'reconnect');
+    // mesh (#250): see validate_plan in router/lib/orbo/wizard.uc.
+    if (inet.mode === 'satellite') {
+      const sat = inet.satellite;
+      if (!sat) e('internet.satellite', 'required');
+      else {
+        const bad = meshMock.satelliteErrors(
+          cfg,
+          { enabled: true, code: sat.code, backhaul: sat.backhaul },
+          { meshWpad: !!ctx.meshWpad },
+        );
+        for (const [k, code] of Object.entries(bad ?? {}))
+          if (k === 'package')
+            e('internet.satellite.backhaul', 'not-found', { package: meshMock.MESH_PACKAGE });
+          else e(`internet.satellite.${k}`, code === 'not-allowed' ? 'bad-value' : code);
+      }
+    }
+    if (satellitePlan(plan) !== (meshMock.roleOf(cfg) === 'satellite')) w('internet.satellite', 'reconnect');
   }
 
   // lan
@@ -499,7 +533,7 @@ export function validatePlan(
       if (g && io && isIpv4(g.address) && isIpv4(io.address) && int(g.mask, 16, 30) && int(io.mask, 16, 30))
         if (overlaps(g, io)) e('lan.iot.address', 'overlap');
       const was = routedLan(cfg) ?? parseCidr(opt(cfg.network?.lan, 'ipaddr'));
-      if (was && was.address !== lan.address && !bridgedPlan(plan))
+      if (was && was.address !== lan.address && !bridgedPlan(plan) && !satellitePlan(plan))
         w('lan.address', 'reconnect', { url: uiUrl(lan.address) });
     }
     if (!int(lan.dhcp?.leasetime, 1, 168)) e('lan.dhcp.leasetime', 'out-of-range');
@@ -561,7 +595,8 @@ export function reconnectOf(
   const lanMoved = warnings.some((x) => x.field === 'lan.address' && x.code === 'reconnect');
   const wifiIdx = warnings.find((x) => x.code === 'reconnect' && x.field.startsWith('wifi.'));
   const bridge = warnings.some((x) => x.field === 'internet.wwan.bridge' && x.code === 'reconnect');
-  if (!lanMoved && !wifiIdx && !bridge) return undefined;
+  const satellite = warnings.some((x) => x.field === 'internet.satellite' && x.code === 'reconnect');
+  if (!lanMoved && !wifiIdx && !bridge && !satellite) return undefined;
   const home = plan.wifi?.networks.find((n) => n.network === 'lan');
   const address = plan.lan?.address ?? '192.168.1.1';
   const out: NonNullable<WizardValidation['reconnect']> = {
@@ -577,6 +612,22 @@ export function reconnectOf(
     if (on && ctx) {
       out.fallback = uiUrl(fallbackOf(ctx).address);
       out.url = ctx.wwan ? uiUrl(ctx.wwan.address) : out.fallback;
+    }
+  }
+  // mesh (#250)
+  if (satellite) {
+    const on = satellitePlan(plan);
+    const pair = on ? meshMock.decodeCode(plan.internet!.satellite!.code) : null;
+    const sys = ctx ? sections(ctx.cfg, 'system', 'system')[0] : undefined;
+    out.bridge = on ? 'on' : 'off';
+    out.satellite = true;
+    out.hostname = opt(sys, 'hostname') ?? 'OpenWrt';
+    if (on) {
+      out.fallback = uiUrl(meshMock.fallbackOf(pair).address);
+      out.url = out.fallback;
+      delete out.ssid;
+      delete out.qr;
+      if (pair?.h) out.main = pair.h;
     }
   }
   return out;
@@ -800,8 +851,14 @@ function systemOps(o: Ops, cfg: Configs, plan: WizardPlan) {
 /** The ops `wizard stage` makes for a valid plan. */
 export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): ChangeOp[] {
   const o = new Ops(cfg);
-  portOps(o, cfg, plan.ports!.roles);
+  const satellite = satellitePlan(plan); // mesh (#250): every port LAN
+  portOps(
+    o,
+    cfg,
+    satellite ? Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])) : plan.ports!.roles,
+  );
   internetOps(o, cfg, plan);
+  if (!satellite) meshMock.satelliteOps(o, cfg, false);
   lanOps(o, cfg, plan);
   // bridge mode (#232)
   const bridged = bridgedPlan(plan);
@@ -810,6 +867,16 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
     lan: { address: plan.lan!.address, mask: plan.lan!.mask },
   });
   wifiOps(o, cfg, plan);
+  // mesh (#250): last, over the LAN and Wi-Fi steps.
+  if (satellite) {
+    const pair = meshMock.decodeCode(plan.internet!.satellite!.code);
+    meshMock.satelliteOps(o, cfg, true, {
+      pair,
+      backhaul: plan.internet!.satellite!.backhaul,
+      wnm: !!ctx?.meshWpad,
+      fallback: meshMock.fallbackOf(pair),
+    });
+  }
   systemOps(o, cfg, plan);
   return o.ops;
 }

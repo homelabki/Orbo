@@ -36,8 +36,14 @@ function save(): void {
 /** The draft. Reactive; change it only through the functions below so it is saved. */
 export const wizard: Draft = $state(read());
 
-/** The wizard's steps, in order. */
-export const steps = () => STEPS;
+/**
+ * The wizard's steps, in order. mesh (#250): a satellite has no Local network and Wi-Fi steps (the main
+ * router hands out the addresses; its Home Wi-Fi comes with the pairing code).
+ */
+export const steps = () =>
+  (wizard.sections.internet as { mode?: string } | undefined)?.mode === 'satellite'
+    ? STEPS.filter((s) => s.id !== 'lan' && s.id !== 'wifi')
+    : STEPS;
 
 export function setSection(id: StepId, value: unknown): void {
   wizard.sections[id] = value;
