@@ -1,0 +1,175 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Connection quality sampler (#254), installed as /usr/libexec/orbo-quality. Not a daemon: busybox
+// crond runs `orbo-quality sample` once a minute (the line is added by uci-defaults/90-orbo and
+// removed when the package is removed); it takes one sample per uplink and exits.
+//
+// One run (see docs/api.md "Connection quality"):
+// - one ubus call (`network.interface dump`) and mwan3track's STATUS files: which uplinks to measure
+//   (one Internet unless dual WAN, #217) and their role this minute;
+// - `count` pings (5) to each target and to the gateway, one second apart, every ping process at once
+//   from one shell, so a run lasts about count + 1 seconds; with dual WAN through `mwan3 use <uplink>`;
+// - one small JSON file in RAM (/tmp/orbo/quality/ring.json, 24 h of minute samples). Never flash.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, popen } from 'fs';
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as Q from 'orbo.quality';
+import * as W from 'orbo.wan';
+
+const DIR = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
+const LOCK_STALE = 300;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function lock() {
+	const path = `${DIR}/lock`;
+
+	if (mkdir(path, 0700))
+		return true;
+
+	// A run that died (power cut, OOM kill) must not stop sampling forever.
+	const s = stat(path);
+
+	if (s && time() - s.mtime > LOCK_STALE) {
+		rmdir(path);
+		return !!mkdir(path, 0700);
+	}
+
+	return false;
+}
+
+/** Runs every ping at once from one shell; → [{ job, target, file }] with each one's output file. */
+function ping_all(jobs, count) {
+	const runs = [];
+	let script = '';
+
+	for (let job in jobs) {
+		for (let target in [...job.targets, ...(job.gateway ? [job.gateway] : [])]) {
+			const cmd = Q.ping_cmd(job, target, count);
+
+			if (!cmd)
+				continue;
+
+			const file = `${DIR}/ping.${length(runs)}`;
+
+			push(runs, { job, target, file });
+			script += `${cmd} >${file} 2>&1 </dev/null &\n`;
+		}
+	}
+
+	if (length(runs)) {
+		const p = popen(`${script}wait`, 'r');
+
+		if (p) {
+			p.read('all');
+			p.close();
+		}
+	}
+
+	return runs;
+}
+
+function sample() {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	if (!lock())
+		return 0;
+
+	try {
+		const cur = cursor();
+		const cfg = Q.settings(cur.get_all('orbo', 'quality'));
+		const path = `${DIR}/ring.json`;
+
+		if (!cfg.enabled) {
+			unlink(path);
+		}
+		else {
+			const conn = connect(null, 5);
+			const dump = conn ? conn.call('network.interface', 'dump') : null;
+			const ov = dump ? W.live_overview(fs, cur, dump) : null;
+
+			if (ov) {
+				const devs = {};
+
+				for (let i in dump?.interface ?? [])
+					if (i?.up && (i.l3_device ?? i.device))
+						devs[i.interface] = i.l3_device ?? i.device;
+
+				const jobs = Q.plan(ov, devs, cfg, cur.get_all('mwan3'));
+				const runs = ping_all(jobs, cfg.count);
+				const now = time();
+				let ring = Q.ring_check(load(path));
+
+				for (let job in jobs) {
+					const results = [];
+					let gw = null;
+
+					for (let r in runs) {
+						if (r.job !== job)
+							continue;
+
+						const p = Q.parse_ping(readfile(r.file), cfg.count);
+
+						unlink(r.file);
+
+						if (r.target == job.gateway)
+							gw = p;
+						else
+							push(results, p);
+					}
+
+					ring = Q.ring_add(ring, job, Q.sample(job, results, gw, now), now);
+				}
+
+				save(path, ring);
+			}
+		}
+	}
+	catch (e) {
+		warn(`orbo-quality: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+// router/tests/unit/quality-sampler.test.uc loads this file and calls sample() itself.
+if (global.ORBO_QUALITY_TEST)
+	return { sample };
+
+switch (ARGV[0]) {
+case 'sample':
+	exit(sample());
+
+default:
+	warn('usage: orbo-quality sample\n');
+	exit(2);
+}

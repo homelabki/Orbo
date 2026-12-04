@@ -186,3 +186,25 @@ test('captive portal: checked after joining, signed in, online again (#185)', as
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByText('CafeLibre gives internet access')).toBeVisible();
 });
+
+// connection quality (#254): 24 h of latency, jitter and loss per uplink, the Fiber outage and its failovers.
+test('connection quality: graph per uplink, outage and failovers marked', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#quality');
+  await expect(card.getByRole('heading', { name: 'Connection quality' })).toBeVisible();
+  await expect(card).toContainText('Last 24 hours');
+  await expect(card.getByRole('img', { name: /Latency and jitter of Fiber/ })).toBeVisible();
+  await expect(card.getByText(/^Outages$/)).toBeVisible();
+  await expect(card.getByText(/No Internet \d\d:\d\d–\d\d:\d\d \(4 min\)/)).toBeVisible();
+  await expect(card.getByText(/traffic moved from Fiber to Cable/)).toBeVisible();
+  await expect(card.getByText(/traffic moved from Cable to Fiber/)).toBeVisible();
+  await expect(card.locator('svg rect')).not.toHaveCount(0);
+
+  await card.getByRole('radio', { name: 'Cable' }).click();
+  await expect(card.getByRole('img', { name: /Latency and jitter of Cable/ })).toBeVisible();
+
+  await card.getByRole('radio', { name: '1 h' }).click();
+  await expect(card).toContainText('Last hour');
+  await expect(card.getByText(/No Internet/)).toHaveCount(0);
+  await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 and its gateway 5 times each');
+});
