@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { buildVersion } from './src/lib/buildVersion';
 
@@ -40,6 +40,42 @@ function i18nValues(): Plugin {
   };
 }
 
+// Service worker (#256): src/sw/worker.ts becomes /sw.js, a chunk of its own with a fixed name at the
+// root (its scope is the whole UI). Router build only: the demo has no worker. src/lib/pwa.ts registers
+// it on HTTPS only (a worker needs a secure context).
+function serviceWorker(): Plugin {
+  return {
+    name: 'orbo-service-worker',
+    apply: 'build',
+    buildStart() {
+      this.emitFile({
+        type: 'chunk',
+        id: fileURLToPath(new URL('./src/sw/worker.ts', import.meta.url)),
+        fileName: 'sw.js',
+      });
+    },
+    generateBundle(_, bundle) {
+      // A classic worker script: an import or export (a module shared with the app) would break it.
+      const sw = bundle['sw.js'];
+      if (sw?.type === 'chunk' && (sw.imports.length || sw.dynamicImports.length || sw.exports.length))
+        this.error('sw.js must not import or export anything (keep src/sw/ to itself)');
+    },
+  };
+}
+
+// The offline screen's strings (offline.* in each language file), inlined into the worker.
+function offlineStrings(): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  const dir = fileURLToPath(new URL('./src/i18n/', import.meta.url));
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const dict = JSON.parse(readFileSync(dir + f, 'utf8')) as Record<string, string>;
+    const strings: Record<string, string> = {};
+    for (const [k, v] of Object.entries(dict)) if (k.startsWith('offline.')) strings[k.slice(8)] = v;
+    out[f.slice(0, -5)] = strings;
+  }
+  return out;
+}
+
 // Chunks (#238). The size budget counts every file gzipped on its own, so many small chunks cost more than
 // a few big ones (each repeats its imports and gzip cannot share words across files). Each module goes
 // where the screens that load it say, from the dynamic imports above it ("areas": the shell = main.ts
@@ -64,6 +100,8 @@ function chunkName(): (id: string, ctx: { getModuleInfo(id: string): ChunkModule
     return /\/src\/routes\/([^/]+)\//.exec(id)?.[1] ?? id;
   };
   return (id, ctx) => {
+    // The service worker stays alone (sw.js imports nothing).
+    if (id.includes('/src/sw/')) return null;
     // main.ts stays alone: it awaits the language and App before mounting (top-level await), so in the
     // same chunk as App's imports it would wait on itself and never render.
     if (id.endsWith('/src/main.ts') || ctx.getModuleInfo(id)?.isEntry) return null;
@@ -100,7 +138,13 @@ export default defineConfig(({ mode }) => {
   const demo = mode === 'demo';
   return {
     base: demo ? '/demo/' : '/',
-    plugins: [i18nValues(), tailwindcss(), svelte(), ...(mode === 'test' ? [svelteTesting()] : [])],
+    plugins: [
+      i18nValues(),
+      tailwindcss(),
+      svelte(),
+      ...(mode === 'test' ? [svelteTesting()] : []),
+      ...(demo || mode === 'test' ? [] : [serviceWorker()]),
+    ],
     resolve: {
       alias: {
         $lib: fileURLToPath(new URL('./src/lib', import.meta.url)),
@@ -117,6 +161,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __ORBO_DEMO__: JSON.stringify(demo),
       __ORBO_VERSION__: JSON.stringify(version),
+      __ORBO_OFFLINE__: JSON.stringify(offlineStrings()),
     },
     build: {
       target: 'es2022',

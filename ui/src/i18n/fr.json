@@ -3530,5 +3530,9 @@
   "dashboard.quality.none": "Aucune coupure",
   "dashboard.quality.more": "Qualité de la connexion",
   "search.setting.quality": "Qualité de la connexion",
-  "search.kw.quality": "latence, ping, gigue, perte de paquets, coupure, lag, qualité"
+  "search.kw.quality": "latence, ping, gigue, perte de paquets, coupure, lag, qualité",
+  "offline.title": "Routeur injoignable",
+  "offline.text": "Orbo ne fonctionne que sur le même réseau que votre routeur. Vérifiez que cet appareil est connecté au Wi-Fi de la maison et que le routeur est allumé.",
+  "offline.retry": "Réessayer",
+  "offline.auto": "Orbo réessaie toutes les 15 secondes."
 }
