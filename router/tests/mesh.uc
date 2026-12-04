@@ -1,0 +1,98 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Runs on the router (QEMU image, orbo installed): `ucode /path/to/mesh.uc`, exit 0 = pass.
+//
+// orbo.mesh (#250) against the real rpcd: the object, `status` with the image's wpad (whatever it is:
+// its features must agree with OpenWrt's own `hostapd -v11r` / `wpa_supplicant -vmesh` probes) and a
+// configured radio without hardware, also through uhttpd's /ubus on 8888 with the orbo ACL. The QEMU
+// image has no radio: the 802.11s backhaul itself needs two real routers (#69).
+
+import * as ubus from 'ubus';
+import { cursor } from 'uci';
+import { access, popen, writefile, unlink } from 'fs';
+
+const conn = ubus.connect();
+const RADIO = 'orbomesh0';
+let failures = 0;
+
+function check(name, cond, detail) {
+	printf('%s %s%s\n', cond ? 'ok  ' : 'FAIL', name, (!cond && detail != null) ? sprintf(' — %J', detail) : '');
+	if (!cond) failures++;
+	return cond;
+}
+
+function rc_of(cmd) {
+	const p = popen(`${cmd} >/dev/null 2>&1`, 'r');
+	p.read('all');
+	return p.close();
+}
+
+function http_call(sid, object, method, args) {
+	const body = sprintf('%J', { jsonrpc: '2.0', id: 1, method: 'call', params: [sid, object, method, args] });
+	writefile('/tmp/orbo-mesh-req.json', body);
+	const p = popen("uclient-fetch -q -O - --header 'Content-Type: application/json' --post-file /tmp/orbo-mesh-req.json http://127.0.0.1:8888/ubus 2>/dev/null", 'r');
+	const out = p.read('all');
+	p.close();
+	unlink('/tmp/orbo-mesh-req.json');
+	try { return json(out); } catch (e) { return out; }
+}
+
+const listed = conn.list('orbo.mesh');
+const sig = type(listed) == 'array' ? listed[0] : listed;
+check('orbo.mesh is registered with status', sig?.status != null, listed ?? conn.error());
+
+let s = conn.call('orbo.mesh', 'status', {});
+
+check('status answers', type(s?.wpad) == 'object' && type(s?.radios) == 'array', s ?? conn.error());
+check('the mesh package is wpad-mesh-mbedtls', s?.package == 'wpad-mesh-mbedtls', s?.package);
+
+for (let k in ['ft', 'rrm', 'wnm', 'mesh'])
+	check(`wpad.${k} is a boolean`, type(s?.wpad?.[k]) == 'bool', s?.wpad);
+
+if (access('/usr/sbin/hostapd'))
+	check('wpad.ft agrees with hostapd -v11r', s.wpad.ft == (rc_of('/usr/sbin/hostapd -v11r') == 0), s.wpad);
+else
+	check('no hostapd: no 802.11r', s.wpad.ft == false || s.wpad.package != null, s.wpad);
+
+if (access('/usr/sbin/wpa_supplicant'))
+	check('wpad.mesh agrees with wpa_supplicant -vmesh', s.wpad.mesh == (rc_of('/usr/sbin/wpa_supplicant -vmesh') == 0), s.wpad);
+
+if (s?.wpad?.variant == 'basic')
+	check('the basic wpad has no 802.11v nor mesh', !s.wpad.wnm && !s.wpad.mesh, s.wpad);
+
+/* ── a radio without hardware ────────────────────────────────────────── */
+
+const c = cursor();
+
+c.set('wireless', RADIO, 'wifi-device');
+c.set('wireless', RADIO, 'type', 'mac80211');
+c.set('wireless', RADIO, 'band', '5g');
+c.set('wireless', RADIO, 'path', 'platform/orbo-no-such-device');
+c.commit('wireless');
+
+s = conn.call('orbo.mesh', 'status', {});
+
+const r = filter(s?.radios ?? [], (x) => x.radio == RADIO)[0];
+
+check('a configured radio is listed with its band', r?.band == '5g', s?.radios);
+check('no phy: nothing said about mesh', r != null && r.mesh == null && r.mesh_ap == null, r);
+
+c.delete('wireless', RADIO);
+c.commit('wireless');
+
+/* ── through /ubus with the orbo ACL ─────────────────────────────────── */
+
+const ses = conn.call('session', 'create', { timeout: 120 });
+const sid = ses?.ubus_rpc_session;
+
+conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'ubus', objects: [['orbo.mesh', 'status']] });
+
+const h = http_call(sid, 'orbo.mesh', 'status', {});
+
+check('status over /ubus', h?.result?.[0] == 0 && type(h?.result?.[1]?.wpad) == 'object', h);
+
+conn.call('session', 'destroy', { ubus_rpc_session: sid });
+
+exit(failures ? 1 : 0);

@@ -143,3 +143,73 @@ it('builds the QR payload locally', () => {
   expect(p).toBe('WIFI:T:WPA;S:Orbo-Home;P:maple-harbor-7319;;');
   expect(encodeQr(p).size).toBeGreaterThan(20);
 });
+
+// mesh (#250)
+describe('fast roaming', () => {
+  const settings = (c: Configs) => {
+    const home = readNets(c)[0]!;
+    return {
+      home,
+      v: {
+        ssid: home.ssid,
+        network: home.network,
+        encryption: home.encryption,
+        key: home.key_,
+        bands: home.bands,
+        hidden: home.hidden,
+      },
+    };
+  };
+
+  it('turns 802.11r and k on every band, 802.11v only with a wpad that has it', () => {
+    const c = cfg();
+    const { home, v } = settings(c);
+    expect(home.roaming).toBe(false);
+    const ops = netOps(c, { ...v, roaming: true }, home, { ft: true, wnm: false });
+    expect(ops).toHaveLength(3);
+    for (const op of ops)
+      expect(op).toMatchObject({
+        op: 'set',
+        config: 'wireless',
+        values: { ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1' },
+      });
+    // WPA3: the wifi scripts set up the key holders, so no local key generation.
+    expect(ops.every((o) => o.op === 'set' && !('bss_transition' in o.values))).toBe(true);
+    expect(ops.every((o) => o.op === 'set' && !('ft_psk_generate_local' in o.values))).toBe(true);
+    const wpa2 = netOps(c, { ...v, encryption: 'psk2', roaming: true }, home);
+    expect(wpa2.find((o) => o.op === 'set' && o.section === 'home_2g')).toMatchObject({
+      values: { ft_psk_generate_local: '1' },
+    });
+    expect(wpa2.find((o) => o.op === 'set' && o.section === 'home_6g')).not.toMatchObject({
+      values: { ft_psk_generate_local: '1' },
+    });
+    const on = run(c, ops);
+    expect(readNets(on)[0]!.roaming).toBe(true);
+
+    // The mesh wpad was installed since: saving again adds 802.11v.
+    const again = netOps(on, { ...v, roaming: true }, readNets(on)[0], { ft: true, wnm: true });
+    expect(again.map((o) => o.op === 'set' && o.values)).toEqual([
+      { bss_transition: '1' },
+      { bss_transition: '1' },
+      { bss_transition: '1' },
+    ]);
+  });
+
+  it('turns it off, and leaves it alone when not asked', () => {
+    const c = run(cfg(), netOps(cfg(), { ...settings(cfg()).v, roaming: true }, readNets(cfg())[0]));
+    const { home, v } = settings(c);
+    expect(netOps(c, v, home)).toEqual([]);
+    const off = run(c, netOps(c, { ...v, roaming: false }, home));
+    expect(readNets(off)[0]!.roaming).toBe(false);
+    expect(off.wireless!.home_5g!.ieee80211r).toBeUndefined();
+    expect(off.wireless!.home_5g!.ieee80211k).toBeUndefined();
+    expect(netOps(off, { ...v, roaming: false }, readNets(off)[0])).toEqual([]);
+  });
+
+  it('needs a password', () => {
+    const { v } = settings(cfg());
+    expect(netErrors({ ...v, encryption: 'none', bands: ['2g'], roaming: true }, cfg()).roaming).toEqual({
+      code: 'open',
+    });
+  });
+});

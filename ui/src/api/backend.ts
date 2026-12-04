@@ -393,6 +393,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
     },
+
+    /* mesh (#250) */
+    mesh: {
+      status: () => call('orbo.mesh', 'status'),
+    },
   };
 }
 
