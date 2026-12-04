@@ -53,7 +53,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **QoS & speed test** | Smart queue management (SQM) against lag when the line is busy, the bufferbloat grade, and a speed test. |
 | **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
 | **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, quick toggles, setup wizard, About. |
-| **Maintenance** | Backup and restore, firmware upgrade, scheduled restart, restart, factory reset. |
+| **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset. |
 | **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |
 
 If a feature's package is missing (removed by hand, or optional like per-device traffic history),

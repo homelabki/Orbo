@@ -1,0 +1,396 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Online firmware upgrade runner (#252), installed as /usr/libexec/orbo-asu. Not a daemon:
+// `orbo.firmware check` / `build` (an explicit user action) launch `orbo-asu check|build [<version>]`
+// detached; it runs once and exits. Nothing schedules it.
+//
+// It talks to the OpenWrt Attended Sysupgrade server (orbo.firmware... `attendedsysupgrade.server.url`
+// when set, else https://sysupgrade.openwrt.org) and downloads.openwrt.org with ucode-mod-uclient,
+// like owut. The steps are in router/lib/orbo/asu.uc; this file only does the I/O. Progress goes to
+// /tmp/orbo/firmware/state.json; a `cancel` file in that directory stops it between requests and
+// during the download. The image lands in orbo.system's upload slot (/tmp/orbo/system/upload, RAM),
+// checked with `sysupgrade -T`, so `orbo.system sysupgrade` flashes it like an uploaded one.
+//
+// The build server is, with the speed test and the captive portal check, an exception to Orbo's
+// "no runtime external requests" rule: it is contacted only by a check or build the user started.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, lsdir, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as uloop from 'uloop';
+import * as uclient from 'uclient';
+import * as A from 'orbo.asu';
+import * as S from 'orbo.system';
+import * as P from 'orbo.packages';
+
+const DIR = getenv('ORBO_FIRMWARE_DIR') ?? A.DIR;
+const SYS_DIR = getenv('ORBO_SYSTEM_DIR') ?? S.DIR;
+const UPLOAD = `${SYS_DIR}/upload`;
+const UPLOAD_STATE = `${SYS_DIR}/upload.json`;
+const ROOT = getenv('ORBO_ROOT') ?? '';
+/** Largest JSON reply kept in memory (the package indexes are about 400 KB). */
+const JSON_MAX = 8 * 1024 * 1024;
+/** Seconds without data before a request gives up (uclient's own timeout), and per JSON request. */
+const IDLE_S = 30;
+const JSON_S = 120;
+const IMAGE_S = 900;
+
+function load(path) {
+	try {
+		return json(readfile(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function save(path, data) {
+	const tmp = `${path}.tmp`;
+	const f = open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(sprintf('%J', data));
+	f.close();
+
+	return rename(tmp, path);
+}
+
+function run(cmd) {
+	const p = popen(cmd, 'r');
+
+	if (!p)
+		return [null, -1];
+
+	const out = p.read('all');
+
+	return [out, p.close()];
+}
+
+function own_pid() {
+	const m = match(readfile('/proc/self/stat') ?? '', /^([0-9]+) /);
+
+	return m ? +m[1] : null;
+}
+
+function cancelled() {
+	return !!stat(`${DIR}/cancel`);
+}
+
+function ca_files() {
+	return map(filter(lsdir('/etc/ssl/certs') ?? [], (f) => match(f, /\.crt$/)), (f) => `/etc/ssl/certs/${f}`);
+}
+
+/**
+ * One HTTP request through uclient, run to the end in uloop. `sink(chunk)` gets the body (returns
+ * false to abort). → { status, error } (error: null, 'connect', 'no-tls', 'timeout', 'aborted', or
+ * uclient's error code).
+ */
+function http(method, url, body, sink, limit_s) {
+	const res = { status: 0, error: null };
+	let cl = null, ended = false;
+
+	const finish = (err) => {
+		if (ended)
+			return;
+
+		ended = true;
+
+		if (err != null && res.error == null)
+			res.error = err;
+
+		uloop.end();
+	};
+
+	cl = uclient.new(url, null, {
+		header_done: () => {
+			// redirect() is null while it follows a redirect: wait for the next headers.
+			if (!cl.redirect())
+				return;
+
+			res.status = cl.status()?.status ?? 0;
+		},
+		data_read: () => {
+			let chunk;
+
+			while ((chunk = cl.read()) != null && length(chunk))
+				if (sink(chunk, res.status) === false) {
+					cl.disconnect();
+					return finish('aborted');
+				}
+		},
+		data_eof: () => finish(null),
+		error: (cb, code) => finish(code ?? 'connect'),
+	});
+
+	if (!cl)
+		return { status: 0, error: 'connect' };
+
+	if (substr(url, 0, 8) == 'https://' && !cl.ssl_init({ ca_files: ca_files() })) {
+		cl.free();
+		return { status: 0, error: 'no-tls' };
+	}
+
+	cl.set_timeout(IDLE_S * 1000);
+
+	if (!cl.connect()) {
+		cl.free();
+		return { status: 0, error: 'connect' };
+	}
+
+	const headers = { 'User-Agent': 'orbo-asu', 'Accept': 'application/json' };
+	const args = { headers };
+
+	if (body != null) {
+		headers['Content-Type'] = 'application/json';
+		args.post_data = body;
+	}
+
+	const timer = uloop.timer(limit_s * 1000, () => { cl.disconnect(); finish('timeout'); });
+
+	if (!cl.request(method, args)) {
+		timer.cancel();
+		cl.free();
+		return { status: 0, error: 'connect' };
+	}
+
+	uloop.run();
+	timer.cancel();
+	cl.free();
+	gc();
+
+	return res;
+}
+
+function net_failure(url, err) {
+	if (err == 'no-tls')
+		return A.failure('no-tls', 'HTTPS needs libustream-mbedtls and ca-bundle');
+
+	return A.failure('unreachable', `Cannot reach ${replace(url, /^(https?:\/\/[^\/]+).*$/, '$1')} (${err})`, { url });
+}
+
+/** GET or POST returning JSON: [status, json or null, failure or null]. */
+function request_json(method, url, body) {
+	let text = '', big = false;
+	const r = http(method, url, body, (c) => {
+		text += c;
+
+		if (length(text) > JSON_MAX) {
+			big = true;
+			return false;
+		}
+	}, JSON_S);
+
+	if (big)
+		return [r.status, null, A.failure('server', `Reply too large from ${url}`)];
+
+	if (r.error != null)
+		return [r.status, null, net_failure(url, r.error)];
+
+	let j = null;
+
+	try {
+		j = json(text);
+	}
+	catch (e) {
+		j = null;
+	}
+
+	return [r.status, j, null];
+}
+
+function ram_max() {
+	return S.upload_max(readfile('/proc/meminfo'));
+}
+
+const io = {
+	now: () => time(),
+	save: (st) => save(`${DIR}/state.json`, st),
+	get_json: (url) => {
+		const r = request_json('GET', url, null);
+
+		if (r[2])
+			return [null, r[2]];
+
+		if (r[0] != 200 || r[1] == null)
+			return [null, A.failure(r[0] == 404 ? 'not-found' : 'server', `${url}: ${A.server_message(r[1], r[0])}`, { url, status: r[0] })];
+
+		return [r[1], null];
+	},
+	post_json: (url, body) => request_json('POST', url, sprintf('%J', body)),
+	get_status: (url) => request_json('GET', url, null),
+	sleep: (s) => {
+		for (let i = 0; i < s; i++) {
+			if (cancelled())
+				return true;
+
+			sleep(1000);
+		}
+
+		return cancelled();
+	},
+	ram_max,
+	download: (url, size, progress) => {
+		mkdir('/tmp/orbo', 0700);
+		mkdir(SYS_DIR, 0700);
+		unlink(UPLOAD);
+		unlink(UPLOAD_STATE);
+
+		const f = open(UPLOAD, 'w', 0600);
+
+		if (!f)
+			return A.failure('internal', `cannot write ${UPLOAD}`);
+
+		let n = 0, last = 0, err = null;
+		const r = http('GET', url, null, (c, status) => {
+			if (status != 200)
+				return true;
+
+			if (cancelled()) {
+				err = 'cancelled';
+				return false;
+			}
+
+			if (f.write(c) != length(c)) {
+				err = A.failure('no-ram', 'The router ran out of memory for the image', { size, max: ram_max() });
+				return false;
+			}
+
+			n += length(c);
+
+			if (size > 0 && n > size) {
+				err = A.failure('server', 'The image is larger than announced');
+				return false;
+			}
+
+			if (time() != last) {
+				last = time();
+				progress(n);
+			}
+		}, IMAGE_S);
+
+		f.close();
+
+		if (err == null && r.error != null)
+			err = net_failure(url, r.error);
+		else if (err == null && r.status != 200)
+			err = A.failure('server', `${url}: HTTP ${r.status}`, { url, status: r.status });
+		else if (err == null && size > 0 && n != size)
+			err = A.failure('server', `The image download stopped at ${n} of ${size} bytes`);
+
+		if (err != null) {
+			unlink(UPLOAD);
+			return err;
+		}
+
+		progress(n);
+		return null;
+	},
+	sha256: () => {
+		const r = run(`sha256sum ${S.sh_quote(UPLOAD)} 2>/dev/null`);
+		const m = match(r[0] ?? '', /^([0-9a-f]{64})/);
+
+		return m ? m[1] : null;
+	},
+	drop: () => {
+		unlink(UPLOAD);
+		unlink(UPLOAD_STATE);
+	},
+	test_image: () => {
+		const r = run(`/sbin/sysupgrade -T ${S.sh_quote(UPLOAD)} 2>&1`);
+
+		return S.check_result(r[0], r[1]);
+	},
+	ready: (image) => {
+		const sz = stat(UPLOAD)?.size ?? image.size;
+
+		// The same state an upload leaves (orbo.system), so `sysupgrade` flashes it.
+		save(UPLOAD_STATE, {
+			kind: 'firmware', state: 'complete', size: sz, received: sz, started: time(),
+			sha256: image.sha256, check: image.check, source: 'asu',
+		});
+	},
+};
+
+/** What the router has now: board, packages, feed, key, the server to use. */
+function local_facts() {
+	const bus = connect(null, 10);
+	const board = bus?.call('system', 'board');
+	const c = cursor();
+	let server = null;
+
+	c.foreach('attendedsysupgrade', 'server', (s) => { server ??= s.url; });
+
+	if (type(server) != 'string' || !match(server, /^https?:\/\/[A-Za-z0-9._:-]+(\/[A-Za-z0-9._~\/-]*)?$/))
+		server = A.SERVER;
+
+	const db = P.parse_installed(readfile(`${ROOT}/lib/apk/db/installed`));
+	let feed_url = null;
+
+	for (let f in P.parse_feeds([readfile(`${ROOT}/etc/apk/repositories.d/orbo.list`)]))
+		if (f.orbo)
+			feed_url ??= f.url;
+
+	return {
+		board,
+		db,
+		world: P.parse_world(readfile(`${ROOT}/etc/apk/world`)),
+		server: rtrim(server, '/'),
+		efi: !!stat('/sys/firmware/efi'),
+		meminfo_max: ram_max(),
+		feed_url,
+		key_pem: readfile(`${ROOT}${P.ORBO_KEY}`),
+		orbo_version: db.orbo?.version,
+	};
+}
+
+function main(cmd, version) {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	const st = load(`${DIR}/state.json`) ?? {};
+
+	st.pid = own_pid();
+	st.started ??= time();
+	delete st.error;
+	delete st.finished;
+
+	let out;
+
+	try {
+		const facts = local_facts();
+
+		out = cmd == 'build' ? A.build(io, facts, version, st) : A.check(io, facts, version, st);
+	}
+	catch (e) {
+		warn(`orbo-asu: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+		out = st;
+		st.state = 'failed';
+		st.error = A.failure('internal', `${e}`);
+		st.finished = time();
+		io.save(st);
+	}
+
+	unlink(`${DIR}/cancel`);
+	rmdir(`${DIR}/lock`);
+
+	return out?.state == 'failed' ? 1 : 0;
+}
+
+// router/tests/unit/firmware.test.uc loads this file and calls main() itself.
+if (global.ORBO_ASU_TEST)
+	return { main };
+
+switch (ARGV[0]) {
+case 'check':
+case 'build':
+	exit(main(ARGV[0], A.valid_version(ARGV[1]) ? ARGV[1] : null));
+default:
+	warn('usage: orbo-asu check|build [<version>]\n');
+	exit(2);
+}

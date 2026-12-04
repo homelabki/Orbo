@@ -66,6 +66,7 @@ import * as vpn from './vpn'; // vpn (#54)
 import { CLIENTS } from './fixtures/clients'; // vpn (#54)
 import * as sp from './speedtest'; // speedtest (#61)
 import * as sysm from './system'; // system (#66)
+import * as fwm from './firmware'; // firmware (#252)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
@@ -133,6 +134,8 @@ export interface MockState {
   speedtest?: sp.MockSpeedtest;
   /** system (#66): the upload in RAM and the reboot schedule. */
   system?: sysm.MockSystem;
+  /** firmware (#252): the online upgrade check or build in progress. */
+  firmware?: fwm.MockFirmware;
   /** storage (#77): the USB drive was ejected, automount turned off. */
   storage?: storageMock.MockStorage;
   /** packages (#68): packages added, removed and upgraded in this demo, apk jobs. */
@@ -376,6 +379,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   }
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
+  /* firmware (#252): a finished build puts its image in the upload slot. */
+  const fwSt = (): fwm.MockFirmware => (state.firmware ??= {});
+  const fwStatus = (t: number) => fwm.status(fwSt(), sysSt(), t, state.installed);
   const sysResult = <T>(name: string, r: T | sysm.Issue): Result<T> => {
     if (!sysm.isIssue(r)) return ok(r);
     return err(r.kind, r.message, {
@@ -390,6 +396,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     state.rebootUntil = t + seconds * 1000;
     state.bootAt = state.rebootUntil;
     if (state.session) state.session.expiresAt = t;
+  }
+  /* firmware (#252) */
+  function fwStart(action: 'check' | 'build', version?: string) {
+    const name = `orbo.firmware.${action}`;
+    return call(name, (t) => {
+      const bad = fwm.versionIssue(version, action === 'build');
+      if (bad) return err('invalid', 'Bad version', { call: name, code: 2, fields: { version: bad } });
+      if (fwm.running(fwSt(), t))
+        return err('conflict', 'a firmware check or build is already running', { call: name, code: 9 });
+      state.firmware = { action, version: version || fwm.TARGET_VERSION, started: t };
+      return ok(fwStatus(t));
+    });
   }
   /* settings (#64) */
   const adminStatus = (): AdminStatus => ({
@@ -1703,7 +1721,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* system (#66) */
     maintenance: {
-      status: () => call('orbo.system.status', (t) => ok(sysm.status(sysSt(), t))),
+      status: () =>
+        call('orbo.system.status', (t) => {
+          fwStatus(t); // firmware (#252)
+          return ok(sysm.status(sysSt(), t));
+        }),
       backup: () =>
         call('orbo.system.backup', (t) => {
           const sys = Object.values(current().system ?? {}).find((x) => x['.type'] === 'system');
@@ -1749,6 +1771,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           u.state = 'flashing';
           const view = sysm.uploadView(u)!;
+          if (u.source === 'asu') delete state.firmware; // firmware (#252): RAM state gone after the restart
           // The demo keeps its settings either way; the upload is gone after the restart.
           delete sysSt().upload;
           goOffline(t, sysm.FLASH_SECONDS);
@@ -1790,6 +1813,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.system.factoryReset', (t) => {
           goOffline(t, sysm.FLASH_SECONDS);
           return ok({ resetting: true });
+        }),
+    },
+
+    /* firmware (#252) */
+    firmware: {
+      status: () => call('orbo.firmware.status', (t) => ok(fwStatus(t))),
+      check: (version) => fwStart('check', version),
+      build: (version) => fwStart('build', version),
+      cancel: () =>
+        call('orbo.firmware.cancel', (t) => {
+          const fw = fwSt();
+          if (fwm.running(fw, t)) {
+            fw.cancelledAt = t;
+            return ok(fwStatus(t));
+          }
+          if (sysSt().upload?.source === 'asu') delete sysSt().upload;
+          state.firmware = {};
+          return ok(fwStatus(t));
         }),
     },
 

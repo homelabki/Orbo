@@ -87,6 +87,8 @@ import type { InstallEstimate, InstallTarget } from './types';
 import type { LogEntry } from './types';
 // settings (#64)
 import type { AdminStatus } from './types';
+// firmware (#252)
+import type { FirmwareStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -499,6 +501,23 @@ export interface Backend {
     restartWifi(): R<{ restarting: boolean }>;
     /** Erases every setting and restarts. */
     factoryReset(): R<{ resetting: boolean }>;
+  };
+
+  /* firmware (#252) */
+  /**
+   * Online firmware upgrade that keeps the installed packages (`orbo.firmware`, OpenWrt Attended
+   * Sysupgrade). The router (never the browser) asks the build server; a finished build is in
+   * `maintenance`'s upload slot, checked, and `maintenance.sysupgrade({ keep: true })` flashes it.
+   */
+  firmware: {
+    /** Poll every 2 s while `state` is checking, building, downloading or verifying. */
+    status(): R<FirmwareStatus>;
+    /** Reads the server and makes the plan (nothing built). `conflict` while one runs. */
+    check(version?: string): R<FirmwareStatus>;
+    /** Builds `version`, downloads and verifies the image. `conflict` while one runs. */
+    build(version: string): R<FirmwareStatus>;
+    /** Stops a running check or build; otherwise forgets the result and the built image. */
+    cancel(): R<FirmwareStatus>;
   };
 
   /* apps (#78) */

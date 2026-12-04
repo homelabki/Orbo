@@ -376,6 +376,14 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       factoryReset: () => call('orbo.system', 'factoryReset', { confirm: 'factory-reset' }),
     },
 
+    /* firmware (#252) */
+    firmware: {
+      status: () => call('orbo.firmware', 'status'),
+      check: (version) => call('orbo.firmware', 'check', version ? { version } : {}),
+      build: (version) => call('orbo.firmware', 'build', { version }),
+      cancel: () => call('orbo.firmware', 'cancel'),
+    },
+
     /* apps (#78) */
     apps: {
       status: () => call('orbo.apps', 'status'),

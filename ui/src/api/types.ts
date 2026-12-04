@@ -1583,6 +1583,8 @@ export interface SystemUpload {
   sha256?: string;
   /** Firmware only, after `firmwareCheck`. */
   check?: FirmwareCheck;
+  /** firmware (#252): built by the Attended Sysupgrade server (`orbo.firmware`), not uploaded. */
+  source?: 'asu';
 }
 
 export interface SystemStatus {
@@ -1832,4 +1834,96 @@ export interface TailscaleStatus {
    * `custom` (one set up by hand: Orbo leaves it alone), `none`.
    */
   firewall: 'orbo' | 'custom' | 'none';
+}
+
+/* ── firmware (#252): online upgrade keeping the installed packages (orbo.firmware) ── */
+
+export type FirmwareState =
+  | 'idle'
+  | 'checking'
+  | 'checked'
+  | 'building'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'failed'
+  | 'cancelled';
+
+export type FirmwareErrorCode =
+  | 'unreachable'
+  | 'no-tls'
+  | 'server'
+  | 'not-found'
+  | 'no-board'
+  | 'no-version'
+  | 'no-profile'
+  | 'no-image'
+  | 'no-ram'
+  | 'too-many'
+  | 'no-defaults'
+  | 'no-feed'
+  | 'build-failed'
+  | 'timeout'
+  | 'sha256'
+  | 'interrupted'
+  | 'internal';
+
+export interface FirmwarePlan {
+  /** The version the image is built for. */
+  version: string;
+  /** Versions `build` accepts (a snapshot only its own build line). */
+  versions: string[];
+  /** The target's `version_code` (e.g. `r38717-22c74e201c`). */
+  revision: string | null;
+  current: { version: string | null; revision: string | null };
+  /** Same revision as now: a build still moves the installed packages into the image. */
+  up_to_date: boolean;
+  target: string;
+  /** ImageBuilder profile. */
+  profile: string;
+  /** Image file name. */
+  image: string;
+  /** Size of the stock sysupgrade image, bytes (the built one is a little larger). */
+  estimate: number;
+  ram_max: number;
+  /** Every package the request lists (absolute). */
+  packages: string[];
+  /** Those not in the target's defaults: what was installed on top. */
+  added: string[];
+  /** Installed but not available for the target: left out. */
+  missing: string[];
+  renamed: { from: string; to: string | null }[];
+  /** Orbo feed packages reinstalled at first boot (the server cannot build them). */
+  reinstall: string[];
+  /** The server runs first-boot scripts (needed when `reinstall` is not empty). */
+  reinstall_auto: boolean;
+  server: string;
+}
+
+export interface FirmwareImage {
+  name: string;
+  size: number;
+  sha256: string;
+  version: string;
+  revision: string | null;
+  hash: string | null;
+  /** `sysupgrade -T`, once verified. */
+  check?: FirmwareCheck;
+  /** Requested packages the build manifest lacks. */
+  absent?: string[];
+}
+
+export interface FirmwareStatus {
+  state: FirmwareState;
+  current: { version: string | null; revision: string | null; target: string | null; board: string | null };
+  /** Largest image RAM can hold now, bytes. */
+  ram_max: number;
+  action?: 'check' | 'build';
+  plan?: FirmwarePlan;
+  build?: { status: 'requested' | 'queued' | 'building'; hash?: string; queue?: number; step?: string };
+  progress?: { received: number; total: number };
+  image?: FirmwareImage;
+  error?: { code: FirmwareErrorCode; message: string; params?: Record<string, unknown> };
+  started?: number;
+  finished?: number;
 }

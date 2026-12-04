@@ -25,7 +25,7 @@ compile() {
 }
 for f in "$router"/ucode/*.uc "$router"/tests/*.uc; do compile -cdynlink=fs,dynlink=ubus,dynlink=uci,dynlink=socket "$f"; done
 # traffic (#41): scripts cron runs (router/libexec/)
-for f in "$router"/libexec/*; do [ -f "$f" ] && compile -cdynlink=fs,dynlink=ubus,dynlink=uci "$f"; done
+for f in "$router"/libexec/*; do [ -f "$f" ] && compile -cdynlink=fs,dynlink=ubus,dynlink=uci,dynlink=uloop,dynlink=uclient "$f"; done
 
 # The package strips whole-line comments (scripts/strip-ucode.sh): the stripped files must compile too.
 stripped=$(mktemp -d)
@@ -35,7 +35,7 @@ cp "$router"/ucode/*.uc "$stripped/ucode/"
 cp "$router"/libexec/* "$stripped/libexec/"
 "$router/../scripts/strip-ucode.sh" "$stripped"/lib/orbo/*.uc "$stripped"/ucode/*.uc "$stripped"/libexec/*
 for f in "$stripped"/ucode/*.uc "$stripped"/libexec/*; do
-	if "$UCODE" -L "$stripped/lib/*.uc" -cdynlink=fs,dynlink=ubus,dynlink=uci -o /dev/null "$f"; then
+	if "$UCODE" -L "$stripped/lib/*.uc" -cdynlink=fs,dynlink=ubus,dynlink=uci,dynlink=uloop,dynlink=uclient -o /dev/null "$f"; then
 		echo "ok   compile stripped ${f#"$stripped"/}"
 	else
 		echo "FAIL compile stripped ${f#"$stripped"/}"
