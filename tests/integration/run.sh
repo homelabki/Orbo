@@ -241,6 +241,53 @@ fi
 bad=$(ubus_call "https://127.0.0.1:$p_https" '{"jsonrpc":"2.0","id":3,"method":"call","params":["00000000000000000000000000000000","session","login",{"username":"root","password":"wrong"}]}')
 printf '%s' "$bad" | json "d['result'][0]" 2>/dev/null | grep -qx 0 && fail "wrong password must be refused" || pass "wrong password refused over HTTPS"
 
+# --- accounts (#257): a read-only account over HTTP, in Orbo and in LuCI ----------
+# Made with orbo.accounts (rpcd login section); rpcd answers both web servers the same way.
+ro_pass="ro-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+rpc() {
+  a=${4:-}; [ -n "$a" ] || a='{}'
+  printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$1" "$2" "$3" "$a"
+}
+# rpc_code <base-url> <sid> <object> <method> [args]: "0" (or the ubus status) on success, the JSON-RPC error code otherwise.
+rpc_code() {
+  ubus_call "$1" "$(rpc "$2" "$3" "$4" "${5:-}")" | json "d['error']['code'] if 'error' in d else d['result'][0]" 2>/dev/null || echo none
+}
+vm "ubus call orbo.accounts add '{\"username\":\"orbo-ro\",\"password\":\"$ro_pass\",\"role\":\"readonly\"}'" >/dev/null 2>&1 &&
+  pass "accounts: orbo.accounts add (read-only)" || fail "accounts: orbo.accounts add (read-only)"
+ro=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc 00000000000000000000000000000000 session login "{\"username\":\"orbo-ro\",\"password\":\"$ro_pass\"}")" |
+  json "d['result'][1]['ubus_rpc_session'] if d.get('result',[1])[0]==0 else ''" 2>/dev/null || true)
+if [ -n "$ro" ]; then
+  pass "accounts: the read-only account signs in to Orbo (8888)"
+  for c in "orbo.accounts list" "orbo.apply status" "system board"; do
+    got=$(rpc_code "http://127.0.0.1:$p_http" "$ro" "${c% *}" "${c#* }")
+    [ "$got" = 0 ] && pass "accounts: read-only may call $c" || fail "accounts: read-only may call $c (got $got)"
+  done
+  for c in "orbo.accounts remove" "orbo.admin setPassword" "orbo.apply stage" "system reboot"; do
+    got=$(rpc_code "http://127.0.0.1:$p_http" "$ro" "${c% *}" "${c#* }" '{"username":"root","password":"x"}')
+    [ "$got" = -32002 ] && pass "accounts: read-only gets access denied on $c" || fail "accounts: read-only gets access denied on $c (got $got)"
+  done
+else
+  fail "accounts: the read-only account signs in to Orbo (8888)"
+fi
+# LuCI: its sign-in form calls rpcd's session login too; the sysauth cookie is the rpcd session.
+luci_sid=$(curl -s -o /dev/null -D - --max-time 20 --data-urlencode "luci_username=orbo-ro" --data-urlencode "luci_password=$ro_pass" \
+  "http://127.0.0.1:$p_luci/cgi-bin/luci/" | sed -n 's/^[Ss]et-[Cc]ookie: sysauth[a-z_]*=\([0-9a-f]\{32\}\).*/\1/p' | head -n1)
+if [ -n "$luci_sid" ]; then
+  pass "accounts: the read-only account signs in to LuCI (80)"
+  got=$(rpc_code "http://127.0.0.1:$p_luci" "$luci_sid" uci get '{"config":"network"}')
+  [ "$got" = 0 ] && pass "accounts: LuCI session may read (uci get)" || fail "accounts: LuCI session may read (uci get, got $got)"
+  got=$(rpc_code "http://127.0.0.1:$p_luci" "$luci_sid" uci set '{"config":"network","section":"lan","values":{"ipaddr":"192.168.9.1"}}')
+  [ "$got" = -32002 ] && pass "accounts: LuCI session gets access denied on uci set" || fail "accounts: LuCI session gets access denied on uci set (got $got)"
+  got=$(ubus_call "http://127.0.0.1:$p_luci" "$(rpc "$luci_sid" session access '{"scope":"access-group","object":"luci-base","function":"write"}')" | json "d['result'][1]['access']" 2>/dev/null || true)
+  [ "$got" = False ] && pass "accounts: LuCI shows its pages read-only (no access-group write)" || fail "accounts: LuCI access-group write is $got"
+else
+  fail "accounts: the read-only account signs in to LuCI (80)"
+fi
+vm "ubus call orbo.accounts remove '{\"username\":\"orbo-ro\"}'" >/dev/null 2>&1 && pass "accounts: removed" || fail "accounts: removed"
+root_again=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc 00000000000000000000000000000000 session login "{\"username\":\"root\",\"password\":\"$password\"}")" |
+  json "d['result'][0]" 2>/dev/null || true)
+[ "$root_again" = 0 ] && pass "accounts: root still signs in" || fail "accounts: root still signs in"
+
 # --- ports (#25): "You are here" from the host -----------------------------------
 # curl reaches eth0 through QEMU's port forward: the plugin must find this very connection
 # (peer 192.168.1.2 → neighbour MAC → br-lan FDB → eth0).
@@ -314,6 +361,9 @@ expect_code "LuCI still answers on 80 after removal" 200 "http://127.0.0.1:$p_lu
 vm "grep -q orbo-traffic /etc/crontabs/root" && fail "traffic cron line removed" || pass "traffic cron line removed"
 vm "nft list table inet orbo" >/dev/null 2>&1 && fail "nft table inet orbo removed" || pass "nft table inet orbo removed"
 vm "[ ! -e /tmp/orbo/traffic ]" && pass "traffic RAM data removed" || fail "traffic RAM data removed"
+# connection quality (#254): removal takes the cron line and the RAM samples with it.
+vm "grep -q orbo-quality /etc/crontabs/root" && fail "quality cron line removed" || pass "quality cron line removed"
+vm "[ ! -e /tmp/orbo/quality ]" && pass "quality RAM data removed" || fail "quality RAM data removed"
 # dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
 vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
 vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"
@@ -360,6 +410,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm 'md5sum /etc/orbo/orbo.crt' | cut -d' ' -f1)" = "$cert_before" ] && pass "certificate kept across reinstall" || fail "certificate kept across reinstall"
 # traffic (#41): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-traffic sample' /etc/crontabs/root")" = 1 ] && pass "traffic cron line back once after reinstall" || fail "traffic cron line back once after reinstall"
+# connection quality (#254): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-quality sample' /etc/crontabs/root")" = 1 ] && pass "quality cron line back once after reinstall" || fail "quality cron line back once after reinstall"
 # dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).
 [ "$(vm "grep -c '/usr/libexec/orbo-dns tick' /etc/crontabs/root")" = 1 ] && pass "dns cron line back once after reinstall" || fail "dns cron line back once after reinstall"
 vm "uci show dhcp | grep -q '#505[34]\\|doh_backup'" && fail "dnsmasq not redirected to https-dns-proxy after reinstall" || pass "dnsmasq not redirected to https-dns-proxy after reinstall"

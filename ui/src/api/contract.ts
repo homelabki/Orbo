@@ -6,6 +6,7 @@
 // implement it in both backends, and add the ACL entry in router/acl/orbo.json.
 import type { Result } from './errors';
 import type {
+  Account,
   ApplyStatus,
   AssocStation,
   BoardInfo,
@@ -29,6 +30,7 @@ import type {
   PortInfo,
   PortRoles,
   Session,
+  SessionAcl,
   SystemInfo,
   TimeZone,
   UciConfig,
@@ -47,6 +49,8 @@ import type {
   WwanScanResult,
 } from './types';
 // traffic (#41)
+// connection quality (#254)
+import type { ConnectionQuality } from './types';
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
 import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
@@ -97,8 +101,8 @@ export interface Backend {
 
   session: {
     /**
-     * `session.login`. Only `root` is supported in v1. `timeout` is the idle timeout in seconds
-     * (default 1800; "Keep me signed in" asks for 12 hours).
+     * `session.login` with any rpcd account (root, or one from `accounts`, #257). `timeout` is the
+     * idle timeout in seconds (default 1800; "Keep me signed in" asks for 12 hours).
      */
     login(username: string, password: string, opts?: { timeout?: number }): R<Session>;
     /** `session.destroy`. */
@@ -107,6 +111,8 @@ export interface Backend {
     resume(): R<boolean>;
     /** Register the handler called when any call finds the session expired. */
     onExpired(handler: () => void): void;
+    /** accounts (#257): this session's grants (`session access` without an object). */
+    acl(): R<SessionAcl>;
   };
 
   system: {
@@ -344,6 +350,8 @@ export interface Backend {
     portalOpen(): R<PortalAccess>;
     /** End the direct access of every device. */
     portalClose(): R<{ closed: boolean }>;
+    /** connection quality (#254): latency, jitter and loss of each uplink over 24 hours. */
+    quality(): R<ConnectionQuality>;
     /**
      * bridge mode (#232): relay the Wi-Fi uplink to the LAN ports with relayd (on) or route again (off).
      * Stages through `orbo.apply` (labels "Bridge mode" / "Router mode"). `fallback`: Orbo's address on
@@ -578,5 +586,20 @@ export interface Backend {
     setOptions(o: Partial<TailscaleOptions>): R<TailscaleStatus>;
     /** Stage (or remove) the `tailscale` firewall zone. `invalid` (`fields.firewall: "custom"`) beside one set up by hand. */
     setFirewall(enabled: boolean): R<ApplyStatus>;
+  };
+
+  /* accounts (#257) */
+  /**
+   * Sign-in accounts shared with LuCI (`orbo.accounts`): rpcd `login` sections, written directly.
+   * Every method answers the whole list. root is never changed (`invalid`, `fields.username:
+   * "not-allowed"`); the last admin is never removed or demoted (`last-admin`).
+   */
+  accounts: {
+    list(): R<Account[]>;
+    /** Password 10–256 characters. `invalid` with `fields.username: "exists" | "bad-name"`, `fields.password`, `fields.role`. */
+    add(a: { username: string; password: string; role: 'admin' | 'readonly' }): R<Account[]>;
+    /** A new role and/or password. */
+    update(username: string, changes: { role?: 'admin' | 'readonly'; password?: string }): R<Account[]>;
+    remove(username: string): R<Account[]>;
   };
 }

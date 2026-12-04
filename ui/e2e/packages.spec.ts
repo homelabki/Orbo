@@ -33,7 +33,9 @@ test('search the feeds and install a package', async ({ page }) => {
 
 test('remove asks first and orbo cannot be removed', async ({ page }) => {
   await start(page);
-  await expect(page.getByRole('button', { name: 'Remove orbo' })).toHaveCount(0);
+  // The list first (a count of 0 also passes while it loads); exact: "Remove orbo-tailscale" exists.
+  await expect(page.getByRole('button', { name: 'Remove htop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove orbo', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove htop' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remove htop?' });
   await dialog.getByRole('button', { name: 'Remove' }).click();

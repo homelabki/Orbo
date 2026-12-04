@@ -39,6 +39,7 @@
   import { stage } from './stage';
   import UplinkCard from './UplinkCard.svelte';
   import UplinkModal from './UplinkModal.svelte';
+  import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import WwanModal from './WwanModal.svelte';
 
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
@@ -59,6 +60,8 @@
   const cfg = resource(loadConfigs);
   const ports = resource(() => backend.ports.list(), { poll: 30_000, connection: null });
   const events = resource(() => backend.events.list({ type: 'wan-failover', limit: 20 }), { poll: 60_000 });
+  // connection quality (#254): one sample a minute on the router.
+  const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null });
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let version = $state(0);
@@ -209,6 +212,12 @@
         />
       </div>
     {/each}
+
+    {#if quality.data}
+      <div id="quality">
+        <QualityCard quality={quality.data} overview={ov} />
+      </div>
+    {/if}
 
     <div class="wide">
       <FeatureGate feature="mwan3">

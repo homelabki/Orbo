@@ -3,6 +3,7 @@ import type { Backend } from './contract';
 import { map, ok, type Result } from './errors';
 import { NULL_SESSION, Rpc } from './rpc';
 import type {
+  Account, // accounts (#257)
   ApplyStatus,
   AssocStation,
   Client,
@@ -14,6 +15,7 @@ import type {
   PortInfo,
   PortRoles,
   Session,
+  SessionAcl, // accounts (#257)
   SpeedtestResult, // speedtest (#61)
   TimeZone,
   UciConfig,
@@ -106,6 +108,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
+      // accounts (#257): without an object, rpcd answers the session's whole grant table.
+      acl: () => call<SessionAcl>('session', 'access'),
     },
 
     system: {
@@ -274,6 +278,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       portalCheck: () => call('orbo.wan', 'portalCheck', {}, { timeoutMs: 30_000 }),
       portalOpen: () => call('orbo.wan', 'portalOpen'),
       portalClose: () => call('orbo.wan', 'portalClose'),
+      quality: () => call('orbo.wan', 'quality'), // connection quality (#254)
       setBridge: (enabled, fallback) =>
         call('orbo.wan', 'setBridge', fallback ? { enabled, fallback } : { enabled }),
     },
@@ -397,6 +402,20 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       logout: () => call('orbo.tailscale', 'logout'),
       setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
+    },
+
+    /* accounts (#257) */
+    accounts: {
+      list: async () => map(await call<{ accounts: Account[] }>('orbo.accounts', 'list'), (d) => d.accounts),
+      add: async (a) =>
+        map(await call<{ accounts: Account[] }>('orbo.accounts', 'add', { ...a }), (d) => d.accounts),
+      update: async (username, changes) =>
+        map(
+          await call<{ accounts: Account[] }>('orbo.accounts', 'update', { username, ...changes }),
+          (d) => d.accounts,
+        ),
+      remove: async (username) =>
+        map(await call<{ accounts: Account[] }>('orbo.accounts', 'remove', { username }), (d) => d.accounts),
     },
   };
 }
