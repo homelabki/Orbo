@@ -222,6 +222,24 @@ orbo_apps() {
 	fi
 }
 
+# notifications (#253): the cron line of /usr/libexec/orbo-notify (once a minute, never twice;
+# postrm removes it). It exits at once while notifications are off. /etc/config/orbo_notify holds
+# secrets: root only, whatever an older install or a restored backup left.
+ORBO_NOTIFY_CRON='* * * * * /usr/libexec/orbo-notify tick'
+
+orbo_notify() {
+	[ -f /etc/config/orbo_notify ] && chmod 600 /etc/config/orbo_notify
+	local tab=/etc/crontabs/root
+	grep -qsF '/usr/libexec/orbo-notify' "$tab" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
+	echo "$ORBO_NOTIFY_CRON" >> "$tab"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron enable
+		/etc/init.d/cron restart
+	fi
+}
+
 # backups (#255): the orbo.backup section, created once (a full copy every Sunday at 03:30, a copy
 # of /etc/config before each safe apply, kept on a USB drive when one is mounted, else at most
 # 256 KB on flash; no remote copy) and its cron line. Orbo's Maintenance page changes both;
@@ -271,6 +289,7 @@ orbo_traffic
 orbo_dns
 orbo_respawn
 orbo_apps
+orbo_notify
 orbo_backup
 orbo_quality
 

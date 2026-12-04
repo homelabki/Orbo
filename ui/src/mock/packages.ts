@@ -168,6 +168,11 @@ export const FEATURE_PKGS: Pkg[] = [
   p('ubi-utils', '2.3.0-r1', 230, 'UBI volume tools (ubimkvol, ubirmvol)', { world: true, feature: 'ubi' }),
   // terminal (#202)
   p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
+  // notifications (#253)
+  p('msmtp', '1.8.26-r1', 160, 'Simple sendmail SMTP forwarding (with SSL support)', {
+    world: true,
+    feature: 'email',
+  }),
   // bridge mode (#232)
   p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
     world: true,

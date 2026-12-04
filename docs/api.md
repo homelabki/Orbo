@@ -956,6 +956,60 @@ File `router/ucode/orbo-tailscale.uc`, pure logic in `router/lib/orbo/tailscale.
 
 <!-- /tailscale (#209) -->
 
+## `orbo.notify` (notifications: ntfy, Telegram, e-mail, #253)
+
+<!-- notifications (#253) -->
+
+File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, queue and sending in `router/lib/orbo/notifyq.uc`, sender `router/libexec/orbo-notify` (installed as `/usr/libexec/orbo-notify`). Types `NotifySettings`, `NotifyChanges`, `NotifyOutcome`. Screen `notifications` ("Notifications", System group). E-mail needs the optional feature `email` (package `msmtp`, with GnuTLS: about 1.5 MB to download, never a dependency of orbo), installed with `orbo.packages install` like any feature, so the flash check of #210 applies. ntfy and Telegram use `uclient-fetch`, already a dependency. `get` is in the ACL **read** scope, `set` and `test` in **write**.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `get` | | `NotifySettings` `{ enabled, lang, events, quiet: { enabled, start, end }, rate_limit, storage_pct, channels: { ntfy: { enabled, server, topic_set, token_set, ready }, telegram: { enabled, chat_id, token_set, ready }, email: { enabled, host, port, security, user, from, to, password_set, ready, installed } }, queued, last? }`. `events` has every id of `device-new`, `internet`, `failover`, `storage`, `update`, `rollback` (true/false). Secrets are never answered: `topic_set`, `token_set`, `password_set` say whether one is saved. `ready`: everything needed to send is saved; `installed`: `/usr/bin/msmtp` exists. `queued`: notifications waiting; `last`: `{ at, ok?, test?, channels: { <id>: "ok" \| reason } }` of the last send or test. |
+| `set` | `NotifyChanges`: any of `enabled`, `lang` (`en`, `fr`: the language of the messages; the UI sends its own), `events: { <id>: boolean }`, `quiet: { enabled?, start?, end? }` (`HH:MM` local time), `rate_limit` (1–60 messages per hour), `storage_pct` (50–99), `channels: { ntfy?: { enabled?, server?, topic?, token? }, telegram?: { enabled?, token?, chat_id? }, email?: { enabled?, host?, port?, security? (starttls, tls, none), user?, password?, from?, to? } }` | `NotifySettings`. Saved at once (`uci commit orbo_notify`, then `chmod 0600`): not network-affecting, so no safe apply. A secret left out keeps its value, `""` removes it. `invalid` with `fields` keyed by path (`channels.ntfy.topic`, `quiet.end`…): `required` (a channel turned on without its values: ntfy `topic`; Telegram `token`, `chat_id`; e-mail `host`, `from`, `to`), `bad-value` (ntfy topic `[A-Za-z0-9_-]{1,64}`; server `http(s)://host[:port][/path]`; ntfy token `[A-Za-z0-9_.-]{1,128}`; Telegram token `<digits>:<20–64 of [A-Za-z0-9_-]>`; chat id a number or `@channel`; any control character; quiet hours that start and end at the same time), `out-of-range`, `too-many` (more than 5 recipients), `too-long`, `not-allowed` (unknown key), `not-found` on `channels.email.enabled` without msmtp. The first time `device-new` can fire, the devices already there are remembered (dnsmasq's leases, ARP, static leases, Orbo's client names) so only later ones count. Turning notifications off empties the queue. |
+| `test` | `channel` (`ntfy`, `telegram`, `email`) | `{ sent: true, channel }`: a test message sent now through that saved channel, on or off, whatever the quiet hours and the rate limit (the UI saves first). `invalid` with `channel: "bad-value"` or `"required"` (not set up), `not-found` with `package: "not-found"` (e-mail without msmtp), `unknown` with `fields: { channel: <reason> }`: `auth` (HTTP 401/403, msmtp 77 or an authentication error), `not-found` (404), `rate-limited` (429), `network` (no connection, DNS), `tls` (certificate, TLS), `rejected` (any other refusal, e.g. Telegram's 400 for a wrong chat id), `missing` (no such program). Only the code comes back, never the command's output (Telegram's token is in its URL). Blocks the call for up to 15 s (the send timeout). |
+
+### UCI (`/etc/config/orbo_notify`, mode 0600)
+
+```
+config notify 'main'
+	option enabled '0'
+	list events 'device-new'            # … no list = every event; 'none' = none
+	option lang 'en'
+	option quiet '0'
+	option quiet_start '22:00'
+	option quiet_end '07:00'
+	option rate_limit '10'
+	option storage_pct '90'
+config channel 'ntfy'                   # enabled, server (https://ntfy.sh), topic*, token*
+config channel 'telegram'               # enabled, token*, chat_id
+config channel 'email'                  # enabled, host, port (587), security (starttls), user, password*, from, to
+```
+
+`*` = secret. The package installs the file 0600 (`INSTALL_CONF`), `90-orbo` sets 0600 again on every upgrade, and the plugin after every save. It is **not** in the ACL's `uci` scope: the UI cannot `uci get` it, only `orbo.notify get` (without secrets). It is a conffile (kept on upgrade and by sysupgrade; a backup made with Orbo contains it, secrets included).
+
+### Events and how they are found (no daemon)
+
+| Event | Source |
+| --- | --- |
+| New device (`device-new`) | dnsmasq's dhcp hotplug (`add`) through `/usr/libexec/orbo-event`, for a MAC not in `/etc/orbo/notify-known` (flash, one line per MAC, at most 2000; written only when a new device appears). Phones with a private (random) address count as new when they change it. |
+| Internet down and back (`internet`) | iface hotplug of an uplink (`wan`, `wan2`, `wwan`; `ifup`, `ifdown`, `ifup-failed`, and mwan3's `connected`/`disconnected`): "Internet is down" when no uplink is up any more, "Internet is back" with the outage's length. While the line is down nothing can be sent: the "down" message waits and is replaced by "back, down for N min" when it returns. |
+| WAN failover (`failover`) | the same hotplug calls with dual WAN (an mwan3 policy over two uplinks, `orbo.events` `is_dual`): one uplink down while the other carries the traffic, and its return. |
+| Storage almost full (`storage`) | `orbo-notify tick` (busybox cron, every minute): `df /overlay` at or over `storage_pct`; once, again only after it dropped 5 points under. |
+| Update available (`update`) | `orbo-notify tick`, once a day (the first an hour after boot): `apk update` then `apk list --upgradable`: Orbo's new version and how many other packages can be upgraded; again only when that changes (or after a reboot). This is the only request besides the messages, made only while `update` is chosen and a channel is set up. |
+| Change rolled back (`rollback`) | `orbo.apply`, when it records a rolled-back change set (`events.apply.rolled-back*`, #63), i.e. at the next status read after rpcd's rollback. |
+
+- Hotplug and `orbo.apply` only queue (`/tmp/orbo/notify/queue.json`, RAM, under a lock) and start `orbo-notify flush` detached; the sending never holds up hotplug or rpcd. `orbo-notify tick` runs every minute and flushes too: retries, the end of quiet hours, the rate limit. It does nothing while notifications are off.
+- One message per flush: one notification as is, several as a digest (one line each, with its time). Quiet hours hold everything until they end (local time from `system.@system[0].timezone`). The rate limit counts messages sent in the last hour; over it, notifications wait and go into the next message. A failed send (every channel failed) is retried after 1, 2, 4, 8, then every 15 minutes; notifications older than 24 h are dropped. When at least one channel worked the message counts as sent (no duplicates on the others).
+- Messages are written on the router in English or French (`lang`), titled `<hostname>: …`; a new device shows its DHCP name, else the vendor from the OUI table.
+- ntfy: `POST <server>/<topic>?title=…&priority=…&tags=…` with the message as the body, `Authorization: Bearer <token>` when one is set. Telegram: `POST https://api.telegram.org/bot<token>/sendMessage` (`chat_id`, `text`, form-encoded). E-mail: `msmtp -C <rc> -t` with a config written 0600 to `/tmp/orbo/notify/msmtprc` for the send and removed after (`tls_trust_file /etc/ssl/certs/ca-certificates.crt`); `From: Orbo <from>`, UTF-8 plain text.
+- Residual risk: uclient-fetch takes the URL and headers on its command line, so the Telegram token, the ntfy topic and token are readable in `/proc/<pid>/cmdline` by local processes for the second or two a send takes. The message body and msmtp's password are only in 0600 files.
+
+### Outbound requests: an opt-in exception
+
+Like the speed test and the captive portal check, notifications are an exception to "no runtime external requests": nothing is contacted until notifications are on and a channel is set up, and then only the router contacts only the servers configured here (plus `apk update` once a day for `update`). The UI bundle never makes any of these requests.
+
+<!-- /notifications (#253) -->
+
 <!-- mesh (#250) -->
 ## `orbo.mesh` (fast roaming and mesh satellites, #250)
 

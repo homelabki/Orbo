@@ -412,6 +412,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
     },
 
+    /* notifications (#253) */
+    notify: {
+      get: () => call('orbo.notify', 'get'),
+      set: (changes) => call('orbo.notify', 'set', { ...changes }),
+      test: (channel) => call('orbo.notify', 'test', { channel }),
+    },
+
     /* backups (#255) */
     backups: {
       status: () => call('orbo.backup', 'status'),

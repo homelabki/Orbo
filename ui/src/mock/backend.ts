@@ -35,6 +35,7 @@ import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
 import type { MeshPeer, SatelliteChange } from '../api/types'; // mesh (#250)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
+import type { NotifyChanges, NotifyChannelId } from '../api/types'; // notifications (#253)
 import * as machine from './apply';
 import * as clients from './clients';
 import { hash, systemClock, type Clock } from './clock';
@@ -75,6 +76,7 @@ import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
+import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as acc from './accounts'; // accounts (#257)
@@ -160,6 +162,8 @@ export interface MockState {
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
   tailscale?: tsMock.MockTailscale;
+  /** notifications (#253): the settings (secrets included, never answered back). */
+  notify?: notifyMock.MockNotify;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
   // events (#63)
@@ -2215,6 +2219,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok({ closed });
         }),
     },
+
+    /* notifications (#253): see mock/notify.ts; nothing is sent from the demo. */
+    notify: (() => {
+      const st = (t: number) => (state.notify ??= notifyMock.demoNotify(Math.floor(t / 1000)));
+      const email = () => !!state.installed.email;
+      return {
+        get: () => call('orbo.notify.get', (t) => ok(notifyMock.view(st(t), email()))),
+        set: (changes: NotifyChanges) =>
+          call('orbo.notify.set', (t) => {
+            const r = notifyMock.apply(st(t), changes ?? {}, email());
+            if ('fields' in r)
+              return err('invalid', 'invalid notification settings', {
+                call: 'orbo.notify.set',
+                fields: r.fields,
+              });
+            state.notify = r.next;
+            return ok(notifyMock.view(r.next, email()));
+          }),
+        test: (channel: NotifyChannelId) =>
+          call('orbo.notify.test', (t) =>
+            notifyMock.test(st(t), channel, email(), Math.floor(t / 1000), 'orbo.notify.test'),
+          ),
+      };
+    })(),
 
     /* mesh (#250): see mock/mesh.ts. */
     mesh: {

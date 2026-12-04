@@ -335,6 +335,7 @@ export type FeatureId =
   | /* install space (#251) */ 'extroot'
   | 'ubi'
   | /* terminal (#202) */ 'terminal'
+  | /* notifications (#253) */ 'email'
   | /* bridge mode (#232) */ 'relayd'
   | /* mesh (#250) */ 'mesh'
   | /* tailscale (#209) */ 'tailscale'
@@ -2013,6 +2014,92 @@ export interface TailscaleStatus {
    * `custom` (one set up by hand: Orbo leaves it alone), `none`.
    */
   firewall: 'orbo' | 'custom' | 'none';
+}
+
+/* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
+
+export type NotifyEvent = 'device-new' | 'internet' | 'failover' | 'storage' | 'update' | 'rollback';
+export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
+export type NotifyLang = 'en' | 'fr';
+export type NotifySecurity = 'starttls' | 'tls' | 'none';
+/** Why the last send through a channel failed (`ok` when it worked). */
+export type NotifyOutcome =
+  'ok' | 'auth' | 'not-found' | 'rate-limited' | 'network' | 'tls' | 'rejected' | 'missing';
+
+/** `ready`: every value needed to send is saved (on or off). Secrets are never sent back: only `*_set`. */
+export interface NotifyNtfy {
+  enabled: boolean;
+  server: string;
+  topic_set: boolean;
+  token_set: boolean;
+  ready: boolean;
+}
+export interface NotifyTelegram {
+  enabled: boolean;
+  chat_id: string;
+  token_set: boolean;
+  ready: boolean;
+}
+export interface NotifyEmail {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: NotifySecurity;
+  user: string;
+  from: string;
+  /** Comma-separated addresses (at most 5). */
+  to: string;
+  password_set: boolean;
+  ready: boolean;
+  /** msmtp (optional feature `email`) is installed. */
+  installed: boolean;
+}
+
+export interface NotifySettings {
+  enabled: boolean;
+  /** Language of the messages (the router writes them). */
+  lang: NotifyLang;
+  events: Record<NotifyEvent, boolean>;
+  /** Local time `HH:MM`; a window whose end is not after its start crosses midnight. */
+  quiet: { enabled: boolean; start: string; end: string };
+  /** Messages per hour (1–60); more are grouped into the next one. */
+  rate_limit: number;
+  /** Flash use (percent, 50–99) that counts as almost full. */
+  storage_pct: number;
+  channels: { ntfy: NotifyNtfy; telegram: NotifyTelegram; email: NotifyEmail };
+  /** Notifications waiting (quiet hours, rate limit, a failed send). */
+  queued: number;
+  /** The last send (or test): when, and per channel what happened. */
+  last?: {
+    at: number;
+    ok?: boolean;
+    test?: boolean;
+    channels: Partial<Record<NotifyChannelId, NotifyOutcome>>;
+  };
+}
+
+/** `orbo.notify set`: every key optional. A secret left out keeps its saved value; `""` removes it. */
+export interface NotifyChanges {
+  enabled?: boolean;
+  lang?: NotifyLang;
+  events?: Partial<Record<NotifyEvent, boolean>>;
+  quiet?: Partial<NotifySettings['quiet']>;
+  rate_limit?: number;
+  storage_pct?: number;
+  channels?: {
+    ntfy?: Partial<{ enabled: boolean; server: string; topic: string; token: string }>;
+    telegram?: Partial<{ enabled: boolean; token: string; chat_id: string }>;
+    email?: Partial<{
+      enabled: boolean;
+      host: string;
+      port: number;
+      security: NotifySecurity;
+      user: string;
+      password: string;
+      from: string;
+      to: string;
+    }>;
+  };
 }
 
 /* ── backups (#255): orbo.backup, automatic configuration backups with history ── */

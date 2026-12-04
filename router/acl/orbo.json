@@ -31,6 +31,7 @@
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "space", "status"],
         "orbo.tailscale": ["status"],
+        "orbo.notify": ["get"],
         "orbo.backup": ["compare", "download", "status"],
         "orbo.mesh": ["status"],
         "orbo.accounts": ["list"],
@@ -60,6 +61,7 @@
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
         "orbo.mesh": ["setHost", "setSatellite"],
+        "orbo.notify": ["set", "test"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
         "orbo.firmware": ["build", "cancel", "check"]

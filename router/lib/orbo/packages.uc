@@ -35,6 +35,8 @@ const FEATURES = [
 	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
 	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
 	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
+	// notifications (#253): optional, not a dependency of orbo. msmtp sends the e-mail channel.
+	{ id: 'email', packages: ['msmtp'] },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
 	{ id: 'relayd', packages: ['relayd'] },
 	// mesh (#250): optional, orbo never depends on a wpad variant. wpad-mesh-mbedtls (802.11s with SAE,

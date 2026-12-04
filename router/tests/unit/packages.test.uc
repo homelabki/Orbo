@@ -231,6 +231,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
+			/* notifications (#253) */ ['email', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
 			/* mesh (#250) */ ['mesh', false, null],
 			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],

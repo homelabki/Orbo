@@ -54,6 +54,7 @@ endef
 define Package/orbo/conffiles
 /etc/config/orbo
 /etc/config/orbo_parental
+/etc/config/orbo_notify
 /etc/orbo/
 /etc/apk/keys/orbo.pem
 /etc/apk/repositories.d/orbo.list
@@ -111,6 +112,10 @@ define Package/orbo/install
 	$(INSTALL_BIN) ./files/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
 	# terminal (#202): the per-session ttyd watchdog orbo.terminal open launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
+	# notifications (#253): sender and periodic checks run by busybox crond and hotplug (no daemon);
+	# the settings hold secrets: INSTALL_CONF installs them 0600
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
+	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -286,6 +291,13 @@ if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/apps
+# notifications (#253): the cron line and the RAM queue go. /etc/config/orbo_notify (secrets, 0600)
+# stays once edited (an apk conffile), like the known-device list /etc/orbo/notify-known.
+if grep -qs '/usr/libexec/orbo-notify' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-notify/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/notify
 exit 0
 endef
 

@@ -26,6 +26,8 @@ router/
   ucode/orbo-firmware.uc firmware (#252): online upgrade keeping the installed packages (orbo.firmware, Attended Sysupgrade)
   libexec/orbo-asu       firmware (#252): one-shot runner `orbo.firmware check/build` starts: talks to the ASU server, downloads and checks the image
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  libexec/orbo-notify    notifications (#253): sender and periodic checks (busybox crond once a minute, started detached by hotplug and orbo.apply)
+  ucode/orbo-notify.uc   notifications (#253): settings in /etc/config/orbo_notify (0600, secrets never answered), Send a test
   libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
   libexec/orbo-quality   connection quality (#254): pings per uplink → /tmp/orbo/quality (24 h, RAM only), run by busybox crond once a minute
   tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
