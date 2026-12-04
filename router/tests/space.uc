@@ -15,7 +15,7 @@
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { popen, access, readfile } from 'fs';
+import { popen, access, readfile, writefile, unlink } from 'fs';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -43,10 +43,21 @@ const sid = s.ubus_rpc_session;
 conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'ubus', objects: [['orbo.storage', '*']] });
 
 const storage = (method, args) => conn.call('orbo.storage', method, { ...(args ?? {}), ubus_rpc_session: sid });
-const fields = (method, args) => {
-	const r = storage(method, args);
+// A plugin error reply only reaches the caller over /ubus (ubus drops the data of a non-zero status), so
+// refusals are read through Orbo's uhttpd like the other integration tests do.
+function http_call(method, args) {
+	writefile('/tmp/orbo-space-req.json', sprintf('%J', { jsonrpc: '2.0', id: 1, method: 'call', params: [sid, 'orbo.storage', method, args ?? {}] }));
+	const p = popen("uclient-fetch -q -O - --header 'Content-Type: application/json' --post-file /tmp/orbo-space-req.json http://127.0.0.1:8888/ubus 2>/dev/null", 'r');
+	const out = p.read('all');
+	p.close();
+	unlink('/tmp/orbo-space-req.json');
+	try { return json(out)?.result; } catch (e) { return out; }
+}
 
-	return r?.error?.fields ?? (r == null ? 'null reply' : r);
+const fields = (method, args) => {
+	const r = http_call(method, args);
+
+	return r?.[1]?.error?.fields ?? (r == null ? 'null reply' : r);
 };
 
 /* 1. space ───────────────────────────────────────────────────────────── */
@@ -78,7 +89,8 @@ const vdb = filter(st?.drives ?? [], (d) => d.device == '/dev/vdb')[0];
 
 check('status: the blank second disk is a drive', vdb != null, st?.drives);
 
-check('useDrive without confirm', fields('useDrive', { device: '/dev/vdb' })?.confirm == 'required');
+let f = fields('useDrive', { device: '/dev/vdb' });
+check('useDrive without confirm', f?.confirm == 'required', f);
 check('useDrive with a bad name', fields('useDrive', { device: '/dev/vdb;reboot', confirm: '/dev/vdb;reboot' })?.device == 'bad-value');
 
 if (!overlay) {
