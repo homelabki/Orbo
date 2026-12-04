@@ -2,7 +2,8 @@
   @component
   USB & sharing (#77): the USB drives the router sees (`orbo.storage`: size, free space, Eject, Mount
   drives), file sharing over SMB (ksmbd, one share per drive, read only or not, open to the LAN or asking for a password, #170) and the DLNA media
-  server (minidlna, whole drives or chosen folders, #171). Shares and the media server are UCI (`ksmbd`, `minidlna`) staged through safe apply;
+  server (minidlna, whole drives or chosen folders, #171), and the space for apps (extroot on a drive or unused
+  flash, #251). Shares and the media server are UCI (`ksmbd`, `minidlna`) staged through safe apply;
   each optional package shows its install card when missing. Shares stay LAN-only: nothing here touches
   the firewall.
 -->
@@ -27,6 +28,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import InstallSpace from './InstallSpace.svelte'; // install space (#251)
   import { ntHash } from './nthash';
   import {
     accessOps,
@@ -560,6 +562,11 @@
           {/if}
         </Card>
       </FeatureGate>
+    </div>
+
+    <!-- install space (#251): not behind the storage gate, unused flash needs no USB -->
+    <div class="wide" id="space" tabindex="-1">
+      <InstallSpace {drives} />
     </div>
   </div>
 {/if}

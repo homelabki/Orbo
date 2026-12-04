@@ -113,6 +113,7 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab

@@ -2,8 +2,8 @@
   @component
   Wi-Fi (#44): the Wi-Fi networks (Home, Guest, IoT…) with on/off, QR codes to join and Share, adding and
   editing a network, the radios (channel, width) and the channel advisor from the router's scan
-  (`wifi.advise`). Every change is staged into safe apply. Mesh, roaming (802.11k/r/v) and band steering are
-  not part of Orbo (#138).
+  (`wifi.advise`). Every change is staged into safe apply. Fast roaming (802.11r/k/v) per network (#250);
+  band steering is not part of Orbo.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -86,6 +86,8 @@
   const cfg = resource(loadConfigs);
   const stations = resource(loadStations, { poll: 30_000 });
   const advice = resource(() => backend.wifi.advise());
+  // mesh (#250): what the wpad can do for fast roaming.
+  const mesh = resource(() => backend.mesh.status());
   let rescanning = $state(false);
 
   let version = $state(0);
@@ -269,7 +271,13 @@
   {#if dialog?.kind === 'share'}
     <ShareModal net={dialog.net} onclose={() => (dialog = null)} />
   {:else if dialog?.kind === 'edit'}
-    <NetModal cfg={c} net={dialog.net} networks={localNets} onclose={() => (dialog = null)} />
+    <NetModal
+      cfg={c}
+      net={dialog.net}
+      networks={localNets}
+      wpad={mesh.data?.wpad}
+      onclose={() => (dialog = null)}
+    />
   {:else if dialog?.kind === 'off'}
     {@const n = dialog.net}
     <Modal

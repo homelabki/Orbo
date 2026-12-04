@@ -357,6 +357,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       mount: () => call('orbo.storage', 'mount'),
       eject: (device) => call('orbo.storage', 'eject', { device }),
       folders: (path) => call('orbo.storage', 'folders', { path }),
+      // install space (#251)
+      space: () => call('orbo.storage', 'space'),
+      useDrive: (device, confirm) => call('orbo.storage', 'useDrive', { device, confirm }),
+      useFlash: (size) => call('orbo.storage', 'useFlash', { size }),
+      stopExtra: () => call('orbo.storage', 'stopExtra'),
+      removeVolume: () => call('orbo.storage', 'removeVolume'),
     },
 
     /* terminal (#202) */
@@ -404,6 +410,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       logout: () => call('orbo.tailscale', 'logout'),
       setOptions: (o) => call('orbo.tailscale', 'setOptions', { ...o }),
       setFirewall: (enabled) => call('orbo.tailscale', 'setFirewall', { enabled }),
+    },
+
+    /* mesh (#250) */
+    mesh: {
+      status: () => call('orbo.mesh', 'status'),
     },
 
     /* accounts (#257) */
