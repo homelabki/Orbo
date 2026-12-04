@@ -57,7 +57,7 @@ function run(cmd) {
 
 function flash() {
 	for (let dir in ['/overlay', '/']) {
-		const r = run(`df -k ${dir} 2>/dev/null`);
+		const r = run(`/bin/df -k ${dir} 2>/dev/null`);
 		const d = r[1] == 0 ? PK.parse_df(r[0]) : null;
 
 		if (d)
@@ -81,13 +81,13 @@ function check_updates(now) {
 
 	q.update((st) => { st.update_at = now + N.UPDATE_EVERY; });
 
-	if (run('apk update -q >/dev/null 2>&1')[1] != 0)
+	if (run('/usr/bin/apk update -q >/dev/null 2>&1')[1] != 0)
 		return null;
 
 	// orbo.packages caches the upgradable list: the next screen read must see the new lists.
 	fs.unlink('/tmp/orbo/packages/upgradable.json');
 
-	const r = run('apk list --upgradable --manifest 2>/dev/null');
+	const r = run('/usr/bin/apk list --upgradable --manifest 2>/dev/null');
 
 	if (r[1] != 0)
 		return null;

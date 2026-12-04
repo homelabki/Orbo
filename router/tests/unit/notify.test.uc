@@ -289,7 +289,7 @@ test('request: ntfy POSTs the body with title, priority and tags in the URL, tok
 	const r = N.request(cfg(), 'ntfy', MSG, FILES);
 
 	eq(r.body, 'Body ✓');
-	eq(r.cmd, "uclient-fetch -T 15 -O /dev/null --post-file='/tmp/orbo/notify/body' '--header=Authorization: Bearer tk_abcdef123' 'https://ntfy.example.org/orbo-home-7f3a?title=Orbo%20Home%3A%20L%27Internet&priority=4&tags=warning' 2>&1");
+	eq(r.cmd, "/bin/uclient-fetch -T 15 -O /dev/null --post-file='/tmp/orbo/notify/body' '--header=Authorization: Bearer tk_abcdef123' 'https://ntfy.example.org/orbo-home-7f3a?title=Orbo%20Home%3A%20L%27Internet&priority=4&tags=warning' 2>&1");
 	ok(index(N.request(cfg({ ntfy: { token: '' } }), 'ntfy', MSG, FILES).cmd, 'Authorization') < 0, 'no token, no header');
 });
 
@@ -297,14 +297,14 @@ test('request: Telegram sendMessage, form body', () => {
 	const r = N.request(cfg(), 'telegram', MSG, FILES);
 
 	eq(r.body, 'chat_id=-1001234&disable_web_page_preview=true&text=Orbo%20Home%3A%20L%27Internet%0A%0ABody%20%E2%9C%93');
-	eq(r.cmd, "uclient-fetch -T 15 -O /dev/null --post-file='/tmp/orbo/notify/body' 'https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabc/sendMessage' 2>&1");
+	eq(r.cmd, "/bin/uclient-fetch -T 15 -O /dev/null --post-file='/tmp/orbo/notify/body' 'https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabc/sendMessage' 2>&1");
 });
 
 test('request: e-mail through msmtp, quoted password, encoded subject', () => {
 	const c = cfg();
 	const r = N.request(c, 'email', { ...MSG, title: 'Orbo Home: Coupé' }, FILES);
 
-	eq(r.cmd, "msmtp -C '/tmp/orbo/notify/msmtprc' -t < '/tmp/orbo/notify/body' 2>&1");
+	eq(r.cmd, "/usr/bin/msmtp -C '/tmp/orbo/notify/msmtprc' -t < '/tmp/orbo/notify/body' 2>&1");
 	eq(split(r.body, '\r\n'), [
 		'From: Orbo <router@example.org>', 'To: me@example.org, you@example.org', `Subject: =?UTF-8?B?${b64enc('Orbo Home: Coupé')}?=`,
 		'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', 'Auto-Submitted: auto-generated',

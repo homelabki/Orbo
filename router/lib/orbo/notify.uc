@@ -871,20 +871,20 @@ function request(cfg, id, msg, files) {
 
 		return {
 			body: msg.body,
-			cmd: `uclient-fetch -T ${TIMEOUT} -O /dev/null --post-file=${sh_quote(files.body)}${auth} ${sh_quote(`${c.server}/${c.topic}?${q}`)} 2>&1`,
+			cmd: `/bin/uclient-fetch -T ${TIMEOUT} -O /dev/null --post-file=${sh_quote(files.body)}${auth} ${sh_quote(`${c.server}/${c.topic}?${q}`)} 2>&1`,
 		};
 	}
 
 	case 'telegram':
 		return {
 			body: `chat_id=${urlencode(c.chat_id)}&disable_web_page_preview=true&text=${urlencode(`${msg.title}\n\n${msg.body}`)}`,
-			cmd: `uclient-fetch -T ${TIMEOUT} -O /dev/null --post-file=${sh_quote(files.body)} ${sh_quote(`https://api.telegram.org/bot${c.token}/sendMessage`)} 2>&1`,
+			cmd: `/bin/uclient-fetch -T ${TIMEOUT} -O /dev/null --post-file=${sh_quote(files.body)} ${sh_quote(`https://api.telegram.org/bot${c.token}/sendMessage`)} 2>&1`,
 		};
 
 	case 'email':
 		return {
 			body: mail(c, msg),
-			cmd: `msmtp -C ${sh_quote(files.rc)} -t < ${sh_quote(files.body)} 2>&1`,
+			cmd: `/usr/bin/msmtp -C ${sh_quote(files.rc)} -t < ${sh_quote(files.body)} 2>&1`,
 		};
 	}
 
