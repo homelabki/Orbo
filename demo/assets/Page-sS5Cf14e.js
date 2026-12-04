@@ -1,1 +1,0 @@
-export{n as default}from"./insights-D2jsZvHF.js";
