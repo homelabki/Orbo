@@ -18,7 +18,8 @@ test('summary, features and updates', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Install, / }).first()).toBeVisible();
   await page.getByRole('radio', { name: 'Updates (3)' }).click();
   await expect(page.getByRole('button', { name: 'Update mwan3' })).toBeVisible();
-  await expect(page.getByText(/mesh|usteer/)).toHaveCount(0);
+  // mesh (#250): the mesh Wi-Fi package is an optional feature now, never installed by orbo itself.
+  await expect(page.getByText(/usteer/)).toHaveCount(0);
 });
 
 test('search the feeds and install a package', async ({ page }) => {

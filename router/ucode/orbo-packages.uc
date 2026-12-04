@@ -186,7 +186,7 @@ function last_job() {
 }
 
 /** Starts `apk <args>` detached; returns the job view. */
-function start_job(action, packages, args) {
+function start_job(action, packages, args, after) {
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
 	mkdir(JOBS, 0700);
@@ -208,7 +208,8 @@ function start_job(action, packages, args) {
 	save(`${dir}/meta.json`, { id, action, packages, started: time() });
 	unlink(`${DIR}/upgradable.json`);
 
-	const cmd = `${APK} --progress-fd 3 ${args}`;
+	// mesh (#250): `after` runs once apk succeeded (`wifi` after a wpad swap); the job's code stays apk's.
+	const cmd = `${APK} --progress-fd 3 ${args}${after ? ` && { ${after} >/dev/null 2>&1; true; }` : ''}`;
 
 	system(`sh -c ${P.sh_quote(`echo $$ >"$0/pid"; ${cmd} 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${P.sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
 
@@ -299,10 +300,10 @@ function feature_sizes(d) {
 	const sizes = {}, unavailable = {};
 
 	for (let f in P.FEATURES) {
-		const pkgs = P.feature_packages(f, d).packages;
+		const pk = P.feature_packages(f, d), pkgs = pk.packages;
 
 		if (length(filter(pkgs, (p) => d[p] == null))) {
-			const r = run(`${APK} add --simulate -v ${quote_all(pkgs)} 2>/dev/null`);
+			const r = run(`${APK} add --simulate -v ${quote_all(pk.args ?? pkgs)} 2>/dev/null`);
 			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
 
 			if (r[1] != 0)
@@ -441,15 +442,16 @@ function m_install(req, args) {
 		return;
 
 	// tailscale (#209): Orbo's slim build (the stock package when that one is installed).
-	const pkgs = P.feature_packages(f, db()).packages;
-	const bad = space_check('add', pkgs);
+	const pk = P.feature_packages(f, db()), pkgs = pk.packages;
+	// mesh (#250): `args` also names the packages it replaces (`!wpad-basic-mbedtls`).
+	const bad = space_check('add', pk.args ?? pkgs);
 
 	if (bad)
 		return fail(req, bad[0], bad[1], { feature: bad[2].packages });
 
 	unlink(`${DIR}/sizes.json`);
 	// apps (#78): some features are added without their package scripts (FEATURES no_scripts).
-	return start_job('install', pkgs, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pkgs)}`);
+	return start_job('install', pkgs, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pk.args ?? pkgs)}`, f.after);
 }
 
 function m_add(req, args) {
@@ -570,7 +572,9 @@ function m_estimate(req, args) {
 			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
 
 		// tailscale (#209): the variant install would add.
-		names = P.feature_packages(f, db()).packages;
+		const pk = P.feature_packages(f, db());
+
+		names = pk.args ?? pk.packages;
 	}
 	else {
 		const bad = P.names_issues(names);

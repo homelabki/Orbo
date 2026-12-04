@@ -98,7 +98,7 @@ import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } fro
 // firmware (#252)
 import type { FirmwareStatus } from './types';
 // mesh (#250)
-import type { MeshStatus } from './types';
+import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -639,6 +639,17 @@ export interface Backend {
    */
   mesh: {
     status(): R<MeshStatus>;
+    /**
+     * Host the backhaul for satellites on `radio` (on) or stop (off), staged into safe apply. `invalid`
+     * with `fields`: `package` (the mesh wpad is missing), `radio` (`required`, `not-found`, `bad-value`
+     * for 6 GHz, `not-supported` by the driver, `disabled`), `role` (`not-allowed` on a satellite).
+     */
+    setHost(enabled: boolean, radio?: string): R<{ status: ApplyStatus }>;
+    /**
+     * Make this router a satellite of the router whose pairing code this is (on) or a router again
+     * (off), staged into safe apply. Apply it with the bridge timeout: the browser moves.
+     */
+    setSatellite(enabled: boolean, code?: string, backhaul?: MeshBackhaul): R<SatelliteChange>;
   };
 
   /* accounts (#257) */

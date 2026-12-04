@@ -52,6 +52,7 @@
     ubi: { icon: 'storage', route: '/storage' },
     terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
+    mesh: { icon: 'mesh', route: '/wifi' }, // mesh (#250)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
     // backups (#255)
     'backup-crypt': { icon: 'backup', route: '/maintenance' },

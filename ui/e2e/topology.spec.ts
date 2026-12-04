@@ -45,3 +45,22 @@ test('draws connectors with arrows, no flow animation with reduced motion', asyn
   await page.getByRole('button', { name: /^Wired\s+5$/ }).click();
   await expect(map.locator('svg.wires path.arrow')).toHaveCount(4 + 1 + 3 + 3);
 });
+
+// mesh (#250): the demo home has no mesh nodes; the mesh scenario adds two satellites.
+test('satellites on the map with the backhaul signal (mesh scenario)', async ({ page }) => {
+  await start(page);
+  await expect(page.getByRole('region', { name: 'Satellites' })).toHaveCount(0);
+  await page.evaluate(() =>
+    (window as unknown as { __orboDemo: { meshScenario(): void } }).__orboDemo.meshScenario(),
+  );
+  await page.reload();
+  const map = page.getByRole('group', { name: /Network map of/ });
+  const sat = map.locator('[data-node="sat:94:83:C4:2A:10:07"]');
+  await expect(sat).toContainText('-61 dBm · 650/867 Mbps');
+  await expect(map.locator('[data-node="sat:94:83:C4:2A:3F:51"]')).toContainText('through Satellite 10:07');
+  await sat.click();
+  await expect(page.getByRole('heading', { name: 'Satellite 10:07' })).toBeVisible();
+  await expect(page.getByText('94:83:C4:2A:10:07')).toBeVisible();
+  await page.getByRole('button', { name: 'List' }).click();
+  await expect(page.getByText('Satellite 3F:51')).toBeVisible();
+});

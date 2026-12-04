@@ -19,6 +19,7 @@ router/
   init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
   ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   ucode/orbo-accounts.uc accounts (#257): rpcd login sections shared with LuCI (orbo.accounts)
+  ucode/orbo-mesh.uc     mesh (#250): fast roaming caps, mesh satellites and their peers (orbo.mesh)
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
   libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
@@ -114,3 +115,7 @@ Install space (#251): `orbo.storage space` (pure logic in `lib/orbo/space.uc`) r
 ## Accounts (`orbo.accounts`, #257)
 
 `ucode/orbo-accounts.uc` (roles and SHA-256 crypt in `lib/orbo/accounts.uc`) manages the rpcd `login` sections of `/etc/config/rpcd`, the sign-in that LuCI uses too: admin (`read '*'`, `write '*'`) or read-only (`read '*'`). New passwords are `$5$rounds=1000$…` hashes computed in ucode (no mkpasswd on OpenWrt; `uhttpd -m` is unsalted and takes the password in argv) and checked by rpcd through musl's `crypt()`. root's section is never written and the last admin is kept. Removing an account or changing its role ends its open sessions (`session list` / `session destroy`, deferred). Unit tests: `tests/unit/accounts.test.uc` (crypt vectors, roles, the plugin on a fake rpcd config); in the VM `tests/accounts.uc` signs in with a read-only and an admin account through rpcd's `session login` and checks `session access` (Orbo's and LuCI's groups), a hand-made `uhttpd -m` account, and that a removed account's session is gone; `tests/integration/run.sh` repeats the read-only check over HTTP on Orbo's `/ubus` and through LuCI's sign-in form.
+
+## Mesh (`orbo.mesh`, #250)
+
+`ucode/orbo-mesh.uc` (pure logic and the op generators in `lib/orbo/mesh.uc`, shared with `orbo.wizard stage`) reports what the installed wpad can do (`hostapd -v11r`, `wpa_supplicant -vmesh`, the package variant: 802.11v and 802.11s need the full or mesh wpad) and which radios the driver lets mesh (nl80211 `supported_iftypes` and `interface_combinations`, else `iw phy`). `setHost` stages the 802.11s backhaul (`wireless.orbo_mesh`, SAE, bridged into lan) on a fixed channel; `setSatellite` stages satellite mode from the main router's pairing code (DHCP client `network.satellite` on the LAN bridge, fallback LAN address, no DHCP, every port LAN, the Home Wi-Fi with fast roaming, the backhaul or a cable). `status` lists the backhaul's peers from `iw dev <mesh> station dump` / `mpath dump`. The mesh wpad is the optional feature `mesh` (`wpad-mesh-mbedtls`, replacing the stock wpad in one apk transaction); orbo never depends on a wpad variant. Unit tests: `tests/unit/mesh.test.uc`, `tests/unit/orbo-mesh.test.uc`, the satellite plan in `tests/unit/wizard.test.uc`; in the VM `tests/mesh.uc` (no radio there: the object, `status`, and the staged satellite ops).

@@ -59,6 +59,7 @@
         "orbo.storage": ["eject", "mount", "removeVolume", "stopExtra", "useDrive", "useFlash"],
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
+        "orbo.mesh": ["setHost", "setSatellite"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
         "orbo.firmware": ["build", "cancel", "check"]

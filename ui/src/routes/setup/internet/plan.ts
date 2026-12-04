@@ -14,6 +14,7 @@ import {
   type WizardUplink,
   type WizardWwan,
 } from '$api';
+import { satelliteErrors } from '$lib/mesh/mesh'; // mesh (#250)
 import { t } from '$i18n';
 
 export type WiredId = 'wan' | 'wan2';
@@ -197,6 +198,9 @@ export function internetErrors(v: WizardInternet, roles: PortRoles): InternetErr
   v.uplinks.forEach((u, i) => (out = { ...out, ...uplinkErrors(u, i) }));
   if (v.mode === 'wwan') out = { ...out, ...wwanErrors(v.wwan) };
   if (v.mode === 'dual' && v.dual) out = { ...out, ...dualErrors(v.dual, v.wwan) };
+  // mesh (#250)
+  if (v.mode === 'satellite')
+    for (const [f, code] of Object.entries(satelliteErrors(v.satellite))) out[f] = { code };
   return out;
 }
 

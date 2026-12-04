@@ -1,7 +1,16 @@
 // Topology (#37): the network as a tree. Internet → uplinks → this router → Ethernet ports (with what is
 // plugged in and the wired devices behind each) and the router's Wi-Fi bands (with their devices by
-// network). No mesh nodes (#138). Pure, no Svelte.
-import type { Client, PortInfo, WanOverview, WanStatus, WifiBand, WirelessStatus } from '$api';
+// network), and mesh satellites (#250: the backhaul's peers, with signal and rate). Pure, no Svelte.
+import type {
+  Client,
+  MeshPeer,
+  MeshStatus,
+  PortInfo,
+  WanOverview,
+  WanStatus,
+  WifiBand,
+  WirelessStatus,
+} from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import { shownUplinks } from '$lib/uplinks';
@@ -52,6 +61,18 @@ export interface BandNode {
   devices: Device[];
 }
 
+/** mesh (#250): a node at the other end of the Wi-Fi backhaul. */
+export interface SatelliteNode {
+  kind: 'satellite';
+  id: string;
+  name: string;
+  peer: MeshPeer;
+  /** Reached through another satellite: its name. */
+  via?: string;
+  /** Link quality from the signal: good ≥ -65 dBm, fair ≥ -75, weak below; `relay` when not direct. */
+  quality: 'good' | 'fair' | 'weak' | 'relay';
+}
+
 export interface Topology {
   /** Every uplink (the Internet panel lists them all). */
   uplinks: UplinkNode[];
@@ -61,6 +82,8 @@ export interface Topology {
   /** LAN-side ports with nothing plugged in. */
   emptyPorts: number;
   bands: BandNode[];
+  /** mesh (#250): the backhaul's peers (none without mesh). */
+  satellites: SatelliteNode[];
   /** Online devices placed nowhere above (connection unknown). */
   other: Device[];
   online: number;
@@ -91,6 +114,8 @@ export function build(input: {
   wireless?: WirelessStatus;
   /** Live channel per radio (`iwinfo info`), when known. */
   channels?: Record<string, number>;
+  /** mesh (#250): `mesh.status`, when known. */
+  mesh?: MeshStatus;
 }): Topology {
   const clients = input.clients ?? [];
   const online = clients.filter((c) => c.online);
@@ -176,6 +201,8 @@ export function build(input: {
   const order: WifiBand[] = ['2g', '5g', '6g'];
   bands.sort((a, b) => order.indexOf(a.band) - order.indexOf(b.band));
 
+  const satellites = satellitesOf(input.mesh);
+
   const other = online
     .filter((c) => !placed.has(c.mac))
     .map(dev)
@@ -187,12 +214,50 @@ export function build(input: {
     ports,
     emptyPorts: lanPorts.filter((p) => !p.carrier).length,
     bands,
+    satellites,
     other,
     online: online.length,
     wired: online.filter((c) => c.connection.type === 'wired').length,
     wifi: online.filter((c) => c.connection.type === 'wifi').length,
     total: clients.length,
   };
+}
+
+/**
+ * mesh (#250): "Satellite 10:07" (the last two bytes of its mesh MAC: one name per node); on a satellite,
+ * "Mesh node 10:07" (the main router or another satellite: the link does not say which).
+ */
+export const satelliteName = (mac: string, onSatellite = false) =>
+  t(onSatellite ? 'topology.sat.node' : 'topology.sat.name', { id: mac.split(':').slice(-2).join(':') });
+
+export function satellitesOf(mesh: MeshStatus | undefined): SatelliteNode[] {
+  const peers = mesh?.peers ?? [];
+  const onSat = mesh?.role === 'satellite';
+  return peers.map((p) => {
+    const s = p.signal;
+    return {
+      kind: 'satellite',
+      id: `sat:${p.mac}`,
+      name: satelliteName(p.mac, onSat),
+      peer: p,
+      ...(p.via ? { via: satelliteName(p.via, onSat) } : {}),
+      quality:
+        p.hops > 1 ? 'relay' : s === undefined ? 'fair' : s >= -65 ? 'good' : s >= -75 ? 'fair' : 'weak',
+    };
+  });
+}
+
+/** mesh (#250): "-61 dBm · 650/867 Mbps" (received/sent), or "through Satellite 10:07". */
+export function satelliteSub(n: SatelliteNode): string {
+  if (n.via) return t('topology.sat.via', { name: n.via });
+  const p = n.peer;
+  const rate =
+    p.rx_rate !== undefined || p.tx_rate !== undefined
+      ? t('topology.sat.rate', { rx: Math.round(p.rx_rate ?? 0), tx: Math.round(p.tx_rate ?? 0) })
+      : '';
+  return [p.signal !== undefined ? t('topology.sat.dbm', { n: p.signal }) : '', rate]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Devices of one branch grouped by network, Home first. */
@@ -232,6 +297,7 @@ export function nodeOrder(tp: Topology, filter: Filter): string[] {
     'router',
     ...(filter === 'wifi' ? [] : tp.ports.map((p) => p.id)),
     ...(filter === 'wired' ? [] : tp.bands.map((b) => b.id)),
+    ...(filter === 'wired' ? [] : tp.satellites.map((s) => s.id)), // mesh (#250)
   ];
 }
 
