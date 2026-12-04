@@ -1,0 +1,9 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Home Assistant (#258): publish the new state a few seconds after this iface event (Internet up or
+# down, a new device) instead of waiting for the next cron run. Does nothing unless the integration
+# is on; detached so hotplug is never held up.
+
+[ -x /usr/libexec/orbo-homeassistant ] && [ "$(uci -q get orbo.homeassistant.enabled)" = 1 ] && \
+	( /usr/libexec/orbo-homeassistant event </dev/null >/dev/null 2>&1 & )

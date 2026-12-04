@@ -51,6 +51,9 @@
     terminal: { icon: 'terminal', route: '/terminal' }, // terminal (#202)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
+    // home assistant (#258)
+    mqtt: { icon: 'home', route: '/integrations' },
+    mqtt_tls: { icon: 'home', route: '/integrations' },
   };
 
   const status = resource(() => backend.packages.status());

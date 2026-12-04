@@ -231,7 +231,8 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
-			/* tailscale (#209) */ ['tailscale', false, null]]);
+			/* tailscale (#209) */ ['tailscale', false, null],
+			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {
@@ -501,7 +502,7 @@ test('tailscale: orbo-tailscale by default, stock when installed, not in the fee
 	eq(P.feature_packages(f, { tailscale: {} }), { packages: ['tailscale'], variant: 'stock' }, 'stock installed');
 	eq(P.feature_packages(f, { 'orbo-tailscale': {}, tailscale: {} }), { packages: ['orbo-tailscale'], variant: 'small' });
 	eq(P.feature_packages(P.feature('nlbwmon'), {}), { packages: ['nlbwmon'] });
-	eq(P.features({}, {}, { tailscale: true })[length(P.FEATURES) - 1], { id: 'tailscale', installed: false, packages: ['orbo-tailscale'], variant: 'small', available: false });
+	eq(filter(P.features({}, {}, { tailscale: true }), (x) => x.id == 'tailscale')[0], { id: 'tailscale', installed: false, packages: ['orbo-tailscale'], variant: 'small', available: false });
 
 	global.FAKE.wall += 3600;	// past the sizes cache
 
@@ -525,6 +526,17 @@ test('tailscale: orbo-tailscale by default, stock when installed, not in the fee
 	ok(index(global.FAKE.system[-1], "add '\\''orbo-tailscale'\\''") >= 0, 'apk adds the slim build');
 	delete global.FAKE.sim['orbo-tailscale'];
 	global.FAKE.files[`/tmp/orbo/packages/jobs/${j.id}/rc`] = '0\n';
+});
+
+test('home assistant (#258): mqtt counts either client build, mqtt_tls replaces the plain one', () => {
+	const mqtt = P.feature('mqtt'), tls = P.feature('mqtt_tls');
+
+	eq(P.feature_packages(mqtt, {}).packages, ['mosquitto-client-nossl']);
+	eq(P.feature_packages(mqtt, { 'mosquitto-client-ssl': {} }).packages, ['mosquitto-client-ssl'], 'the TLS build counts');
+	eq(P.install_names(tls, {}), ['mosquitto-client-ssl']);
+	eq(P.install_names(tls, { 'mosquitto-client-nossl': {}, 'libmosquitto-nossl': {} }),
+		['mosquitto-client-ssl', '!mosquitto-client-nossl', '!libmosquitto-nossl'], 'apk drops the plain build');
+	eq(P.install_names(mqtt, { 'mosquitto-client-nossl': {} }), ['mosquitto-client-nossl']);
 });
 
 done();

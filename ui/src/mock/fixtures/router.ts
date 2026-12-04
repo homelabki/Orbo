@@ -238,6 +238,23 @@ export const FEATURES: (Feature & { version: string })[] = [
     variant: 'small',
     version: '1.104.6-r1',
   },
+  // home assistant (#258): the MQTT client is optional; the demo home has not set Home Assistant up yet.
+  {
+    id: 'mqtt',
+    installed: false,
+    packages: ['mosquitto-client-nossl'],
+    size: 40_960,
+    installed_size: 102_400,
+    version: '2.0.23-r1',
+  },
+  {
+    id: 'mqtt_tls',
+    installed: false,
+    packages: ['mosquitto-client-ssl'],
+    size: 720_000,
+    installed_size: 1_650_000,
+    version: '2.0.23-r1',
+  },
 ];
 
 /* upnp (#51): the Game console's two ports on the Firewall board (miniupnpd's lease file). */

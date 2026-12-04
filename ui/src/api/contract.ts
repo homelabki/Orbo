@@ -7,6 +7,9 @@
 import type { Result } from './errors';
 import type {
   Account,
+  HomeAssistantInput, // home assistant (#258)
+  HomeAssistantStatus,
+  HomeAssistantTest,
   ApplyStatus,
   AssocStation,
   BoardInfo,
@@ -588,5 +591,18 @@ export interface Backend {
     /** A new role and/or password. */
     update(username: string, changes: { role?: 'admin' | 'readonly'; password?: string }): R<Account[]>;
     remove(username: string): R<Account[]>;
+  };
+
+  /* home assistant (#258) */
+  /**
+   * Home Assistant over MQTT (`orbo.homeassistant`): broker settings, written directly (not network
+   * configuration). The password and CA are kept root-only on the router and never returned.
+   */
+  homeassistant: {
+    status(): R<HomeAssistantStatus>;
+    /** `invalid` with `fields` (`host`, `port`, `username`, `password`, `prefix`, `ca`, `tls: "needs-ssl"`). */
+    configure(input: HomeAssistantInput): R<HomeAssistantStatus>;
+    /** One test message with these settings (stored ones for what is absent); nothing is saved. */
+    test(input: HomeAssistantInput): R<HomeAssistantTest>;
   };
 }

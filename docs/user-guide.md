@@ -53,6 +53,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **QoS & speed test** | Smart queue management (SQM) against lag when the line is busy, the bufferbloat grade, and a speed test. |
 | **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
 | **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, quick toggles, setup wizard, About. |
+| **Integrations** | Home Assistant: the router shows up in Home Assistant by itself through your MQTT broker (presence of your devices, Internet up or down, speeds, connected devices, latency), with optional switches for Wi-Fi, guest Wi-Fi and pausing devices, and a restart button. |
 | **Maintenance** | Backup and restore, firmware upgrade, scheduled restart, restart, factory reset. |
 | **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |
 
@@ -80,6 +81,27 @@ Bridge mode limits: IPv6 is not relayed (IPv4 only); multicast discovery (mDNS, 
 name) may not cross between the box's Wi-Fi and the router's ports; devices with several addresses (virtual machines)
 or protocols other than IPv4 may not work; parental controls, traffic and DNS filtering see less, since the box hands
 out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: most ISP boxes refuse it.
+
+## Home Assistant
+
+Settings › **Integrations** connects the router to Home Assistant through an MQTT broker (for example
+the Mosquitto add-on of Home Assistant, with Home Assistant's MQTT integration set up):
+
+1. Install the MQTT client when the card asks (about 100 KB; the TLS one needs about 1.5 MB more).
+2. Enter the broker's name or address, its port, and a user name and password made for the router
+   (a user of its own, so you can see and limit what it does on the broker).
+3. **Test connection**, turn on **Send to Home Assistant**, **Save**. Within a minute, Home
+   Assistant lists the router under Settings › Devices & services › MQTT, with its sensors and a
+   presence tracker for each device you named in Orbo or gave a fixed IP.
+
+**Allow control from Home Assistant** adds switches (each Wi-Fi network, the guest Wi-Fi, pause a
+device or a parental group) and a restart button. Each change goes through safe apply like a change
+in Orbo: the router keeps it only when it can still reach the broker afterwards, otherwise it undoes
+it within a minute. Anyone allowed to publish on your broker can use these controls.
+
+**Remove from Home Assistant** clears what the router published, and Home Assistant removes the
+router. Without a broker, Home Assistant's own OpenWrt (ubus) integration can track presence with a
+read-only account of its own (Settings › Accounts); the Integrations screen shows the lines to add.
 
 ## Themes and language
 

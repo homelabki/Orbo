@@ -52,3 +52,9 @@ config speedtest 'speedtest'
 # network on the Internet screen or press "Check". The page must answer 204 (no content); http:// only.
 config portal 'portal'
 	option url 'http://cp.cloudflare.com/generate_204'
+
+# home assistant (#258): `config homeassistant 'homeassistant'`, written by Settings > Integrations
+# (orbo.homeassistant configure): enabled, host, port, username, tls, tls_insecure, prefix
+# ('homeassistant'), interval (30 or 60 s), trackers ('named', 'all', 'none'), commands, node_id.
+# The password and a custom CA certificate are kept in /etc/orbo/homeassistant.secret and
+# /etc/orbo/homeassistant-ca.pem (0600), never here. Outbound connections go only to that broker.

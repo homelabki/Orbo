@@ -441,7 +441,8 @@ function m_install(req, args) {
 		return;
 
 	// tailscale (#209): Orbo's slim build (the stock package when that one is installed).
-	const pkgs = P.feature_packages(f, db()).packages;
+	// home assistant (#258): plus `!name` for an installed package it replaces.
+	const pkgs = P.install_names(f, db());
 	const bad = space_check('add', pkgs);
 
 	if (bad)
@@ -449,7 +450,7 @@ function m_install(req, args) {
 
 	unlink(`${DIR}/sizes.json`);
 	// apps (#78): some features are added without their package scripts (FEATURES no_scripts).
-	return start_job('install', pkgs, `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pkgs)}`);
+	return start_job('install', filter(pkgs, (n) => substr(n, 0, 1) != '!'), `add ${f.no_scripts ? '--no-scripts ' : P.apk_flags(pkgs)}${quote_all(pkgs)}`);
 }
 
 function m_add(req, args) {
@@ -569,8 +570,8 @@ function m_estimate(req, args) {
 		if (!f)
 			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
 
-		// tailscale (#209): the variant install would add.
-		names = P.feature_packages(f, db()).packages;
+		// tailscale (#209): the variant install would add. home assistant (#258): with `!name`.
+		names = P.install_names(f, db());
 	}
 	else {
 		const bad = P.names_issues(names);

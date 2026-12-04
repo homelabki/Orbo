@@ -107,7 +107,7 @@ File `router/ucode/orbo-packages.uc`, pure logic in `router/lib/orbo/packages.uc
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `netifyd` (apps (#78): netifyd, Apps screen; installed with `apk add --no-scripts`, see `orbo.apps`), `tailscale` (tailscale (#209): Tailscale screen, see `orbo.tailscale`; `packages` is Orbo's slim build `orbo-tailscale` (#230), or `tailscale` when the OpenWrt package is the one installed, with `variant: "small" | "stock"`; `install` adds `orbo-tailscale`), each with `installed`, `packages`, `installed_size`, `available: false` when the simulated install is refused (the package is not in the configured feeds; tailscale #209) (from the database, or a simulated install for missing ones, cached 10 minutes). |
+| `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `netifyd` (apps (#78): netifyd, Apps screen; installed with `apk add --no-scripts`, see `orbo.apps`), `tailscale` (tailscale (#209): Tailscale screen, see `orbo.tailscale`; `packages` is Orbo's slim build `orbo-tailscale` (#230), or `tailscale` when the OpenWrt package is the one installed, with `variant: "small" | "stock"`; `install` adds `orbo-tailscale`), `mqtt` (home assistant (#258): `mosquitto-client-nossl`, or `mosquitto-client-ssl` when that one is installed) and `mqtt_tls` (`mosquitto-client-ssl`; `install` and `estimate` add `!mosquitto-client-nossl` / `!libmosquitto-nossl` to the apk command when those are installed, so apk swaps the builds in one transaction), each with `installed`, `packages`, `installed_size`, `available: false` when the simulated install is refused (the package is not in the configured feeds; tailscale #209) (from the database, or a simulated install for missing ones, cached 10 minutes). |
 | `features` | | `{ features: Feature[] }`: `mwan3`, `sqm` (sqm-scripts), `wireguard` (wireguard-tools), `nlbwmon`, `ddns` (ddns-scripts, Internet screen #42), `openvpn` (openvpn-mbedtls, VPN screen #53; optional, not a dependency of orbo), `upnp` (miniupnpd-nftables, Firewall screen #51), `storage` (block-mount, kmod-usb-storage, kmod-fs-vfat, kmod-fs-exfat, kmod-fs-ext4, kmod-fs-ntfs3), `smb` (ksmbd-server) and `dlna` (minidlna) (USB & sharing screen #77; optional, not dependencies of orbo), `terminal` (terminal (#202): ttyd, Terminal screen; optional, not a dependency of orbo; installed with `apk add --no-scripts`, see `orbo.terminal`), `relayd` (bridge mode on the Internet screen #232; optional, not a dependency of orbo), each with `installed`, `packages`, `installed_size` (from the database, or a simulated install for missing ones, cached 10 minutes). |
 | `install` | `feature: FeatureId` | `PackageJob` running `apk add` for the feature's packages (a quick no-op job when installed). Same checks as `add`, reported on `feature`. |
 | `status` | | `PackagesStatus`: `installed` (count), `user` (in `world` but not in the image's own world; absent without `/rom`), `upgradable` (count), `flash` `{ total, used, free }` (bytes), `feeds` (`{ name, url, orbo }`: `core` for the target feed, the feed directory otherwise, `orbo` for `…/Orbo/feed/`), `orbo_feed`, `lists_at` (when the package lists were fetched), `job` (the running or last `PackageJob`). |
@@ -884,6 +884,68 @@ File `router/ucode/orbo-accounts.uc`, pure logic (roles, SHA-256 crypt) in `rout
 - Not here: a "family" role (only pause/resume a group). Pausing goes through safe apply (`orbo.apply stage` + `apply`/`keep` with the caller's session), which is not limited to one config, so it needs its own design (follow-up issue).
 
 <!-- /accounts (#257) -->
+
+<!-- home assistant (#258) -->
+## `orbo.homeassistant` (Home Assistant over MQTT, #258)
+
+File `router/ucode/orbo-homeassistant.uc`, runner `router/libexec/orbo-homeassistant` (installed as `/usr/libexec/orbo-homeassistant`), init script `router/init.d/orbo-homeassistant`, hotplug hooks `router/hotplug/{iface,dhcp}/95-orbo-homeassistant`, pure logic in `router/lib/orbo/homeassistant.uc`. UI: Settings › Integrations (`#/integrations`). Types `HomeAssistantStatus`, `HomeAssistantSettings`, `HomeAssistantInput`, `HomeAssistantTest`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `HomeAssistantStatus`: `settings` (`enabled`, `host`, `port`, `username`, `tls`, `tls_insecure`, `prefix`, `interval` 30 \| 60, `trackers` `named` \| `all` \| `none`, `commands`, `node_id`), `password_set`, `ca_set` (never the password or the certificate), `client` (`nossl`, `ssl` or null: the installed mosquitto client), `listening` (the commands listener runs), `topics` (once `node_id` is set), `last` (`{ at, ok, published?, error?, message? }`: the last publish). |
+| `configure` | `HomeAssistantInput`: any setting; `password?` (absent keeps it, `""` removes it; at most 256 characters, no control character), `ca?` (PEM, at most 16 KB; `""` removes it), `forget?` (with `enabled: false`) | `HomeAssistantStatus`. Writes `orbo.homeassistant` and commits `/etc/config/orbo` directly (not network configuration: no safe apply); the password goes to `/etc/orbo/homeassistant.secret`, the CA to `/etc/orbo/homeassistant-ca.pem` (both 0600, root only, kept on sysupgrade). The first save sets `node_id` (`orbo_` + the LAN bridge's MAC). Then restarts the listener (`/etc/init.d/orbo-homeassistant restart`: an instance only with `enabled` and `commands`) and, in the background, publishes with discovery (on), availability `offline` (turned off) or clears the retained discovery, state and availability (`forget`). `invalid` with `fields`: `host` (`required` when enabled, `bad-value`), `port` (`out-of-range`), `username` / `password` (`bad-value`, `too-long`), `prefix`, `interval`, `trackers`, `ca` (`bad-value`), `tls` (`needs-ssl`: TLS with only the client without TLS). Nothing is saved on error. |
+| `test` | the same fields as `configure` (stored values for what is absent, the stored password unless one is given) | `HomeAssistantTest`: `{ ok }`, or `{ ok: false, error, message? }` with `error` `not-installed`, `needs-ssl`, `auth`, `tls`, `dns`, `refused`, `unreachable`, `timeout` (8 s) or `unknown` and mosquitto_pub's first line. Publishes one message `test` (not retained) to `orbo/<node_id>/test`. Saves nothing. `invalid` as `configure` (`host: required` without a broker). |
+
+**Design.** MQTT discovery so Home Assistant finds everything without a custom component (Settings › Devices › MQTT shows the router as one device). The router talks only to the broker the user entered: no other outbound connection, nothing until the integration is turned on. The MQTT client is the optional feature `mqtt` (`mosquitto-client-nossl`, about 100 KB with libmosquitto; `mosquitto-client-ssl` counts too) or `mqtt_tls` for TLS (`mosquitto-client-ssl`, which needs libopenssl, about 1.5 MB more; its install asks apk to drop the plain build, `!mosquitto-client-nossl`, since both own `/usr/bin/mosquitto_pub`). Both go through the install card with the storage check (#210).
+
+**Topics** (`<base>` = `orbo/<node_id>`, discovery prefix `homeassistant` by default):
+
+| Topic | Retained | Payload |
+| --- | --- | --- |
+| `<prefix>/device/<node_id>/config` | yes | Device discovery (Home Assistant 2024.12 or later): `dev` (name = the router's host name, model, OpenWrt release, `cu` = Orbo's address), `o` (Orbo and its version), `cmps` (every entity), shared `state_topic`, `availability_topic`, `qos: 1`. Sent when it changes, at least every 15 minutes (a broker without persistence forgets it), and when Home Assistant says `online` on `<prefix>/status` (commands on). |
+| `<base>/status` | yes | `online` / `offline` (turned off, restart; with commands on also the listener's MQTT will when its connection drops). |
+| `<base>/state` | yes | One JSON object with every value (below), each run. |
+| `<base>/cmd/wifi/<section>`, `<base>/cmd/pause/<mac12>`, `<base>/cmd/group/<id>` | no | `ON` / `OFF` (commands on). |
+| `<base>/cmd/reboot` | no | `PRESS` (commands on). |
+| `<base>/test` | no | `test` (`test` method). |
+
+**Entities.** Sensors expire after three intervals (unavailable when the router stops sending): `binary_sensor` Internet (connectivity: an uplink up, and online for mwan3), `sensor` Download speed / Upload speed (Mbit/s, WAN throughput over the last full minute, `orbo.traffic summary`), Connected devices (online clients, `orbo.clients list`), Latency, Jitter (ms) and Packet loss (%) (the newest sample of the uplink in use, #254; unknown when connection quality is off or the sample is older than 3 minutes), Last boot (timestamp, diagnostic: rather than an uptime that changes every minute), WAN IPv4 (diagnostic). `device_tracker` per tracked device (`source_type: router`, `home` / `not_home`, attributes name, mac, ip, network, connection, ssid): `trackers` `named` (default: devices named in Orbo or with a fixed IP), `all` (every listed device, 200 at most) or `none`. With `commands`: a `switch` per Wi-Fi network as the Wi-Fi screen groups them (network + SSID, every band; the guest network's is "Guest Wi-Fi …"), a `switch` "Pause <device>" per tracked device and "Pause <group>" per parental group, and a `button` Restart. A component that goes away (commands turned off, a device no longer tracked) is sent once with only its platform, which makes Home Assistant remove it.
+
+State message:
+
+```json
+{
+  "internet": "ON", "wan_ip": "203.0.113.7", "down": 10, "up": 1, "clients": 24,
+  "last_boot": "2026-11-22T11:20:00+00:00", "latency": 12.5, "jitter": 1.5, "loss": 0,
+  "home": { "3c22fb9011ae": { "name": "Kids iPad", "mac": "3C:22:FB:90:11:AE", "ip": "192.168.1.57", "network": "lan", "connection": "wifi", "ssid": "Home" } },
+  "wifi": { "default_radio0": "ON", "guest_radio1": "OFF" }, "paused": { "aabbcc000001": "ON" }, "groups": { "kids": "OFF" }
+}
+```
+
+(`wifi`, `paused`, `groups` only with commands on.)
+
+**Publishing (no daemon).** busybox crond runs `orbo-homeassistant tick` once a minute (line added by `uci-defaults/90-orbo`, never twice, removed by `apk del orbo`); it exits at once while the integration is off; with `interval 30` it publishes twice, 30 s apart. The hotplug hooks run `orbo-homeassistant event` detached on `ifup`, `ifdown`, mwan3's `connected` / `disconnected` and new or released DHCP leases (`add`, `del`): one publish 3 s later, at most one every 5 s. Each run reads `orbo.wan status`, `orbo.traffic summary`, `orbo.clients list`, `system info` / `board` (and with commands `orbo.parental status` and the `wireless` config) over ubus, plus `/tmp/orbo/quality/ring.json`. One `mosquitto_pub -q 1` per message (discovery when needed, then state), each stopped after 10 s (mosquitto_pub has no connect timeout of its own). The broker, user name and password are in an options file (`/var/run/orbo/homeassistant/mosquitto_pub`, 0600) that the mosquitto clients read from `$XDG_CONFIG_HOME`: the password is never on a command line (`ps`). The last result is kept in `/var/run/orbo/homeassistant/last.json` for the screen.
+
+**Commands: the one exception to "no daemon", opt-in.** MQTT cannot fetch a command later on demand (a cron job polling a persistent session would answer a switch up to a minute late), so receiving Home Assistant's switches and button needs a connection that stays open. Commands are off by default (state only); turning on "Allow control from Home Assistant" makes procd run `/usr/libexec/orbo-homeassistant listen` (`mosquitto_sub -v -q 1 -R` on `<base>/cmd/#` and `<prefix>/status`, with an MQTT will `offline` on `<base>/status`; one ucode process reads its lines; respawned 15 s after it ends, e.g. when the broker restarts). No instance exists while either switch is off. `-R` ignores retained messages, so a stale command is never replayed.
+
+**Commands go through safe apply.** Each network change (Wi-Fi on/off, pause/resume) gets its own rpcd session (`session create`, `session grant` on the one config it changes: `wireless` or `orbo_parental`), is staged (`orbo.apply stage` with label `Home Assistant: Wi-Fi Home off`, or `orbo.parental pause` / `resume`), applied with the 60 s rollback (`orbo.apply apply`) and then polled (`orbo.apply status`, which runs the health checks every 2 s). **Auto-keep decision**: nobody is in front of a browser to press Keep, so the listener presses it itself, but only once no health check is pending or failing (5 s at least) and a fresh `mosquitto_pub` to the broker succeeds after the change: the same proof as a browser that can still press Keep (the controller still reaches the router). If the broker stops answering (say, the Wi-Fi network carrying Home Assistant was turned off) or a check fails, it is never kept: the listener reverts 5 s before the deadline, or rpcd's own timer does. A change set already waiting for confirmation (someone applying in the UI or LuCI) makes the command fail (`conflict`), nothing changes, and the switch falls back at the next state. Restart (`system reboot`) is not a configuration change: availability goes `offline`, then the router restarts. The session is destroyed afterwards. Apply, keep and rollback appear in the event log with the label.
+
+**Security.** Whoever can publish to `<base>/cmd/#` on the broker can use these controls: give the router's broker user its own credentials and an ACL (`orbo/#`, `homeassistant/#`). TLS checks the broker's certificate against the system CA bundle or the pasted CA, and its host name unless `tls_insecure` (for a certificate issued to a name while the router uses an address). Nothing listens on the router: the listener is an outgoing client connection.
+
+**The other way: Home Assistant's OpenWrt (ubus) integration.** Without a broker, Home Assistant's built-in `ubus` device tracker asks the router who is connected (presence only, no sensors or switches). Create a dedicated read-only account in Settings › Accounts (#257, e.g. `homeassistant`; read-only = rpcd `read '*'`, it can change nothing and removing it cuts it off at once) and point it at Orbo's own port:
+
+```yaml
+device_tracker:
+  - platform: ubus
+    host: 192.168.1.1:8888
+    username: homeassistant
+    password: !secret orbo_password
+```
+
+It calls `session login`, then `hostapd.*` `get_clients` and the DHCP leases (`file read` / `luci-rpc` depending on its `dhcp_software`); the read-only role grants the read part of every installed ACL group. Untested in CI (needs Home Assistant).
+
+Unit tests: `router/tests/unit/homeassistant.test.uc` (settings, options file, error classification, state, discovery, removed components, command topics, the keep verdict, the plugin, the runner with a fake broker and a fake safe apply). In the VM, `router/tests/homeassistant.uc` installs the mosquitto broker and client when the feed answers, and checks test, configure, the retained discovery and state, a pause command through the listener with safe apply, forget, and removes them again.
+<!-- /home assistant (#258) -->
 
 ## Later plugins
 

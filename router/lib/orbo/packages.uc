@@ -38,6 +38,12 @@ const FEATURES = [
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).
 	{ id: 'tailscale', packages: ['orbo-tailscale'], stock: ['tailscale'] },
+	// home assistant (#258): optional, not a dependency of orbo. The MQTT client tools without TLS
+	// (about 100 KB with libmosquitto); the TLS build counts too when it is there. TLS needs
+	// mosquitto-client-ssl (libopenssl, about 1.5 MB more), which replaces the plain build: both own
+	// /usr/bin/mosquitto_pub, so its install also asks apk to drop the plain one (`!name`).
+	{ id: 'mqtt', packages: ['mosquitto-client-nossl'], stock: ['mosquitto-client-ssl'] },
+	{ id: 'mqtt_tls', packages: ['mosquitto-client-ssl'], replaces: ['mosquitto-client-nossl', 'libmosquitto-nossl'] },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
@@ -380,6 +386,20 @@ function feature_packages(f, db) {
 }
 
 /**
+ * home assistant (#258): what `apk add` gets to install a feature: its packages, plus `!name` for each
+ * installed package it replaces (apk then removes that one in the same transaction).
+ */
+function install_names(f, db) {
+	const out = [...feature_packages(f, db).packages];
+
+	for (let r in f.replaces ?? [])
+		if (db?.[r] != null)
+			push(out, `!${r}`);
+
+	return out;
+}
+
+/**
  * The feature list: installed or not, with packages and sizes when known. `unavailable`: ids whose
  * packages apk could not find in the configured feeds (simulated install refused): `available: false`.
  */
@@ -553,5 +573,5 @@ export {
 	NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,
-	ORBO_KEY, pem_der, parse_sha256, self_view
+	ORBO_KEY, pem_der, parse_sha256, self_view, install_names
 };
