@@ -88,3 +88,23 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// firmware (#252): the online upgrade asks the build server (the router does, in the demo the mock),
+// shows what the image will hold, builds it, checks it and installs it keeping the settings.
+test('online upgrade: check, build, install', async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page);
+  await page.getByRole('button', { name: 'Check for an upgrade' }).click();
+  await expect(page.getByText(/\d+ packages, \d+ added on top of OpenWrt/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Reinstalled after the restart: orbo, orbo-tailscale')).toBeVisible();
+  await page.getByRole('button', { name: 'Build the image' }).click();
+  await expect(page.getByText(/In the build queue|Building, 1 to 5 minutes/)).toBeVisible();
+  await expect(page.getByText('Built online')).toBeVisible({ timeout: 40_000 });
+  // The image is in the upload slot: the Firmware card shows it too.
+  await expect(page.getByRole('button', { name: 'Remove the file' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Install and restart' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Install the new firmware?' });
+  await expect(dialog.getByText(/Your settings are kept/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Install and restart' }).click();
+  await expect(page.getByText('Installing the new firmware').first()).toBeVisible();
+});
