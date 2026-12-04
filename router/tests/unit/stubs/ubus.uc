@@ -4,7 +4,7 @@
 function connect(socket, timeout) {
 	return {
 		call: (object, method, args) => global.FAKE.call(object, method, args),
-		defer: (object, method, args, cb) => global.FAKE.defer(object, method, args, cb),
+		defer: (object, method, args, cb, datacb) => global.FAKE.defer(object, method, args, cb, datacb),
 	};
 }
 

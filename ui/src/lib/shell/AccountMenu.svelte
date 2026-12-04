@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { t } from '$i18n';
+  import { access } from '$lib/access.svelte'; // accounts (#257)
   import Icon from '$lib/components/Icon.svelte';
   import AccountPanel from './AccountPanel.svelte';
 
@@ -52,7 +53,7 @@
     onclick={() => (open = !open)}
   >
     <Icon name="user" />
-    <span>root</span>
+    <span>{access.username}</span>
     <span class="sr-only">{t('shell.account')}</span>
     <Icon name="chevron-down" size={14} />
   </button>

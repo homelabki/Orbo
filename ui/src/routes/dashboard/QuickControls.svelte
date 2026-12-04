@@ -255,7 +255,9 @@
 <Modal bind:open={customize} title={t('dashboard.quick.customizeTitle')} onClose={() => (customize = false)}>
   <QuickTogglesSettings />
   {#snippet footer()}
-    <Button variant="primary" onclick={() => (customize = false)}>{t('dashboard.quick.done')}</Button>
+    <Button variant="primary" readonlyOk onclick={() => (customize = false)}>
+      {t('dashboard.quick.done')}
+    </Button>
   {/snippet}
 </Modal>
 
