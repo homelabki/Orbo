@@ -173,6 +173,16 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'relayd',
   }),
+  // backups (#255)
+  p('ccrypt', '1.11-r4', 40, 'Encrypt and decrypt files with a passphrase', {
+    world: true,
+    feature: 'backup-crypt',
+  }),
+  p('cifsmount', '7.0-r1', 380, 'Mount Windows (SMB) shares', { world: true, feature: 'backup-smb' }),
+  p('openssh-sftp-client', '10.0_p1-r1', 4300, 'OpenSSH SFTP client', {
+    world: true,
+    feature: 'backup-sftp',
+  }),
   // tailscale (#209): in the demo home from the start; left out of the flash figures (the board's 22.2 MB).
   p('orbo-tailscale', '1.106.3-r1', 6055, 'Tailscale for small routers (unofficial slim build by Orbo)', {
     world: true,

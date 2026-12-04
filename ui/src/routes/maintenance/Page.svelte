@@ -26,6 +26,7 @@
   import { toast } from '$lib/toast.svelte';
   import OnlineUpgrade from './OnlineUpgrade.svelte'; // firmware (#252)
   import { fromBase64, saveFile, upload } from './upload';
+  import AutoBackups from './AutoBackups.svelte'; // backups (#255)
 
   const status = resource(() => backend.maintenance.status());
   const board = resource(() => backend.system.board());
@@ -420,6 +421,11 @@
             })}</pre>
         </details>
       </Card>
+    </div>
+
+    <!-- backups (#255) -->
+    <div>
+      <AutoBackups />
     </div>
 
     <!-- firmware (#252): online upgrade keeping the installed packages -->

@@ -111,6 +111,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) ./files/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
 	# terminal (#202): the per-session ttyd watchdog orbo.terminal open launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-terminal $(1)/usr/libexec/orbo-terminal
+	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
@@ -261,6 +263,13 @@ if grep -qs '# orbo-reboot' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/system
+# backups (#255): the cron line and the RAM working files go; the history (/etc/orbo-backups, or
+# orbo-backups/ on a USB drive) and orbo.backup stay, like the other settings.
+if grep -qs '# orbo-backup' /etc/crontabs/root; then
+	sed -i '/# orbo-backup/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/backup
 # firmware (#252): the online upgrade's RAM state goes (a built image is in /tmp/orbo/system).
 rm -rf /tmp/orbo/firmware
 # procd (#141): procd's respawn retry goes back to its default, only where Orbo set it.

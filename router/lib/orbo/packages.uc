@@ -37,6 +37,12 @@ const FEATURES = [
 	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
 	{ id: 'relayd', packages: ['relayd'] },
+	// backups (#255): optional tools for remote copies, not dependencies of orbo. ccrypt encrypts them
+	// (about 40 KB); mount.cifs sends them to an SMB share; OpenSSH's sftp (with its ssh and
+	// ssh-keygen, which need libopenssl) to an SFTP server. WebDAV needs nothing: uclient-fetch.
+	{ id: 'backup-crypt', packages: ['ccrypt'] },
+	{ id: 'backup-smb', packages: ['cifsmount'] },
+	{ id: 'backup-sftp', packages: ['openssh-sftp-client', 'openssh-client', 'openssh-keygen'] },
 	// tailscale (#209): optional, not a dependency of orbo. Orbo's slim build `orbo-tailscale` (#230,
 	// about 6 MB, unpacked to /tmp at boot; same CLI, UCI and state paths) is what Orbo installs; the
 	// OpenWrt package `tailscale` (28 MB installed) counts too when it is there (added by hand).

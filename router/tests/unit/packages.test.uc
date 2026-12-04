@@ -232,6 +232,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],
 			/* terminal (#202) */ ['terminal', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
+			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null]]);
 });
 
