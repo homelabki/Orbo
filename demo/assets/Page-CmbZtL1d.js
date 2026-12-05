@@ -1,1 +1,0 @@
-export{n as default}from"./insights-tF_BD0iR.js";

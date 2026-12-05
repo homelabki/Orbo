@@ -1,0 +1,1 @@
+export{t as default}from"./system-DXKb3lfK.js";
