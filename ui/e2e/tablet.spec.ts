@@ -46,7 +46,7 @@ for (const size of SIZES) {
         // Let the mock data and charts settle.
         await page.waitForTimeout(250);
         const o = await overflow(page);
-        expect(o.scroll, `#/${route} scrolls sideways`).toBeLessThanOrEqual(o.width);
+        expect.soft(o.scroll, `#/${route} scrolls sideways`).toBeLessThanOrEqual(o.width);
         await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible();
         await expect(banner.getByRole('button', { name: 'Open menu' })).toHaveCount(wide ? 0 : 1);
         await expect(banner.getByRole('searchbox')).toBeVisible();

@@ -916,9 +916,9 @@
       display: none;
     }
   }
-  /* Tablets: the strip keeps Internet, uplinks and router on one line; the devices node takes its own row. */
+  /* Tablets (under 1000 px of content): Internet, uplinks and router on one line; devices on their own row. */
   @media (min-width: 640px) {
-    @container page (max-width: 899.98px) {
+    @container page (max-width: 999.98px) {
       .map {
         flex-wrap: wrap;
         overflow-x: visible;

@@ -478,7 +478,7 @@
     gap: 16px;
     scroll-margin-top: 80px;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .wide {
       grid-column: span 7;
     }

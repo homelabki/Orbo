@@ -355,7 +355,7 @@
       align-self: stretch;
     }
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .third {
       grid-column: span 4;
     }
