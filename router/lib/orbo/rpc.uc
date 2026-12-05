@@ -13,7 +13,7 @@
 //       ctx = { req, done, sid, on_done? } and answer once through R.respond(ctx, data, code);
 //       R.fail(ctx, …) works on it too. on_done(ctx) runs once, before the answer (busy flags).
 //
-// No state and no native modules: rpcd runs every plugin in one VM, so this module may be shared.
+// No state and no native modules (router/tests/unit/rpc.test.uc runs it with a plain ucode).
 // The UBUS_STATUS_* constants are rpcd's globals, read when a reply is sent.
 // Installed as /usr/share/ucode/orbo/rpc.uc, imported as 'orbo.rpc'.
 
