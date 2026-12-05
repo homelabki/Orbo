@@ -1,8 +1,10 @@
 <!--
   @component
-  The dashboard's "Customize" side sheet (#287, direction B): four numbered slots "On the dashboard", each
-  moved up or down or removed with buttons (keyboard-friendly, no drag), and the "Available" toggles below.
-  When the four slots are full, "Add" becomes "Swap in…" and asks which slot to replace. Every change is
+  The dashboard's "Customize" side sheet (#287, direction B): numbered slots "On the dashboard" (up to
+  eight, #307), each dragged by its handle to a new place (pointer events: mouse, pen and touch; the
+  dragged row, outlined, shows where it lands) or moved with the arrow keys on the focused handle (announced), or
+  removed, and the "Available" toggles below. When the slots are full, "Add" becomes "Swap in…" and asks
+  which slot to replace. Every change is
   saved on the router right away (`orbo.main.quick`, #204), so the tiles behind the sheet follow live.
   The dashboard is the only place to choose them (no longer in Settings).
 -->
@@ -27,22 +29,18 @@
 
   interface Props {
     open?: boolean;
-    /** Parental groups, each one a "Pause <name>" toggle. */
+    /** Parental groups: `pause:*` (the default) is the first one. */
     groups: { id: string }[];
+    /** Every toggle that can be chosen, in the order "Available" lists them (#307). */
+    options: QuickId[];
     /** How a toggle looks on the dashboard (null: it no longer exists). */
     look: (id: QuickId) => QuickLook | null;
   }
 
-  let { open = $bindable(false), groups, look }: Props = $props();
+  let { open = $bindable(false), groups, options, look }: Props = $props();
 
   /** `pause:*` (the default) means the first group. */
   const norm = (id: QuickId): QuickId => (id === 'pause:*' && groups[0] ? `pause:${groups[0].id}` : id);
-  const all = $derived<QuickId[]>([
-    'guest-wifi',
-    ...groups.map((g): QuickId => `pause:${g.id}`),
-    'adblock',
-    'vpn-server',
-  ]);
   const withLook = (id: QuickId) => ({ id, look: look(id) });
   const slots = $derived(
     quick.ids
@@ -52,28 +50,31 @@
   );
   const chosen = $derived(slots.map((x) => x.id));
   const avail = $derived(
-    all
+    options
       .filter((id) => !chosen.includes(id))
       .map(withLook)
       .filter((x): x is { id: QuickId; look: QuickLook } => !!x.look),
   );
   const full = $derived(chosen.length >= MAX_QUICK);
 
-  /** The available toggle waiting for the slot it replaces. */
-  let swapping = $state<{ id: QuickId; title: string } | null>(null);
-  let busy = $state(false);
-  const locked = $derived(!quick.loaded || busy || readOnly());
+  /** Saves still on their way to the router. */
+  let saving = $state(0);
+  /** The choice cannot change now; arrow-key moves only wait for the list to be read (they queue up). */
+  const frozen = $derived(!quick.loaded || readOnly());
+  const locked = $derived(frozen || saving > 0);
   let root = $state<HTMLElement>();
 
   $effect(() => {
-    if (!open) swapping = null;
+    if (!open) {
+      drag = null;
+    }
   });
 
   /** Save, then put the keyboard focus back on `focus` (a selector inside the sheet), or the first that exists. */
   async function save(ids: QuickId[], ...focus: string[]) {
-    busy = true;
+    saving++;
     const r = await quick.set(ids);
-    busy = false;
+    saving--;
     if (!r.ok) {
       const d = describeError(r.error);
       toast({ tone: 'danger', title: t('dashboard.quick.saveFailed'), body: `${d.reason} ${d.fix}` });
@@ -90,13 +91,66 @@
 
   const at = (id: QuickId, action: string) => `[data-id="${id}"] [data-action="${action}"]`;
 
-  function move(i: number, by: -1 | 1) {
-    const ids = [...chosen];
-    const id = ids[i]!;
-    ids.splice(i, 1);
-    ids.splice(i + by, 0, id);
-    void save(ids, at(id, by < 0 ? 'up' : 'down'), at(id, by < 0 ? 'down' : 'up'));
+  /** Read by screen readers after a move (aria-live). */
+  let said = $state('');
+
+  /** `id` to position `to` (0-based): saved, focus back on its handle, announced. */
+  function moveTo(id: QuickId, to: number) {
+    if (to === chosen.indexOf(id)) return;
+    const ids = chosen.filter((x) => x !== id);
+    ids.splice(to, 0, id);
+    const name = slots.find((x) => x.id === id)?.look.title ?? '';
+    said = t('dashboard.quick.moved', { name, n: to + 1, count: ids.length });
+    void save(ids, at(id, 'drag'));
   }
+
+  /** Arrow keys on a handle move its toggle. */
+  function onKey(e: KeyboardEvent, id: QuickId) {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by || frozen || drag) return;
+    e.preventDefault();
+    const to = chosen.indexOf(id) + by;
+    if (to >= 0 && to < chosen.length) moveTo(id, to);
+  }
+
+  // drag and drop (#307): pointer events, so mouse, pen and touch work alike, without a library. The
+  // dragged toggle itself is the placeholder: it moves to where it would land, outlined.
+  let drag = $state<{ id: QuickId; pointer: number; to: number } | null>(null);
+  let list = $state<HTMLElement>();
+
+  function onDown(e: PointerEvent, id: QuickId) {
+    if (frozen || drag || e.button) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    drag = { id, pointer: e.pointerId, to: chosen.indexOf(id) };
+  }
+
+  function onMove(e: PointerEvent) {
+    if (e.pointerId !== drag?.pointer) return;
+    // It lands after every other slot whose middle is above the pointer.
+    let to = 0;
+    for (const el of list!.querySelectorAll<HTMLElement>('li[data-id]')) {
+      const r = el.getBoundingClientRect();
+      if (el.dataset.id !== drag.id && r.top + r.height / 2 < e.clientY) to++;
+    }
+    drag.to = to;
+  }
+
+  function onUp(e: PointerEvent) {
+    if (e.pointerId !== drag?.pointer) return;
+    const { id, to } = drag;
+    drag = null;
+    moveTo(id, to);
+  }
+
+  /** The slots in the order shown: while dragging, the dragged one sits where it would land. */
+  const shown = $derived.by(() => {
+    const d = drag && slots.find((x) => x.id === drag!.id);
+    if (!d) return slots;
+    const rest = slots.filter((x) => x !== d);
+    rest.splice(drag!.to, 0, d);
+    return rest;
+  });
 
   function remove(i: number) {
     const next = chosen[i + 1] ?? chosen[i - 1];
@@ -108,33 +162,13 @@
   }
 
   const add = (id: QuickId) => void save([...chosen, id], at(id, 'remove'));
-
-  async function startSwap(id: QuickId, title: string) {
-    swapping = { id, title };
-    await tick();
-    root?.querySelector<HTMLElement>('[data-action="replace"]')?.focus();
-  }
-
-  function replace(old: QuickId) {
-    const id = swapping!.id;
-    swapping = null;
-    void save(
-      chosen.map((x) => (x === old ? id : x)),
-      at(id, 'remove'),
-    );
-  }
-
-  async function cancelSwap() {
-    const id = swapping?.id;
-    swapping = null;
-    await tick();
-    if (id) root?.querySelector<HTMLElement>(`[data-id="${id}"] button`)?.focus();
-  }
 </script>
 
 {#snippet icon(l: QuickLook)}
   <span class={['ico', l.tone]}><Icon name={l.icon} size={16} strokeWidth={2} /></span>
 {/snippet}
+
+<svelte:window onpointermove={onMove} onpointerup={onUp} onpointercancel={() => (drag = null)} />
 
 <Modal bind:open title={t('dashboard.quick.customizeTitle')} sheet onClose={() => (open = false)}>
   <div class="body" bind:this={root}>
@@ -142,73 +176,47 @@
       <h3 tabindex="-1" data-focus-home>{t('dashboard.quick.onDashboard')}</h3>
       <span class="muted">{t('dashboard.quick.slots', { n: chosen.length, max: MAX_QUICK })}</span>
     </div>
-    {#if swapping}
-      <p class="hint" role="status">{t('dashboard.quick.swapHint', { name: swapping.title })}</p>
-    {/if}
-    <ol class="list">
-      {#each slots as s, i (s.id)}
-        <li class="slot" data-id={s.id}>
-          <span class="pos" aria-hidden="true">{i + 1}</span>
+    <span class="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
+    <ol class="list" bind:this={list}>
+      {#each shown as s, i (s.id)}
+        <li class={['slot', { placeholder: drag?.id === s.id }]} data-id={s.id}>
+          <button
+            type="button"
+            class="handle"
+            data-action="drag"
+            aria-label={t('dashboard.quick.dragAria', {
+              name: s.look.title,
+              n: i + 1,
+              count: shown.length,
+            })}
+            onpointerdown={(e) => onDown(e, s.id)}
+            onkeydown={(e) => onKey(e, s.id)}
+          >
+            <span class="pos" aria-hidden="true">{i + 1}</span>
+            <Icon name="menu" size={16} />
+          </button>
           {@render icon(s.look)}
           <span class="name">{s.look.title}</span>
-          {#if swapping}
-            <Button
-              size="sm"
-              variant="primary"
-              data-action="replace"
-              aria-label={t('dashboard.quick.replaceAria', { name: s.look.title, with: swapping.title })}
-              disabled={locked}
-              onclick={() => replace(s.id)}
-            >
-              {t('dashboard.quick.replace')}
-            </Button>
-          {:else}
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="arrow-up"
-              data-action="up"
-              disabled={locked || i === 0}
-              onclick={() => move(i, -1)}
-            >
-              {t('dashboard.quick.moveUp', { name: s.look.title })}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="arrow-down"
-              data-action="down"
-              disabled={locked || i === slots.length - 1}
-              onclick={() => move(i, 1)}
-            >
-              {t('dashboard.quick.moveDown', { name: s.look.title })}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="close"
-              data-action="remove"
-              disabled={locked}
-              onclick={() => remove(i)}
-            >
-              {t('dashboard.quick.remove', { name: s.look.title })}
-            </Button>
-          {/if}
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            icon="close"
+            data-action="remove"
+            disabled={locked}
+            onclick={() => remove(i)}
+          >
+            {t('dashboard.quick.remove', { name: s.look.title })}
+          </Button>
         </li>
       {/each}
-      {#each Array.from({ length: Math.max(0, MAX_QUICK - slots.length) }, (_, k) => k) as k (k)}
+      {#if slots.length < MAX_QUICK}
         <li class="slot empty">
-          <span class="pos" aria-hidden="true">{slots.length + k + 1}</span>
+          <span class="pos" aria-hidden="true">{slots.length + 1}</span>
           {t('dashboard.quick.empty')}
         </li>
-      {/each}
+      {/if}
     </ol>
-    {#if swapping}
-      <div><Button size="sm" onclick={cancelSwap}>{t('common.cancel')}</Button></div>
-    {/if}
 
     <h3 class="avail">{t('dashboard.quick.available')}</h3>
     {#if avail.length}
@@ -220,28 +228,16 @@
               <strong>{o.look.title}</strong>
               <span class="muted">{o.look.subtitle}</span>
             </span>
-            {#if full}
-              <Button
-                size="sm"
-                data-action="swap"
-                aria-label={t('dashboard.quick.swapAria', { name: o.look.title })}
-                disabled={locked || !!swapping}
-                onclick={() => startSwap(o.id, o.look.title)}
-              >
-                {t('dashboard.quick.swap')}
-              </Button>
-            {:else}
-              <Button
-                size="sm"
-                icon="plus"
-                data-action="add"
-                aria-label={t('dashboard.quick.addAria', { name: o.look.title })}
-                disabled={locked}
-                onclick={() => add(o.id)}
-              >
-                {t('dashboard.quick.add')}
-              </Button>
-            {/if}
+            <Button
+              size="sm"
+              icon="plus"
+              data-action="add"
+              aria-label={t('dashboard.quick.addAria', { name: o.look.title })}
+              disabled={locked || full}
+              onclick={() => add(o.id)}
+            >
+              {t('dashboard.quick.add')}
+            </Button>
           </li>
         {/each}
       </ul>
@@ -298,11 +294,6 @@
     font-size: 13px;
     color: var(--ink-muted);
   }
-  .hint {
-    margin: 0;
-    font-size: 13px;
-    color: var(--accent-ink);
-  }
   .list {
     list-style: none;
     margin: 0;
@@ -323,6 +314,25 @@
   .slot {
     border: 1px solid var(--border);
     background: var(--surface);
+  }
+  /* drag and drop (#307) */
+  .handle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: -6px 0 -6px -6px;
+    padding: 6px 4px 6px 6px;
+    min-height: 44px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--ink-muted);
+    cursor: grab;
+    touch-action: none;
+  }
+  .slot.placeholder {
+    border: 2px dashed var(--accent);
+    background: var(--accent-tint);
   }
   .slot.empty {
     border: 2px dashed var(--border-strong);
@@ -389,6 +399,14 @@
   .name .muted {
     font-size: 12px;
     font-weight: 400;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   :global(.quick-reset) {
     margin-right: auto;

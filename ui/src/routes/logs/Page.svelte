@@ -6,6 +6,7 @@
   on screen, so it stays smooth.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { onDestroy, tick } from 'svelte';
   import { backend, type ApiError } from '$api';
   import { t } from '$i18n';
@@ -73,8 +74,7 @@
       : t('logs.head.calm', { count });
   });
 
-  const clock = (ms: number) =>
-    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const clock = (ms: number) => clockTime(ms / 1000);
   function dayLabel(start: number): string {
     const date = new Date(start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
     const ago = daysAgo(start, Date.now());

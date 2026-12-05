@@ -1,4 +1,5 @@
 // Plain-language text for the Internet screen: uplink names, durations, speeds, the headline. Pure.
+import { clockTime } from '$lib/apply/format';
 import type { PortInfo, UplinkId, UplinkProto, WanLink, WanOverview, WanStatus } from '$api';
 import { t } from '$i18n';
 import type { Configs, DualSettings } from './ops';
@@ -109,7 +110,7 @@ export function headline(ov: WanOverview, dual: DualSettings | null, cfg?: Confi
 /** Event time: "09:12" today, "Mon 09:12" this week, else "12 Nov 09:12". */
 export function eventTime(ts: number, now = Date.now()): string {
   const d = new Date(ts * 1000);
-  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime(ts);
   const today = new Date(now);
   if (d.toDateString() === today.toDateString()) return time;
   const days = (now - d.getTime()) / 86400000;

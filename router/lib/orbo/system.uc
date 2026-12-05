@@ -241,8 +241,8 @@ function sh_quote(s) {
 
 /* quick toggles (#204) */
 
-/** At most this many quick toggles on the dashboard. */
-const QUICK_MAX = 4;
+/** At most this many quick toggles on the dashboard (two rows of four, #307). */
+const QUICK_MAX = 8;
 /** Stored in `orbo.main.quick` when none is chosen (UCI has no empty list). */
 const QUICK_NONE = 'none';
 
@@ -258,7 +258,7 @@ function quick_issues(list) {
 
 	for (let id in list) {
 		if (type(id) != 'string' || seen[id] ||
-		    !match(id, /^(guest-wifi|adblock|vpn-server|pause:([A-Za-z0-9_]+|\*))$/))
+		    !match(id, /^(guest-wifi|adblock|vpn-server|main-wifi|tailscale|upnp|pause:([A-Za-z0-9_]+|\*)|vpn-client:[A-Za-z0-9_]+)$/))
 			return { quick: 'bad-value' };
 
 		seen[id] = true;

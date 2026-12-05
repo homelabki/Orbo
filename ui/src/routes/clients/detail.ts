@@ -1,5 +1,7 @@
 // Client detail (#39): pure helpers for the device page. Staging, the week schedule, usage history,
 // pending changes and activity times. No Svelte.
+import { clockTime } from '$lib/apply/format';
+import { dayMonth } from '$lib/dates';
 import type {
   ApplyStatus,
   ClientDetail,
@@ -143,12 +145,11 @@ export function when(ts: number, now: number): string {
   const d = new Date(ts * 1000);
   const today = new Date(now * 1000);
   const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  if (sameDay(d, today))
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (sameDay(d, today)) return clockTime(ts);
   const y = new Date(today);
   y.setDate(y.getDate() - 1);
   if (sameDay(d, y)) return t('clients.detail.yesterday');
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return dayMonth(ts);
 }
 
 export const eventText = (e: RouterEvent) => t(e.key, e.params);

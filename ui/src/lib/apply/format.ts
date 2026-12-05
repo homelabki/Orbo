@@ -109,9 +109,9 @@ export function checkText(c: HealthCheck): string {
   return `${checkName(c.id)}: ${t(`apply.checkStatus.${c.status}`)}`;
 }
 
-/** Router Unix time as "14:07". */
+/** Router Unix time as "14:07" (h23: never "24:07"). Shared by every screen's clock (#307, UI budget). */
 export function clockTime(at: number): string {
-  return new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  return new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 /** The outcome banner's tone, title and body. */

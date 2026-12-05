@@ -6,6 +6,7 @@
   Live values refresh every 2 s; tiles keep their size while loading so nothing shifts.
 -->
 <script lang="ts">
+  import { dayMonth } from '$lib/dates';
   import { untrack } from 'svelte';
   import { backend, type WanStatus } from '$api';
   import { t } from '$i18n';
@@ -285,8 +286,7 @@
       ...(m.swap ? [{ key: 'swap', value: m.swap.used, total: m.swap.total, tone: toneOf(m.swap.pct) }] : []),
     ];
   };
-  const sinceDate = (s: number) =>
-    new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const sinceDate = dayMonth;
 </script>
 
 {#snippet use(label: string, value: number, total: number, tone?: 'warning' | 'danger')}

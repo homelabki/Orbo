@@ -9,6 +9,7 @@
   integration with a dedicated read-only account (#257).
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
   import { backend, type ApiError, type HomeAssistantStatus } from '$api';
   import { t } from '$i18n';
@@ -156,8 +157,7 @@
     value: v,
     label: t(`integrations.ha.trackers.${v}`),
   }));
-  const time = (s: number) =>
-    new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime;
 </script>
 
 <h2 class="title">{t('integrations.title')}</h2>
