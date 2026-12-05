@@ -169,6 +169,38 @@ export class RateMeter {
   }
 }
 
+// ── live chart (#311) ──
+
+/** The Live throughput chart's window: 3 minutes at one reading per second. */
+export const LIVE_WINDOW = 180;
+/** A reading this long (ms) after the previous one (hidden tab, Live left a while) starts over. */
+export const LIVE_GAP = 5000;
+
+/**
+ * The last `size` per-second readings (Mbit/s), kept in browser memory only. `values()` pads them on the
+ * left with NaN (nothing drawn yet) so the line always ends on the right edge.
+ */
+export class LiveWindow {
+  /** Time (ms) of the last reading, 0 when empty. */
+  last = 0;
+  down: number[] = [];
+  up: number[] = [];
+  constructor(readonly size = LIVE_WINDOW) {}
+
+  /** A rate in bit/s read at `at` ms; after a gap (hidden tab, Live left a while) a fresh line starts. */
+  push(at: number, r: { down: number; up: number }): void {
+    const gap = this.last && at - this.last > LIVE_GAP;
+    this.last = at;
+    this.down = [...(gap ? [] : this.down), r.down / 1e6].slice(-this.size);
+    this.up = [...(gap ? [] : this.up), r.up / 1e6].slice(-this.size);
+  }
+
+  values(): { down: number[]; up: number[] } {
+    const pad = Array<number>(this.size - this.down.length).fill(NaN);
+    return { down: pad.concat(this.down), up: pad.concat(this.up) };
+  }
+}
+
 /** "312 Mbps", "4.2 Mbps", "850 kbps" from bit/s. */
 export function bits(bps: number): string {
   if (bps >= 1e9) return t('dashboard.gbps', { n: +(bps / 1e9).toFixed(bps >= 1e10 ? 0 : 1) });

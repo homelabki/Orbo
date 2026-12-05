@@ -15,7 +15,10 @@ test('status, uplinks, ports and alerts', async ({ page }) => {
     page.getByText(/Fiber, and Cable is ready as a backup\. 24 devices are online\./),
   ).toBeVisible();
   await expect(page.getByText('Fiber · Port 1')).toBeVisible();
-  await expect(page.getByText('Fiber ONT')).toBeVisible();
+  // #312: what is plugged in shows under its port in the panel.
+  await expect(
+    page.getByRole('list', { name: 'Router ports' }).getByText('Fiber ONT', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText('Fiber went down. Switched to the backup connection.')).toBeVisible();
   await page.getByRole('link', { name: /24 devices/ }).click();
   await expect(page).toHaveURL(/#\/clients$/);
@@ -38,6 +41,27 @@ test('live values refresh without moving the layout', async ({ page }) => {
   const first = await stat.textContent();
   await expect.poll(async () => stat.textContent(), { timeout: 8000 }).not.toBe(first);
   expect(await quick.boundingBox()).toEqual(before);
+});
+
+// #311: the Throughput chart moves every second in Live, with 1 h and 24 h next to it.
+test('throughput: live chart every second, then 1 h and 24 h', async ({ page }) => {
+  await start(page);
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Throughput' }) });
+  await expect(card.getByRole('radio')).toHaveText(['Live', '1 h', '24 h']);
+  await expect(card.getByRole('radio', { name: 'Live' })).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByText('Last 3 minutes')).toBeVisible();
+  const line = card.locator('path.line').first();
+  await expect(line).toHaveAttribute('d', /L/, { timeout: 8000 });
+  const first = await line.getAttribute('d');
+  await expect.poll(async () => line.getAttribute('d'), { timeout: 3000 }).not.toBe(first);
+
+  await card.getByRole('radio', { name: '1 h' }).click();
+  await expect(card.getByText('Last hour')).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last hour/ })).toBeVisible();
+
+  await card.getByRole('radio', { name: '24 h' }).click();
+  await expect(card.getByText('Last 24 hours')).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last 24 hours/ })).toBeVisible();
 });
 
 test('turn off guest Wi-Fi → review → apply → keep', async ({ page }) => {
