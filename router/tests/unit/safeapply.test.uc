@@ -134,6 +134,11 @@ test('wwan band (#286): a wireless device must exist', () => {
 		'ops.0.values.device': 'not-found',
 		'ops.1.values.device': 'not-found',
 	});
+
+	// An empty wireless config (no radio, e.g. a VM): not checked.
+	eq(L.validate_against([
+		{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'wwan', values: { device: 'radio0', mode: 'sta' } },
+	], { wireless: [] }), null);
 });
 
 test('configs_of and first_op_with', () => {

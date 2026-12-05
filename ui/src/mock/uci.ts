@@ -223,7 +223,7 @@ export function stageOps(
     // wwan band (#286): like orbo.apply stage, a wireless `device` must name a section that exists.
     const dev =
       (raw.op === 'set' || raw.op === 'add') && raw.config === 'wireless' ? raw.values?.device : undefined;
-    if (typeof dev === 'string' && dev && !work.wireless?.[dev])
+    if (typeof dev === 'string' && dev && Object.keys(current.wireless ?? {}).length && !work.wireless?.[dev])
       fields[`ops.${i}.values.device`] = 'not-found';
     const op: StagedOp =
       raw.op === 'add' && !raw.name
