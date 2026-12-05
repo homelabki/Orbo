@@ -2730,7 +2730,6 @@
   "topology.chip.all": "Tout",
   "topology.chip.wired": "Filaire",
   "topology.chip.wifi": "Wi-Fi",
-  "topology.names": "Afficher le nom des appareils",
   "topology.mapTitle": "Plan du réseau",
   "topology.listTitle": "Liste du réseau",
   "topology.hint": "Sélectionnez un élément pour voir ses détails",

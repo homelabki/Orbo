@@ -3,7 +3,7 @@
   Topology (#37): the network map. Internet and its uplinks, this router, the Ethernet ports with what is
   plugged in and the wired devices behind them, the router's Wi-Fi bands with their devices, and its mesh
   satellites with the backhaul's signal and rate (#250). Map or List
-  view, filter by connection, device names on or off, and a detail panel for the selected node. Nodes are
+  view, filter by connection, device names (always shown, #315), and a detail panel for the selected node. Nodes are
   buttons: Tab reaches the map, arrow keys, Home and End move between nodes.
 -->
 <script lang="ts">
@@ -18,7 +18,6 @@
   import Logo from '$lib/components/Logo.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import Stat from '$lib/components/Stat.svelte';
-  import Toggle from '$lib/components/Toggle.svelte';
   import { href } from '$lib/router.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
@@ -86,7 +85,6 @@
 
   let view = $state<'map' | 'list'>('map');
   let filter = $state<Filter>('all');
-  let names = $state(true);
   let selected = $state('router');
   const order = $derived(nodeOrder(tp, filter));
   $effect(() => {
@@ -198,7 +196,7 @@
   const devKey = (col: string, k: string) => `${col}>${k}`;
   const showChips = (p: PortNode) =>
     p.devices.length > 1 || (p.devices.length === 1 && p.devices[0]!.name !== p.name);
-  const chipKeys = (devs: Device[]) => (names ? devs.map((d) => d.mac) : byNet(devs).map((g) => g.net));
+  const chipKeys = (devs: Device[]) => devs.map((d) => d.mac);
 
   const edges = $derived.by(() => {
     const e: Edge[] = [];
@@ -303,19 +301,11 @@
 </script>
 
 {#snippet chipsFor(devices: Device[])}
-  {#if names}
-    <div class="devs">
-      {#each devices as d (d.mac)}
-        <a class="dev" href={href(`/clients/${d.mac}`)}><span class="dot {d.net}"></span>{d.name}</a>
-      {/each}
-    </div>
-  {:else if devices.length}
-    <div class="devs">
-      {#each byNet(devices) as g (g.net)}
-        <span class="dev"><span class="dot {g.net}"></span>{netLabel(g.net)} {g.devices.length}</span>
-      {/each}
-    </div>
-  {/if}
+  <div class="devs">
+    {#each devices as d (d.mac)}
+      <a class="dev" href={href(`/clients/${d.mac}`)}><span class="dot {d.net}"></span>{d.name}</a>
+    {/each}
+  </div>
 {/snippet}
 
 {#snippet satelliteCard(m: SatelliteNode)}
@@ -357,24 +347,13 @@
 {#snippet leaves(col: string, devs: Device[], style: LinkStyle)}
   {#if devs.length}
     <ul class={['leaves', style]}>
-      {#if names}
-        {#each devs as d (d.mac)}
-          <li>
-            <a class="dev" href={href(`/clients/${d.mac}`)} title={d.name} data-anchor={devKey(col, d.mac)}>
-              <span class="dot {d.net}"></span><span class="dn">{d.name}</span>
-            </a>
-          </li>
-        {/each}
-      {:else}
-        {#each byNet(devs) as g (g.net)}
-          <li>
-            <span class="dev" data-anchor={devKey(col, g.net)}>
-              <span class="dot {g.net}"></span>{netLabel(g.net)}
-              {g.devices.length}
-            </span>
-          </li>
-        {/each}
-      {/if}
+      {#each devs as d (d.mac)}
+        <li>
+          <a class="dev" href={href(`/clients/${d.mac}`)} title={d.name} data-anchor={devKey(col, d.mac)}>
+            <span class="dot {d.net}"></span><span class="dn">{d.name}</span>
+          </a>
+        </li>
+      {/each}
     </ul>
   {/if}
 {/snippet}
@@ -414,7 +393,6 @@
         </button>
       {/each}
     </div>
-    <div class="push"><Toggle label={t('topology.names')} readonlyOk bind:checked={names} /></div>
   </div>
 
   <div class="grid">
