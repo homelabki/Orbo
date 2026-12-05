@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { unwrap } from '$api';
 import { backend, resetDemo } from '../../mock/backend';
 import type { PortInfo, WanStatus } from '$api';
-import { build, headline, nodeOrder, satelliteSub, satellitesOf, step } from './model';
+import { build, headline, nodeOrder, satelliteSub, satellitesOf, step, uplinkTiles } from './model';
 import { wire } from './links';
 import Page from './Page.svelte';
 
@@ -13,6 +13,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   document.body.innerHTML = '';
 });
@@ -235,5 +236,70 @@ describe('Topology screen', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.queryByRole('group', { name: /Network map of/ })).toBeNull();
     expect(screen.getByText('Network list')).toBeTruthy();
+  });
+});
+
+// #316: a bridge-mode router on a Wi-Fi uplink ("Livebox"), no speed test run.
+const livebox = up({
+  interface: 'wwan',
+  name: 'Livebox',
+  device: 'phy1-sta0',
+  mwan3: 'online',
+  ipv4: { address: '192.168.1.20', mask: 24, gateway: '192.168.1.1' },
+  link: { down: 866_700_000, up: 780_000_000 },
+});
+
+describe('uplink panel tiles (#316)', () => {
+  it('shows the live rate first, the speed test or Wi-Fi link rate under it', () => {
+    expect(uplinkTiles(livebox, { down: 42_000_000, up: 3_100_000 })).toEqual({
+      down: { value: '42 Mbps', sub: 'Wi-Fi link: 867 Mbps' },
+      up: { value: '3.1 Mbps', sub: 'Wi-Fi link: 780 Mbps' },
+    });
+    const tested = { ...livebox, speed: { down: 300e6, up: 50e6 } };
+    expect(uplinkTiles(tested, { down: 1e6, up: 2e5 }).down).toEqual({
+      value: '1.0 Mbps',
+      sub: 'Speed test: 300 Mbps',
+    });
+    expect(uplinkTiles({ ...livebox, link: undefined }, { down: 5e6, up: 1e6 }).up.sub).toBe('Right now');
+  });
+
+  it('without a live rate: the speed test, then the link rate, else a dash', () => {
+    expect(uplinkTiles({ ...livebox, speed: { down: 300e6, up: 50e6 } }, null).up).toEqual({
+      value: '50 Mbps',
+      sub: 'Last speed test',
+    });
+    expect(uplinkTiles(livebox, undefined).down).toEqual({
+      value: '867 Mbps',
+      sub: 'Wi-Fi link rate, not measured',
+    });
+    expect(uplinkTiles({ ...livebox, link: undefined }, null).down).toEqual({ value: '—' });
+    expect(uplinkTiles({ ...livebox, up: false }, null).down).toEqual({ value: '—' });
+  });
+
+  it('panel: the WAN rate when the Wi-Fi uplink has no device counters', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue({ ok: true, data: { modems: [], uplinks: [livebox] } });
+    // network.device status without phy1-sta0 (and br-lan down in bridge mode).
+    vi.spyOn(backend.network, 'devices').mockResolvedValue({ ok: true, data: {} });
+    vi.spyOn(backend.traffic, 'summary').mockResolvedValue({
+      ok: true,
+      data: {
+        now: 1_795_350_000,
+        source: 'nft',
+        rate: { down: 2_500_000, up: 125_000 },
+        day: { down: 0, up: 0 },
+        month: { down: 0, up: 0, days: 0 },
+        interfaces: [],
+        clients: [],
+        clients_total: 0,
+      },
+    });
+    render(Page);
+    const map = await screen.findByRole('group', { name: /Network map of/ });
+    const link = await within(map).findByRole('button', { name: /Livebox ↓ 20 Mbps · ↑ 1.0 Mbps/ });
+    await fireEvent.click(link);
+    expect(await screen.findByRole('heading', { name: 'Livebox' })).toBeTruthy();
+    expect(await screen.findByText('20 Mbps')).toBeTruthy();
+    expect(screen.getByText('1.0 Mbps')).toBeTruthy();
+    expect(screen.getByText('Wi-Fi link: 867 Mbps')).toBeTruthy();
   });
 });

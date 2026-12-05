@@ -1,6 +1,6 @@
 // Client list (#38): rows for the table and the phone cards, built from `clients.list`, the traffic
 // counters and the ports. Filtering, sorting, speeds and CSV export. Pure, no Svelte.
-import type { Client, PortInfo, TrafficSummary, WifiBand } from '$api';
+import type { Client, PortInfo, TrafficClient, TrafficSummary, WifiBand } from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import type { IconName } from '$lib/icons';
@@ -239,8 +239,9 @@ interface Sample {
 
 /**
  * Speed now, from two counter readings. Wi-Fi devices use the station's byte counters (rx at the access
- * point is the device's upload); others use the per-client traffic counters, which the router samples
- * once a minute, so their speed is the average over the last minute that moved. A counter that went
+ * point is the device's upload); others use the router's per-client `rate` (its last once-a-minute
+ * sample), else the per-client traffic counters, so their speed is the average over the last minute
+ * that moved. A counter that went
  * backwards (station reconnected, 24-hour window moved on) starts over.
  */
 export class SpeedMeter {
@@ -251,8 +252,8 @@ export class SpeedMeter {
 
   /** `now` in seconds. Returns the speeds by MAC. */
   update(clients: Client[], traffic: TrafficSummary | undefined, now: number): Map<string, Speed> {
-    const tbytes = new Map<string, { down: number; up: number }>();
-    for (const x of traffic?.clients ?? []) tbytes.set((x.mac ?? x.id).toUpperCase(), x.day);
+    const tclients = new Map<string, TrafficClient>();
+    for (const x of traffic?.clients ?? []) tclients.set((x.mac ?? x.id).toUpperCase(), x);
     const tnow = traffic?.now ?? now;
     const out = new Map<string, Speed>();
     const same = clients === this.#list;
@@ -273,8 +274,17 @@ export class SpeedMeter {
         }
         continue;
       }
-      const d = tbytes.get(c.mac) ?? (c.ipv4 ? tbytes.get(c.ipv4) : undefined);
-      if (!d) continue;
+      const x = tclients.get(c.mac) ?? (c.ipv4 ? tclients.get(c.ipv4) : undefined);
+      if (!x) continue;
+      // The router's speed over its last sample (#316).
+      if (x.rate) {
+        out.set(c.mac, { down: x.rate.down * 8, up: x.rate.up * 8 });
+        continue;
+      }
+      // Older routers: the 30-day sum, which only drops once an hour. Not the 24-hour one: a sliding
+      // window loses old traffic as new comes in, so it went "backwards" all the time and a busy
+      // device never had a speed (#316).
+      const d = x.month;
       const s = { at: tnow, down: d.down, up: d.up };
       const h = this.#traffic.get(c.mac);
       if (!h) {

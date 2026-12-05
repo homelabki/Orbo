@@ -28,6 +28,7 @@
     build,
     byNet,
     devicesText,
+    uplinkTiles,
     headline,
     linkSpeed,
     netLabel,
@@ -174,8 +175,17 @@
     }
     rates = next;
   });
+  // Until two readings exist, or when the uplink's device has no counters in `network.device status`
+  // (#316): the router's WAN rate over the last minute, when this is the only uplink online.
+  const traffic = resource(() => backend.traffic.summary({ limit: 1 }), { poll: 30_000, connection: null });
+  const liveOf = (u: UplinkNode) => {
+    if (rates[u.id]) return rates[u.id];
+    const r = traffic.data?.rate;
+    const online = tp.links.filter((l) => l.state === 'online');
+    return r && online.length === 1 && online[0] === u ? { down: r.down * 8, up: r.up * 8 } : undefined;
+  };
   const linkSub = (u: UplinkNode) => {
-    const r = rates[u.id];
+    const r = liveOf(u);
     if (r) return t('topology.rate', { down: bits(r.down), up: bits(r.up) });
     return u.noCable && u.state === 'offline' ? t('topology.state.noCable') : uplinkSub(u);
   };
@@ -699,19 +709,10 @@
               {t(`topology.state.${sel.state}`)}
             </Badge>
           {/snippet}
+          {@const tiles = uplinkTiles(sel.uplink, sel.state === 'online' ? liveOf(sel) : undefined)}
           <div class="tiles">
-            <Stat
-              label={t('topology.d.down')}
-              value={sel.uplink.speed
-                ? t('topology.mbps', { n: Math.round(sel.uplink.speed.down / 1e6) })
-                : '—'}
-            />
-            <Stat
-              label={t('topology.d.up')}
-              value={sel.uplink.speed
-                ? t('topology.mbps', { n: Math.round(sel.uplink.speed.up / 1e6) })
-                : '—'}
-            />
+            <Stat label={t('topology.d.down')} value={tiles.down.value} sub={tiles.down.sub} />
+            <Stat label={t('topology.d.up')} value={tiles.up.value} sub={tiles.up.sub} />
           </div>
           <dl class="dl">
             <dt>{t('topology.d.ip')}</dt>

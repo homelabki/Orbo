@@ -14,6 +14,7 @@ import type {
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import { shownUplinks } from '$lib/uplinks';
+import { bits } from '../dashboard/model';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
 export type LinkStyle = 'active' | 'standby' | 'down' | 'idle' | 'wired' | 'wifi';
@@ -276,6 +277,34 @@ export function linkSpeed(mbit: number | undefined): string {
   return mbit >= 1000
     ? t('topology.gbps', { n: +(mbit / 1000).toFixed(1) })
     : t('topology.mbps', { n: mbit });
+}
+
+/**
+ * The Download / Upload tiles of an uplink's panel (#316): the live rate from its byte counters first
+ * (the speed test, or else the Wi-Fi link rate, under it), then the speed test, then the Wi-Fi link
+ * rate, labelled as such; '—' when nothing is known.
+ */
+export function uplinkTiles(
+  u: WanStatus,
+  live: { down: number; up: number } | null | undefined,
+): { down: { value: string; sub?: string }; up: { value: string; sub?: string } } {
+  const mb = (b: number) => Math.round(b / 1e6);
+  const side = (k: 'down' | 'up') => {
+    const test = u.speed?.[k];
+    const link = u.up ? u.link?.[k] : undefined;
+    if (live) {
+      const sub = test
+        ? t('topology.d.tested', { n: mb(test) })
+        : link
+          ? t('topology.d.wifiLink', { n: mb(link) })
+          : t('topology.d.now');
+      return { value: bits(live[k]), sub };
+    }
+    if (test) return { value: t('topology.mbps', { n: mb(test) }), sub: t('topology.d.speedTest') };
+    if (link) return { value: t('topology.mbps', { n: mb(link) }), sub: t('topology.d.linkRate') };
+    return { value: '—' };
+  };
+  return { down: side('down'), up: side('up') };
 }
 
 export const devicesText = (n: number) => (n === 1 ? t('topology.devOne') : t('topology.devs', { n }));

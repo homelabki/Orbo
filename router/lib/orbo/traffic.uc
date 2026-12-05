@@ -40,6 +40,8 @@ const MAX_RATE = 1250000000;
 /** Client series kept at most (raw counters and series). The rest is ignored until some expire. */
 const MAX_CLIENTS = 256;
 const MAX_RAW = 1024;
+/** A client's `rate` comes from the last sample while it is at most this old (seconds; cron runs every minute). */
+const RATE_FRESH = 150;
 
 const DEFAULTS = { persist: false, save_interval: 3600, db: '/etc/orbo/traffic.json' };
 const MIN_SAVE = 3600, MAX_SAVE = 86400;
@@ -556,6 +558,9 @@ function check_state(st) {
 	if (type(st.acc) != 'object')
 		st.acc = {};
 
+	if (type(st.last) != 'object' || type(st.last.c) != 'object' || type(st.last.t0) != 'int')
+		st.last = null;
+
 	for (let r in keys(RINGS))
 		if (type(st.acc[r]) != 'object')
 			st.acc[r] = {};
@@ -641,7 +646,7 @@ function ingest(st, obs, now) {
 	add('t', td, tu);
 
 	// Clients: deltas per raw counter, summed per client id.
-	const raw = {}, per = {};
+	const raw = {}, per = {}, last = {};
 	let n = 0;
 
 	for (let k, o in obs.raw ?? {}) {
@@ -675,8 +680,13 @@ function ingest(st, obs, now) {
 		if (v[0] || v[1]) {
 			st.meta[id] = { ...(st.meta[id] ?? {}), ...(obs.meta?.[id] ?? {}), seen: now };
 			add(`c:${id}`, v[0], v[1]);
+			last[id] = v;
 		}
 	}
+
+	// Each client's bytes over this sample (#316): its speed now. The 24-hour sums are a sliding
+	// window (old traffic drops out as new comes in), not a counter a speed can be derived from.
+	st.last = rebase_c ? null : { t0, c: last };
 
 	for (let id, m in obs.meta ?? {})
 		if (id in st.meta)
@@ -966,7 +976,8 @@ function all_keys(st, rings) {
  *   day: { down, up, busiest_hour?: { start, down, up } },
  *   month: { down, up, days, busiest_day?: { start, down, up } },
  *   interfaces: [{ name, device?, role, day, month }],
- *   clients: [{ id, mac?, ip?, ip6?, day, month }], clients_total
+ *   clients: [{ id, mac?, ip?, ip6?, day, month, rate? }], clients_total
+ *   (rate: bytes/s over the last sample, absent when that sample is older than RATE_FRESH)
  * }
  */
 function summary(st, rings, now, opts, tzoff) {
@@ -1038,6 +1049,9 @@ function summary(st, rings, now, opts, tzoff) {
 	}
 
 	const clients = [];
+	// Speed now per client (#316): the last sample's bytes, while that sample is recent.
+	const fresh = st.last && st.t != null && st.t > st.last.t0 && now >= st.t && now - st.t <= RATE_FRESH;
+	const rate_dt = fresh ? st.t - st.last.t0 : 0;
 
 	for (let k in filter(ks, (k) => substr(k, 0, 2) == 'c:')) {
 		const id = substr(k, 2), m = st.meta[id] ?? {};
@@ -1049,6 +1063,12 @@ function summary(st, rings, now, opts, tzoff) {
 
 		e.day = window_sum(m5, st.acc.m5, k, day_from, now + 1);
 		e.month = month_sum(rings, st, k, now);
+
+		if (rate_dt) {
+			const v = st.last.c[id];
+
+			e.rate = { down: v ? int(v[0] / rate_dt) : 0, up: v ? int(v[1] / rate_dt) : 0 };
+		}
 
 		push(clients, e);
 	}

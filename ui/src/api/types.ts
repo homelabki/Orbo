@@ -1152,6 +1152,8 @@ export interface TrafficClient {
   ip6?: string;
   day: TrafficBytes;
   month: TrafficBytes;
+  /** Speed now (#316), bytes/s over the router's last sample; absent when that sample is stale or older routers. */
+  rate?: TrafficBytes;
 }
 
 export interface TrafficSummary {
