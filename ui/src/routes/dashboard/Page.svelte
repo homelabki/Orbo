@@ -6,6 +6,7 @@
   Live values refresh every 2 s; tiles keep their size while loading so nothing shifts.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { backend, type WanStatus } from '$api';
   import { t } from '$i18n';
   import AreaChart from '$lib/components/AreaChart.svelte';
@@ -20,8 +21,12 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stat from '$lib/components/Stat.svelte';
   import { href } from '$lib/router.svelte';
-  import { resource } from '$lib/states/resource.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
+  import { Resource, resource } from '$lib/states/resource.svelte';
   import {
+    LIVE_GAP,
+    LIVE_WINDOW,
+    LiveWindow,
     RateMeter,
     activeUplinks,
     alertTag,
@@ -54,9 +59,21 @@
   const devices = resource(() => backend.network.devices(), { poll: LIVE, connection: null });
   const clients = resource(() => backend.clients.list(), { poll: 10_000, connection: null });
   const traffic = resource(() => backend.traffic.summary({ limit: 6 }), { poll: 30_000, connection: null });
-  const hour = resource(() => backend.traffic.series({ scope: 'total', range: '1h', step: 60 }), {
+  // Throughput card (#311): Live (device counters every second, default), 1 h (per minute), 24 h (per 5 min).
+  // The two series load only while their view is shown.
+  type View = 'live' | '1h' | '24h';
+  let view = $state<View>('live');
+  const hour = new Resource(() => backend.traffic.series({ scope: 'total', range: '1h', step: 60 }), {
     poll: 60_000,
     connection: null,
+  });
+  const day24 = new Resource(() => backend.traffic.series({ scope: 'total', range: '24h', step: 300 }), {
+    poll: 60_000,
+    connection: null,
+  });
+  $effect(() => {
+    if (view === '1h') return hour.start();
+    if (view === '24h') return day24.start();
   });
   const ports = resource(() => backend.ports.list(), { poll: 10_000, connection: null });
   const system = resource(() => backend.system.info(), { poll: LIVE * 5, connection: null });
@@ -68,6 +85,9 @@
 
   // ── live rate ──
   const meter = new RateMeter();
+  // Live chart (#311): the last LIVE_WINDOW readings, browser memory only.
+  const window_ = new LiveWindow(LIVE_WINDOW);
+  let liveChart = $state.raw<{ down: number[]; up: number[] } | null>(null);
   let rate = $state.raw<{ down: number; up: number } | null>(null);
   const wanDevices = $derived(
     (wan.data ? activeUplinks(wan.data) : []).map((u) => u.device).filter((d): d is string => !!d),
@@ -89,7 +109,13 @@
     const at = Date.now();
     if (wanDevices.length) {
       const r = meter.update(d, wanDevices, at);
-      if (r) rate = r;
+      if (r) {
+        rate = r;
+        if (untrack(() => view) === 'live') {
+          window_.push(at, r);
+          liveChart = window_.values();
+        }
+      }
     }
     for (const u of wan.data?.uplinks ?? []) {
       if (!u.device) continue;
@@ -123,8 +149,20 @@
   const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
 
   // ── chart ──
+  // Live (#311): one reading per second while it is shown (2 s otherwise), the last LIVE_WINDOW in memory.
+  $effect(() => {
+    const isLive = view === 'live';
+    devices.setPoll(isLive ? 1000 : LIVE);
+    // Back to Live after a while: start a fresh line rather than join old readings to new ones.
+    if (isLive && Date.now() - window_.last > LIVE_GAP) {
+      window_.clear();
+      liveChart = null;
+    }
+  });
+  const liveLabels = [3, 2, 1].map((n) => t('dashboard.throughput.minAgo', { n })).concat(t('dashboard.now'));
   const chart = $derived.by(() => {
-    const s = hour.data;
+    if (view === 'live') return liveChart ? { ...liveChart, labels: liveLabels } : null;
+    const s = view === '1h' ? hour.data : day24.data;
     if (!s || !s.down.length) return null;
     // The series is in UTC seconds; `now` (system localtime) is shifted by the time zone, which made the
     // running bucket's rate drop (east of UTC) or spike (west). Use the UTC clock here.
@@ -341,10 +379,23 @@
 
 <div class="grid">
   <div class="wide">
-    <Card title={t('dashboard.throughput.title')} meta={t('dashboard.throughput.meta')}>
+    <Card title={t('dashboard.throughput.title')} meta={t(`dashboard.throughput.meta.${view}`)}>
+      {#snippet action()}
+        <Segmented
+          size="sm"
+          label={t('dashboard.throughput.view')}
+          options={[
+            { value: 'live', label: t('dashboard.throughput.live') },
+            { value: '1h', label: t('dashboard.throughput.1h') },
+            { value: '24h', label: t('dashboard.throughput.24h') },
+          ]}
+          bind:value={view}
+        />
+      {/snippet}
       {#if chart}
         <AreaChart
-          label={t('dashboard.throughput.aria')}
+          label={t(`dashboard.throughput.aria.${view}`)}
+          slide={view === 'live' ? 1000 : 0}
           height={190}
           series={[
             {
