@@ -17,6 +17,8 @@ router/
   libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
   init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
   init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
+  init.d/orbo-mdns       mdns (#317): procd service without instance: umdns's networks (lan, + wwan in bridge mode) and hostname
+  umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
   ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
   ucode/orbo-accounts.uc accounts (#257): rpcd login sections shared with LuCI (orbo.accounts)
   ucode/orbo-mesh.uc     mesh (#250): fast roaming caps, mesh satellites and their peers (orbo.mesh)
@@ -125,6 +127,12 @@ Install space (#251): `orbo.storage space` (pure logic in `lib/orbo/space.uc`) r
 ## Home Assistant (`orbo.homeassistant`, #258)
 
 `ucode/orbo-homeassistant.uc` saves the broker settings (`orbo.homeassistant`; the password and CA in `/etc/orbo/homeassistant.secret` / `homeassistant-ca.pem`, 0600, never in UCI or a reply) and tests the connection; `libexec/orbo-homeassistant` publishes MQTT discovery and state with `mosquitto_pub` (optional features `mqtt` / `mqtt_tls`), from cron once a minute and from the hotplug hooks. With "Allow control from Home Assistant" only, procd runs `orbo-homeassistant listen` (a kept-open `mosquitto_sub`: the one exception to "no daemon", see [docs/api.md › orbo.homeassistant](../docs/api.md)); each network command gets its own rpcd session and goes through safe apply, kept only once the health checks pass and the broker still answers. Unit tests: `tests/unit/homeassistant.test.uc`; in the VM `tests/homeassistant.uc` runs against a local mosquitto broker.
+
+## mDNS: `<hostname>.local` (#317)
+
+`orbo` depends on umdns, OpenWrt's mDNS responder. umdns answers `<hostname>.local` (the kernel hostname, so `system.@system[0].hostname`; case-insensitive) on the networks in `umdns.@umdns[-1].network`, and announces the services in `/etc/umdns/*.json`: Orbo installs `/etc/umdns/orbo.json` (`_http._tcp` on 8888, `_https._tcp` on 8889). Orbo has no instance to carry procd service data, hence the file; umdns's jail mounts `/etc/umdns` only when it exists at start, so the package's post-install restarts umdns.
+
+`init.d/orbo-mdns` (procd, no instance, reload trigger on `network` and `system`, so after apply, keep and rollback alike; also `update`, run by `uci-defaults/90-orbo`) keeps the network list: `lan` always, `wwan` (the Wi-Fi uplink) only while bridge mode is on (`network.relay` proto relay, #232), since the devices then sit on the box's network; other networks the user added stay. A routed Wi-Fi uplink (repeater) is someone else's network and is never announced on. When the list changes it reloads umdns (new interface triggers and devices), and every time it writes the hostname to the kernel (as `/etc/init.d/system` does, since procd runs the two triggers in no fixed order) and calls `ubus call umdns reload`, which reads the hostname again and re-announces. In bridge mode, a device on the box's network (its Wi-Fi or Ethernet) gets the router's address there. relayd does not carry multicast, so a device on the router's own LAN ports asks over `lan` and gets the fallback address (192.168.254.1), which only a computer with a fixed address in that subnet reaches. VM test: `tests/mdns.sh` (config, bridge toggle, hostname, announcements, and real mDNS queries from a test device on br-lan with `tests/mdns/query.uc`).
 
 ## Mesh (`orbo.mesh`, #250)
 

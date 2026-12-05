@@ -851,6 +851,10 @@ File `router/ucode/orbo-admin.uc`. Written directly, like the setup wizard's `fi
 
 Force HTTPS (Settings) is `orbo.main.force_https`, staged through `orbo.apply` like any other change. The UI never writes `uhttpd`: `/etc/init.d/orbo-https` (procd, no instance, reload trigger on the `orbo` config) copies it to `uhttpd.orbo.redirect_https` and reloads uhttpd whenever it differs, after apply, keep and rollback alike (and `uci-defaults/90-orbo` on upgrade). LuCI's `uhttpd.main` is never touched. The UI only offers turning it on while the page itself is open over HTTPS (port 8889), so the redirect never cuts off the browser that has to press Keep.
 
+<!-- mdns (#317) -->
+The hostname (Settings › Router, `system.@system[0].hostname`) is also the router's mDNS name: umdns (a dependency of `orbo`) answers `<hostname>.local` and announces `_http._tcp` 8888 / `_https._tcp` 8889 from `/etc/umdns/orbo.json`. No RPC is involved: `/etc/init.d/orbo-mdns` (procd, no instance, reload trigger on `network` and `system`) keeps `umdns.@umdns[-1].network` at `lan`, plus `wwan` while bridge mode is on (`network.relay`, #232), and makes umdns read the new hostname, after apply, keep and rollback alike. The Settings hint shows `<hostname>.local` in lowercase (mDNS names are case-insensitive). See router/README.md › mDNS.
+<!-- /mdns (#317) -->
+
 ## `orbo.apps` (per-application traffic, netifyd, #78)
 
 <!-- apps (#78) -->
