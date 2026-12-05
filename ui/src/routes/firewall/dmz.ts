@@ -8,7 +8,7 @@
 // (a new one is added at the end, and a port forward added while a DMZ exists is ordered before it).
 import type { ChangeOp, UciValue } from '$api';
 import { portList, protosOf, zoneOfIp } from './forwards';
-import { BUILTIN, enabled, opt, sectionsOf, type Configs, type Zone } from './model';
+import { BUILTIN, enabled, opt, sectionsOf, internetNames, type Configs, type Zone } from './model';
 
 export const DMZ_SECTION = 'orbo_dmz';
 
@@ -24,7 +24,7 @@ const isDnat = (s: Record<string, unknown>) =>
 
 /** The DMZ redirect: Orbo's `orbo_dmz`, else the first from an internet zone without an external port. */
 export function readDmz(cfg: Configs, zones: Zone[]): Dmz | null {
-  const internet = new Set(zones.filter((z) => z.internet).map((z) => z.name));
+  const internet = internetNames(zones);
   const all = sectionsOf(cfg.firewall, 'redirect').filter(
     (s) => isDnat(s) && internet.has(opt(s, 'src') ?? '') && !opt(s, 'src_dport') && !!opt(s, 'dest_ip'),
   );

@@ -43,7 +43,8 @@
 
   // dhcp: fixed addresses name the devices a port forward goes to (#50).
   // upnpd: UPnP on/off (#51), absent while miniupnpd is not installed.
-  const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd'];
+  // wireless: router mode or not (the Wi-Fi uplink), for the one Internet zone (#293).
+  const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd', 'wireless'];
 
   async function loadConfigs(): Promise<Result<Configs>> {
     const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
@@ -255,6 +256,8 @@
             {#each zones as z (z.name)}
               <tr id="zone-{z.name}">
                 <th scope="row">
+                  <!-- one Internet zone (#293): search entries point at each fw4 zone's row -->
+                  {#each z.members.slice(1) as mz (mz.name)}<span id="zone-{mz.name}"></span>{/each}
                   <RoleTag role={z.role}>{z.label}</RoleTag>
                   {#if browser?.name === z.name}
                     <span class="here">{t('firewall.policy.youAreHere')}</span>

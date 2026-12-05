@@ -47,7 +47,7 @@
 
   async function save() {
     busy = true;
-    failure = await stage(matrixOps(cfg, changed), t('firewall.zones.label'));
+    failure = await stage(matrixOps(cfg, changed, zones), t('firewall.zones.label'));
     busy = false;
     if (!failure) onclose();
   }
