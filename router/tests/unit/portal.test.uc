@@ -96,4 +96,53 @@ test('routing: before the VPN rules, with and without a gateway', () => {
 		ok(index(m[2], 'portal_') == 0, m[2]);
 });
 
+/* ── automatic check (#291) ─────────────────────────────────────────── */
+
+test('failing: mwan3 offline, or the last two recent samples lost every ping', () => {
+	const now = 10000;
+
+	eq(P.failing([], 'offline', now), true);
+	eq(P.failing([{ t: now - 120, loss: 100 }, { t: now - 60, loss: 100 }], 'online', now), true);
+	eq(P.failing([{ t: now - 120, loss: 100 }, { t: now - 60, loss: 40 }], '', now), false);
+	eq(P.failing([{ t: now - 60, loss: 100 }], '', now), false, 'one minute is not enough');
+	eq(P.failing([{ t: now - 900, loss: 100 }, { t: now - 840, loss: 100 }], '', now), false, 'old samples');
+	eq(P.failing(null, null, now), false);
+});
+
+test('auto_step: check when the failure starts, then at most every 30 min', () => {
+	const f = { ssid: 'Hotel', up: true, failing: true };
+	let s = P.auto_step(null, f, 1000);
+
+	eq(s, { next: { t: 1000, failing: true, ssid: 'Hotel', since: 1000 }, check: true });
+
+	let r = P.auto_record(s.next, { state: 'portal', url: 'http://p.example/' }, 1005);
+
+	eq(r, { next: { t: 1000, failing: true, ssid: 'Hotel', since: 1000, at: 1005, state: 'portal', url: 'http://p.example/' }, found: true });
+	eq(P.auto_record(r.next, { state: 'portal', url: 'http://p.example/' }, 3000).found, false, 'already known');
+
+	s = P.auto_step(r.next, f, 1060);
+	eq([s.check, s.next.since, s.next.state], [false, 1000, 'portal']);
+	eq(P.auto_step(r.next, f, 1005 + P.AUTO_RECHECK).check, true);
+
+	// Back online, then failing again soon after a check: wait; later: at once.
+	const ok_ = P.auto_step(r.next, { ...f, failing: false }, 1200).next;
+
+	eq([ok_.failing, ok_.since, ok_.state], [false, null, 'portal']);
+	eq(P.auto_step(ok_, f, 1260).check, false, 'checked 255 s ago');
+	eq(P.auto_step(ok_, f, 1005 + P.AUTO_GAP).check, true);
+
+	// Another network: its own state. No Wi-Fi uplink or down: never failing.
+	eq(P.auto_step(r.next, { ...f, ssid: 'Cafe' }, 1100), { next: { t: 1100, failing: true, ssid: 'Cafe', since: 1100 }, check: true });
+	eq(P.auto_step(r.next, { ssid: null, up: true, failing: true }, 1100), { next: { t: 1100, failing: false }, check: false });
+	eq(P.auto_step(null, { ...f, up: false }, 1100).check, false);
+});
+
+test('auto_view: what orbo.wan portalWatch answers', () => {
+	const st = { t: 1000, failing: true, ssid: 'Hotel', since: 900, at: 950, state: 'offline', reason: 'no-answer' };
+
+	eq(P.auto_view(st, 1060), { failing: true, ssid: 'Hotel', since: 900, check: { at: 950, state: 'offline', reason: 'no-answer' } });
+	eq(P.auto_view(st, 1000 + P.AUTO_STALE + 1), { failing: false, ssid: 'Hotel', check: { at: 950, state: 'offline', reason: 'no-answer' } });
+	eq(P.auto_view(null, 1000), { failing: false });
+});
+
 done();

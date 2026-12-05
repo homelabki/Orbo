@@ -12,6 +12,9 @@
 // - `count` pings (5) to each target and to the gateway, one second apart, every ping process at once
 //   from one shell, so a run lasts about count + 1 seconds; with dual WAN through `mwan3 use <uplink>`;
 // - one small JSON file in RAM (/tmp/orbo/quality/ring.json, 24 h of minute samples). Never flash.
+// - sign-in check (#291): whether the Wi-Fi uplink fails its health checks, saved in RAM
+//   (/tmp/orbo/portal-watch.json); when it starts failing, `orbo.wan portalCheck` runs once (then at
+//   most every 30 min while it fails) and a sign-in page found is recorded as an event.
 
 'use strict';
 
@@ -21,6 +24,8 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as Q from 'orbo.quality';
 import * as W from 'orbo.wan';
+import * as P from 'orbo.portal'; // sign-in check (#291)
+import * as EL from 'orbo.eventlog';
 
 const DIR = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 const LOCK_STALE = 300;
@@ -95,6 +100,48 @@ function ping_all(jobs, count) {
 	return runs;
 }
 
+/* ── sign-in check (#291) ─────────────────────────────────────────────── */
+
+const PORTAL_WATCH = getenv('ORBO_PORTAL_WATCH') ?? '/tmp/orbo/portal-watch.json';
+
+/** Saves whether the Wi-Fi uplink fails its health checks, and checks for a sign-in page when due. */
+function portal_watch(cur, dump, ring) {
+	const now = time();
+	const ww = cur.get_all('wireless', 'wwan');
+	const ssid = ww?.mode == 'sta' && ww?.disabled != '1' ? ww?.ssid : null;
+	const up = !!W.dump_entry(dump, 'wwan')?.up;
+	const mwan3 = trim(readfile(`${W.MWAN3TRACK}/wwan/STATUS`) ?? '');
+	const prev = load(PORTAL_WATCH);
+	const step = P.auto_step(prev, { ssid, up, failing: P.failing(ring?.uplinks?.wwan?.samples, mwan3, now) }, now);
+	let next = step.next;
+
+	if (step.check) {
+		// The check runs in rpcd (up to 15 s): its own connection, with a longer timeout.
+		const c = connect(null, 30);
+		let r = null;
+
+		try {
+			r = c ? c.call('orbo.wan', 'portalCheck', {}) : null;
+		}
+		catch (e) {
+			r = null;
+		}
+
+		if (type(r?.state) == 'string') {
+			const rec = P.auto_record(next, r, time());
+
+			next = rec.next;
+
+			if (rec.found)
+				EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR).record({
+					type: 'interface', severity: 'warning', key: 'events.portal.found', params: { ssid }, iface: 'wwan',
+				}, time());
+		}
+	}
+
+	save(PORTAL_WATCH, next);
+}
+
 function sample() {
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
@@ -109,6 +156,11 @@ function sample() {
 
 		if (!cfg.enabled) {
 			unlink(path);
+
+			// sign-in check (#291): without samples, only mwan3track tells a failure.
+			const conn = connect(null, 5);
+
+			portal_watch(cur, conn ? conn.call('network.interface', 'dump') : null, null);
 		}
 		else {
 			const conn = connect(null, 5);
@@ -150,6 +202,8 @@ function sample() {
 
 				save(path, ring);
 			}
+
+			portal_watch(cur, dump, ov ? load(path) : null); // sign-in check (#291)
 		}
 	}
 	catch (e) {
