@@ -177,49 +177,27 @@ export const LIVE_WINDOW = 180;
 export const LIVE_GAP = 5000;
 
 /**
- * The last `size` per-second readings, kept in browser memory only. `values()` gives the chart's
- * Mbit/s, padded on the left with NaN (nothing drawn yet) so the line always ends on the right edge.
+ * The last `size` per-second readings (Mbit/s), kept in browser memory only. `values()` pads them on the
+ * left with NaN (nothing drawn yet) so the line always ends on the right edge.
  */
 export class LiveWindow {
-  #at = 0;
-  #down: number[] = [];
-  #up: number[] = [];
-  readonly size: number;
-
-  constructor(size = LIVE_WINDOW) {
-    this.size = size;
-  }
-
-  get length(): number {
-    return this.#down.length;
-  }
-
   /** Time (ms) of the last reading, 0 when empty. */
-  get last(): number {
-    return this.#at;
-  }
+  last = 0;
+  down: number[] = [];
+  up: number[] = [];
+  constructor(readonly size = LIVE_WINDOW) {}
 
-  clear(): void {
-    this.#at = 0;
-    this.#down = [];
-    this.#up = [];
-  }
-
-  /** A rate in bit/s read at `at` ms. */
+  /** A rate in bit/s read at `at` ms; after a gap (hidden tab, Live left a while) a fresh line starts. */
   push(at: number, r: { down: number; up: number }): void {
-    if (this.#at && at - this.#at > LIVE_GAP) this.clear();
-    this.#at = at;
-    this.#down.push(r.down / 1e6);
-    this.#up.push(r.up / 1e6);
-    if (this.#down.length > this.size) {
-      this.#down.shift();
-      this.#up.shift();
-    }
+    const gap = this.last && at - this.last > LIVE_GAP;
+    this.last = at;
+    this.down = [...(gap ? [] : this.down), r.down / 1e6].slice(-this.size);
+    this.up = [...(gap ? [] : this.up), r.up / 1e6].slice(-this.size);
   }
 
   values(): { down: number[]; up: number[] } {
-    const pad = Array<number>(this.size - this.#down.length).fill(NaN);
-    return { down: pad.concat(this.#down), up: pad.concat(this.#up) };
+    const pad = Array<number>(this.size - this.down.length).fill(NaN);
+    return { down: pad.concat(this.down), up: pad.concat(this.up) };
   }
 }
 

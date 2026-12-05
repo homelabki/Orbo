@@ -54,11 +54,11 @@ test('throughput: live chart every second, then 1 h and 24 h', async ({ page }) 
 
   await card.getByRole('radio', { name: '1 h' }).click();
   await expect(card.getByText('Last hour')).toBeVisible();
-  await expect(card.getByRole('img', { name: /over the last hour/ })).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last hour/ })).toBeVisible();
 
   await card.getByRole('radio', { name: '24 h' }).click();
   await expect(card.getByText('Last 24 hours')).toBeVisible();
-  await expect(card.getByRole('img', { name: /over the last 24 hours/ })).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last 24 hours/ })).toBeVisible();
 });
 
 test('turn off guest Wi-Fi → review → apply → keep', async ({ page }) => {

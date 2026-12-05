@@ -100,16 +100,11 @@ export class Resource<T> {
     };
   }
 
-  /**
-   * Change the polling interval (the dashboard's Live chart polls faster, #311). A wait already under way
-   * is restarted with the new interval; the next load is never sooner than that.
-   */
+  /** Change the polling interval (dashboard Live chart, #311); a wait under way restarts with it. */
   setPoll(ms: number): void {
     if (ms === this.#opts.poll) return;
-    const was = this.#opts.poll;
     this.#opts = { ...this.#opts, poll: ms };
-    if (!this.#running || !was) return;
-    if (this.#timer !== undefined && !this.refreshing && this.status !== 'loading') {
+    if (this.#running && !this.refreshing && this.status !== 'loading') {
       clearTimeout(this.#timer);
       this.#schedule();
     }

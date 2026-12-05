@@ -24,8 +24,6 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import { Resource, resource } from '$lib/states/resource.svelte';
   import {
-    LIVE_GAP,
-    LIVE_WINDOW,
     LiveWindow,
     RateMeter,
     activeUplinks,
@@ -86,7 +84,7 @@
   // ── live rate ──
   const meter = new RateMeter();
   // Live chart (#311): the last LIVE_WINDOW readings, browser memory only.
-  const window_ = new LiveWindow(LIVE_WINDOW);
+  const window_ = new LiveWindow();
   let liveChart = $state.raw<{ down: number[]; up: number[] } | null>(null);
   let rate = $state.raw<{ down: number; up: number } | null>(null);
   const wanDevices = $derived(
@@ -150,15 +148,9 @@
 
   // ── chart ──
   // Live (#311): one reading per second while it is shown (2 s otherwise), the last LIVE_WINDOW in memory.
-  $effect(() => {
-    const isLive = view === 'live';
-    devices.setPoll(isLive ? 1000 : LIVE);
-    // Back to Live after a while: start a fresh line rather than join old readings to new ones.
-    if (isLive && Date.now() - window_.last > LIVE_GAP) {
-      window_.clear();
-      liveChart = null;
-    }
-  });
+  // Back to Live after a while, the window starts a fresh line at the next reading (LIVE_GAP).
+  $effect(() => devices.setPoll(view === 'live' ? 1000 : LIVE));
+  const period = $derived(t(`dashboard.throughput.meta.${view}`));
   const liveLabels = [3, 2, 1].map((n) => t('dashboard.throughput.minAgo', { n })).concat(t('dashboard.now'));
   const chart = $derived.by(() => {
     if (view === 'live') return liveChart ? { ...liveChart, labels: liveLabels } : null;
@@ -379,11 +371,11 @@
 
 <div class="grid">
   <div class="wide">
-    <Card title={t('dashboard.throughput.title')} meta={t(`dashboard.throughput.meta.${view}`)}>
+    <Card title={t('dashboard.throughput.title')} meta={period}>
       {#snippet action()}
         <Segmented
           size="sm"
-          label={t('dashboard.throughput.view')}
+          label={t('dashboard.throughput.title')}
           options={[
             { value: 'live', label: t('dashboard.throughput.live') },
             { value: '1h', label: t('dashboard.throughput.1h') },
@@ -394,7 +386,7 @@
       {/snippet}
       {#if chart}
         <AreaChart
-          label={t(`dashboard.throughput.aria.${view}`)}
+          label={t('dashboard.throughput.aria', { period: period.toLowerCase() })}
           slide={view === 'live' ? 1000 : 0}
           height={190}
           series={[

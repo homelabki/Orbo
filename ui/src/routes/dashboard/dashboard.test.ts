@@ -289,7 +289,7 @@ describe('live throughput window (#311)', () => {
     expect(w.values().down.slice(2)).toEqual([10, 20]);
     expect(w.values().up.slice(0, 2).every(Number.isNaN)).toBe(true);
     for (let i = 3; i <= 6; i++) w.push(i * 1000, { down: i * 1e6, up: 0 });
-    expect(w.length).toBe(4);
+    expect(w.down.length).toBe(4);
     expect(w.values().down).toEqual([3, 4, 5, 6]);
     expect(w.last).toBe(6000);
   });
@@ -298,10 +298,8 @@ describe('live throughput window (#311)', () => {
     const w = new LiveWindow(4);
     w.push(1000, { down: 1e6, up: 0 });
     w.push(2000 + LIVE_GAP, { down: 2e6, up: 0 });
-    expect(w.length).toBe(1);
-    w.clear();
-    expect(w.length).toBe(0);
-    expect(w.last).toBe(0);
+    expect(w.down).toEqual([2]);
+    expect(w.last).toBe(2000 + LIVE_GAP);
   });
 });
 
@@ -318,7 +316,8 @@ describe('Dashboard screen', () => {
     // Live polls the counters every second and draws them without asking for a series.
     await waitFor(() => expect(devices.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 4000 });
     await waitFor(
-      () => expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/last 3 minutes/),
+      () =>
+        expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/in Mbps, last 3 minutes/),
       { timeout: 4000 },
     );
     expect(container.querySelector('clipPath')).toBeTruthy();
@@ -328,14 +327,14 @@ describe('Dashboard screen', () => {
     expect(within(card).getByText('Last hour')).toBeTruthy();
     await waitFor(() => expect(series).toHaveBeenCalledWith({ scope: 'total', range: '1h', step: 60 }));
     await waitFor(() =>
-      expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/last hour/),
+      expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/in Mbps, last hour/),
     );
 
     await fireEvent.click(within(card).getByRole('radio', { name: '24 h' }));
     expect(within(card).getByText('Last 24 hours')).toBeTruthy();
     await waitFor(() => expect(series).toHaveBeenCalledWith({ scope: 'total', range: '24h', step: 300 }));
     await waitFor(() =>
-      expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/last 24 hours/),
+      expect(within(card).getByRole('img').getAttribute('aria-label')).toMatch(/in Mbps, last 24 hours/),
     );
     expect(container.querySelector('clipPath')).toBeNull();
     vi.restoreAllMocks();
