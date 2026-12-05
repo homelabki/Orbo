@@ -83,13 +83,7 @@ free_port() {
 qemu_args() {
   img=$1; shift
   fwd=
-  # mdns (#317): "udp:<host port>-<guest addr>:<guest port>" forwards UDP instead of TCP.
-  for f in "$@"; do
-    case "$f" in
-      udp:*) fwd="$fwd,hostfwd=udp:127.0.0.1:${f#udp:}" ;;
-      *) fwd="$fwd,hostfwd=tcp:127.0.0.1:$f" ;;
-    esac
-  done
+  for f in "$@"; do fwd="$fwd,hostfwd=tcp:127.0.0.1:$f"; done
   if [ "$VM_ARCH" = x86_64 ]; then
     machine=q35 console=ttyS0
     accel="-accel tcg,thread=multi"

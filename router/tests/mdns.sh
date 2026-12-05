@@ -5,8 +5,7 @@
 # Runs on the router (QEMU image) after `apk add orbo`, as root.
 # mdns (#317): umdns answers <hostname>.local and announces Orbo's web UI (_http._tcp 8888,
 # _https._tcp 8889); /etc/init.d/orbo-mdns puts the Wi-Fi uplink in umdns's networks in bridge mode
-# only, and follows hostname changes. The answer over the network is checked from the host
-# (tests/integration/run.sh, mdns-query.py).
+# only, and follows hostname changes. The answer on the wire is checked from a test device on br-lan.
 set -u
 
 fail=0
@@ -35,9 +34,38 @@ else
 	ok "# skip announcements: this umdns has no such method (checked from the host instead)"
 fi
 
+# On the wire: a "phone" on br-lan (network namespace behind a veth pair, as in tests/vpn.uc) asks
+# umdns for <hostname>.local and Orbo's services (unicast-response bit, tests/mdns/query.uc).
+src=${ORBO_SRC:-/tmp/orbo-src}
+NS=orbomd
+if ! ip netns help 2>&1 | grep -q add || ! ip link help 2>&1 | grep -q veth || ! modinfo veth >/dev/null 2>&1; then
+	echo "# installing ip-full and kmod-veth: $(apk add ip-full kmod-veth 2>&1 | tail -n 1)"
+fi
+ip netns del $NS 2>/dev/null; ip link del ${NS}0 2>/dev/null
+if ip netns add $NS && ip link add ${NS}0 type veth peer name ${NS}1 && ip link set ${NS}1 netns $NS &&
+	ip link set ${NS}0 master br-lan up && ip netns exec $NS ip link set lo up &&
+	ip netns exec $NS ip addr add 192.168.1.160/24 dev ${NS}1 && ip netns exec $NS ip link set ${NS}1 up; then
+	sleep 2
+	host=$(cat /proc/sys/kernel/hostname)
+	lhost=$(echo "$host" | tr 'A-Z' 'a-z')
+	has() { echo "$1" | grep -qF "$2"; }
+	ask() { ip netns exec $NS ucode "$src/tests/mdns/query.uc" 192.168.1.1 "$1" "$2" | tr -d ' '; }
+	r=$(ask "$host.local" 1); echo "# A $host.local: $r"
+	check "$host.local answers A 192.168.1.1" has "$r" "{\"name\":\"$lhost.local\",\"type\":\"A\",\"value\":\"192.168.1.1\"}"
+	r=$(ask "$(echo "$host" | tr 'a-z' 'A-Z').LOCAL" 1); echo "# A upper case: $r"
+	check "the name is case-insensitive" has "$r" '"type":"A","value":"192.168.1.1"'
+	r=$(ask _http._tcp.local 12); echo "# PTR _http._tcp.local: $r"
+	check "_http._tcp answers SRV 8888" has "$r" '"type":"SRV","value":8888'
+	r=$(ask _https._tcp.local 12); echo "# PTR _https._tcp.local: $r"
+	check "_https._tcp answers SRV 8889" has "$r" '"type":"SRV","value":8889'
+else
+	no "test device on br-lan (netns + veth)"
+fi
+ip netns del $NS 2>/dev/null; ip link del ${NS}0 2>/dev/null
+
 # Idempotence: uci-defaults changes nothing on a second run.
 before=$(uci show umdns)
-( . "${ORBO_SRC:-/tmp/orbo-src}/uci-defaults/90-orbo" ) >/dev/null 2>&1
+( . "$src/uci-defaults/90-orbo" ) >/dev/null 2>&1
 check "90-orbo leaves umdns as it is" [ "$before" = "$(uci show umdns)" ]
 
 # Bridge mode (#232): network.relay (staged only, never committed or applied) adds wwan; back to
