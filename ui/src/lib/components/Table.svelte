@@ -129,6 +129,8 @@
 
 <style>
   .wrap {
+    /* positioned: keeps absolutely placed children (sr-only text) inside the scroller, not widening the page */
+    position: relative;
     overflow-x: auto;
     background: var(--surface);
     border: 1px solid var(--border);

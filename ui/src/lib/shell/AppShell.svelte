@@ -3,9 +3,12 @@
   The frame of every signed-in screen (design system AppShell, boards Main and M-*): sidebar with the six
   navigation groups, top bar with the page title, search, the apply-status slot and the account menu, an
   optional banner under the top bar, then the content.
-  - 900 px and up: full sidebar, which the user can collapse to icons (remembered).
-  - 640–899 px: icons-only sidebar.
-  - Below 640 px: no sidebar; a menu button opens the navigation as a drawer and search becomes an icon button.
+  - 1180 px and up: full sidebar, which the user can collapse to icons (remembered).
+  - 640–1179 px (tablets, iPad portrait and landscape): icons-only sidebar, plus a menu button that opens the
+    labelled navigation as a drawer (icon names are otherwise hover-only on touch).
+  - Below 640 px: no sidebar; the menu button opens the drawer and search becomes an icon button.
+  The content area is a size container named `page`: screens size their grids with `@container page (…)`, so
+  the sidebar's width is accounted for.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -38,7 +41,7 @@
 
   const COLLAPSE_KEY = 'orbo.sidebar';
   const phone = new MediaQuery('max-width: 639.98px');
-  const narrow = new MediaQuery('max-width: 899.98px');
+  const narrow = new MediaQuery('max-width: 1179.98px');
 
   function readCollapsed(): boolean {
     try {
@@ -74,9 +77,9 @@
     drawerOpen = false;
   }
 
-  // Leaving phone width with the drawer open: close it.
+  // Widening past tablet width with the drawer open: close it.
   $effect(() => {
-    if (!phone.current && drawerOpen) closeDrawer();
+    if (!narrow.current && drawerOpen) closeDrawer();
   });
 </script>
 
@@ -93,7 +96,7 @@
 
   <div class="main">
     <header class="top">
-      {#if phone.current}
+      {#if narrow.current}
         <button
           type="button"
           class="icon-btn"
@@ -133,7 +136,17 @@
   </div>
 </div>
 
-{#if phone.current}
+<!-- Phone drawer footer: on tablets the account menu stays in the top bar. -->
+{#snippet account()}
+  <AccountPanel
+    onLogout={() => {
+      closeDrawer();
+      onLogout();
+    }}
+  />
+{/snippet}
+
+{#if narrow.current}
   <dialog
     bind:this={drawer}
     id="drawer"
@@ -146,16 +159,13 @@
       <button type="button" class="icon-btn close" onclick={closeDrawer}>
         <Icon name="close" size={22} /><span class="sr-only">{t('shell.closeMenu')}</span>
       </button>
-      <SideNav id="drawer-nav" {current} large onNavigate={closeDrawer}>
-        {#snippet footer()}
-          <AccountPanel
-            onLogout={() => {
-              closeDrawer();
-              onLogout();
-            }}
-          />
-        {/snippet}
-      </SideNav>
+      <SideNav
+        id="drawer-nav"
+        {current}
+        large
+        onNavigate={closeDrawer}
+        footer={phone.current ? account : undefined}
+      />
     </div>
   </dialog>
 {/if}
@@ -241,6 +251,7 @@
   .content {
     flex: 1;
     min-width: 0;
+    container: page / inline-size;
     padding: 24px;
     display: flex;
     flex-direction: column;
@@ -288,6 +299,15 @@
     top: 6px;
     right: 6px;
     z-index: 1;
+  }
+  @media (max-width: 1179.98px) {
+    .top {
+      gap: 12px;
+      padding-left: 12px;
+    }
+    .top :global(.search) {
+      margin-left: 0;
+    }
   }
   @media (max-width: 639.98px) {
     .top {

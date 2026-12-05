@@ -1414,12 +1414,15 @@
     .node.router {
       min-width: 0;
     }
+    .sep {
+      display: none;
+    }
+  }
+  /* Touch (phones, tablets): finger-sized filters and device pills. */
+  @media (max-width: 639.98px), (pointer: coarse) {
     .seg button,
     .chip {
       height: var(--touch-target);
-    }
-    .sep {
-      display: none;
     }
     .dev {
       height: 32px;
