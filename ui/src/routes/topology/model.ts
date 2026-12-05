@@ -289,7 +289,7 @@ export function uplinkTiles(u: WanStatus, live: { down: number; up: number } | n
     const v = u.speed?.[k] ?? (u.up ? u.link?.[k] : undefined);
     if (!v) return { value: '—' };
     const value = t('topology.mbps', { n: Math.round(v / 1e6) });
-    return u.speed ? { value } : { value, sub: t('topology.d.linkRate') };
+    return u.speed ? { value } : { value, sub: t('internet.kv.linkRate') };
   };
   return { down: side('down'), up: side('up') };
 }

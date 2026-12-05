@@ -267,29 +267,16 @@ describe('uplink panel tiles (#316)', () => {
     expect(uplinkTiles({ ...livebox, up: false }, null).down).toEqual({ value: '—' });
   });
 
-  it('panel: the WAN rate when the Wi-Fi uplink has no device counters', async () => {
+  it('panel: the Wi-Fi link rate, labelled, before any live reading', async () => {
     vi.spyOn(backend.wan, 'status').mockResolvedValue({ ok: true, data: { modems: [], uplinks: [livebox] } });
     // network.device status without phy1-sta0 (and br-lan down in bridge mode).
     vi.spyOn(backend.network, 'devices').mockResolvedValue({ ok: true, data: {} });
-    vi.spyOn(backend.traffic, 'summary').mockResolvedValue({
-      ok: true,
-      data: {
-        now: 1_795_350_000,
-        source: 'nft',
-        rate: { down: 2_500_000, up: 125_000 },
-        day: { down: 0, up: 0 },
-        month: { down: 0, up: 0, days: 0 },
-        interfaces: [],
-        clients: [],
-        clients_total: 0,
-      },
-    });
     render(Page);
     const map = await screen.findByRole('group', { name: /Network map of/ });
-    const link = await within(map).findByRole('button', { name: /Livebox ↓ 20 Mbps · ↑ 1.0 Mbps/ });
-    await fireEvent.click(link);
+    await fireEvent.click(await within(map).findByRole('button', { name: /Livebox/ }));
     expect(await screen.findByRole('heading', { name: 'Livebox' })).toBeTruthy();
-    expect(await screen.findByText('20 Mbps')).toBeTruthy();
-    expect(screen.getByText('1.0 Mbps')).toBeTruthy();
+    expect(await screen.findByText('867 Mbps')).toBeTruthy();
+    expect(screen.getByText('780 Mbps')).toBeTruthy();
+    expect(screen.getAllByText('Wi-Fi link rate')).toHaveLength(2);
   });
 });

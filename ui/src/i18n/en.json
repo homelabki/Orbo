@@ -2795,7 +2795,6 @@
   "topology.d.wifi": "Wi-Fi",
   "topology.d.down": "Download",
   "topology.d.up": "Upload",
-  "topology.d.linkRate": "Wi-Fi link rate",
   "topology.d.ip": "IP address",
   "topology.d.proto": "Connection",
   "topology.d.gateway": "Gateway",
