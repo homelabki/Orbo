@@ -491,21 +491,28 @@ test('apk refusals: full message, lists fetched when missing', () => {
 	eq(global.FAKE.updated, true);
 });
 
-// terminal (#202): the feature adds ttyd without its scripts, so the stock ttyd service (a login
-// prompt on the LAN, port 7681) is not enabled or started.
-test('the terminal feature adds ttyd with --no-scripts', () => {
+// terminal (#202): the feature adds Orbo's orbo-ttyd (#284) without scripts (it has none), so no
+// stock ttyd service (a login prompt on the LAN, port 7681) is enabled or started; OpenWrt's ttyd
+// counts when it is the one installed.
+test('the terminal feature adds orbo-ttyd with --no-scripts; OpenWrt\'s ttyd counts', () => {
+	const f = P.feature('terminal');
+
+	eq(P.feature_packages(f, {}), { packages: ['orbo-ttyd'], variant: 'small' });
+	eq(P.feature_packages(f, { ttyd: {} }), { packages: ['ttyd'], variant: 'stock' }, 'stock installed');
+	eq(P.feature_packages(f, { ttyd: {}, 'orbo-ttyd': {} }), { packages: ['orbo-ttyd'], variant: 'small' }, 'both');
+
 	global.FAKE.files[`${JOBS}/j${T0 + 500}/rc`] = '0\n';
 	global.FAKE.wall = T0 + 600;
 	global.FAKE.system = [];
-	global.FAKE.sim.ttyd = '(1/1) Installing ttyd (1.7.7-r1)\n';
+	global.FAKE.sim['orbo-ttyd'] = '(1/1) Installing orbo-ttyd (1.7.7-r1)\n';
 
 	const j = call('install', { feature: 'terminal' }).data;
 
-	eq([j.action, j.packages], ['install', ['ttyd']]);
+	eq([j.action, j.packages], ['install', ['orbo-ttyd']]);
 
 	const cmd = filter(global.FAKE.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
 
-	ok(index(cmd, "add --no-scripts '\\''ttyd'\\''") > 0, cmd);
+	ok(index(cmd, "add --no-scripts '\\''orbo-ttyd'\\''") > 0, cmd);
 });
 
 

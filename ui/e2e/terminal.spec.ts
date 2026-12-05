@@ -10,7 +10,7 @@ test('install ttyd, then the terminal opens; Close and open again', async ({ pag
   await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Terminal');
   await expect(page.getByText('This is a root shell on the router')).toBeVisible();
 
-  await page.getByRole('button', { name: /Install ttyd/ }).click();
+  await page.getByRole('button', { name: /Install orbo-ttyd/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
   const screen = page.getByRole('img', { name: 'Demo: no router behind this page' });
   await expect(screen).toBeVisible({ timeout: 15_000 });

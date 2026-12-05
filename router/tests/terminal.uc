@@ -14,10 +14,13 @@
 //   4. one client: the first WebSocket gets 101 and a shell, a second one is refused; when the
 //      first leaves, ttyd exits by itself (--once) and the watchdog removes the session
 //   5. open over TLS (Orbo's certificate), open again stops the first, close stops ttyd
+//   6. #284: a ttyd that ends at once (a stand-in /usr/bin/orbo-ttyd, preferred over ttyd): open
+//      fails without waiting, with its stderr and its syslog lines (#271), and leaves nothing behind.
+//      The real orbo-ttyd is aarch64 and this VM x86/64: package/orbo-ttyd/tests runs it (qemu-user).
 // It removes ttyd again at the end when it installed it.
 
 import * as ubus from 'ubus';
-import { popen, access, readfile, stat, lsdir } from 'fs';
+import { popen, access, readfile, writefile, stat, lsdir } from 'fs';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -214,6 +217,42 @@ check('close stops ttyd', term('close')?.closed === true);
 check('nothing listens on 8890 after close', wait_until(() => !length(listeners(8890)), 5), listeners(8890));
 check('close with nothing open', term('close')?.closed === false);
 check('the watchdog is gone', wait_until(() => !watchdogs(), 6), sh('ps w | grep orbo-terminal'));
+
+/* 6. #284: a ttyd that ends at once ──────────────────────────────────── */
+
+if (access('/usr/bin/orbo-ttyd')) {
+	note('orbo-ttyd is installed: the early-exit check is skipped');
+}
+else {
+	// What OpenWrt's ttyd does on snapshot (#271): a line in syslog, then exit 0. The stand-in also
+	// writes to stderr (orbo-ttyd's lws logs there).
+	sh("printf '#!/bin/sh\\necho \"stand-in: no loop\" >&2\\nlogger -t ttyd \"N: lws_context_destroy: initiated\"\\nexit 0\\n' > /usr/bin/orbo-ttyd; chmod 755 /usr/bin/orbo-ttyd");
+
+	// Through uhttpd's /ubus on 8888, so the error body arrives: [status, body].
+	const sid = conn.call('session', 'create', { timeout: 120 }).ubus_rpc_session;
+
+	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'ubus', objects: [['orbo.terminal', '*']] });
+	writefile('/tmp/orbo-term-req.json', sprintf('%J', { jsonrpc: '2.0', id: 1, method: 'call', params: [sid, 'orbo.terminal', 'open', { tls: false }] }));
+
+	const t0 = time();
+	const out = sh("uclient-fetch -q -O - --header 'Content-Type: application/json' --post-file /tmp/orbo-term-req.json http://127.0.0.1:8888/ubus");
+	const took = time() - t0;
+	let h = null;
+
+	try { h = json(out)?.result; } catch (e) { h = out; }
+	sh('rm -f /tmp/orbo-term-req.json');
+	conn.call('session', 'destroy', { ubus_rpc_session: sid });
+
+	const why = h?.[1]?.error?.message ?? '';
+
+	check('a ttyd that ends at once: open fails (unknown)', h?.[0] == 9 && h?.[1]?.error?.kind == 'unknown', h);
+	check('it fails without waiting the 3 s', took <= 3, took);
+	check('the error has its stderr and its syslog line', index(why, 'stand-in: no loop') >= 0 && index(why, 'lws_context_destroy: initiated') >= 0, why);
+	check('no install hint for orbo-ttyd itself', index(why, 'apk add') < 0, why);
+	check('nothing left: no session, no kept log', !access('/tmp/orbo/terminal/session.json') && !length(filter(lsdir('/tmp/orbo/terminal') ?? [], (n) => match(n, /\.log$/))),
+		lsdir('/tmp/orbo/terminal'));
+	sh('rm -f /usr/bin/orbo-ttyd');
+}
 
 /* cleanup ───────────────────────────────────────────────────────────── */
 

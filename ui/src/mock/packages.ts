@@ -167,7 +167,16 @@ export const FEATURE_PKGS: Pkg[] = [
   p('e2fsprogs', '1.47.3-r1', 1000, 'Format drives as ext4 (mkfs.ext4)', { world: true, feature: 'extroot' }),
   p('ubi-utils', '2.3.0-r1', 230, 'UBI volume tools (ubimkvol, ubirmvol)', { world: true, feature: 'ubi' }),
   // terminal (#202)
-  p('ttyd', '1.7.7-r1', 120, 'Share a terminal over the web', { world: true, feature: 'terminal' }),
+  p(
+    'orbo-ttyd',
+    '1.7.7-r1',
+    1170,
+    'ttyd for the Terminal page, with its libraries linked in (built by Orbo)',
+    {
+      world: true,
+      feature: 'terminal',
+    },
+  ),
   // notifications (#253)
   p('msmtp', '1.8.26-r1', 160, 'Simple sendmail SMTP forwarding (with SSL support)', {
     world: true,
