@@ -1,13 +1,14 @@
 <!--
   @component
-  The dashboard's quick toggles (#36): up to four big switches chosen with "Customize" here (a side sheet,
+  The dashboard's quick toggles (#36): up to eight big switches (#307) chosen with "Customize" here (a side sheet,
   #287; the only place to choose them), read from the router's `orbo.main.quick` (#204).
   Every switch stages a labelled change into safe apply; until it is applied the tile keeps the new
-  position and says "Not applied yet".
+  position and says "Not applied yet". Tailscale is the one switch that acts at once (no safe apply:
+  it does not touch the router's network config, like the Tailscale screen's own switch).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { backend, type ApplyStatus, type Client, type Result } from '$api';
+  import { backend, type Client, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -19,7 +20,7 @@
   import { describeError } from '$lib/states/describe';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
-  import { count, guestWifi } from './model';
+  import { count, guestWifi, mainWifi } from './model';
 
   let { clients }: { clients?: Client[] } = $props();
 
@@ -30,6 +31,27 @@
   const parental = resource(() => backend.parental.status(), { poll: POLL, connection: null });
   const dns = resource(() => backend.dns.status(), { poll: POLL, connection: null });
   const vpn = resource(() => backend.vpn.status(), { poll: POLL, connection: null });
+  // more quick toggles (#307): read only while one is chosen or the Customize sheet is open.
+  let customize = $state(false);
+  const wants = (kind: QuickId) => customize || quick.ids.includes(kind);
+  const skip = (): Promise<Result<null>> => Promise.resolve({ ok: true, data: null });
+  const tailscale = resource(
+    () => (untrack(() => wants('tailscale')) ? backend.tailscale.status() : skip()),
+    { poll: POLL, connection: null },
+  );
+  const upnpd = resource(() => (untrack(() => wants('upnp')) ? backend.uci.get('upnpd') : skip()), {
+    poll: POLL,
+    connection: null,
+  });
+  let wanted = { tailscale: false, upnp: false };
+  $effect(() => {
+    const now = { tailscale: wants('tailscale'), upnp: wants('upnp') };
+    untrack(() => {
+      if (now.tailscale && !wanted.tailscale) void tailscale.reload();
+      if (now.upnp && !wanted.upnp) void upnpd.reload();
+      wanted = now;
+    });
+  });
 
   /** Positions staged but not applied yet, by toggle. Cleared when the change set is applied or dropped. */
   let staged = $state<Record<string, boolean>>({});
@@ -44,13 +66,13 @@
         void parental.reload();
         void dns.reload();
         void vpn.reload();
+        if (wanted.upnp) void upnpd.reload();
       }
       seen = k;
     });
   });
 
   let busy = $state<string | null>(null);
-  let customize = $state(false);
 
   const clock = (ts: number) =>
     new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -64,14 +86,27 @@
     on: boolean;
     /** Unavailable: a link to the screen that sets it up. */
     setup?: { label: string; href: string };
-    run?: (on: boolean) => Promise<Result<ApplyStatus>>;
+    run?: (on: boolean) => Promise<Result<unknown>>;
+    /** Acts at once instead of staging (#307: Tailscale): read again afterwards. */
+    now?: () => Promise<unknown>;
   }
 
+  /** Still loading: shown greyed out, without a switch to flip. */
+  const waiting = (id: QuickId, title: string, icon: IconName, tone: Tile['tone']): Tile => ({
+    id,
+    title,
+    subtitle: '…',
+    icon,
+    tone,
+    on: false,
+  });
+
   const guest = $derived(guestWifi(wireless.data));
+  const main = $derived(mainWifi(wireless.data));
   const groups = $derived(parental.data?.groups ?? []);
 
   function tile(id: QuickId): Tile | null {
-    const pending = id in staged;
+    const pending = id in staged && id !== 'tailscale';
     const note = (s: string) => (pending ? t('dashboard.quick.pending') : s);
     if (id === 'guest-wifi') {
       const n = clients?.filter((c) => c.online && c.network === 'guest').length ?? 0;
@@ -109,6 +144,125 @@
               values: { disabled: v ? '0' : '1' },
             })),
             t(v ? 'dashboard.quick.label.guestOn' : 'dashboard.quick.label.guestOff'),
+          ),
+      };
+    }
+    // more quick toggles (#307)
+    if (id === 'main-wifi') {
+      const title = t('dashboard.quick.main');
+      if (!main) return wireless.data ? null : waiting(id, title, 'wifi', 'info');
+      const on = staged[id] ?? main.on;
+      return {
+        id,
+        title,
+        subtitle: note(on ? (main.ssid ?? t('dashboard.quick.on')) : t('dashboard.quick.off')),
+        icon: 'wifi',
+        tone: 'info',
+        on,
+        run: (v) =>
+          apply.stage(
+            main.sections.map((s) => ({
+              op: 'set',
+              config: 'wireless',
+              section: s,
+              values: { disabled: v ? '0' : '1' },
+            })),
+            t(v ? 'dashboard.quick.label.mainOn' : 'dashboard.quick.label.mainOff'),
+          ),
+      };
+    }
+    if (id.startsWith('vpn-client:')) {
+      const cid = id.slice('vpn-client:'.length);
+      const c = vpn.data?.clients.find((x) => x.id === cid);
+      if (!c)
+        return vpn.data || vpn.error?.kind === 'not-found'
+          ? null
+          : waiting(id, t('dashboard.quick.vpnClient'), 'vpn', 'iot');
+      const on = staged[id] ?? c.enabled;
+      const n = c.devices.length;
+      return {
+        id,
+        title: c.name,
+        subtitle: note(
+          !on
+            ? t('dashboard.quick.vpnClientOff')
+            : n === 0
+              ? t('dashboard.quick.vpnClientNone')
+              : t(n === 1 ? 'dashboard.quick.vpnClientOne' : 'dashboard.quick.vpnClientOn', { n }),
+        ),
+        icon: 'vpn',
+        tone: 'iot',
+        on,
+        run: (v) => backend.vpn.updateClient({ id: cid, enabled: v }),
+      };
+    }
+    if (id === 'tailscale') {
+      const title = t('dashboard.quick.tailscale');
+      const d = tailscale.data;
+      if (!d) return waiting(id, title, 'mesh', 'info');
+      if (!d.installed)
+        return {
+          id,
+          title,
+          subtitle: t('dashboard.quick.notInstalled'),
+          icon: 'mesh',
+          tone: 'info',
+          on: false,
+          setup: { label: t('dashboard.quick.setup'), href: '/tailscale' },
+        };
+      const on = staged[id] ?? d.enabled;
+      return {
+        id,
+        title,
+        subtitle: !on
+          ? t('dashboard.quick.off')
+          : d.state === 'running'
+            ? d.tailnet
+              ? t('dashboard.quick.tsOn', { tailnet: d.tailnet })
+              : t('dashboard.quick.on')
+            : d.state === 'needs-login'
+              ? t('dashboard.quick.tsLogin')
+              : t('dashboard.quick.tsStarting'),
+        icon: 'mesh',
+        tone: 'info',
+        on,
+        run: (v) => backend.tailscale.setEnabled(v),
+        now: () => tailscale.reload(),
+      };
+    }
+    if (id === 'upnp') {
+      const title = t('dashboard.quick.upnp');
+      const sec = Object.values(upnpd.data ?? {}).find((s) => s['.type'] === 'upnpd');
+      if (upnpd.error?.kind === 'not-found' || (upnpd.data && !sec))
+        return {
+          id,
+          title,
+          subtitle: t('dashboard.quick.notInstalled'),
+          icon: 'lan',
+          tone: 'warning',
+          on: false,
+          setup: { label: t('dashboard.quick.setup'), href: '/firewall' },
+        };
+      if (!sec) return waiting(id, title, 'lan', 'warning');
+      const on = staged[id] ?? sec.enabled === '1';
+      return {
+        id,
+        title,
+        subtitle: note(on ? t('dashboard.quick.upnpOn') : t('dashboard.quick.off')),
+        icon: 'lan',
+        tone: 'warning',
+        on,
+        run: (v) =>
+          apply.stage(
+            [
+              {
+                op: 'set',
+                config: 'upnpd',
+                section: sec['.name'],
+                values: { enabled: v ? '1' : '0' },
+              },
+            ],
+            t('firewall.upnp.label'),
           ),
       };
     }
@@ -199,6 +353,17 @@
   }
 
   const tiles = $derived(quick.loaded ? quick.ids.map(tile).filter((x): x is Tile => !!x) : []);
+  /** Every toggle the Customize sheet offers, in its order. */
+  const options = $derived<QuickId[]>([
+    'guest-wifi',
+    'main-wifi',
+    ...groups.map((g): QuickId => `pause:${g.id}`),
+    'adblock',
+    'vpn-server',
+    ...(vpn.data?.clients ?? []).map((c): QuickId => `vpn-client:${c.id}`),
+    'tailscale',
+    'upnp',
+  ]);
 
   async function flip(x: Tile, on: boolean) {
     if (!x.run) return;
@@ -207,6 +372,12 @@
     const r = await x.run(on);
     busy = null;
     if (r.ok) {
+      if (x.now) {
+        await x.now();
+        const { [x.id]: _, ...rest } = staged;
+        staged = rest;
+        return;
+      }
       await apply.refresh();
       return;
     }
@@ -243,7 +414,7 @@
           icon={x.icon}
           tone={x.tone}
           checked={x.on}
-          disabled={busy === x.id}
+          disabled={busy === x.id || !x.run}
           onchange={(e: Event) => flip(x, (e.currentTarget as HTMLInputElement).checked)}
         />
       {/if}
@@ -251,7 +422,7 @@
   </div>
 </section>
 
-<QuickTogglesSheet bind:open={customize} {groups} look={tile} />
+<QuickTogglesSheet bind:open={customize} {groups} {options} look={tile} />
 
 <style>
   .quick {

@@ -1928,13 +1928,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.system.setQuick', () => {
           const bad =
             !Array.isArray(quick) ||
-            quick.length > 4 ||
+            quick.length > 8 ||
             new Set(quick).size !== quick.length ||
-            quick.some((q) => !/^(guest-wifi|adblock|vpn-server|pause:([A-Za-z0-9_]+|\*))$/.test(q));
+            quick.some(
+              (q) =>
+                !/^(guest-wifi|adblock|vpn-server|main-wifi|tailscale|upnp|pause:([A-Za-z0-9_]+|\*)|vpn-client:[A-Za-z0-9_]+)$/.test(
+                  q,
+                ),
+            );
           if (bad)
             return err('invalid', 'Bad quick toggles', {
               call: 'orbo.system.setQuick',
-              fields: { quick: Array.isArray(quick) && quick.length > 4 ? 'too-many' : 'bad-value' },
+              fields: { quick: Array.isArray(quick) && quick.length > 8 ? 'too-many' : 'bad-value' },
             });
           const orbo = (state.committed.orbo ??= {});
           orbo.main = {

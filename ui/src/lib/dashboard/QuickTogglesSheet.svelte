@@ -1,8 +1,10 @@
 <!--
   @component
-  The dashboard's "Customize" side sheet (#287, direction B): four numbered slots "On the dashboard", each
-  moved up or down or removed with buttons (keyboard-friendly, no drag), and the "Available" toggles below.
-  When the four slots are full, "Add" becomes "Swap in…" and asks which slot to replace. Every change is
+  The dashboard's "Customize" side sheet (#287, direction B): numbered slots "On the dashboard" (up to
+  eight, #307), each dragged by its handle to a new place (pointer events: mouse, pen and touch; a dashed
+  placeholder shows where it lands) or moved with the arrow keys on the focused handle (announced), or
+  removed, and the "Available" toggles below. When the slots are full, "Add" becomes "Swap in…" and asks
+  which slot to replace. Every change is
   saved on the router right away (`orbo.main.quick`, #204), so the tiles behind the sheet follow live.
   The dashboard is the only place to choose them (no longer in Settings).
 -->
@@ -27,22 +29,18 @@
 
   interface Props {
     open?: boolean;
-    /** Parental groups, each one a "Pause <name>" toggle. */
+    /** Parental groups: `pause:*` (the default) is the first one. */
     groups: { id: string }[];
+    /** Every toggle that can be chosen, in the order "Available" lists them (#307). */
+    options: QuickId[];
     /** How a toggle looks on the dashboard (null: it no longer exists). */
     look: (id: QuickId) => QuickLook | null;
   }
 
-  let { open = $bindable(false), groups, look }: Props = $props();
+  let { open = $bindable(false), groups, options, look }: Props = $props();
 
   /** `pause:*` (the default) means the first group. */
   const norm = (id: QuickId): QuickId => (id === 'pause:*' && groups[0] ? `pause:${groups[0].id}` : id);
-  const all = $derived<QuickId[]>([
-    'guest-wifi',
-    ...groups.map((g): QuickId => `pause:${g.id}`),
-    'adblock',
-    'vpn-server',
-  ]);
   const withLook = (id: QuickId) => ({ id, look: look(id) });
   const slots = $derived(
     quick.ids
@@ -52,7 +50,7 @@
   );
   const chosen = $derived(slots.map((x) => x.id));
   const avail = $derived(
-    all
+    options
       .filter((id) => !chosen.includes(id))
       .map(withLook)
       .filter((x): x is { id: QuickId; look: QuickLook } => !!x.look),
@@ -61,19 +59,25 @@
 
   /** The available toggle waiting for the slot it replaces. */
   let swapping = $state<{ id: QuickId; title: string } | null>(null);
-  let busy = $state(false);
-  const locked = $derived(!quick.loaded || busy || readOnly());
+  /** Saves still on their way to the router. */
+  let saving = $state(0);
+  /** The choice cannot change now; arrow-key moves only wait for the list to be read (they queue up). */
+  const frozen = $derived(!quick.loaded || readOnly());
+  const locked = $derived(frozen || saving > 0);
   let root = $state<HTMLElement>();
 
   $effect(() => {
-    if (!open) swapping = null;
+    if (!open) {
+      swapping = null;
+      drag = null;
+    }
   });
 
   /** Save, then put the keyboard focus back on `focus` (a selector inside the sheet), or the first that exists. */
   async function save(ids: QuickId[], ...focus: string[]) {
-    busy = true;
+    saving++;
     const r = await quick.set(ids);
-    busy = false;
+    saving--;
     if (!r.ok) {
       const d = describeError(r.error);
       toast({ tone: 'danger', title: t('dashboard.quick.saveFailed'), body: `${d.reason} ${d.fix}` });
@@ -90,13 +94,110 @@
 
   const at = (id: QuickId, action: string) => `[data-id="${id}"] [data-action="${action}"]`;
 
-  function move(i: number, by: -1 | 1) {
-    const ids = [...chosen];
-    const id = ids[i]!;
-    ids.splice(i, 1);
-    ids.splice(i + by, 0, id);
-    void save(ids, at(id, by < 0 ? 'up' : 'down'), at(id, by < 0 ? 'down' : 'up'));
+  /** Read by screen readers after a move (aria-live). */
+  let said = $state('');
+
+  /** `id` to position `to` (0-based): saved, focus back on its handle, announced. */
+  function moveTo(id: QuickId, to: number) {
+    const ids = chosen.filter((x) => x !== id);
+    ids.splice(to, 0, id);
+    if (ids.every((x, k) => x === chosen[k])) return;
+    const name = slots.find((x) => x.id === id)?.look.title ?? '';
+    said = t('dashboard.quick.moved', { name, n: to + 1, count: ids.length });
+    void save(ids, at(id, 'drag'));
   }
+
+  /** Arrow keys (and Home/End) on a handle move its toggle. */
+  function onKey(e: KeyboardEvent, id: QuickId) {
+    if (frozen || drag) return;
+    const i = chosen.indexOf(id);
+    const to =
+      e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+        ? i - 1
+        : e.key === 'ArrowDown' || e.key === 'ArrowRight'
+          ? i + 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? chosen.length - 1
+              : null;
+    if (to === null) return;
+    e.preventDefault();
+    if (to >= 0 && to < chosen.length) moveTo(id, to);
+  }
+
+  // drag and drop (#307): pointer events, so mouse, pen and touch work alike, without a library.
+  interface Drag {
+    id: QuickId;
+    pointer: number;
+    /** Where it lands (index among the slots), shown by the placeholder. */
+    to: number;
+    /** The ghost's top, relative to the list. */
+    top: number;
+    /** Pointer to the slot's top edge when it was picked up. */
+    grab: number;
+    height: number;
+  }
+  let drag = $state<Drag | null>(null);
+  let list = $state<HTMLElement>();
+
+  function onDown(e: PointerEvent, id: QuickId) {
+    if (frozen || drag || swapping || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const li = (e.currentTarget as HTMLElement).closest('li')!;
+    const box = li.getBoundingClientRect();
+    const top = box.top - list!.getBoundingClientRect().top;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    drag = {
+      id,
+      pointer: e.pointerId,
+      to: chosen.indexOf(id),
+      top,
+      grab: e.clientY - box.top,
+      height: box.height,
+    };
+  }
+
+  function onMove(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer || !list) return;
+    const base = list.getBoundingClientRect().top;
+    const top = e.clientY - drag.grab - base;
+    // The other slots' middles (placeholder left out): the ghost's middle lands after those above it.
+    const mid = top + drag.height / 2;
+    const others = [...list.querySelectorAll<HTMLElement>('li[data-id]')].filter(
+      (el) => el.dataset.id !== drag!.id,
+    );
+    const to = others.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top - base + r.height / 2 < mid;
+    }).length;
+    drag = { ...drag, top, to };
+  }
+
+  function onUp(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const { id, to } = drag;
+    drag = null;
+    moveTo(id, to);
+  }
+
+  function cancelDrag(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const id = drag.id;
+    drag = null;
+    void tick().then(() => root?.querySelector<HTMLElement>(at(id, 'drag'))?.focus());
+  }
+
+  /** The slots in the order shown: while dragging, the dragged one sits where it would land. */
+  const shown = $derived.by(() => {
+    if (!drag) return slots;
+    const d = slots.find((x) => x.id === drag!.id);
+    if (!d) return slots;
+    const rest = slots.filter((x) => x.id !== drag!.id);
+    rest.splice(drag.to, 0, d);
+    return rest;
+  });
+  const ghost = $derived(drag ? slots.find((x) => x.id === drag!.id) : undefined);
 
   function remove(i: number) {
     const next = chosen[i + 1] ?? chosen[i - 1];
@@ -136,6 +237,8 @@
   <span class={['ico', l.tone]}><Icon name={l.icon} size={16} strokeWidth={2} /></span>
 {/snippet}
 
+<svelte:window onpointermove={onMove} onpointerup={onUp} onpointercancel={cancelDrag} />
+
 <Modal bind:open title={t('dashboard.quick.customizeTitle')} sheet onClose={() => (open = false)}>
   <div class="body" bind:this={root}>
     <div class="h">
@@ -145,10 +248,32 @@
     {#if swapping}
       <p class="hint" role="status">{t('dashboard.quick.swapHint', { name: swapping.title })}</p>
     {/if}
-    <ol class="list">
-      {#each slots as s, i (s.id)}
-        <li class="slot" data-id={s.id}>
-          <span class="pos" aria-hidden="true">{i + 1}</span>
+    <p id="quick-drag-hint" class="muted note">{t('dashboard.quick.dragHint')}</p>
+    <span class="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
+    <ol class={['list', 'slots', { dragging: !!drag }]} bind:this={list}>
+      {#each shown as s, i (s.id)}
+        <li class={['slot', { placeholder: drag?.id === s.id }]} data-id={s.id}>
+          {#if swapping}
+            <span class="pos" aria-hidden="true">{i + 1}</span>
+          {:else}
+            <button
+              type="button"
+              class="handle"
+              data-action="drag"
+              aria-label={t('dashboard.quick.dragAria', {
+                name: s.look.title,
+                n: i + 1,
+                count: shown.length,
+              })}
+              aria-describedby="quick-drag-hint"
+              aria-disabled={frozen}
+              onpointerdown={(e) => onDown(e, s.id)}
+              onkeydown={(e) => onKey(e, s.id)}
+            >
+              <span class="pos" aria-hidden="true">{i + 1}</span>
+              <Icon name="grip" size={16} strokeWidth={3} />
+            </button>
+          {/if}
           {@render icon(s.look)}
           <span class="name">{s.look.title}</span>
           {#if swapping}
@@ -167,28 +292,6 @@
               size="sm"
               variant="ghost"
               iconOnly
-              icon="arrow-up"
-              data-action="up"
-              disabled={locked || i === 0}
-              onclick={() => move(i, -1)}
-            >
-              {t('dashboard.quick.moveUp', { name: s.look.title })}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="arrow-down"
-              data-action="down"
-              disabled={locked || i === slots.length - 1}
-              onclick={() => move(i, 1)}
-            >
-              {t('dashboard.quick.moveDown', { name: s.look.title })}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
               icon="close"
               data-action="remove"
               disabled={locked}
@@ -199,12 +302,19 @@
           {/if}
         </li>
       {/each}
-      {#each Array.from({ length: Math.max(0, MAX_QUICK - slots.length) }, (_, k) => k) as k (k)}
+      {#if slots.length < MAX_QUICK}
         <li class="slot empty">
-          <span class="pos" aria-hidden="true">{slots.length + k + 1}</span>
+          <span class="pos" aria-hidden="true">{slots.length + 1}</span>
           {t('dashboard.quick.empty')}
         </li>
-      {/each}
+      {/if}
+      {#if drag && ghost}
+        <li class="slot ghost" aria-hidden="true" style:top="{drag.top}px" style:height="{drag.height}px">
+          <span class="handle"><Icon name="grip" size={16} strokeWidth={3} /></span>
+          {@render icon(ghost.look)}
+          <span class="name">{ghost.look.title}</span>
+        </li>
+      {/if}
     </ol>
     {#if swapping}
       <div><Button size="sm" onclick={cancelSwap}>{t('common.cancel')}</Button></div>
@@ -298,6 +408,9 @@
     font-size: 13px;
     color: var(--ink-muted);
   }
+  .note {
+    margin: 0;
+  }
   .hint {
     margin: 0;
     font-size: 13px;
@@ -323,6 +436,54 @@
   .slot {
     border: 1px solid var(--border);
     background: var(--surface);
+  }
+  /* drag and drop (#307) */
+  .slots {
+    position: relative;
+  }
+  .dragging {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .handle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: -6px 0 -6px -6px;
+    padding: 6px 4px 6px 6px;
+    min-height: 44px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--ink-muted);
+    cursor: grab;
+    touch-action: none;
+  }
+  .handle:hover {
+    background: var(--surface-sunken);
+  }
+  .handle[aria-disabled='true'] {
+    cursor: default;
+  }
+  .dragging,
+  .dragging .handle {
+    cursor: grabbing;
+  }
+  .slot.placeholder {
+    border: 2px dashed var(--accent);
+    background: var(--accent-tint);
+  }
+  .slot.placeholder > :global(*) {
+    visibility: hidden;
+  }
+  .slot.ghost {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    pointer-events: none;
+    box-shadow: var(--shadow-overlay);
+    border-color: var(--accent);
   }
   .slot.empty {
     border: 2px dashed var(--border-strong);
@@ -389,6 +550,14 @@
   .name .muted {
     font-size: 12px;
     font-weight: 400;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   :global(.quick-reset) {
     margin-right: auto;

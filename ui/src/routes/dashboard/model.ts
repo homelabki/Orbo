@@ -319,11 +319,12 @@ export const mib = (bytes: number) => t('dashboard.mb', { n: Math.round(bytes / 
 /** The guest Wi-Fi interfaces (wifi-iface on network `guest`), with their SSID and whether they are on. */
 export function guestWifi(
   w: UciConfig | undefined,
+  network = 'guest',
 ): { sections: string[]; ssid?: string; on: boolean } | null {
   const s = Object.values(w ?? {}).filter((x) => {
     if (x['.type'] !== 'wifi-iface' || x.mode === 'sta') return false;
     const nets = Array.isArray(x.network) ? x.network : String(x.network ?? '').split(/\s+/);
-    return nets.includes('guest');
+    return nets.includes(network);
   });
   if (!s.length) return null;
   return {
@@ -332,6 +333,9 @@ export function guestWifi(
     on: s.some((x) => x.disabled !== '1'),
   };
 }
+
+/** more quick toggles (#307): the main Wi-Fi, every access point on network `lan`. */
+export const mainWifi = (w: UciConfig | undefined) => guestWifi(w, 'lan');
 
 const TAG: Record<string, string> = {
   'wan-failover': 'dashboard.alert.wan',
