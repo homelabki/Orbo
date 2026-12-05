@@ -157,6 +157,27 @@ describe('resource', () => {
     vi.useRealTimers();
   });
 
+  it('changes its polling interval on the fly (#311)', async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => ({ ok: true as const, data: 1 }));
+    const r = new Resource(load, { poll: 2000, connection: null });
+    const stop = r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    r.setPoll(1000); // the 2 s wait restarts as 1 s
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(load).toHaveBeenCalledTimes(5);
+    r.setPoll(2000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(6);
+    stop();
+    vi.useRealTimers();
+  });
+
   it('reports to the connection and reloads when it comes back', async () => {
     let up = false;
     const conn = createConnection();

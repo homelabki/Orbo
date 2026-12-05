@@ -4,6 +4,8 @@
   Series 1 is download (chart-1), series 2 upload (chart-2), at most three. Put the current value in `current`
   ("312 Mbps") so people do not have to read the line. A NaN value is a gap in the line (nothing measured).
   `marks` (connection quality, #254) shade stretches (`from`-`to`, 0-1 across the chart) or draw a line at `from`.
+  `slide` (ms, live chart #311): each new set of values (shifted by one point) glides in from the right over that
+  time instead of jumping, without any layout change; off with reduced motion.
 -->
 <script lang="ts" module>
   export interface Series {
@@ -34,6 +36,8 @@
     legend?: boolean;
     fill?: boolean;
     marks?: Mark[];
+    /** Glide each update in from the right over this many ms (one point per update). 0: off. */
+    slide?: number;
     class?: string;
   }
 
@@ -46,8 +50,13 @@
     legend = true,
     fill = true,
     marks = [],
+    slide = 0,
     class: cls,
   }: Props = $props();
+
+  // Sliding live chart (#311): the lines are clipped to the plot and moved one point to the left.
+  const uid = $props.id();
+  let plot: SVGGElement | undefined = $state();
 
   const W = 600;
   const top = $derived(max ?? Math.max(1, ...series.flatMap((s) => s.values.filter(Number.isFinite))) * 1.1);
@@ -75,6 +84,17 @@
   }
 
   const lines = $derived(series.slice(0, 3).map((s) => points(s.values)));
+  $effect(() => {
+    const n = lines[0]?.length ?? 0;
+    if (!slide || !plot || n < 2 || typeof plot.animate !== 'function') return;
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const a = plot.animate(
+      [{ transform: `translateX(${(W / (n - 1)).toFixed(2)}px)` }, { transform: 'translateX(0)' }],
+      { duration: slide, easing: 'linear' },
+    );
+    return () => a.cancel();
+  });
+
   const summary = $derived(
     [label ?? t('chart.label'), ...series.map((s) => (s.current ? `${s.name} ${s.current}` : s.name))].join(
       ', ',
@@ -121,18 +141,30 @@
         </line>
       {/if}
     {/each}
-    {#each lines as pts, i (i)}
-      {@const shown = pts.filter((p) => p !== null)}
-      {#if i === 0 && fill && shown.length > 0}
-        <path d="M0,{height} L{shown.join(' L')} L{W},{height} Z" class="area" />
-      {/if}
-      <path
-        d={path(pts)}
-        class={['line', `c${i + 1}`]}
-        stroke-linejoin="round"
-        vector-effect="non-scaling-stroke"
-      />
-    {/each}
+    {#if slide}
+      <clipPath id="{uid}-clip"><rect x="0" y="-4" width={W} height={height + 8} /></clipPath>
+    {/if}
+    <g clip-path={slide ? `url(#${uid}-clip)` : undefined}>
+      <g bind:this={plot}>
+        {#each lines as pts, i (i)}
+          {@const shown = pts.filter((p) => p !== null)}
+          {#if i === 0 && fill && shown.length > 0}
+            <path
+              d="M{shown[0]!.split(',')[0]},{height} L{shown.join(' L')} L{shown
+                .at(-1)!
+                .split(',')[0]},{height} Z"
+              class="area"
+            />
+          {/if}
+          <path
+            d={path(pts)}
+            class={['line', `c${i + 1}`]}
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
+          />
+        {/each}
+      </g>
+    </g>
   </svg>
   {#if xLabels}
     <div class="axis" aria-hidden="true">
