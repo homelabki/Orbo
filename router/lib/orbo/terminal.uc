@@ -2,14 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure logic for `orbo.terminal` (#202): a root shell in the browser through ttyd, started for one
-// session at a time. Validation, ttyd's command line and its shell quoting, the LAN address from
-// netifd, listening sockets from /proc/net/tcp, the watchdog's verdict and the API view. No file or
-// process access here; router/ucode/orbo-terminal.uc and router/libexec/orbo-terminal do that.
+// session at a time. Validation, which ttyd, its command line and its shell quoting, the address to
+// listen on (from netifd; bridge mode #284), listening sockets from /proc/net/tcp, ttyd's lines in the
+// system log, the watchdog's verdict and the API view. No file or process access here;
+// router/ucode/orbo-terminal.uc and router/libexec/orbo-terminal do that.
 
 'use strict';
 
 const DIR = '/tmp/orbo/terminal';
+/** OpenWrt's ttyd package. */
 const TTYD = '/usr/bin/ttyd';
+/**
+ * #284: the ttyds Orbo runs, the first installed one: Orbo's build `orbo-ttyd` (its libwebsockets
+ * linked in) before OpenWrt's, which exits at once against snapshot's libwebsockets 5.1 (#271).
+ */
+const TTYDS = ['/usr/bin/orbo-ttyd', TTYD];
 /** Fixed, next to Orbo's 8888/8889: Firefox keeps a certificate exception per host and port. */
 const PORT = 8890;
 /** The browser must connect within this many seconds, or ttyd is stopped. */
@@ -40,9 +47,22 @@ function valid_file(p) {
 		!match(p, /(^|\/)\.\.?(\/|$)/);
 }
 
+/** #284: the ttyd to run, the first of TTYDS `can_run(path)` accepts; null when none is installed. */
+function pick_ttyd(can_run) {
+	for (let p in TTYDS)
+		if (can_run(p))
+			return p;
+
+	return null;
+}
+
 /** Problems with a session before ttyd is started: { field: code }, empty when fine. */
 function issues(o) {
 	const out = {};
+
+	// #284: sessions written before orbo-ttyd have no `ttyd` (OpenWrt's).
+	if (o?.ttyd != null && index(TTYDS, o.ttyd) < 0)
+		out.ttyd = 'bad-value';
 
 	if (!valid_hex(o?.id, 16))
 		out.id = 'bad-value';
@@ -74,7 +94,7 @@ function issues(o) {
  */
 function argv(o) {
 	const a = [
-		TTYD,
+		o.ttyd ?? TTYD,
 		'--port', `${o.port}`,
 		'--interface', o.device,
 		'--base-path', `/${o.secret}`,
@@ -98,15 +118,53 @@ function command(list) {
 	return join(' ', map(list, sh_quote));
 }
 
-/** `network.interface.lan status` → { device, address } (first IPv4), null when the LAN has none. */
-function lan(st) {
+function valid_ipv4(s) {
+	return type(s) == 'string' && !!match(s, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/);
+}
+
+/** `network.interface.<name> status` → { device, address } (first IPv4), null when down or without one. */
+function iface(st) {
 	const device = st?.l3_device ?? st?.device;
 	const address = st?.['ipv4-address']?.[0]?.address;
 
-	if (!st?.up || !valid_device(device) || type(address) != 'string' || !match(address, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/))
+	if (!st?.up || !valid_device(device) || !valid_ipv4(address))
 		return null;
 
 	return { device, address };
+}
+
+/** The LAN's `iface`. */
+const lan = iface;
+
+/**
+ * #284: where ttyd listens, { interface, device, address }, or null. `c`: { bridge, lan, wwan, host }:
+ * bridge mode (#232, wan.uc is_bridge), the `status` of network.interface.lan and .wwan, and the IPv4
+ * address the browser reached Orbo on (the page's host, when it is one). In router mode the LAN. In
+ * bridge mode the LAN is the fallback subnet on the LAN ports, usually down, and the router is reached
+ * at its `wwan` lease on the box's network (whose zone accepts input in bridge mode): the `wwan`
+ * address, or the LAN's when that is the one the browser used or `wwan` has none. Never WAN.
+ */
+function listen_on(c) {
+	const cands = [];
+
+	if (c?.bridge) {
+		const w = iface(c.wwan);
+
+		if (w)
+			push(cands, { interface: 'wwan', ...w });
+	}
+
+	const l = iface(c?.lan);
+
+	if (l)
+		push(cands, { interface: 'lan', ...l });
+
+	if (valid_ipv4(c?.host))
+		for (let x in cands)
+			if (x.address == c.host)
+				return x;
+
+	return cands[0] ?? null;
 }
 
 /** /proc/net/tcp → the IPv4 addresses listening on `port` (state 0A), dotted. */
@@ -126,6 +184,41 @@ function listening(text, port) {
 	}
 
 	return out;
+}
+
+const FACILITY = /(^| )(kern|user|mail|daemon|auth|syslog|lpr|news|uucp|cron|authpriv|ftp|local[0-7])\.[a-z]+ (kernel: )?(.*)$/;
+
+/**
+ * #271: ttyd's own lines in `logread -t -e ttyd` (OpenWrt's ttyd logs to syslog, not stderr), logged
+ * at or after `since` (Unix s; logread -t adds `[<s>.<ms>]`, lines without it are kept), without
+ * Orbo's own (orbo-terminal); the last `n` messages, without the date, facility and tag.
+ */
+function syslog_tail(text, since, n) {
+	const out = [];
+
+	for (let l in split(text ?? '', '\n')) {
+		const m = match(l, FACILITY);
+
+		if (!m)
+			continue;
+
+		const ts = match(l, /\[([0-9]+)\.[0-9]+\] /);
+
+		if (ts && since != null && int(ts[1]) < since)
+			continue;
+
+		const tag = match(m[4], /^([^ :]*): (.*)$/);
+
+		if (tag && match(tag[1], /^orbo-terminal/))
+			continue;
+
+		const msg = trim(tag ? tag[2] : m[4]);
+
+		if (msg != '')
+			push(out, msg);
+	}
+
+	return slice(out, -(n ?? 3));
 }
 
 /** The parent pid in /proc/<pid>/stat (the 4th field, after the command name in parentheses). */
@@ -207,7 +300,8 @@ function view(sess) {
 }
 
 export {
-	DIR, TTYD, PORT, CONNECT_S, IDLE_S, TICK_MS, START_MS,
-	sh_quote, valid_hex, valid_device, valid_file, issues, argv, command, lan, listening, ppid, verdict, view,
+	DIR, TTYD, TTYDS, PORT, CONNECT_S, IDLE_S, TICK_MS, START_MS,
+	sh_quote, valid_hex, valid_device, valid_file, valid_ipv4, pick_ttyd, issues, argv, command, iface, lan, listen_on,
+	listening, syslog_tail, ppid, verdict, view,
 	is_pem, der_key_label, pem
 };

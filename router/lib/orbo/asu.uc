@@ -23,7 +23,7 @@ const SERVER = 'https://sysupgrade.openwrt.org';
 const UPSTREAM = 'https://downloads.openwrt.org';
 
 /** Orbo feed packages the server cannot build: reinstalled after the upgrade. */
-const ORBO_FEED = ['orbo', 'orbo-tailscale'];
+const ORBO_FEED = ['orbo', 'orbo-tailscale', 'orbo-ttyd'];
 /** In the image without a version in the package index. */
 const NO_INDEX = ['kernel', 'libc'];
 

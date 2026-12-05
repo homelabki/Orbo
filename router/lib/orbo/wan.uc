@@ -211,6 +211,49 @@ function speeds_of(results) {
 	return out;
 }
 
+/* ── Wi-Fi uplink link rate (#292) ───────────────────────────────────── */
+
+/** iwinfo rates are kbit/s: a positive one in bit/s, else null. */
+function kbit(v) {
+	return type(v) == 'int' && v > 0 ? v * 1000 : (type(v) == 'double' && v > 0 ? int(v * 1000) : null);
+}
+
+/**
+ * `WanStatus.link` of the Wi-Fi uplink from rpcd `iwinfo assoclist` and `iwinfo info` on its station
+ * interface (e.g. phy1-sta0), either may be null: the rate the access point sends at (`down`, the
+ * station's rx rate) and the one the router sends at (`up`, tx), in bit/s, with the signal (dBm) and the
+ * band. On a station the assoclist holds the access point (the entry of `info.bssid` when there are
+ * several). Without assoclist rates, `info.bitrate` (the tx rate) gives `up`. Null when no rate is known.
+ */
+function link_of(assoc, info) {
+	const list = type(assoc?.results) == 'array' ? filter(assoc.results, (r) => type(r) == 'object') : [];
+	const bssid = lc(info?.bssid ?? '');
+	const ap = filter(list, (r) => lc(r.mac ?? '') == bssid)[0] ?? list[0];
+	const l = {};
+	const down = kbit(ap?.rx?.rate), up = kbit(ap?.tx?.rate) ?? kbit(info?.bitrate);
+
+	if (down)
+		l.down = down;
+
+	if (up)
+		l.up = up;
+
+	if (!length(l))
+		return null;
+
+	const sig = ap?.signal ?? info?.signal;
+
+	if (type(sig) == 'int' && sig < 0)
+		l.signal = sig;
+
+	const f = info?.frequency;
+
+	if (type(f) == 'int' && f > 0)
+		l.band = f < 3000 ? '2g' : (f < 5925 ? '5g' : '6g');
+
+	return l;
+}
+
 /** `WanStatus` of uplink `id`, or null when it is not configured (no section, or `disabled 1`). */
 function uplink_status(cfg, dump, id, mwan3, speeds) {
 	const s = cfg?.network?.[id];
@@ -1109,6 +1152,7 @@ export {
 	mwan3_policy,
 	mwan3_states,
 	speeds_of,
+	link_of,
 	uplink_status,
 	overview,
 	MWAN3TRACK,

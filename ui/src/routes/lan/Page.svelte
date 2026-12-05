@@ -16,6 +16,9 @@
   import { resource } from '$lib/states/resource.svelte';
   import type { PageProps } from '../index';
   import { hasWwan, opt } from '../internet/ops';
+  import { modeOf } from '../internet/mode'; // router mode (#290)
+  import { href } from '$lib/router.svelte';
+  import { settingPath } from '$lib/search/focus';
   import { howText, netTitle, tn } from './format';
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
@@ -141,6 +144,13 @@
     <div class="head-text">
       <h2 class="title">{tn('lan.head', nets.length, { devices: total })}</h2>
       <p class="lead">{t('lan.lead')}</p>
+      <!-- router mode (#290) -->
+      {#if cfg.data}
+        <p class="lead mode">
+          {t('lan.mode', { mode: t(`internet.mode.${modeOf(cfg.data)}`) })}
+          · <a href={href(settingPath('/internet', 'mode'))}>{t('lan.mode.change')}</a>
+        </p>
+      {/if}
     </div>
     <Button variant="primary" icon="plus" onclick={() => (dialog = { kind: 'vlan' })}>
       {t('lan.addNetwork')}

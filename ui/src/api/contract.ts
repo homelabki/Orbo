@@ -589,8 +589,11 @@ export interface Backend {
    * LAN only, under a secret path. `not-found` (`fields.package`) without ttyd.
    */
   terminal: {
-    /** Starts ttyd for this browser (stopping any earlier one). `tls`: the page is on HTTPS. */
-    open(opts: { tls: boolean }): R<TerminalSession>;
+    /**
+     * Starts ttyd for this browser (stopping any earlier one). `tls`: the page is on HTTPS. `host`:
+     * the page's hostname; in bridge mode the router listens on the address the browser used (#284).
+     */
+    open(opts: { tls: boolean; host?: string }): R<TerminalSession>;
     /** Stops it. `closed: false` when none was open. */
     close(): R<{ closed: boolean }>;
   };

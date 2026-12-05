@@ -32,9 +32,11 @@ const FEATURES = [
 	// install space (#251): optional. Extroot on a drive (mkfs.ext4), or on a new UBI volume of free flash.
 	{ id: 'extroot', packages: ['e2fsprogs', 'block-mount'] },
 	{ id: 'ubi', packages: ['ubi-utils', 'block-mount'] },
-	// terminal (#202): optional, not a dependency of orbo. Installed without its scripts, so the stock
-	// ttyd service (a login prompt on the LAN, port 7681) is neither enabled nor started.
-	{ id: 'terminal', packages: ['ttyd'], no_scripts: true },
+	// terminal (#202): optional, not a dependency of orbo. Orbo's build `orbo-ttyd` (#284: its own
+	// libwebsockets linked in; OpenWrt's ttyd exits at once on snapshot, #271) is what Orbo installs;
+	// OpenWrt's `ttyd` counts too when it is there. Installed without scripts, so the stock ttyd service
+	// (a login prompt on the LAN, port 7681) is neither enabled nor started (orbo-ttyd has none).
+	{ id: 'terminal', packages: ['orbo-ttyd'], stock: ['ttyd'], no_scripts: true },
 	// notifications (#253): optional, not a dependency of orbo. msmtp sends the e-mail channel.
 	{ id: 'email', packages: ['msmtp'] },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).

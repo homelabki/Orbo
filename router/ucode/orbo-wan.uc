@@ -5,7 +5,8 @@
 // through `orbo.wizard stage`, which builds its ops with the generators of 'orbo.wan' (the pure
 // module router/lib/orbo/wan.uc) and stages them through the safe-apply engine.
 //
-//   status    netifd's interface dump + mwan3track's STATUS files + ModemManager (mmcli), when present
+//   status    netifd's interface dump + mwan3track's STATUS files + ModemManager (mmcli), when present,
+//             and the Wi-Fi uplink's link rate (`iwinfo assoclist` / `info` on its station, #292)
 //   detect    a DHCP discover (udhcpc with a print-only script) and a PPPoE discovery on one port
 //   wwanScan  `iwinfo scan` per radio, merged by SSID
 //   wwanInfo  the Wi-Fi uplink now (#286): its radio and band, `iwinfo info` of the station, the radios
@@ -103,6 +104,40 @@ function call_or_null(object, method, args) {
 	}
 }
 
+/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
+function acall(ctx, object, method, args, cb) {
+	let called = false;
+
+	const once = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			cb(rc, data);
+		}
+		catch (e) {
+			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+			fail(ctx, 'unknown', `${e}`);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer(object, method, args, once);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		once(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
+}
+
 /** Runs a command and returns its stdout (null when it cannot start). */
 function run(cmd) {
 	const p = fs.popen(cmd, 'r');
@@ -192,7 +227,24 @@ function m_status(ctx) {
 			track[id] = trim(s);
 	}
 
-	respond(ctx, W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg)));
+	const ov = W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg));
+
+	// The Wi-Fi uplink's link rate (#292): iwinfo lives in rpcd, so deferred; any failure leaves it out.
+	const w = filter(ov.uplinks, (u) => u.interface == 'wwan' && u.up && u.device)[0];
+
+	if (!w || !W.valid_device(w.device))
+		return respond(ctx, ov);
+
+	acall(ctx, 'iwinfo', 'assoclist', { device: w.device }, (rc, assoc) => {
+		acall(ctx, 'iwinfo', 'info', { device: w.device }, (rc2, info) => {
+			const l = W.link_of(rc == UBUS_STATUS_OK ? assoc : null, rc2 == UBUS_STATUS_OK ? info : null);
+
+			if (l)
+				w.link = l;
+
+			respond(ctx, ov);
+		});
+	});
 }
 
 /* ── connection quality (#254) ───────────────────────────────────────── */
@@ -552,40 +604,6 @@ function m_portal_close(ctx) {
 }
 
 /* ── bridge mode (#232) ──────────────────────────────────────────────── */
-
-/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-
-		try {
-			cb(rc, data);
-		}
-		catch (e) {
-			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			fail(ctx, 'unknown', `${e}`);
-		}
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 /** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
 function session_configs(ctx, names, done, i, out) {

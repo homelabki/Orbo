@@ -35,9 +35,11 @@
     onclose: () => void;
     /** bridge mode (#232): the repeater is staged, continue with the switch to bridge mode. */
     onbridge?: () => void;
+    /** router mode (#290): the use picked in the mode selector. */
+    initialUse?: 'repeater' | 'bridge';
   }
 
-  let { cfg, dual, onclose, onbridge }: Props = $props();
+  let { cfg, dual, onclose, onbridge, initialUse }: Props = $props();
 
   const scan = resource(() => backend.wan.wwanScan(), { connection: null });
   let picked = $state<string | null>(null);
@@ -50,7 +52,7 @@
   const wired = $derived(hasWired(cfg));
   // bridge mode (#232): or bridge, a repeater that relays the Wi-Fi to the LAN ports (relayd).
   // svelte-ignore state_referenced_locally
-  let use = $state<'backup' | 'repeater' | 'bridge'>(hasWired(cfg) ? 'backup' : 'repeater');
+  let use = $state<'backup' | 'repeater' | 'bridge'>(initialUse ?? (hasWired(cfg) ? 'backup' : 'repeater'));
   const uses = $derived(
     wired ? (['backup', 'repeater', 'bridge'] as const) : (['repeater', 'bridge'] as const),
   );

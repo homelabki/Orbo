@@ -13,11 +13,12 @@
 //   - nobody connected within connect_s (60 s) → stop ttyd;
 //   - the shell's terminal (/dev/pts/N of ttyd's child) without input or output for idle_s
 //     (30 minutes) → stop ttyd.
-// Its own files (/tmp/orbo/terminal/<id>/: pid, ttyd.log) go when it ends.
+// Its own files (/tmp/orbo/terminal/<id>/: pid, ttyd.log) go when it ends. When ttyd ended before
+// anyone connected, its log is kept as /tmp/orbo/terminal/<id>.log for `open` to say why (#284).
 
 'use strict';
 
-import { readfile, readlink, unlink, rmdir, stat, lsdir } from 'fs';
+import { readfile, readlink, unlink, rmdir, stat, lsdir, rename } from 'fs';
 import * as T from 'orbo.terminal';
 
 const DIR = getenv('ORBO_TERMINAL_DIR') ?? T.DIR;
@@ -31,9 +32,12 @@ function load(path) {
 	}
 }
 
+/** The session's ttyd (OpenWrt's for sessions written before #284). */
+let exe = T.TTYD;
+
 /** The process is ttyd (its executable: reading another process's cmdline proved unreliable on the router). */
 function alive(pid) {
-	return pid > 0 && readlink(`/proc/${pid}/exe`) == T.TTYD;
+	return pid > 0 && readlink(`/proc/${pid}/exe`) == exe;
 }
 
 function stop(pid) {
@@ -88,23 +92,29 @@ function main(id) {
 	if (sess?.id != id || length(keys(T.issues(sess))))
 		return 1;
 
+	exe = sess.ttyd ?? T.TTYD;
+
 	system(`${T.command(T.argv(sess))} </dev/null >${own}/ttyd.log 2>&1 & echo $! >${own}/pid`);
 
 	const pid = int(trim(readfile(`${own}/pid`) ?? ''));
-	let child = null, last = sess.started, end = 'terminal closed';
+	let child = null, last = sess.started, end = 'terminal closed', connected = false, alone = false;
 
-	// Give the shell's fork a moment to become ttyd.
-	for (let i = 0; i < 20 && !alive(pid); i++)
+	// Give the shell's fork a moment to become ttyd (#284: not when it is gone already).
+	for (let i = 0; i < 20 && !alive(pid) && readlink(`/proc/${pid}/exe`) != null; i++)
 		sleep(100);
 
-	if (!alive(pid))
+	if (!alive(pid)) {
 		end = `ttyd did not start (pid ${pid})`;
+		alone = true;
+	}
 
 	while (alive(pid)) {
 		sleep(T.TICK_MS);
 
-		if (!alive(pid))
+		if (!alive(pid)) {
+			alone = true;
 			break;
+		}
 
 		if (load(`${DIR}/session.json`)?.id != id) {
 			stop(pid);
@@ -115,8 +125,10 @@ function main(id) {
 		if (child == null || T.ppid(readfile(`/proc/${child}/stat`)) != pid)
 			child = child_of(pid);
 
-		if (child != null)
+		if (child != null) {
+			connected = true;
 			last = max(last, activity(child) ?? 0);
+		}
 
 		const why = T.verdict({
 			now: time(), started: sess.started, connected: child != null, activity: last,
@@ -132,6 +144,10 @@ function main(id) {
 
 	if (end)
 		logger(end);
+
+	// #284: ttyd ended by itself before anyone connected: `open` is waiting and tells why.
+	if (alone && !connected && load(`${DIR}/session.json`)?.id == id)
+		rename(`${own}/ttyd.log`, `${DIR}/${id}.log`);
 
 	if (load(`${DIR}/session.json`)?.id == id)
 		unlink(`${DIR}/session.json`);

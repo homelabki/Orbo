@@ -135,3 +135,41 @@ describe('one Internet unless dual WAN (#217)', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('Wi-Fi uplink link rate (#292)', () => {
+  const wwan = (extra: object) =>
+    ok({
+      uplinks: [
+        {
+          interface: 'wwan' as const,
+          device: 'phy1-sta0',
+          proto: 'dhcp' as const,
+          up: true,
+          dns: [],
+          link: { down: 866_700_000, up: 780_000_000, signal: -58, band: '5g' as const },
+          ...extra,
+        },
+      ],
+      modems: [],
+    });
+
+  it('shows the link rate, labelled as such, when no speed test measured the uplink', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(wwan({}));
+    render(Page);
+    const card = await screen.findByRole('article', { name: 'Wi-Fi uplink' });
+    expect(await within(card).findByText('Wi-Fi link rate')).toBeTruthy();
+    expect(within(card).getByText('867 / 780 Mbps')).toBeTruthy();
+    expect(within(card).queryByText('Speed')).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it('the speed test figure wins when there is one', async () => {
+    vi.spyOn(backend.wan, 'status').mockResolvedValue(wwan({ speed: { down: 120e6, up: 40e6 } }));
+    render(Page);
+    const card = await screen.findByRole('article', { name: 'Wi-Fi uplink' });
+    expect(await within(card).findByText('120 / 40 Mbps')).toBeTruthy();
+    expect(within(card).getByText('Speed')).toBeTruthy();
+    expect(within(card).queryByText('Wi-Fi link rate')).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
