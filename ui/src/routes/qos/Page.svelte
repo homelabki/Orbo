@@ -8,6 +8,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backend, ok, type SpeedtestResult, type UciConfig } from '$api';
+  import { speedtestRun } from '$lib/speedtest/run.svelte';
+  import SpeedtestControls from '$lib/speedtest/SpeedtestControls.svelte';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -21,7 +23,7 @@
   import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
-  import { describeError, formatSize } from '$lib/states/describe';
+  import { describeError } from '$lib/states/describe';
   import FeatureGate from '$lib/states/FeatureGate.svelte';
   import { features } from '$lib/states/features.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
@@ -49,7 +51,8 @@
   const orboCfg = resource(() => backend.uci.get('orbo'));
   const settings = resource(() => backend.speedtest.settings());
   const history = resource(() => backend.speedtest.history({ limit: 10 }), { poll: 60_000 });
-  const test = resource(() => backend.speedtest.status());
+  // Follows a running speed test; reloads the history when it ends.
+  const test = speedtestRun({ onend: () => void history.reload() });
 
   // Read the queue again after each safe-apply step.
   let seen: string | null = null;
@@ -60,19 +63,6 @@
       if (seen !== null && k !== seen) void sqmCfg.reload();
       seen = k;
     });
-  });
-
-  // Follow a running speed test every 1.5 s; reload the history when it ends.
-  let wasRunning = false;
-  $effect(() => {
-    const running = test.data?.state === 'running';
-    untrack(() => {
-      if (wasRunning && !running) void history.reload();
-      wasRunning = running;
-    });
-    if (!running) return;
-    const id = setTimeout(() => void test.reload(), 1500);
-    return () => clearTimeout(id);
   });
 
   const lines = $derived(settings.data?.lines ?? []);
@@ -152,27 +142,13 @@
 
   // Gauge: a 270° arc, full at 1000 Mbit/s (or the line's speed when faster).
   const gauge = $derived.by(() => {
-    const r = test.data?.state === 'running' ? test.data.live?.down_bps : lastMain?.down_bps;
+    const r = test.status?.state === 'running' ? test.status.live?.down_bps : lastMain?.down_bps;
     const v = r ?? 0;
     const max = Math.max(1000, Math.ceil(mbit(v) / 100) * 100);
     return { value: mbit(v), max, frac: Math.min(1, mbit(v) / max) };
   });
   const ARC = 2 * Math.PI * 90 * 0.75;
 
-  let starting = $state(false);
-  async function runTest() {
-    starting = true;
-    const r = await backend.speedtest.start(main ? { iface: main.iface } : undefined);
-    starting = false;
-    if (r.ok) test.data = r.data;
-    else toast({ tone: 'danger', title: t('qos.test.failed'), body: describeError(r.error).reason });
-  }
-  async function cancelTest() {
-    const r = await backend.speedtest.cancel();
-    if (r.ok) test.data = r.data;
-  }
-
-  const dataSize = (b: number) => (b >= 1e9 ? t('qos.gb', { n: Math.round(b / 1e8) / 10 }) : formatSize(b));
   const noteFor = (r: SpeedtestResult) => t(r.sqm ? 'qos.tests.on' : 'qos.tests.off');
 </script>
 
@@ -409,27 +385,7 @@
             <Stat label={t('qos.test.loaded')} value={ms(lastMain.loaded_ms)} sub={t('qos.test.loadedSub')} />
           </div>
         {/if}
-        {#if test.data?.state === 'running'}
-          <div class="running" aria-live="polite">
-            <Meter value={test.data.progress} label={t('qos.test.progress')} />
-            <span class="small">{t(`qos.test.phase.${test.data.phase ?? 'starting'}`)}</span>
-            <Button variant="secondary" size="sm" onclick={cancelTest}>{t('qos.test.cancel')}</Button>
-          </div>
-        {:else}
-          <div class="actions">
-            <Button variant="primary" icon="qos" disabled={starting} onclick={runTest}>
-              {t('qos.test.run')}
-            </Button>
-            {#if test.data}
-              <span class="muted small">
-                {t('qos.test.uses', { server: test.data.server, size: dataSize(test.data.estimate.bytes) })}
-              </span>
-            {/if}
-          </div>
-          {#if test.data?.state === 'failed'}
-            <p class="error" role="alert">{t('qos.test.failedRun')}</p>
-          {/if}
-        {/if}
+        <SpeedtestControls run={test} iface={main?.iface} anyLine uses />
       </Card>
     </div>
 
@@ -709,15 +665,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-  }
-  .running {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    align-items: flex-start;
-  }
-  .running :global(.meter) {
-    width: 100%;
   }
   .table-wrap {
     overflow-x: auto;
