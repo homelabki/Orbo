@@ -11,8 +11,8 @@
   import Card from '$lib/components/Card.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { resource } from '$lib/states/resource.svelte';
-  import { bucketMbps, duration, protoLabel, speed, uplinkName, uplinkState } from './format';
-  import type { Configs, DualSettings } from './ops';
+  import { bucketMbps, duration, linkRate, protoLabel, speed, uplinkName, uplinkState } from './format';
+  import { opt, type Configs, type DualSettings } from './ops';
 
   interface Props {
     uplink: WanStatus;
@@ -124,10 +124,18 @@
       <dt>{t('internet.kv.dns')}</dt>
       <dd class="num">{uplink.dns.length ? uplink.dns.join(', ') : '—'}</dd>
     </div>
-    <div>
-      <dt>{t('internet.kv.speed')}</dt>
-      <dd class="num">{uplink.speed ? speed(uplink.speed) : '—'}</dd>
-    </div>
+    <!-- Wi-Fi uplink (#292): without a speed test, the link rate, labelled as such -->
+    {#if !uplink.speed && uplink.up && linkRate(uplink.link)}
+      <div title={t('internet.linkRateHint', { ssid: opt(cfg.wireless?.wwan, 'ssid') ?? name })}>
+        <dt>{t('internet.kv.linkRate')}</dt>
+        <dd class="num">{linkRate(uplink.link)}</dd>
+      </div>
+    {:else}
+      <div>
+        <dt>{t('internet.kv.speed')}</dt>
+        <dd class="num">{uplink.speed ? speed(uplink.speed) : '—'}</dd>
+      </div>
+    {/if}
     <div>
       <dt>{t(state.tone === 'warning' ? 'internet.kv.ready' : 'internet.kv.uptime')}</dt>
       <dd class="num">{uplink.up && uplink.uptime !== undefined ? duration(uplink.uptime) : '—'}</dd>

@@ -51,13 +51,22 @@ import type {
   WizardStatus,
   WizardValidation,
   WwanScanResult,
+  WwanLink, // wwan band (#286)
 } from './types';
 // traffic (#41)
 // connection quality (#254)
 import type { ConnectionQuality } from './types';
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
-import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
+import type {
+  BlocklistSet,
+  DnsFilteringSet,
+  DnsInsights,
+  DnsLog,
+  DnsRange,
+  DnsStatus,
+  DnsUpstreamSet,
+} from './types';
 // parental (#58)
 import type { ParentalGroupInput, ParentalScheduleInput, ParentalStatus, ParentalTarget } from './types';
 // vpn (#54)
@@ -350,6 +359,8 @@ export interface Backend {
     detect(device: string): R<WanDetect>;
     /** Scan for upstream Wi-Fi networks to join as an uplink (takes a few seconds). `radio` defaults to all. */
     wwanScan(radio?: string): R<WwanScanResult[]>;
+    /** wwan band (#286): the Wi-Fi uplink now (radio, band, live signal) and the radios with their access points. */
+    wwanInfo(): R<WwanLink>;
     /**
      * Look for a captive portal on the Wi-Fi uplink (takes up to 15 s). The router sends one request to
      * the check URL: call it only when the user asked for it or just joined a network.
@@ -399,6 +410,8 @@ export interface Backend {
     status(): R<DnsStatus>;
     /** Recent lookups (newest first, `limit` 1–200, default 50) and today's top blocked domains. */
     log(opts?: { limit?: number }): R<DnsLog>;
+    /** statistics (#294): 24 h or 7 days of the query log; with `client`, that device's figures too. */
+    stats(opts?: { range?: DnsRange; client?: string }): R<DnsInsights>;
     setUpstream(u: DnsUpstreamSet): R<ApplyStatus>;
     setFiltering(f: DnsFilteringSet): R<ApplyStatus>;
     /** Replaces every blocklist, in display order. */
@@ -589,8 +602,11 @@ export interface Backend {
    * LAN only, under a secret path. `not-found` (`fields.package`) without ttyd.
    */
   terminal: {
-    /** Starts ttyd for this browser (stopping any earlier one). `tls`: the page is on HTTPS. */
-    open(opts: { tls: boolean }): R<TerminalSession>;
+    /**
+     * Starts ttyd for this browser (stopping any earlier one). `tls`: the page is on HTTPS. `host`:
+     * the page's hostname; in bridge mode the router listens on the address the browser used (#284).
+     */
+    open(opts: { tls: boolean; host?: string }): R<TerminalSession>;
     /** Stops it. `closed: false` when none was open. */
     close(): R<{ closed: boolean }>;
   };

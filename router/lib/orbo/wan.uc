@@ -211,6 +211,49 @@ function speeds_of(results) {
 	return out;
 }
 
+/* ── Wi-Fi uplink link rate (#292) ───────────────────────────────────── */
+
+/** iwinfo rates are kbit/s: a positive one in bit/s, else null. */
+function kbit(v) {
+	return type(v) == 'int' && v > 0 ? v * 1000 : (type(v) == 'double' && v > 0 ? int(v * 1000) : null);
+}
+
+/**
+ * `WanStatus.link` of the Wi-Fi uplink from rpcd `iwinfo assoclist` and `iwinfo info` on its station
+ * interface (e.g. phy1-sta0), either may be null: the rate the access point sends at (`down`, the
+ * station's rx rate) and the one the router sends at (`up`, tx), in bit/s, with the signal (dBm) and the
+ * band. On a station the assoclist holds the access point (the entry of `info.bssid` when there are
+ * several). Without assoclist rates, `info.bitrate` (the tx rate) gives `up`. Null when no rate is known.
+ */
+function link_of(assoc, info) {
+	const list = type(assoc?.results) == 'array' ? filter(assoc.results, (r) => type(r) == 'object') : [];
+	const bssid = lc(info?.bssid ?? '');
+	const ap = filter(list, (r) => lc(r.mac ?? '') == bssid)[0] ?? list[0];
+	const l = {};
+	const down = kbit(ap?.rx?.rate), up = kbit(ap?.tx?.rate) ?? kbit(info?.bitrate);
+
+	if (down)
+		l.down = down;
+
+	if (up)
+		l.up = up;
+
+	if (!length(l))
+		return null;
+
+	const sig = ap?.signal ?? info?.signal;
+
+	if (type(sig) == 'int' && sig < 0)
+		l.signal = sig;
+
+	const f = info?.frequency;
+
+	if (type(f) == 'int' && f > 0)
+		l.band = f < 3000 ? '2g' : (f < 5925 ? '5g' : '6g');
+
+	return l;
+}
+
 /** `WanStatus` of uplink `id`, or null when it is not configured (no section, or `disabled 1`). */
 function uplink_status(cfg, dump, id, mwan3, speeds) {
 	const s = cfg?.network?.[id];
@@ -520,11 +563,24 @@ function merge_scan(per_radio) {
 			let row = by[key];
 
 			if (row == null) {
-				row = by[key] = { bands: {}, signal: -1000 };
+				row = by[key] = { bands: {}, seen: {}, signal: -1000 };
 				push(order, key);
 			}
 
 			row.bands[band] = true;
+
+			// wwan band (#286): the strongest BSSID per band, so the user can pick the band (radio) to join on.
+			const seen = row.seen[band];
+
+			if (seen == null || signal > seen.signal)
+				row.seen[band] = {
+					band,
+					radio: r.radio,
+					bssid: uc(res.bssid),
+					channel: +(res.channel ?? 0),
+					signal,
+					quality: quality_of(res),
+				};
 
 			if (signal > row.signal) {
 				row.signal = signal;
@@ -557,10 +613,88 @@ function merge_scan(per_radio) {
 		res.quality = b.quality;
 		res.encryption = b.encryption;
 		res.radio = b.radio;
+		res.seen = map(filter(BAND_ORDER, (x) => row.seen[x]), (x) => row.seen[x]);
 		push(out, res);
 	}
 
 	return sort(out, (a, b) => b.signal - a.signal);
+}
+
+/* ── wwanInfo (`orbo.wan wwanInfo`, wwan band #286) ───────────────────── */
+
+const MAC = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/;
+
+/** The netifd interface name of the `wwan` station in `network.wireless status`, with its radio, or null. */
+function wwan_iface(wstatus) {
+	for (let radio, r in (type(wstatus) == 'object' ? wstatus : {}))
+		for (let i in r?.interfaces ?? [])
+			if (i?.section == 'wwan')
+				return { radio, ifname: type(i.ifname) == 'string' ? i.ifname : null };
+
+	return null;
+}
+
+/**
+ * `WwanLink`: the Wi-Fi uplink now. `wireless`: the wireless config (sections by name), `wstatus`:
+ * `network.wireless status`, `info`: rpcd `iwinfo info` of the station (or null), `mac`: its address
+ * (or null). Radios come with their band, a fixed channel and the access points they serve, because the
+ * station sets the channel of its radio: those access points follow the upstream network's channel.
+ */
+function wwan_link(wireless, wstatus, info, mac) {
+	const w = wireless?.wwan;
+	const st = type(wstatus) == 'object' ? wstatus : {};
+	const out = { connected: false, radios: [] };
+
+	for (let s in sections({ wireless }, 'wireless', 'wifi-device')) {
+		const name = s['.name'];
+		const band = opt(s, 'band') ?? st[name]?.config?.band;
+
+		if (!(band in BAND_ORDER))
+			continue;
+
+		const r = { radio: name, band, ap: [] };
+		const ch = +(opt(s, 'channel') ?? 0);
+
+		if (ch > 0)
+			r.channel = ch;
+
+		for (let i in sections({ wireless }, 'wireless', 'wifi-iface'))
+			if (opt(i, 'device') == name && opt(i, 'mode') == 'ap' && opt(i, 'disabled') != '1' && type(opt(i, 'ssid')) == 'string')
+				push(r.ap, opt(i, 'ssid'));
+
+		push(out.radios, r);
+	}
+
+	if (type(w) != 'object' || opt(w, 'mode') != 'sta')
+		return out;
+
+	out.radio = opt(w, 'device');
+
+	for (let r in out.radios)
+		if (r.radio == out.radio)
+			out.band = r.band;
+
+	const bssid = type(info?.bssid) == 'string' ? uc(info.bssid) : null;
+	const live = wwan_iface(st);
+
+	if (live?.radio == out.radio && bssid && match(bssid, MAC) && bssid != '00:00:00:00:00:00' && +(info.signal ?? 0) < 0) {
+		out.connected = true;
+		out.bssid = bssid;
+
+		if (type(info.ssid) == 'string' && length(info.ssid))
+			out.ssid = info.ssid;
+
+		if (+(info.channel ?? 0) > 0)
+			out.channel = +info.channel;
+
+		out.signal = +info.signal;
+		out.quality = quality_of(info);
+	}
+
+	if (type(mac) == 'string' && match(trim(mac), MAC))
+		out.macaddr = uc(trim(mac));
+
+	return out;
 }
 
 /* ── change ops ──────────────────────────────────────────────────────── */
@@ -1018,6 +1152,7 @@ export {
 	mwan3_policy,
 	mwan3_states,
 	speeds_of,
+	link_of,
 	uplink_status,
 	overview,
 	MWAN3TRACK,
@@ -1031,6 +1166,8 @@ export {
 	encryption_of,
 	quality_of,
 	merge_scan,
+	wwan_iface,
+	wwan_link,
 	builder,
 	uplink_ops,
 	wwan_ops,

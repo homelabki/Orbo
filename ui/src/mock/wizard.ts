@@ -160,7 +160,11 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
       st.uptime = live.uptime + uptimeExtra;
       st.ipv4 = { address: live.ip, mask: live.mask, gateway: live.gateway };
       if ('ip6prefix' in live) st.ipv6_prefix = { ...live.ip6prefix };
-      st.speed = { down: live.line[0] * 1e6, up: live.line[1] * 1e6 };
+      // Wi-Fi uplink (#292): its link rate on the station, no speed test yet.
+      if ('link' in live) {
+        st.device = live.device;
+        st.link = { ...live.link };
+      } else st.speed = { down: live.line[0] * 1e6, up: live.line[1] * 1e6 };
     }
     // Like the router: an mwan3 interface with `enabled 0` (another uplink chosen) is `disabled`.
     const m = cfg.mwan3?.[id];

@@ -656,6 +656,21 @@ export interface WanStatus {
   mwan3?: 'online' | 'offline' | 'standby' | 'disabled';
   /** Last measured throughput, bit/s, when known (W4b "940 / 320 Mbps"). */
   speed?: { down: number; up: number };
+  /** Wi-Fi uplink link rate (#292). */
+  link?: WanLink;
+}
+
+/**
+ * Wi-Fi uplink (#292): the station's link to the access point (`iwinfo assoclist` / `info`), absent when
+ * not associated. Rates in bit/s: `down` the rate the access point sends at (rx), `up` the router's (tx).
+ * A link rate, not a measured speed.
+ */
+export interface WanLink {
+  down?: number;
+  up?: number;
+  /** dBm. */
+  signal?: number;
+  band?: WifiBand;
 }
 
 /** A cellular modem the router can drive. The 4G option is offered only when one is detected. */
@@ -751,7 +766,50 @@ export interface WwanScanResult {
   encryption: WifiEncryption | 'wpa2-eap' | 'wpa3-eap' | 'wep';
   /** Radio that heard it best: the value for `WizardWwan.radio`. */
   radio: string;
+  /** wwan band (#286): the strongest BSSID per band it was heard on (2.4, 5, 6 GHz order). */
+  seen?: WwanSeen[];
 }
+
+/* wwan band (#286) */
+/** One band an upstream SSID was heard on, with the radio that heard it. */
+export interface WwanSeen {
+  band: WifiBand;
+  /** Radio section, the value for `wireless.wwan.device`. */
+  radio: string;
+  bssid: string;
+  channel: number;
+  signal: number;
+  quality: number;
+}
+
+/** A radio as the Wi-Fi uplink sees it (`orbo.wan wwanInfo`). */
+export interface WwanRadio {
+  radio: string;
+  band: WifiBand;
+  /** Fixed channel; absent for auto. The Wi-Fi uplink overrides it on its radio. */
+  channel?: number;
+  /** SSIDs of the enabled access points on this radio: they follow the upstream channel. */
+  ap: string[];
+}
+
+/** The Wi-Fi uplink now (`orbo.wan wwanInfo`). Live fields only when `connected`. */
+export interface WwanLink {
+  connected: boolean;
+  /** `wireless.wwan.device`; absent without a Wi-Fi uplink. */
+  radio?: string;
+  band?: WifiBand;
+  ssid?: string;
+  bssid?: string;
+  channel?: number;
+  /** dBm. */
+  signal?: number;
+  /** 0–100. */
+  quality?: number;
+  /** MAC address of the station, e.g. "AA:BB:CC:DD:EE:01". */
+  macaddr?: string;
+  radios: WwanRadio[];
+}
+/* /wwan band (#286) */
 
 /** Is there a captive portal (sign-in page) on the Wi-Fi uplink? (`orbo.wan portalCheck`, #185). */
 export interface PortalCheck {
@@ -1304,6 +1362,51 @@ export interface DnsLogEntry {
   domain: string;
   /** `cached`: answered from dnsmasq's cache; `local`: a local name. */
   result: 'blocked' | 'allowed' | 'cached' | 'local';
+}
+
+/* ── DNS statistics (#294) ─────────────────────────────────────────── */
+
+export type DnsRange = '24h' | '7d';
+
+export interface DnsBucket {
+  /** Start of the hour (24h) or of the local day (7d), Unix seconds. */
+  t: number;
+  allowed: number;
+  blocked: number;
+}
+
+export interface DnsCount {
+  domain: string;
+  count: number;
+}
+
+/** One device's figures (`orbo.dns stats` with `client`): today, chart over the last 24 h. */
+export interface DnsDeviceInsights {
+  client: string;
+  lookups: number;
+  blocked: number;
+  last?: { t: number; domain: string };
+  buckets: DnsBucket[];
+  top_domains: DnsCount[];
+  top_blocked: DnsCount[];
+}
+
+/** `orbo.dns stats`: what the query log adds up to, kept in RAM for 7 days while the log is on. */
+export interface DnsInsights {
+  enabled: boolean;
+  range: DnsRange;
+  /** 24 hourly buckets (24h) or 7 daily ones (7d), oldest first. */
+  buckets: DnsBucket[];
+  /** Over the chart's period. */
+  lookups: number;
+  blocked: number;
+  cached: number;
+  /** Over today (24h) or the 7 days (7d). */
+  devices: number;
+  top_domains: DnsCount[];
+  top_blocked: (DnsCount & { client?: string })[];
+  top_clients: { client: string; count: number; blocked: number }[];
+  device?: DnsDeviceInsights;
 }
 
 export interface DnsLog {
@@ -1942,7 +2045,7 @@ export interface TerminalSession {
   path: string;
   /** ttyd speaks HTTPS (Orbo's certificate). */
   tls: boolean;
-  /** The LAN's IPv4 address ttyd listens on. */
+  /** The IPv4 address ttyd listens on: the LAN's, or in bridge mode the one the browser used (#284). */
   address: string;
   /** Unix time (s) by which the browser must connect, or ttyd stops. */
   expires: number;

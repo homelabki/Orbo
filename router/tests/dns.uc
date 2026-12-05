@@ -269,6 +269,16 @@ check('log: allowlisted lookup not blocked', entry('shop.orbo-test.example') != 
 check('log: top blocked', log?.top_blocked?.[0]?.domain == 'blocked.orbo-test.example', log?.top_blocked);
 check('query log file truncated after reading', (stat('/tmp/orbo-dns-query.log')?.size ?? 0) < 4096);
 
+// statistics (#294): the same tick fed the 7-day statistics (RAM only).
+const ins = dns(A, 'stats', { range: '24h' });
+const busiest = ins?.top_clients?.[0]?.client;
+
+check('stats: lookups and blocked over 24 h, top blocked, busiest device', ins?.enabled === true && ins?.lookups >= 2 &&
+	ins?.blocked >= 1 && ins?.top_blocked?.[0]?.domain == 'blocked.orbo-test.example' && busiest != null &&
+	length(ins?.buckets) == 24, { ins, file: readfile(`${DIR}/insights.json`) });
+check('stats: one device', dns(A, 'stats', { range: '7d', client: busiest })?.device?.lookups >= 1);
+check('stats: bad range refused', dns(A, 'stats', { range: '1y' })?.buckets == null);
+
 st = conn.call('orbo.dns', 'status', {});
 check('counters: queries and blocked today', st?.stats?.queries >= 2 && st?.stats?.blocked >= 1,
 	{ stats: st?.stats, metrics: conn.call('dnsmasq', 'metrics'), state: readfile(`${DIR}/stats.json`),
@@ -342,6 +352,9 @@ commit_change(A, 'filtering off', 'setFiltering', { enabled: false, query_log: f
 check('serversfile and query log options removed', get('dhcp', sec, 'serversfile') == null && get('dhcp', sec, 'logfacility') == null);
 update();
 check('compiled file and downloaded lists dropped', !access(servers) && !access(`${DIR}/lists/${L1}.txt`));
+wait_until('no tick running', () => !access(`${DIR}/lock`), 60);
+sh(`${JOB} tick 2>&1`);
+check('query log off: statistics erased (#294)', !access(`${DIR}/insights.json`) && dns(A, 'stats', {})?.enabled === false);
 commit_change(A, 'lists removed', 'setLists', { lists: [] });
 
 sh(`kill $(pgrep -f 'uhttpd -p 127.0.0.1:${PORT}') 2>/dev/null; rm -f ${WWW}/*; rmdir ${WWW}`);

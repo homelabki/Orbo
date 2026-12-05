@@ -193,6 +193,9 @@ function first_op_with(ops, config) {
  */
 function validate_against(ops, existing) {
 	const f = {}, have = {};
+	// wwan band (#286): only on a router with a wireless config of its own (a VM without radios stages
+	// a Wi-Fi uplink into an empty one).
+	const radios = length(existing?.wireless ?? []) > 0;
 
 	for (let c, names in existing) {
 		have[c] = {};
@@ -203,6 +206,11 @@ function validate_against(ops, existing) {
 
 	for (let i = 0; i < length(ops); i++) {
 		const op = ops[i], p = `ops.${i}.`, sections = have[op.config] ??= {};
+
+		// wwan band (#286): a wireless `device` must name a radio section that exists.
+		if (radios && op.config == 'wireless' && op.op in ['set', 'add'] && type(op.values?.device) == 'string' &&
+		    length(op.values.device) && !sections[op.values.device])
+			f[p + 'values.device'] = 'not-found';
 
 		switch (op.op) {
 		case 'set':

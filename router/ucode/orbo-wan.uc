@@ -5,9 +5,11 @@
 // through `orbo.wizard stage`, which builds its ops with the generators of 'orbo.wan' (the pure
 // module router/lib/orbo/wan.uc) and stages them through the safe-apply engine.
 //
-//   status    netifd's interface dump + mwan3track's STATUS files + ModemManager (mmcli), when present
+//   status    netifd's interface dump + mwan3track's STATUS files + ModemManager (mmcli), when present,
+//             and the Wi-Fi uplink's link rate (`iwinfo assoclist` / `info` on its station, #292)
 //   detect    a DHCP discover (udhcpc with a print-only script) and a PPPoE discovery on one port
 //   wwanScan  `iwinfo scan` per radio, merged by SSID
+//   wwanInfo  the Wi-Fi uplink now (#286): its radio and band, `iwinfo info` of the station, the radios
 //   portalCheck, portalOpen, portalClose  captive portal sign-in on the Wi-Fi uplink (#185),
 //             runtime state only ('orbo.portal')
 //   portalWatch whether the Wi-Fi uplink fails its health checks and the last automatic sign-in check
@@ -104,6 +106,40 @@ function call_or_null(object, method, args) {
 	}
 }
 
+/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
+function acall(ctx, object, method, args, cb) {
+	let called = false;
+
+	const once = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			cb(rc, data);
+		}
+		catch (e) {
+			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+			fail(ctx, 'unknown', `${e}`);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer(object, method, args, once);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		once(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
+}
+
 /** Runs a command and returns its stdout (null when it cannot start). */
 function run(cmd) {
 	const p = fs.popen(cmd, 'r');
@@ -193,7 +229,24 @@ function m_status(ctx) {
 			track[id] = trim(s);
 	}
 
-	respond(ctx, W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg)));
+	const ov = W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg));
+
+	// The Wi-Fi uplink's link rate (#292): iwinfo lives in rpcd, so deferred; any failure leaves it out.
+	const w = filter(ov.uplinks, (u) => u.interface == 'wwan' && u.up && u.device)[0];
+
+	if (!w || !W.valid_device(w.device))
+		return respond(ctx, ov);
+
+	acall(ctx, 'iwinfo', 'assoclist', { device: w.device }, (rc, assoc) => {
+		acall(ctx, 'iwinfo', 'info', { device: w.device }, (rc2, info) => {
+			const l = W.link_of(rc == UBUS_STATUS_OK ? assoc : null, rc2 == UBUS_STATUS_OK ? info : null);
+
+			if (l)
+				w.link = l;
+
+			respond(ctx, ov);
+		});
+	});
 }
 
 /* ── connection quality (#254) ───────────────────────────────────────── */
@@ -345,6 +398,48 @@ function m_wwan_scan(ctx, args) {
 		return fail(ctx, 'not-found', `radio "${radio}" not found`, { radio: 'not-found' });
 
 	scan_next(ctx, (radio != null && radio != '') ? [radio] : sort(radios), [], 0);
+}
+
+/* ── wwanInfo (wwan band #286) ──────────────────────────────────────── */
+
+function m_wwan_info(ctx) {
+	const wireless = cursor().get_all('wireless') ?? {};
+	const wstatus = call_or_null('network.wireless', 'status') ?? {};
+	const live = W.wwan_iface(wstatus);
+	const ifname = live?.ifname && match(live.ifname, /^[A-Za-z0-9._-]+$/) ? live.ifname : null;
+	const mac = ifname ? fs.readfile(`/sys/class/net/${ifname}/address`) : null;
+
+	if (!ifname)
+		return respond(ctx, W.wwan_link(wireless, wstatus, null, mac));
+
+	let called = false;
+	const cb = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			respond(ctx, W.wwan_link(wireless, wstatus, rc == UBUS_STATUS_OK ? data : null, mac));
+		}
+		catch (e) {
+			fail(ctx, 'unknown', `${e}`);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer('iwinfo', 'info', { device: ifname }, cb);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		cb(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
 }
 
 /* ── captive portal (#185) ───────────────────────────────────────────── */
@@ -517,40 +612,6 @@ function m_portal_close(ctx) {
 
 /* ── bridge mode (#232) ──────────────────────────────────────────────── */
 
-/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-
-		try {
-			cb(rc, data);
-		}
-		catch (e) {
-			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			fail(ctx, 'unknown', `${e}`);
-		}
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
-
 /** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
 function session_configs(ctx, names, done, i, out) {
 	i ??= 0;
@@ -639,6 +700,7 @@ return {
 		status: { args: {}, call: handler(m_status) },
 		detect: { args: { device: '' }, call: handler(m_detect) },
 		wwanScan: { args: { radio: '' }, call: handler(m_wwan_scan) },
+		wwanInfo: { args: {}, call: handler(m_wwan_info) },
 		portalCheck: { args: {}, call: handler(m_portal_check) },
 		portalWatch: { args: {}, call: handler(m_portal_watch) }, // sign-in check (#291)
 		portalOpen: { args: {}, call: handler(m_portal_open) },

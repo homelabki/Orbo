@@ -85,7 +85,7 @@ describe('terminal page', () => {
     const { default: Page } = await import('./Page.svelte');
     render(Page);
     expect(screen.getByText('This is a root shell on the router')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: /Install ttyd/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
   });
 });
 
@@ -100,7 +100,7 @@ describe('Terminal', () => {
     const { api, close } = fakeApi(async (o) => ok({ ...S, tls: o.tls }));
     const view = render(Terminal, { api, loc: { hostname: '192.168.1.1', protocol: 'https:' } });
     const frame = (await screen.findByTitle('Root shell on the router')) as HTMLIFrameElement;
-    expect(api.terminal.open).toHaveBeenCalledWith({ tls: true });
+    expect(api.terminal.open).toHaveBeenCalledWith({ tls: true, host: '192.168.1.1' });
     expect(frame.getAttribute('src')).toBe('https://192.168.1.1:8890/0123456789abcdef0011223344556677/');
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(screen.getByText(/accept the router's certificate for port 8890/)).toBeTruthy();

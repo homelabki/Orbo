@@ -41,9 +41,14 @@
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import WwanModal from './WwanModal.svelte';
+  import WwanEdit from './WwanEdit.svelte'; // wwan band (#286)
   import { setupSatellite } from '../setup/status'; // mesh (#250)
-  import Card from '$lib/components/Card.svelte'; // mesh (#250)
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
+  // router mode (#290)
+  import ModeCard from './ModeCard.svelte';
+  import type { ModeStep } from './mode';
+  import { navigate } from '$lib/router.svelte';
+  import { settingPath } from '$lib/search/focus';
 
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
   const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
@@ -102,8 +107,19 @@
     | { kind: 'pppoe' }
     | { kind: 'modem' }
     | { kind: 'wwan' }
-    | { kind: 'bridge'; on: boolean }; // bridge mode (#232)
+    | { kind: 'wwanEdit' } // wwan band (#286)
+    | { kind: 'bridge'; on: boolean } // bridge mode (#232)
+    | { kind: 'wwanMode'; use: 'repeater' | 'bridge' }; // router mode (#290)
   let dialog = $state<Dialog | null>(null);
+
+  /** router mode (#290): start the flow that switches to the mode picked. */
+  function pickMode(step: ModeStep) {
+    if (step.kind === 'wwan') dialog = { kind: 'wwanMode', use: step.use };
+    else if (step.kind === 'bridgeOn' || step.kind === 'bridgeOff')
+      dialog = { kind: 'bridge', on: step.kind === 'bridgeOn' };
+    else if (step.kind === 'ports') navigate(settingPath('/lan', 'ports'));
+    else if (step.kind === 'wizard') setupSatellite(step.satellite);
+  }
 
   async function removeWwan() {
     if (!cfg.data) return;
@@ -170,11 +186,6 @@
       {t('internet.satellite.body', {
         address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
       })}
-      {#snippet actions()}
-        <Button size="sm" onclick={() => setupSatellite(false)}>
-          {t('internet.satellite.off')}
-        </Button>
-      {/snippet}
     </Banner>
   {:else if isBridge(c)}
     <!-- bridge mode (#232) -->
@@ -186,11 +197,6 @@
       })}
     >
       {t('internet.bridge.body', { address: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '' })}
-      {#snippet actions()}
-        <Button size="sm" onclick={() => (dialog = { kind: 'bridge', on: false })}>
-          {t('internet.bridge.off')}
-        </Button>
-      {/snippet}
     </Banner>
   {:else if isRepeater(c)}
     <Banner
@@ -203,9 +209,6 @@
       {t('internet.repeater.body')}
       {#snippet actions()}
         <a class="link" href={href('/lan')}>{t('internet.repeater.ports')}</a>
-        <Button size="sm" onclick={() => (dialog = { kind: 'bridge', on: true })}>
-          {t('internet.bridge.on')}
-        </Button>
       {/snippet}
     </Banner>
   {/if}
@@ -236,7 +239,12 @@
           active={active?.interface === u.interface}
           ports={ports.data}
           onedit={() =>
-            (dialog = u.interface === 'wwan' ? { kind: 'wwan' } : { kind: 'edit', id: u.interface })}
+            (dialog =
+              u.interface === 'wwan'
+                ? c.wireless?.wwan
+                  ? { kind: 'wwanEdit' }
+                  : { kind: 'wwan' }
+                : { kind: 'edit', id: u.interface })}
           onremove={u.interface === 'wwan' ? removeWwan : undefined}
         />
       </div>
@@ -270,19 +278,10 @@
     <div class="half" id="ipv6">
       <Ipv6Card cfg={c} overview={ov} />
     </div>
-    <!-- mesh (#250) -->
-    {#if opt(c.orbo?.mesh, 'role') !== 'satellite' && opt(c.orbo?.mesh, 'role') !== 'main' && !isBridge(c)}
-      <div class="wide" id="satellite">
-        <Card title={t('internet.satellite.cardTitle')}>
-          <p class="muted">{t('internet.satellite.cardText')}</p>
-          {#snippet action()}
-            <Button size="sm" icon="mesh" onclick={() => setupSatellite(true)}>
-              {t('internet.satellite.on')}
-            </Button>
-          {/snippet}
-        </Card>
-      </div>
-    {/if}
+    <!-- router mode (#290): router, repeater, bridge, satellite (#250) -->
+    <div class="wide" id="mode">
+      <ModeCard cfg={c} onpick={pickMode} />
+    </div>
   </div>
 
   {#if advanced}
@@ -318,10 +317,20 @@
     </details>
   {/if}
 
-  {#if dialog?.kind === 'wwan'}
+  {#if dialog?.kind === 'wwanEdit'}
+    <WwanEdit cfg={c} {dual} onclose={() => (dialog = null)} onscan={() => (dialog = { kind: 'wwan' })} />
+  {:else if dialog?.kind === 'wwan'}
     <WwanModal
       cfg={c}
       {dual}
+      onclose={() => (dialog = null)}
+      onbridge={() => (dialog = { kind: 'bridge', on: true })}
+    />
+  {:else if dialog?.kind === 'wwanMode'}
+    <WwanModal
+      cfg={c}
+      {dual}
+      initialUse={dialog.use}
       onclose={() => (dialog = null)}
       onbridge={() => (dialog = { kind: 'bridge', on: true })}
     />
@@ -396,7 +405,7 @@
   .grid > * > :global(*) {
     flex: 1;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .grid {
       align-items: stretch;
     }

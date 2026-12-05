@@ -8,7 +8,8 @@
 //
 // A tick:
 // 1. counters: one ubus call (`dnsmasq metrics`) for the queries dnsmasq handled; while the query
-//    log is on, the new lines of dnsmasq's log file (/tmp/orbo-dns-query.log) for the blocked ones,
+//    log is on, the new lines of dnsmasq's log file (/tmp/orbo-dns-query.log) for the blocked ones
+//    and the 7-day statistics (insights.json, #294),
 //    the recent lookups and the top blocked domains; the file is then truncated (dnsmasq appends);
 // 2. blocklists: downloads the lists that are due (schedule, new or changed URL, missing after a
 //    reboot, "Update now", a failed one after an hour), at most orbo.dns.max_list_bytes each (a
@@ -148,12 +149,15 @@ function counters(c, now) {
 
 	if (D.query_log_active(c.sec)) {
 		const st = D.log_state(load(`${DIR}/log.json`));
+		const ins = D.ins_state(load(`${DIR}/insights.json`));	// statistics (#294)
 
-		blocked = D.log_ingest(st, read_log(), now);
+		blocked = D.log_ingest(st, read_log(), now, ins);
 		save(`${DIR}/log.json`, st);
+		save(`${DIR}/insights.json`, D.ins_prune(ins, now));
 	}
 	else {
 		unlink(`${DIR}/log.json`);
+		unlink(`${DIR}/insights.json`);
 
 		// Turned off: dnsmasq logs to syslog again after its restart; drop what is left.
 		if (access(D.QUERY_LOG))

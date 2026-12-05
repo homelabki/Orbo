@@ -67,3 +67,59 @@ test('internet card sums up the connection quality of the last 24 hours', async 
   await expect(page).toHaveURL(/#\/internet$/);
   await expect(page.locator('#quality')).toBeVisible();
 });
+
+// Quick toggles (#287): the Customize side sheet, keyboard only; saved on the router, so they survive a reload.
+test('customize the quick toggles from the side sheet', async ({ page }) => {
+  // a second parental group, so there is something to swap in when the four slots are full
+  await page.goto('./#/parental');
+  await page.getByLabel('Password', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Create a group' }).click();
+  const create = page.getByRole('dialog', { name: 'Create a group' });
+  await create.getByRole('textbox', { name: 'Group name' }).fill('Teens');
+  await create.getByRole('button', { name: 'Create a group' }).click();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await page.goto('./#/');
+  const tiles = page.getByRole('switch');
+  await expect(tiles).toHaveCount(4);
+  await page.getByRole('button', { name: 'Customize' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Quick toggles' });
+  await expect(sheet.getByText('4 of 4 slots')).toBeVisible();
+
+  // reorder with the keyboard: focus stays on the moved toggle
+  await sheet.getByRole('button', { name: 'Move VPN server up' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(tiles.nth(2)).toHaveAccessibleName('VPN server'); // the tiles behind follow live
+  await expect(sheet.getByRole('button', { name: 'Move VPN server up' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sheet.getByRole('button', { name: 'Move VPN server up' })).toBeFocused();
+  await expect(tiles.nth(1)).toHaveAccessibleName('VPN server');
+
+  // full: swap in the new group instead of adding it
+  await expect(sheet.getByRole('button', { name: 'Add Pause Teens' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Swap in Pause Teens…' }).click();
+  await expect(sheet.getByText('Which tile does Pause Teens replace?')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Replace Guest Wi-Fi with Pause Teens' })).toBeFocused();
+  await sheet.getByRole('button', { name: 'Replace Ad blocking with Pause Teens' }).click();
+  await expect(page.getByRole('switch', { name: 'Pause Teens' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Ad blocking' })).toHaveCount(0);
+
+  // remove, then add back into the free slot
+  await sheet.getByRole('button', { name: 'Remove Guest Wi-Fi from the dashboard' }).click();
+  await expect(sheet.getByText('3 of 4 slots')).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Guest Wi-Fi' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Add Ad blocking' }).click();
+  await expect(sheet.getByText('4 of 4 slots')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Remove Ad blocking from the dashboard' })).toBeFocused(); // saved
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(sheet).toHaveCount(0);
+
+  const order = ['VPN server', 'Pause Kids', 'Pause Teens', 'Ad blocking'];
+  for (const [i, name] of order.entries()) await expect(tiles.nth(i)).toHaveAccessibleName(name);
+  await page.reload();
+  for (const [i, name] of order.entries()) await expect(tiles.nth(i)).toHaveAccessibleName(name);
+});

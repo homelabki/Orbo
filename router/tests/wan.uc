@@ -175,6 +175,9 @@ check('detect unknown device → not found', conn.call('orbo.wan', 'detect', { d
 st = conn.call('orbo.wan', 'wwanScan', {});
 check('wwanScan without radios → empty list', type(st?.results) == 'array' && !length(st.results), st);
 check('wwanScan unknown radio → not found', conn.call('orbo.wan', 'wwanScan', { radio: 'radio9' }) == null);
+// wwan band (#286)
+st = conn.call('orbo.wan', 'wwanInfo', {});
+check('wwanInfo without radios → not connected, no radios', st?.connected === false && type(st?.radios) == 'array' && !length(st.radios), st);
 // sign-in check (#291)
 st = conn.call('orbo.wan', 'portalWatch', {});
 check('portalWatch without a Wi-Fi uplink → not failing', st?.failing === false && st?.check == null, st);

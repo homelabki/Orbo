@@ -304,6 +304,70 @@ export function removeWwanOps(o: Ops, dual: DualSettings | null) {
   }
 }
 
+/* ── wwan band (#286) ────────────────────────────────────────────────── */
+
+const WWAN_ENC: WwanSettings['encryption'][] = ['sae-mixed', 'sae', 'psk2', 'none'];
+
+/** The Wi-Fi uplink as the edit dialog shows it (`wireless.wwan`, name from `orbo.wwan`), or null. */
+export function readWwan(cfg: Configs): WwanSettings | null {
+  const w = cfg.wireless?.wwan;
+  if (!w || opt(w, 'mode') !== 'sta') return null;
+  const raw = opt(w, 'encryption') ?? 'none';
+  const base = raw.split('+')[0]!;
+  const encryption = WWAN_ENC.includes(base as WwanSettings['encryption'])
+    ? (base as WwanSettings['encryption'])
+    : base.startsWith('sae')
+      ? 'sae-mixed'
+      : base.startsWith('psk')
+        ? 'psk2'
+        : 'none';
+  const bssid = opt(w, 'bssid');
+  return {
+    radio: opt(w, 'device') ?? '',
+    ssid: opt(w, 'ssid') ?? '',
+    ...(bssid ? { bssid } : {}),
+    encryption,
+    ...(encryption !== 'none' ? { key: opt(w, 'key') ?? '' } : {}),
+    name: opt(cfg.orbo?.wwan, 'name') ?? '',
+  };
+}
+
+/** Radios with a known band, from `wireless` (when `orbo.wan wwanInfo` is not there yet). */
+export function radiosOf(cfg: Configs): { radio: string; band: '2g' | '5g' | '6g' }[] {
+  return sectionsOf(cfg.wireless, 'wifi-device')
+    .map((s) => ({ radio: s['.name'], band: opt(s, 'band') as '2g' | '5g' | '6g' }))
+    .filter((r) => ['2g', '5g', '6g'].includes(r.band));
+}
+
+/** netifd dhcp `clientid` that keeps the lease of a MAC address ("01" + the address), or undefined. */
+export function clientIdOf(mac: string | undefined): string | undefined {
+  return mac && /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(mac)
+    ? `01${mac.replace(/:/g, '').toLowerCase()}`
+    : undefined;
+}
+
+/**
+ * Edit the Wi-Fi uplink in place. A pinned BSSID only stays while the network and the radio do. Moving
+ * to another radio in bridge mode (#232) changes the station's MAC address, and the box's lease is
+ * Orbo's address on its network: the old client identifier (`network.wwan.clientid`) asks for the same
+ * lease, when none is set yet.
+ */
+export function wwanEditOps(
+  o: Ops,
+  cfg: Configs,
+  w: WwanSettings,
+  dual: DualSettings | null,
+  macaddr?: string,
+) {
+  const cur = readWwan(cfg);
+  const same = cur && cur.ssid === w.ssid && cur.radio === w.radio;
+  const { bssid, ...rest } = w;
+  wwanOps(o, { ...rest, ...(same && bssid ? { bssid } : {}) }, dual);
+  const id = clientIdOf(macaddr);
+  if (cur && cur.radio !== w.radio && isBridge(cfg) && id && !opt(cfg.network?.wwan, 'clientid'))
+    o.set('network', 'wwan', { clientid: id });
+}
+
 /* ── repeater mode (#182) ────────────────────────────────────────────── */
 
 /**

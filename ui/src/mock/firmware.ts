@@ -92,7 +92,6 @@ function added(installed: Record<string, boolean>): string[] {
   if (installed.upnp) out.push('miniupnpd-nftables');
   if (installed.openvpn) out.push('openvpn-mbedtls');
   if (installed.netifyd) out.push('netifyd');
-  if (installed.terminal) out.push('ttyd');
   if (installed.tailscale) out.push('kmod-tun');
   return out.sort();
 }
@@ -114,7 +113,12 @@ export function plan(installed: Record<string, boolean>, version: string): Firmw
     added: add,
     missing: [],
     renamed: [],
-    reinstall: installed.tailscale ? ['orbo', 'orbo-tailscale'] : ['orbo'],
+    // Orbo's own feed: reinstalled after the upgrade (orbo-ttyd #284).
+    reinstall: [
+      'orbo',
+      ...(installed.tailscale ? ['orbo-tailscale'] : []),
+      ...(installed.terminal ? ['orbo-ttyd'] : []),
+    ],
     reinstall_auto: true,
     server: SERVER,
   };

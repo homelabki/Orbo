@@ -8,6 +8,8 @@ export const entries: SearchModule['entries'] = () => [
   setting('internet', 'uplink', { title: 'search.setting.uplink', keywords: 'search.kw.uplink' }),
   setting('internet', 'ddns', { title: 'search.setting.ddns', keywords: 'search.kw.ddns' }),
   setting('internet', 'ipv6', { title: 'search.setting.ipv6', keywords: 'search.kw.ipv6' }),
+  // router mode (#290)
+  setting('internet', 'mode', { title: 'search.setting.mode', keywords: 'search.kw.mode' }),
   // connection quality (#254)
   setting('internet', 'quality', { title: 'search.setting.quality', keywords: 'search.kw.quality' }),
   {

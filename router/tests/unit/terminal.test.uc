@@ -99,6 +99,57 @@ test('lan: device and first IPv4 address; null when down or without one', () => 
 	eq(T.lan(null), null);
 });
 
+const WWAN = { up: true, l3_device: 'phy0-sta0', device: 'phy0-sta0', 'ipv4-address': [{ address: '192.168.178.40', mask: 24 }] };
+
+test('pick_ttyd (#284): Orbo\'s build first, then OpenWrt\'s, null without either', () => {
+	eq(T.TTYDS, ['/usr/bin/orbo-ttyd', '/usr/bin/ttyd']);
+	eq(T.pick_ttyd(() => true), '/usr/bin/orbo-ttyd');
+	eq(T.pick_ttyd((p) => p == '/usr/bin/ttyd'), '/usr/bin/ttyd');
+	eq(T.pick_ttyd(() => false), null);
+});
+
+test('argv and issues (#284): the session\'s ttyd; only a known one', () => {
+	eq(T.argv(sess({ ttyd: '/usr/bin/orbo-ttyd' }))[0], '/usr/bin/orbo-ttyd');
+	eq(T.argv(sess())[0], '/usr/bin/ttyd', 'sessions from before orbo-ttyd');
+	eq(T.issues(sess({ ttyd: '/usr/bin/orbo-ttyd' })), {});
+	eq(T.issues(sess({ ttyd: '/tmp/evil' })), { ttyd: 'bad-value' });
+});
+
+test('listen_on (#284): the LAN in router mode, the address the browser used in bridge mode', () => {
+	const lan = { interface: 'lan', device: 'br-lan', address: '192.168.1.1' };
+	const wwan = { interface: 'wwan', device: 'phy0-sta0', address: '192.168.178.40' };
+
+	eq(T.listen_on({ bridge: false, lan: LAN, wwan: WWAN, host: '192.168.178.40' }), lan, 'router mode: never wwan');
+	eq(T.listen_on({ bridge: false, lan: LAN, host: null }), lan);
+	eq(T.listen_on({ bridge: false, lan: { ...LAN, up: false } }), null);
+	// Bridge mode: br-lan is usually down (no carrier on the LAN ports).
+	eq(T.listen_on({ bridge: true, lan: { ...LAN, up: false }, wwan: WWAN, host: '192.168.178.40' }), wwan);
+	eq(T.listen_on({ bridge: true, lan: { ...LAN, up: false }, wwan: WWAN, host: 'orbo.lan' }), wwan, 'a name: wwan');
+	eq(T.listen_on({ bridge: true, lan: LAN, wwan: WWAN, host: null }), wwan, 'wwan first');
+	eq(T.listen_on({ bridge: true, lan: LAN, wwan: WWAN, host: '192.168.1.1' }), lan, 'the fallback address on a LAN port');
+	eq(T.listen_on({ bridge: true, lan: LAN, wwan: { ...WWAN, 'ipv4-address': [] }, host: '192.168.178.40' }), lan, 'no lease yet');
+	eq(T.listen_on({ bridge: true, lan: null, wwan: null }), null);
+	eq(T.listen_on(null), null);
+});
+
+test('syslog_tail (#271): ttyd\'s lines since the session started, without Orbo\'s own', () => {
+	const log = join('\n', [
+		'Fri Dec  5 10:00:00 2026 [1795349990.120] user.notice ttyd: N: Listening on port: 7681',
+		'Fri Dec  5 10:00:11 2026 [1795350001.100] user.notice ttyd: N: ttyd 1.7.7-unknown (libwebsockets 5.1.0-unknown)',
+		'Fri Dec  5 10:00:11 2026 [1795350001.200] user.notice ttyd: N: elops_init_pt_uv: Using foreign event loop...',
+		'Fri Dec  5 10:00:11 2026 [1795350001.300] user.notice ttyd: N: Listening on port: 8890',
+		'Fri Dec  5 10:00:11 2026 [1795350001.400] user.notice orbo-terminal: ttyd did not start (pid 812)',
+		'Fri Dec  5 10:00:11 2026 [1795350001.500] user.notice ttyd: N: lws_context_destroy: initiated',
+		'',
+	]);
+
+	eq(T.syslog_tail(log, T0, 3), ['N: elops_init_pt_uv: Using foreign event loop...', 'N: Listening on port: 8890', 'N: lws_context_destroy: initiated']);
+	eq(T.syslog_tail(log, T0 + 100, 3), [], 'nothing since');
+	eq(T.syslog_tail('Fri Dec  5 10:00:11 2026 daemon.err ttyd[812]: ERROR on binding', T0, 3), ['ERROR on binding'], 'without -t: kept');
+	eq(T.syslog_tail('garbage', T0, 3), []);
+	eq(T.syslog_tail(null, T0, 3), []);
+});
+
 test('listening: addresses in LISTEN state on a port', () => {
 	eq(T.listening(TTYD_TCP, 8890), ['192.168.1.1']);
 	eq(T.listening(TTYD_TCP, 8888), ['0.0.0.0']);
@@ -150,11 +201,12 @@ function router() {
 		stats: {},
 		system: [],
 		lan: LAN,
+		wwan: null,
 		starts: true,	// ttyd comes up when the watchdog is launched
 		nextpid: 800,
 	};
 
-	F.call = (obj, method) => obj == 'network.interface.lan' && method == 'status' ? F.lan : null;
+	F.call = (obj, method) => method != 'status' ? null : obj == 'network.interface.lan' ? F.lan : obj == 'network.interface.wwan' ? F.wwan : null;
 
 	return F;
 }
@@ -167,11 +219,11 @@ global.sleep = (ms) => {
 	global.FAKE.tick?.();
 };
 
-function ttyd_up(pid) {
+function ttyd_up(pid, exe) {
 	const F = global.FAKE;
 
-	F.links[`/proc/${pid}/exe`] = '/usr/bin/ttyd';
-	F.files['/proc/net/tcp'] = TTYD_TCP;
+	F.links[`/proc/${pid}/exe`] = exe ?? '/usr/bin/ttyd';
+	F.files['/proc/net/tcp'] = F.tcp_up ?? TTYD_TCP;
 	F.ttyd = pid;
 }
 
@@ -192,18 +244,27 @@ global.system = (cmd) => {
 		F.launched = match(cmd, /run ([0-9a-f]+)/)[1];
 
 		// The plugin waits for the listener; stand in for the watchdog starting ttyd.
-		if (F.starts)
+		if (F.starts === 'exits') {
+			// #284: ttyd ended at once; the watchdog kept its log and removed its directory.
+			F.files[`${DIR}/${F.launched}.log`] = 'stderr line\n';
+			delete F.dirs[`${DIR}/${F.launched}`];
+		}
+		else if (F.starts)
 			ttyd_up(F.nextpid);
 		else
 			F.files[`${DIR}/${F.launched}/ttyd.log`] = '[2026/12/03 10:00:00:0000] E: ERROR on binding fd 9 to port 8890 (-1 98)\n';
 	}
 
-	const run = match(cmd, /^('\/usr\/bin\/ttyd' .*) <\/dev\/null >([^ ]+)\/ttyd.log 2>&1 & echo \$! >([^ ]+)\/pid$/);
+	const run = match(cmd, /^('(\/usr\/bin\/(orbo-)?ttyd)' .*) <\/dev\/null >([^ ]+)\/ttyd.log 2>&1 & echo \$! >([^ ]+)\/pid$/);
 
 	if (run) {
 		F.ttyd_cmd = run[1];
-		F.files[`${run[3]}/pid`] = `${F.nextpid}\n`;
-		ttyd_up(F.nextpid);
+		F.files[`${run[5]}/pid`] = `${F.nextpid}\n`;
+
+		if (F.starts === 'exits')
+			F.files[`${run[4]}/ttyd.log`] = '[2026/12/05 10:00:00:0000] N: lws_context_destroy: initiated\n';
+		else
+			ttyd_up(F.nextpid, run[2]);
 	}
 
 	const kill = match(cmd, /^kill (-9 )?([0-9]+) 2>\/dev\/null$/);
@@ -353,6 +414,81 @@ test('open: ttyd does not come up within 3 s → unknown with its log, session r
 	ok(index(r.data.error.message, 'ERROR on binding') >= 0, r.data.error.message);
 	ok(global.FAKE.files[`${DIR}/session.json`] == null, 'session removed');
 	ok(global.FAKE.wall - T0 >= 2.9 && global.FAKE.wall - T0 < 4, 'waited about 3 s');
+});
+
+test('open (#284): orbo-ttyd when installed; its path in the session', () => {
+	reset();
+	global.FAKE.exec['/usr/bin/orbo-ttyd'] = true;
+	eq(call('open').code, 0);
+	eq(json(global.FAKE.files[`${DIR}/session.json`]).ttyd, '/usr/bin/orbo-ttyd');
+
+	reset();
+	delete global.FAKE.exec['/usr/bin/ttyd'];
+	global.FAKE.exec['/usr/bin/orbo-ttyd'] = true;
+	eq(call('open').code, 0, 'orbo-ttyd alone');
+	eq(json(global.FAKE.files[`${DIR}/session.json`]).ttyd, '/usr/bin/orbo-ttyd');
+});
+
+test('open (#284): bridge mode listens on the wwan address the browser uses', () => {
+	reset();
+
+	const F = global.FAKE;
+
+	F.uciconf.network = { relay: { '.type': 'interface', proto: 'relay', network: ['lan', 'wwan'] } };
+	F.lan = { ...LAN, up: false };
+	F.wwan = WWAN;
+	F.tcp_up = BASE_TCP + tcp_line(3, '28B2A8C0', 8890, '0A');	// 192.168.178.40
+
+	const r = call('open', { host: '192.168.178.40' });
+
+	eq([r.code, r.data.address], [0, '192.168.178.40']);
+	eq(json(F.files[`${DIR}/session.json`]).device, 'phy0-sta0');
+	ok(index(F.system[length(F.system) - 1], '(wwan, phy0-sta0') > 0, F.system[length(F.system) - 1]);
+
+	reset();
+	global.FAKE.lan = { ...LAN, up: false };
+	eq(call('open', { host: '192.168.178.40' }).data.error.fields, { interface: 'not-found' }, 'router mode: the LAN only');
+	eq(call('open', { host: 42 }).data.error.fields, { host: 'bad-value' });
+});
+
+test('open (#284): ttyd ended at once → fails without waiting, with its log and its syslog lines', () => {
+	reset();
+
+	const F = global.FAKE;
+
+	F.starts = 'exits';
+	F.popen = (cmd) => index(cmd, 'logread -t -e ttyd') == 0 ? {
+		out: 'Fri Dec  5 10:00:11 2026 [1795350000.300] user.notice ttyd: N: Listening on port: 8890\n' +
+			'Fri Dec  5 10:00:11 2026 [1795350000.500] user.notice ttyd: N: lws_context_destroy: initiated\n',
+		rc: 0,
+	} : null;
+
+	const r = call('open');
+
+	eq(r.data.error.kind, 'unknown');
+	ok(index(r.data.error.message, 'ttyd did not start: stderr line N: Listening on port: 8890 N: lws_context_destroy: initiated') == 0, r.data.error.message);
+	ok(index(r.data.error.message, 'apk add orbo-ttyd') > 0, "OpenWrt's ttyd: the hint");
+	ok(F.wall - T0 < 0.5, `did not wait (${F.wall - T0} s)`);
+	ok(F.files[`${DIR}/${ID}.log`] == null, 'kept log read and removed');
+
+	reset();
+	global.FAKE.starts = 'exits';
+	global.FAKE.exec['/usr/bin/orbo-ttyd'] = true;
+	ok(index(call('open').data.error.message, 'apk add') < 0, 'no hint with orbo-ttyd');
+});
+
+test('watchdog (#284): ttyd ends at once → its log is kept for open', () => {
+	reset();
+	global.FAKE.starts = 'exits';
+	global.FAKE.files[`${DIR}/session.json`] = sprintf('%J', {
+		...sess({ ttyd: '/usr/bin/orbo-ttyd' }), address: '192.168.1.1', started: T0, connect_s: 60, idle_s: 1800,
+	});
+
+	eq(runner.main(ID), 0);
+	ok(index(global.FAKE.ttyd_cmd, "'/usr/bin/orbo-ttyd' ") == 0, global.FAKE.ttyd_cmd);
+	eq(global.FAKE.files[`${DIR}/${ID}.log`], '[2026/12/05 10:00:00:0000] N: lws_context_destroy: initiated\n');
+	ok(index(join('\n', global.FAKE.system), 'ttyd did not start') >= 0, 'logged');
+	ok(global.FAKE.files[`${DIR}/session.json`] == null, 'session removed');
 });
 
 test('watchdog: starts ttyd with the quoted command line, stops it when nobody connects', () => {

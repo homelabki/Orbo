@@ -1,7 +1,7 @@
 <!--
   @component
-  The dashboard's quick toggles (#36): up to four big switches chosen in Settings (or "Customize" here),
-  read from the router's `orbo.main.quick` (#204).
+  The dashboard's quick toggles (#36): up to four big switches chosen with "Customize" here (a side sheet,
+  #287; the only place to choose them), read from the router's `orbo.main.quick` (#204).
   Every switch stages a labelled change into safe apply; until it is applied the tile keeps the new
   position and says "Not applied yet".
 -->
@@ -11,9 +11,8 @@
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Button from '$lib/components/Button.svelte';
-  import Modal from '$lib/components/Modal.svelte';
   import QuickToggle from '$lib/components/QuickToggle.svelte';
-  import QuickTogglesSettings from '$lib/dashboard/QuickTogglesSettings.svelte';
+  import QuickTogglesSheet from '$lib/dashboard/QuickTogglesSheet.svelte';
   import { quick, type QuickId } from '$lib/dashboard/quick.svelte';
   import type { IconName } from '$lib/icons';
   import { href } from '$lib/router.svelte';
@@ -252,14 +251,7 @@
   </div>
 </section>
 
-<Modal bind:open={customize} title={t('dashboard.quick.customizeTitle')} onClose={() => (customize = false)}>
-  <QuickTogglesSettings />
-  {#snippet footer()}
-    <Button variant="primary" readonlyOk onclick={() => (customize = false)}>
-      {t('dashboard.quick.done')}
-    </Button>
-  {/snippet}
-</Modal>
+<QuickTogglesSheet bind:open={customize} {groups} look={tile} />
 
 <style>
   .quick {
@@ -277,7 +269,8 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
   }
-  @media (max-width: 1099.98px) {
+  /* Four across only when each tile gets ~240 px (the content area, so the sidebar counts). */
+  @container page (max-width: 1019.98px) {
     .tiles {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

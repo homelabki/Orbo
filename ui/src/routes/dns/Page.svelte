@@ -1,13 +1,13 @@
 <!--
   @component
   DNS & filtering (#55): where lookups go (DNS-over-HTTPS providers), blocklists with their counts and
-  update schedule, today's top blocked domains and recent lookups (with the query log on), the allowlist,
+  update schedule, statistics (#294: lookups over 24 h / 7 days, most looked-up, most blocked, busiest devices) and recent lookups (with the query log on), the allowlist,
   rebind protection and the local domain. Lists are downloaded by the router's cron job, never in the
   browser. Every change is staged into safe apply (pending banner, apply with rollback, Keep / Revert).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { backend, ok, type DnsLog, type DnsLogEntry, type Result } from '$api';
+  import { backend, ok, type DnsLogEntry, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -23,6 +23,7 @@
   import ListsCard from './ListsCard.svelte';
   import { advanced, clock, deviceNames, headline, num, stats, type Configs } from './model';
   import SafetyCard from './SafetyCard.svelte';
+  import StatsCard from './StatsCard.svelte'; // statistics (#294)
   import { stageDns, type Failure } from './stage';
   import UpstreamCard from './UpstreamCard.svelte';
 
@@ -47,6 +48,7 @@
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
+  let applied = $state(0);
   $effect(() => {
     const s = apply.status;
     const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
@@ -55,6 +57,7 @@
         void dns.reload();
         void log.reload();
         void cfg.reload();
+        applied++;
       }
       seen = k;
     });
@@ -90,15 +93,6 @@
     allowFailure = await setAllow([...dns.data.allow, domain]);
   }
 
-  const topCols: Column<TopRow>[] = [
-    { key: 'domain', label: t('dns.top.domain') },
-    { key: 'count', label: t('dns.top.count'), align: 'right', numeric: true },
-    { key: 'action', label: t('dns.top.actions'), align: 'right' },
-  ];
-  type TopRow = DnsLog['top_blocked'][number] & { allowed: boolean };
-  const topRows = $derived<TopRow[]>(
-    (log.data?.top_blocked ?? []).map((d) => ({ ...d, allowed: !!dns.data?.allow.includes(d.domain) })),
-  );
   type LogRow = DnsLogEntry & { key: string };
   const logCols: Column<LogRow>[] = [
     { key: 'time', label: t('dns.log.time'), numeric: true, muted: true },
@@ -154,48 +148,25 @@
   </section>
 
   <div class="grid">
+    <!-- statistics (#294) -->
+    <div class="full" id="dns-stats">
+      <StatsCard
+        enabled={!!l?.enabled}
+        configured={s.query_log}
+        filtering={s.filtering}
+        allow={s.allow}
+        {device}
+        onallow={allowTop}
+        onlog={setLog}
+        busy={logBusy}
+        tick={applied}
+      />
+      {#if allowFailure}
+        <Banner tone="danger" flat>{allowFailure.message}</Banner>
+      {/if}
+    </div>
     <div class="half" id="dns-upstream"><UpstreamCard status={s} /></div>
     <div class="half" id="adblock"><ListsCard status={s} {now} onreload={dns.reload} /></div>
-
-    <div class="narrow">
-      <Card title={t('dns.top.title')} meta={t('dns.top.meta')}>
-        {#if !l?.enabled}
-          <p class="muted small">{t('dns.top.needsLog')}</p>
-        {:else if !l.top_blocked.length}
-          <p class="muted small">{s.filtering ? t('dns.top.none') : t('dns.top.filteringOff')}</p>
-        {:else}
-          <Table dense caption={t('dns.top.caption')} columns={topCols} rows={topRows} rowKey="domain">
-            {#snippet cell({ row, column })}
-              {#if column.key === 'domain'}
-                <span class="cell">
-                  <span class="mono ink">{row.domain}</span>
-                  {#if row.client}
-                    <span class="muted tiny">{t('dns.top.mostly', { device: device(row.client) })}</span>
-                  {/if}
-                </span>
-              {:else if column.key === 'count'}
-                <span class="strong">{num(row.count)}</span>
-              {:else}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={row.allowed}
-                  aria-label={row.allowed
-                    ? t('dns.top.allowed', { domain: row.domain })
-                    : t('dns.top.allow', { domain: row.domain })}
-                  onclick={() => allowTop(row.domain)}
-                >
-                  {row.allowed ? t('dns.top.allowedShort') : t('dns.top.allowShort')}
-                </Button>
-              {/if}
-            {/snippet}
-          </Table>
-        {/if}
-        {#if allowFailure}
-          <Banner tone="danger" flat>{allowFailure.message}</Banner>
-        {/if}
-      </Card>
-    </div>
 
     <div class="wide" id="dns-query-log">
       <Card title={t('dns.log.title')} meta={l?.enabled ? t('dns.log.meta') : undefined}>
@@ -322,7 +293,7 @@
   .grid > * > :global(*) {
     flex: 1;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .grid {
       align-items: stretch;
     }
@@ -339,9 +310,6 @@
   .muted {
     color: var(--ink-muted);
   }
-  .ink {
-    color: var(--ink);
-  }
   .small {
     font-size: 13px;
     margin: 0;
@@ -349,16 +317,6 @@
   .tiny {
     font-size: 12px;
     margin: 0;
-  }
-  .mono {
-    font-family: var(--font-mono);
-  }
-  .strong {
-    font-weight: 600;
-  }
-  .cell {
-    display: flex;
-    flex-direction: column;
   }
   .domain {
     overflow-wrap: anywhere;

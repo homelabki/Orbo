@@ -121,8 +121,10 @@ test('bridge mode: wired devices on the box network, and back to router mode (#2
     page.getByRole('status').filter({ hasText: 'Bridge mode: on the network of Neighbour-5G' }),
   ).toBeVisible();
 
-  // The way back.
-  await page.getByRole('button', { name: 'Back to router mode' }).click();
+  // The way back, from the mode selector (#290).
+  const mode = page.locator('#mode');
+  await expect(mode.getByRole('button', { name: /^Bridge/ })).toHaveAttribute('aria-current', 'true');
+  await mode.getByRole('button', { name: /^Repeater/ }).click();
   const back = page.getByRole('dialog', { name: 'Back to router mode' });
   await back.getByRole('button', { name: 'Switch back and apply' }).click();
   await expect(back.getByText('Router mode is back. Reconnect to keep it')).toBeVisible();
@@ -130,6 +132,54 @@ test('bridge mode: wired devices on the box network, and back to router mode (#2
   await page.getByRole('button', { name: 'Keep changes' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Repeater mode: internet from Neighbour-5G' }),
+  ).toBeVisible();
+});
+
+// wwan band (#286): Edit opens on the network joined now; the band (radio) is picked, scan is secondary.
+test('Wi-Fi uplink: join on 5 GHz, then edit in place and move to 2.4 GHz (#286)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const join = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await join.getByText('Neighbour-5G').click();
+  await join.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await expect(join.getByRole('radio', { name: /^2.4 GHz/ })).toBeChecked();
+  await join.getByRole('radio', { name: /^5 GHz/ }).check();
+  await join.getByRole('button', { name: 'Save' }).click();
+  await expect(join).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Wi-Fi uplink' }).click();
+  const edit = page.getByRole('dialog', { name: 'Wi-Fi uplink' });
+  await expect(edit.getByText('Connected to Neighbour-5G')).toBeVisible();
+  await expect(edit.getByText('5 GHz · channel 44 · -69 dBm')).toBeVisible();
+  await expect(edit.getByLabel('Network name (SSID)')).toHaveValue('Neighbour-5G');
+  await expect(edit.getByLabel('Password for Neighbour-5G')).toHaveValue('neighbour-pass');
+  await expect(edit.getByRole('radio', { name: /^5 GHz/ })).toBeChecked();
+
+  await edit.getByRole('radio', { name: /^2.4 GHz/ }).check();
+  await expect(
+    edit.getByText('Neighbour-5G is in range on 2.4 GHz: -61 dBm, channel 6 (Strong).'),
+  ).toBeVisible();
+  await expect(
+    edit.getByText(/Orbo-Home, Orbo-Guest, Orbo-IoT on 2.4 GHz will move to channel 6/),
+  ).toBeVisible();
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Wi-Fi uplink' }).click();
+  await expect(edit.getByText('2.4 GHz · channel 6 · -61 dBm')).toBeVisible();
+  // The scan is one click away.
+  await edit.getByRole('button', { name: 'Choose another network' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Join a Wi-Fi network' }).getByText('CafeLibre'),
   ).toBeVisible();
 });
 
@@ -238,10 +288,33 @@ test('connection quality: graph per uplink, outage and failovers marked', async 
   await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 and its gateway 5 times each');
 });
 
+// router mode (#290): the selector shows the mode and starts the flow of another one; LAN links to it.
+test('router mode selector: current mode, bridge starts by joining a Wi-Fi (#290)', async ({ page }) => {
+  await start(page);
+  const mode = page.locator('#mode');
+  await expect(mode.getByRole('heading', { name: 'Router mode' })).toBeVisible();
+  await expect(mode.getByRole('button', { name: /^Router/ })).toHaveAttribute('aria-current', 'true');
+  await expect(mode.getByText(/Needs a Wi-Fi uplink as the only uplink, and relayd/)).toBeVisible();
+  await mode.getByRole('button', { name: /^Bridge/ }).click();
+  const join = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await join.getByText('Neighbour-5G').click();
+  await expect(join.getByRole('radio', { name: /Bridge: the box's network/ })).toBeChecked();
+  await join.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.goto('./#/lan');
+  await expect(page.getByText('Router mode: Router')).toBeVisible();
+  await page.getByRole('link', { name: 'Change the mode' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('Internet');
+  await expect(page.locator('#mode')).toBeVisible();
+});
+
 // mesh (#250): satellite mode goes through the setup wizard's Internet step.
 test('make this router a satellite: opens the wizard on the satellite choice (#250)', async ({ page }) => {
   await start(page);
-  await page.getByRole('button', { name: 'Make this router a satellite' }).click();
+  await page
+    .locator('#mode')
+    .getByRole('button', { name: /^Satellite/ })
+    .click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'How does this router reach the internet?',
   );

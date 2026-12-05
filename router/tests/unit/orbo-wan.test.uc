@@ -28,13 +28,19 @@ function router() {
 		push(F.log, `${object}.${method}`);
 
 		if (object == 'network.wireless' && method == 'status')
-			return { radio0: { up: true, config: { band: '2g' } }, radio1: { up: true, config: { band: '5g' } } };
+			return { radio0: { up: true, config: { band: '2g' } }, radio1: { up: true, config: { band: '5g' }, interfaces: F.sta ? [{ section: 'wwan', ifname: 'phy1-sta0' }] : [] } };
 
 		die(`fake ubus: synchronous call to ${object}.${method}`);
 	};
 
 	F.defer = (object, method, args, cb) => {
 		push(F.log, `${object}.${method}:${args.device}`);
+
+		// wwan band (#286): `iwinfo info` of the station.
+		if (object == 'iwinfo' && method == 'info') {
+			push(F.queue, () => cb(UBUS_STATUS_OK, { ssid: 'Livebox-26E0', bssid: 'a4:3e:51:00:26:e1', channel: 44, signal: -58, quality: 52, quality_max: 70 }));
+			return 'deferred';
+		}
 
 		if (object != 'iwinfo' || method != 'scan')
 			die(`fake ubus: unexpected defer ${object}.${method}`);
@@ -80,7 +86,10 @@ test('wwanScan scans every radio through deferred iwinfo calls and merges by SSI
 	const r = call('wwanScan', {});
 
 	eq(r[0], 0);
-	eq(r[1], { results: [{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1' }] });
+	eq(r[1], { results: [{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1', seen: [
+		{ band: '2g', radio: 'radio0', bssid: '02:AA:00:00:00:01', channel: 6, signal: -60, quality: 71 },
+		{ band: '5g', radio: 'radio1', bssid: '02:AA:00:00:00:02', channel: 36, signal: -55, quality: 79 },
+	] }] });
 	eq(filter(global.FAKE.log, (l) => match(l, /^iwinfo/)), ['iwinfo.scan:radio0', 'iwinfo.scan:radio1']);
 });
 
@@ -93,6 +102,32 @@ test('wwanScan on one radio; unknown radio; a radio that fails to scan', () => {
 	global.FAKE = router();
 	global.FAKE.inject.scan = 'radio1';
 	eq(call('wwanScan', {})[1].results[0].radio, 'radio0', 'radio1 skipped');
+});
+
+test('wwan band (#286): wwanInfo reads the station through a deferred iwinfo info', () => {
+	const wireless = {
+		radio0: { '.type': 'wifi-device', '.name': 'radio0', '.index': 0, band: '2g' },
+		radio1: { '.type': 'wifi-device', '.name': 'radio1', '.index': 1, band: '5g' },
+		default_radio1: { '.type': 'wifi-iface', '.name': 'default_radio1', '.index': 2, device: 'radio1', mode: 'ap', ssid: 'Orbo' },
+		wwan: { '.type': 'wifi-iface', '.name': 'wwan', '.index': 3, device: 'radio1', mode: 'sta', ssid: 'Livebox-26E0' },
+	};
+	const radios = [{ radio: 'radio0', band: '2g', ap: [] }, { radio: 'radio1', band: '5g', ap: ['Orbo'] }];
+
+	global.FAKE = router();
+	global.FAKE.sta = true;
+	global.FAKE.uciconf = { wireless };
+	global.FAKE.files['/sys/class/net/phy1-sta0/address'] = 'aa:bb:cc:dd:ee:01\n';
+	eq(call('wwanInfo', {}), [0, {
+		connected: true, radios, radio: 'radio1', band: '5g', bssid: 'A4:3E:51:00:26:E1', ssid: 'Livebox-26E0',
+		channel: 44, signal: -58, quality: 74, macaddr: 'AA:BB:CC:DD:EE:01',
+	}]);
+	ok('iwinfo.info:phy1-sta0' in global.FAKE.log, 'asked iwinfo about the station');
+
+	// The station is not up: no iwinfo call.
+	global.FAKE = router();
+	global.FAKE.uciconf = { wireless };
+	eq(call('wwanInfo', {}), [0, { connected: false, radios, radio: 'radio1', band: '5g' }]);
+	ok(!length(filter(global.FAKE.log, (l) => match(l, /^iwinfo/))), 'no iwinfo call');
 });
 
 test('detect validates the device name first', () => {
@@ -175,6 +210,57 @@ test('portalOpen: uplink down → conflict; a failing command is undone', () => 
 	global.FAKE.popen = (cmd) => index(cmd, 'nft -f') >= 0 ? { out: 'syntax error\n', rc: 1 } : { out: '', rc: 0 };
 	eq(call('portalOpen', {})[1].error.message, 'syntax error');
 	ok(index(global.FAKE.cmds[-1], 'nft delete table inet orbo_portal') >= 0, 'undone');
+});
+
+/* ── status: the Wi-Fi uplink's link rate (#292) ─────────────────────── */
+
+// rpcd-mod-iwinfo on the station of a Wi-Fi uplink to a Livebox (5 GHz, VHT80).
+const ASSOC = { results: [{ mac: 'E4:5D:51:12:34:56', signal: -58, noise: -92, inactive: 10, connected_time: 3612,
+	rx: { ht: false, vht: true, he: false, mhz: 80, rate: 866700, mcs: 9, '40mhz': false, short_gi: true, nss: 2 },
+	tx: { ht: false, vht: true, he: false, mhz: 80, rate: 780000, mcs: 8, '40mhz': false, short_gi: true, nss: 2 } }] };
+const INFO = { phy: 'phy1', ssid: 'Livebox-1234', bssid: 'E4:5D:51:12:34:56', mode: 'Client', channel: 36, frequency: 5180, signal: -58, noise: -92, bitrate: 780000 };
+
+function sta(dump) {
+	const F = router(), base = F.call, base_defer = F.defer;
+
+	F.call = (object, method, args) => object == 'network.interface' && method == 'dump' ? dump : base(object, method, args);
+	F.uciconf = { network: { wwan: { '.type': 'interface', proto: 'dhcp' } }, orbo: {}, mwan3: {} };
+	F.defer = (object, method, args, cb) => {
+		if (object != 'iwinfo' || !(method in ['assoclist', 'info']))
+			return base_defer(object, method, args, cb);
+
+		push(F.log, `${object}.${method}:${args.device}`);
+		push(F.queue, () => F.inject[method] ? cb(UBUS_STATUS_NOT_FOUND, null) : cb(UBUS_STATUS_OK, method == 'info' ? INFO : ASSOC));
+		return 'deferred';
+	};
+	return F;
+}
+
+const STA_DUMP = { interface: [{ interface: 'wwan', up: true, uptime: 60, device: 'phy1-sta0', 'ipv4-address': [{ address: '192.168.1.24', mask: 24 }] }] };
+
+test('status: the Wi-Fi uplink gets its link rate from iwinfo on its station', () => {
+	global.FAKE = sta(STA_DUMP);
+
+	const r = call('status', {});
+
+	eq(r[0], 0);
+	eq(r[1].uplinks[0].link, { down: 866700000, up: 780000000, signal: -58, band: '5g' });
+	eq(filter(global.FAKE.log, (l) => match(l, /^iwinfo/)), ['iwinfo.assoclist:phy1-sta0', 'iwinfo.info:phy1-sta0']);
+});
+
+test('status: no assoclist falls back to the info bit rate; both failing or down leaves no link', () => {
+	global.FAKE = sta(STA_DUMP);
+	global.FAKE.inject.assoclist = true;
+	eq(call('status', {})[1].uplinks[0].link, { up: 780000000, signal: -58, band: '5g' });
+
+	global.FAKE = sta(STA_DUMP);
+	global.FAKE.inject.assoclist = true;
+	global.FAKE.inject.info = true;
+	eq(call('status', {})[1].uplinks[0].link, null);
+
+	global.FAKE = sta({ interface: [{ interface: 'wwan', up: false }] });
+	eq(call('status', {})[1].uplinks[0].link, null);
+	ok(!length(filter(global.FAKE.log, (l) => match(l, /^iwinfo/))), 'no iwinfo call while down');
 });
 
 done();
