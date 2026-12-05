@@ -37,7 +37,7 @@ wget -O /etc/apk/keys/orbo.pem https://homelabki.github.io/Orbo/feed/orbo.pem
 echo "https://homelabki.github.io/Orbo/feed/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
 apk update
 apk add orbo
-# open http://<router-ip>:8888 (or https://<router-ip>:8889)
+# open http://<router-ip>:8888 (or https://<router-ip>:8889, or http://<hostname>.local:8888, e.g. openwrt.local)
 # follow the setup wizard
 ```
 
@@ -58,6 +58,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 - Firewall, port forwarding, UPnP, DMZ, WireGuard VPN, DNS-over-HTTPS and ad blocking, parental controls
 - Traffic history, apps, smart queue (SQM) and speed test, USB sharing, packages, automatic backups with history (USB drive, flash or your own WebDAV, SMB or SFTP server, optionally encrypted) and firmware upgrade, logs and events, a root terminal in the browser (optional ttyd, LAN only), notifications to ntfy, Telegram or e-mail (off until you set one up)
 - Safe apply on every change: automatic rollback after 60 s unless you keep it
+- Reachable by name: `<hostname>.local` (mDNS, umdns), also in bridge mode
 - Search everything with Ctrl/Cmd+K
 - Light and dark themes, phone to desktop, keyboard accessible
 
@@ -65,7 +66,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 
 - OpenWrt 25.12 or later (`apk` package manager)
 - arm64 (`aarch64_*`); the package itself is architecture-independent
-- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, sqm-scripts, wireguard-tools)
+- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, sqm-scripts, wireguard-tools, umdns, ...)
 - LuCI keeps working on ports 80/443
 
 ## Learn more

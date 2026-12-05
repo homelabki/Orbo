@@ -2,6 +2,8 @@
   @component
   A two-to-four option switch (radio group): arrow keys move the choice, Tab leaves the group.
   `size="sm"` is the compact one of the VPN board's peer rows (44 px on touch screens either way).
+  `plain`: one line, the choice in ink rather than accent (the screens' period and view switches;
+  src/routes/internet/Segmented.svelte passes it).
 
     <Segmented label="Allowed access for Sam's phone" options={[…]} value="full" onchange={…} />
 -->
@@ -13,10 +15,20 @@
     onchange?: (v: V) => void;
     size?: 'sm' | 'md';
     disabled?: boolean;
+    plain?: boolean;
     id?: string;
   }
 
-  let { label, options, value = $bindable(), onchange, size = 'md', disabled = false, id }: Props = $props();
+  let {
+    label,
+    options,
+    value = $bindable(),
+    onchange,
+    size = 'md',
+    disabled = false,
+    plain = false,
+    id,
+  }: Props = $props();
 
   let root: HTMLDivElement | undefined = $state();
 
@@ -44,7 +56,7 @@
 </script>
 
 <div
-  class={['seg', size]}
+  class={['seg', size, plain && 'plain']}
   role="radiogroup"
   aria-label={label}
   aria-disabled={disabled || undefined}
@@ -111,6 +123,16 @@
     background: var(--surface);
     color: var(--accent-ink);
     box-shadow: var(--shadow-1);
+    font-weight: 600;
+  }
+  .plain {
+    flex-wrap: nowrap;
+  }
+  .plain button {
+    white-space: nowrap;
+  }
+  .plain button[aria-checked='true'] {
+    color: var(--ink);
     font-weight: 600;
   }
   @media (pointer: coarse) {

@@ -286,6 +286,25 @@ test('connection quality: graph per uplink, outage and failovers marked', async 
   await expect(card).toContainText('Last hour');
   await expect(card.getByText(/No Internet/)).toHaveCount(0);
   await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 and its gateway 5 times each');
+
+  // shorter periods and the live view (#308)
+  await card.getByRole('radio', { name: '5 min', exact: true }).click();
+  await expect(card).toContainText('Last 5 minutes');
+  await expect(card.getByRole('img', { name: /Latency and jitter of Cable/ })).toBeVisible();
+  await card.getByRole('radio', { name: '15 min' }).click();
+  await expect(card).toContainText('Last 15 minutes');
+  // a dot on each minute and a tooltip on hover
+  await expect(card.locator('.dot')).not.toHaveCount(0);
+  const plot = card.getByRole('slider', { name: /Latency and jitter of Cable/ });
+  await plot.hover();
+  await expect(card.locator('.tip')).toContainText(/\d\d:\d\d/);
+  await expect(card.locator('.tip')).toContainText('Latency');
+  await card.getByRole('radio', { name: 'Live' }).click();
+  await expect(card).toContainText('Last 60 seconds');
+  await expect(card.getByRole('img', { name: /Latency and jitter of Cable/ })).toBeVisible();
+  await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 every 2 seconds');
+  await card.getByRole('radio', { name: '24 h' }).click();
+  await expect(card).toContainText('Last 24 hours');
 });
 
 // router mode (#290): the selector shows the mode and starts the flow of another one; LAN links to it.

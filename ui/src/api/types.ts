@@ -746,6 +746,29 @@ export interface ConnectionQuality {
   updated?: number;
 }
 
+/* ── live view (#308) ──────────────────────────────────────────────── */
+
+/** One uplink in a live round (`orbo.wan qualityLive`): one ping per target. */
+export interface QualityLivePoint {
+  interface: UplinkId;
+  state: QualityState;
+  targets: string[];
+  /** Median round trip of the replies, ms. Absent when every ping was lost or nothing was pinged. */
+  ms?: number;
+  /** Lost pings, percent. Absent when nothing was pinged (the uplink is down). */
+  loss?: number;
+}
+
+/** The last live round (`orbo.wan qualityLive`); calling it starts the next one. */
+export interface QualityLive {
+  enabled: boolean;
+  /** Seconds between calls the UI should make (2). */
+  interval: number;
+  /** When the round started, Unix seconds. Absent when there is none yet. */
+  t?: number;
+  uplinks: QualityLivePoint[];
+}
+
 /** What answered on a port when the router probed it (`orbo.wan detect`). Probing changes no config. */
 export interface WanDetect {
   device: string;

@@ -1491,6 +1491,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             ),
           ),
         ),
+      // live view (#308): one ping per target every call, from the clock.
+      qualityLive: () =>
+        call('orbo.wan.qualityLive', (t) =>
+          ok(qualityMock.live(wz.wanOverview(running(), Math.floor((t - state.start) / 1000)), t)),
+        ),
       // bridge mode (#232): the checks and ops of `orbo.wan setBridge` (router/lib/orbo/wan.uc).
       setBridge: (enabled, fallback) =>
         call('orbo.wan.setBridge', (t): Result<BridgeChange> => {

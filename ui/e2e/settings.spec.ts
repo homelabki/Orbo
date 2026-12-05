@@ -25,7 +25,13 @@ test('change the root password', async ({ page }) => {
 test('rename the router → apply → keep', async ({ page }) => {
   await start(page);
   await page.getByRole('textbox', { name: 'Hostname' }).fill('gateway');
-  await expect(page.getByText('Reachable as gateway.')).toBeVisible();
+  // mdns (#317): the hint shows the mDNS name, lowercase.
+  await expect(page.getByText('Reachable as gateway.local', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Hostname' }).fill('Gateway');
+  await expect(
+    page.getByText('Reachable as gateway.local (case does not matter; lowercase is suggested)'),
+  ).toBeVisible();
+  await page.getByRole('textbox', { name: 'Hostname' }).fill('gateway');
   await page.getByRole('button', { name: 'Save' }).first().click();
   await expect(page.getByText(/pending changes?:/)).toBeVisible();
   await page.getByRole('button', { name: 'Review and apply' }).click();

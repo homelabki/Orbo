@@ -134,14 +134,31 @@ function plan(ov, devs, cfg, mwan3) {
 	return out;
 }
 
-/** Shell command pinging `target` from a job (busybox ping: one second apart, 2 s per reply). */
-function ping_cmd(job, target, count) {
+/**
+ * Shell command pinging `target` from a job (busybox ping: one second apart, 2 s per reply). `live`
+ * (#308): one ping, 1 s for the reply, 2 s at most.
+ */
+function ping_cmd(job, target, count, live) {
 	if (!is_ipv4(target) || job?.dev == null || match(job.dev, DEVICE) == null)
 		return null;
 
 	const wrap = job.wrap && job.id in UPLINKS ? `/usr/sbin/mwan3 use ${job.id} ` : '';
 
+	if (live)
+		return `${wrap}ping -c 1 -W 1 -w 2 -I ${job.dev} ${target}`;
+
 	return `${wrap}ping -c ${count} -W 2 -w ${count + 3} -I ${job.dev} ${target}`;
+}
+
+/** Layer-3 device of each uplink that is up, from netifd's `network.interface dump`. */
+function devices(dump) {
+	const out = {};
+
+	for (let i in dump?.interface ?? [])
+		if (i?.up && (i.l3_device ?? i.device))
+			out[i.interface] = i.l3_device ?? i.device;
+
+	return out;
 }
 
 /* ── one minute ──────────────────────────────────────────────────────── */
@@ -376,6 +393,139 @@ function view(cfg, r, now) {
 	return out;
 }
 
+/* ── live view (#308) ────────────────────────────────────────────────── */
+
+// Seconds-level view while the card is open: each `orbo.wan qualityLive` call returns the result of
+// the previous round and starts the next one in the background (one ping per target, 2 s at most),
+// so rpcd never waits on a ping. No daemon: a round is one shell that exits; RAM only.
+
+/** Seconds between live points the UI asks for. */
+const LIVE_STEP = 2;
+/** A round older than this is not shown (the card was closed meanwhile). */
+const LIVE_FRESH = 10;
+/** A round still "running" after this died: its lock is ignored. */
+const LIVE_STALE = 10;
+
+const SAFE_PATH = /^\/[A-Za-z0-9\/._-]+$/;
+
+/**
+ * Shell script of one live round: every ping at once, each output line tagged
+ * `<uplink> <state> <target>` (a `start` line per ping first; `-` as target for an uplink with
+ * nothing to ping), into `out` (written to `.tmp`, then renamed). Null for an unsafe path.
+ */
+function live_script(jobs, now, out) {
+	if (type(out) != 'string' || match(out, SAFE_PATH) == null || type(now) != 'int')
+		return null;
+
+	let s = `{ echo 't ${now}'\n`;
+
+	for (let job in jobs) {
+		if (!(job?.id in UPLINKS))
+			continue;
+
+		const state = job.state in STATES ? job.state : 'down';
+		let any = false;
+
+		for (let target in job.targets ?? []) {
+			const cmd = ping_cmd(job, target, 1, true);
+
+			if (!cmd)
+				continue;
+
+			const tag = `${job.id} ${state} ${target}`;
+
+			s += `echo '${tag} start'\n${cmd} 2>&1 </dev/null | sed 's/^/${tag} /' &\n`;
+			any = true;
+		}
+
+		if (!any)
+			s += `echo '${job.id} ${state} - start'\n`;
+	}
+
+	return `${s}wait; } >${out}.tmp 2>/dev/null; mv -f ${out}.tmp ${out}`;
+}
+
+/**
+ * Output of a live round → { t, uplinks: [{ interface, state, targets, ms?, loss? }] } in `wan`,
+ * `wan2`, `wwan` order, or null when there is none or it is older than LIVE_FRESH at `now`.
+ * `ms`: median round trip of the replies; `loss`: lost pings in percent (one per target).
+ */
+function live_parse(text, now) {
+	const lines = split(text ?? '', '\n');
+	const head = match(lines[0] ?? '', /^t ([0-9]+)$/);
+
+	if (!head)
+		return null;
+
+	const t = +head[1];
+
+	if (t > now + 1 || now - t > LIVE_FRESH)
+		return null;
+
+	const ups = {};
+
+	for (let l in lines) {
+		const m = match(l, /^(wan|wan2|wwan) (up|standby|down) ([0-9.]+|-) ?(.*)$/);
+
+		if (!m)
+			continue;
+
+		const u = ups[m[1]] ??= { state: m[2], targets: [], out: {} };
+
+		if (m[3] == '-' || !is_ipv4(m[3]))
+			continue;
+
+		if (m[4] == 'start') {
+			if (!(m[3] in u.targets))
+				push(u.targets, m[3]);
+
+			u.out[m[3]] ??= '';
+		}
+		else
+			u.out[m[3]] = (u.out[m[3]] ?? '') + m[4] + '\n';
+	}
+
+	const out = [];
+
+	for (let id in UPLINKS) {
+		const u = ups[id];
+
+		if (!u)
+			continue;
+
+		const e = { interface: id, state: u.state, targets: u.targets };
+		const results = map(u.targets, (x) => parse_ping(u.out[x], 1));
+
+		if (length(results)) {
+			let all = [];
+
+			for (let r in results)
+				all = [...all, ...r.rtt];
+
+			e.loss = loss_of(results);
+
+			if (length(all))
+				e.ms = round1(median(all));
+		}
+
+		push(out, e);
+	}
+
+	return { t, uplinks: out };
+}
+
+/** `QualityLive` (ui/src/api/types.ts) from the settings and the last round (or null). */
+function live_view(cfg, last) {
+	const out = { enabled: !!cfg?.enabled, interval: LIVE_STEP, uplinks: [] };
+
+	if (out.enabled && last) {
+		out.t = last.t;
+		out.uplinks = last.uplinks;
+	}
+
+	return out;
+}
+
 export {
 	DEFAULT_TARGETS,
 	MAX_TARGETS,
@@ -399,5 +549,12 @@ export {
 	ring_check,
 	ring_prune,
 	ring_add,
-	view
+	view,
+	devices,
+	LIVE_STEP,
+	LIVE_FRESH,
+	LIVE_STALE,
+	live_script,
+	live_parse,
+	live_view
 };
