@@ -5,7 +5,7 @@ name: Release
 #   section for it and that APK_SIGNING_KEY is set (nothing is built or created otherwise),
 #   then builds the .apk the same way CI does (same scripts, same size budgets), signs it,
 #   creates the GitHub Release with the CHANGELOG section, the installed size, checksums and
-#   key fingerprint, attaches the .apk files (orbo, and orbo-tailscale per architecture, #230)
+#   key fingerprint, attaches the .apk files (orbo, and orbo-tailscale (#230) and orbo-ttyd (#284) per architecture)
 #   and SHA256SUMS, and publishes the signed apk index to
 #   gh-pages/feed (public repositories only: Pages needs a public repo on the free plan).
 #   Re-running on the same tag updates the release in place.
@@ -101,6 +101,13 @@ jobs:
         run: |
           scripts/build-tailscale.sh "$OPENWRT_VERSION" build/tailscale
           cp build/tailscale/orbo-tailscale-*.apk build/apk/
+      # orbo-ttyd (#284): ttyd with its libraries linked in (package/orbo-ttyd/ttyd.env), for the
+      # Terminal page. Also not counted in the orbo budget.
+      - name: Build orbo-ttyd
+        run: |
+          command -v cmake >/dev/null 2>&1 || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends cmake
+          scripts/build-ttyd.sh "$OPENWRT_VERSION" build/ttyd
+          cp build/ttyd/orbo-ttyd-*.apk build/apk/
       - id: sign
         name: Sign .apk and build the feed index
         env:

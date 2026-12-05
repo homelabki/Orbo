@@ -284,6 +284,69 @@ jobs:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
 
+  # orbo-ttyd (#284): ttyd statically linked with its own libwebsockets (package/orbo-ttyd/ttyd.env
+  # pins every source), built with the SDK's aarch64 toolchain for every aarch64 architecture,
+  # checked, run under qemu-user (starts, listens, stays up: #271), and put in a signed feed with a
+  # throwaway key.
+  ttyd:
+    name: orbo-ttyd (static build, package, host tests under qemu-user, feed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache3
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/ttyd
+          key: orbo-ttyd-${{ hashFiles('package/orbo-ttyd/ttyd.env') }}
+      - id: cache4
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
+      - name: Runner prerequisites (SDK, cmake, qemu-user)
+        run: |
+          scripts/runner-prereqs.sh install sdk
+          need=
+          command -v cmake >/dev/null 2>&1 || need="$need cmake"
+          command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 || need="$need qemu-user-static"
+          if [ -n "$need" ]; then
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+            # shellcheck disable=SC2086
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $need
+          fi
+      - name: Build orbo-ttyd (checks the static binary, metadata, files and checksum)
+        run: scripts/build-ttyd.sh "$OPENWRT_VERSION" build/ttyd
+      - name: Host tests (starts, listens, keeps running, base path, origin, WebSocket, --once, TLS)
+        run: package/orbo-ttyd/tests/run.sh build/ttyd/bin/orbo-ttyd
+      - name: Signed feed with orbo-ttyd (throwaway key)
+        env:
+          ORBO_KEY_PIN: ""
+        run: |
+          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
+          export APK_SIGNING_KEY
+          scripts/sign-apk.sh build/ttyd
+          scripts/build-feed.sh build/ttyd build/ttyd-feed
+          scripts/check-feed.sh build/ttyd-feed
+          {
+            echo "### orbo-ttyd"
+            echo
+            echo "Binary: $(( ($(wc -c < build/ttyd/bin/orbo-ttyd) + 1023) / 1024 )) KB"
+            scripts/check-size.sh report build/ttyd
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/ttyd
+          key: orbo-ttyd-${{ hashFiles('package/orbo-ttyd/ttyd.env') }}
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache4.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/sdk
+          key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
+
   # OpenWrt x86/64 in QEMU with KVM on an x86_64 runner: GitHub's arm64 runners have no
   # /dev/kvm, and emulating armsr/armv8 takes ~28 min. Orbo is PKGARCH:=all (ucode, shell and
   # static files), so the same .apk is tested; armsr/armv8 stays the default for local runs
