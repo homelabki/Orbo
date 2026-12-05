@@ -376,7 +376,9 @@ describe('Dashboard screen', () => {
       expect(await within(sheet).findByRole('button', { name: `Add ${name}` })).toBeTruthy();
 
     // reorder with the arrow keys on the handle (#307), announced
-    const handle = within(sheet).getByRole('button', { name: 'Move VPN server, position 4 of 4' });
+    const handle = within(sheet).getByRole('button', {
+      name: 'Move VPN server, position 4 of 4: arrow keys',
+    });
     handle.focus();
     await fireEvent.keyDown(handle, { key: 'ArrowUp' });
     await waitFor(async () =>
@@ -390,17 +392,21 @@ describe('Dashboard screen', () => {
     // focus stays on the moved toggle's handle
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        within(sheet).getByRole('button', { name: 'Move VPN server, position 3 of 4' }),
+        within(sheet).getByRole('button', { name: 'Move VPN server, position 3 of 4: arrow keys' }),
       ),
     );
-    await fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' }); // queued behind the first save
     await waitFor(async () =>
       expect(await saved()).toEqual(['vpn-server', 'guest-wifi', 'pause:kids', 'adblock']),
     );
     await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' }); // already first: nothing
-    await fireEvent.keyDown(within(sheet).getByRole('button', { name: 'Move VPN server, position 1 of 4' }), {
-      key: 'ArrowDown',
-    });
+    await fireEvent.keyDown(
+      within(sheet).getByRole('button', { name: 'Move VPN server, position 1 of 4: arrow keys' }),
+      {
+        key: 'ArrowDown',
+      },
+    );
     await waitFor(async () =>
       expect(await saved()).toEqual(['guest-wifi', 'vpn-server', 'pause:kids', 'adblock']),
     );
@@ -466,7 +472,7 @@ describe('Dashboard screen', () => {
     await waitFor(() => expect(sw('Office VPN').checked).toBe(!vpnOn));
   });
 
-  it('quick toggles: when the eight slots are full, Swap in… replaces a chosen one (#287)', async () => {
+  it('quick toggles: when the eight slots are full, Add waits for a free slot (#307)', async () => {
     unwrap(await backend.parental.setGroup({ name: 'Teens', macs: ['aa:bb:cc:dd:ee:ff'] }));
     unwrap(await backend.apply.apply());
     unwrap(await backend.apply.keep());
@@ -486,21 +492,21 @@ describe('Dashboard screen', () => {
     await screen.findByRole('switch', { name: 'VPN server' });
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
     const sheet = screen.getByRole('dialog', { name: 'Quick toggles' });
-    const swap = await within(sheet).findByRole('button', { name: 'Swap in Pause Teens…' });
-    expect(within(sheet).queryByRole('button', { name: 'Add Pause Teens' })).toBeNull();
-    await fireEvent.click(swap);
-    expect(within(sheet).getByText('Which tile does Pause Teens replace?')).toBeTruthy();
+    expect(within(sheet).getByText('8 of 8 slots')).toBeTruthy();
+    const add = (await within(sheet).findByRole('button', { name: 'Add Pause Teens' })) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
     await fireEvent.click(
-      within(sheet).getByRole('button', { name: 'Replace Ad blocking with Pause Teens' }),
+      within(sheet).getByRole('button', { name: 'Remove Ad blocking from the dashboard' }),
     );
+    await waitFor(() => expect(add.disabled).toBe(false));
+    await fireEvent.click(add);
     await waitFor(async () =>
-      expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual(
-        eight.map((x) => (x === 'adblock' ? 'pause:teens' : x)),
-      ),
+      expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
+        ...eight.filter((x) => x !== 'adblock'),
+        'pause:teens',
+      ]),
     );
     expect(await screen.findByRole('switch', { name: 'Pause Teens' })).toBeTruthy();
-    expect(screen.queryByRole('switch', { name: 'Ad blocking' })).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Swap in Ad blocking…' })).toBeTruthy();
   });
 });
 

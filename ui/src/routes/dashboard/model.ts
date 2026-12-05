@@ -316,7 +316,7 @@ export const mib = (bytes: number) => t('dashboard.mb', { n: Math.round(bytes / 
 
 // ── Wi-Fi, events ─────────────────────────────────────────────────────────
 
-/** The guest Wi-Fi interfaces (wifi-iface on network `guest`), with their SSID and whether they are on. */
+/** The guest Wi-Fi interfaces (wifi-iface on network `guest`, or `lan`: the main Wi-Fi, #307), with their SSID and whether they are on. */
 export function guestWifi(
   w: UciConfig | undefined,
   network = 'guest',
@@ -334,7 +334,6 @@ export function guestWifi(
   };
 }
 
-/** more quick toggles (#307): the main Wi-Fi, every access point on network `lan`. */
 export const mainWifi = (w: UciConfig | undefined) => guestWifi(w, 'lan');
 
 const TAG: Record<string, string> = {

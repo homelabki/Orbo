@@ -71,7 +71,7 @@ test('internet card sums up the connection quality of the last 24 hours', async 
 // Quick toggles (#287, #307): the Customize side sheet, drag and drop with the mouse and the keyboard;
 // saved on the router, so they survive a reload.
 test('customize the quick toggles from the side sheet', async ({ page }) => {
-  // a second parental group, so there is something to swap in when the eight slots are full
+  // a second parental group, to add once a slot is free
   await page.goto('./#/parental');
   await page.getByLabel('Password', { exact: true }).fill('demo');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -96,10 +96,14 @@ test('customize the quick toggles from the side sheet', async ({ page }) => {
   await handle('VPN server').focus();
   await page.keyboard.press('ArrowUp');
   await expect(tiles.nth(2)).toHaveAccessibleName('VPN server'); // the tiles behind follow live
-  await expect(sheet.getByRole('button', { name: 'Move VPN server, position 3 of 4' })).toBeFocused();
+  await expect(
+    sheet.getByRole('button', { name: 'Move VPN server, position 3 of 4: arrow keys' }),
+  ).toBeFocused();
   await expect(sheet.getByText('VPN server moved to position 3 of 4')).toBeAttached();
   await page.keyboard.press('ArrowUp');
-  await expect(sheet.getByRole('button', { name: 'Move VPN server, position 2 of 4' })).toBeFocused();
+  await expect(
+    sheet.getByRole('button', { name: 'Move VPN server, position 2 of 4: arrow keys' }),
+  ).toBeFocused();
   await expect(tiles.nth(1)).toHaveAccessibleName('VPN server');
 
   // drag and drop with the mouse: Guest Wi-Fi from the top to the bottom, a placeholder on the way
@@ -110,7 +114,7 @@ test('customize the quick toggles from the side sheet', async ({ page }) => {
   await page.mouse.move(from.x + from.width / 2, last.y + last.height * 0.8, { steps: 12 });
   await expect(sheet.locator('li.slot.placeholder')).toHaveCount(1);
   await expect(sheet.locator('li.slot.placeholder')).toHaveAttribute('data-id', 'guest-wifi');
-  await expect(sheet.locator('li.slot').last()).toHaveClass(/ghost/);
+  await expect(sheet.locator('li.slot[data-id]').last()).toHaveAttribute('data-id', 'guest-wifi'); // where it lands
   await page.mouse.up();
   await expect(sheet.locator('li.slot.placeholder')).toHaveCount(0);
   for (const [i, name] of ['VPN server', 'Pause Kids', 'Ad blocking', 'Guest Wi-Fi'].entries())
@@ -122,34 +126,28 @@ test('customize the quick toggles from the side sheet', async ({ page }) => {
   await expect(sheet.getByText('8 of 8 slots')).toBeVisible();
   await expect(tiles).toHaveCount(8);
 
-  // full: swap in the new group instead of adding it
-  await expect(sheet.getByRole('button', { name: 'Add Pause Teens' })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Swap in Pause Teens…' }).click();
-  await expect(sheet.getByText('Which tile does Pause Teens replace?')).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Replace VPN server with Pause Teens' })).toBeFocused();
-  await sheet.getByRole('button', { name: 'Replace Ad blocking with Pause Teens' }).click();
-  await expect(page.getByRole('switch', { name: 'Pause Teens' })).toBeVisible();
-  await expect(page.getByRole('switch', { name: 'Ad blocking' })).toHaveCount(0);
+  // full: Add waits for a free slot
+  await expect(sheet.getByRole('button', { name: 'Add Pause Teens' })).toBeDisabled();
 
   // remove, then add back into the free slot
   await sheet.getByRole('button', { name: 'Remove UPnP from the dashboard' }).click();
   await expect(sheet.getByText('7 of 8 slots')).toBeVisible();
   await expect(page.getByRole('switch', { name: 'UPnP' })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Add Ad blocking' }).click();
+  await sheet.getByRole('button', { name: 'Add Pause Teens' }).click();
   await expect(sheet.getByText('8 of 8 slots')).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Remove Ad blocking from the dashboard' })).toBeFocused(); // saved
+  await expect(sheet.getByRole('button', { name: 'Remove Pause Teens from the dashboard' })).toBeFocused(); // saved
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toHaveCount(0);
 
   const order = [
     'VPN server',
     'Pause Kids',
-    'Pause Teens',
+    'Ad blocking',
     'Guest Wi-Fi',
     'Main Wi-Fi',
     'Office VPN',
     'Tailscale',
-    'Ad blocking',
+    'Pause Teens',
   ];
   for (const [i, name] of order.entries()) await expect(tiles.nth(i)).toHaveAccessibleName(name);
   await page.reload();

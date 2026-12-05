@@ -62,7 +62,7 @@ The most important part: "never lock the user out". Do each and write down what 
 
 Mark each OK / issue. Use real devices for clients.
 
-- [ ] **Dashboard**: live throughput moves while downloading; quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN; also main Wi-Fi, VPN clients, Tailscale, UPnP) work and survive a reload; "Customize" opens a side sheet (drag to reorder with mouse and touch, arrow keys on the handle, remove, add, swap in when eight are shown) and the tiles follow live; the choice shows in another browser too.
+- [ ] **Dashboard**: live throughput moves while downloading; quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN; also main Wi-Fi, VPN clients, Tailscale, UPnP) work and survive a reload; "Customize" opens a side sheet (drag to reorder with mouse and touch, arrow keys on the handle, remove, add; "Add" waits for a free slot when all eight are used) and the tiles follow live; the choice shows in another browser too.
 - [ ] **Topology**: the phone and laptop are drawn on the right band/port.
 - [ ] **Clients**: rename a device, give it a fixed IP (renew its lease: it gets it), block it (it loses Internet), unblock, limit speed, Wake-on-LAN a wired PC if you have one.
 - [ ] **Internet**: uplink status and IP correct; Dynamic DNS form saves (with a test account if you have one); IPv6 status matches the ISP.
