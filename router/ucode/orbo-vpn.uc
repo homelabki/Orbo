@@ -27,8 +27,8 @@ const CONFIGS = ['network', 'firewall', 'dhcp', 'orbo'];
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.vpn'), deferred = R.deferred('orbo.vpn');
-
-let conn = null;
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall;
 
 /** One write at a time: peer addresses and client ids are allocated from the staged view. */
 let busy = false;
@@ -36,39 +36,7 @@ let busy = false;
 /** Public key of the last private key seen (status is polled; one `wg pubkey` per key). */
 let pub_cache = null;
 
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
-
 /* ── request plumbing ────────────────────────────────────────────────── */
-
-/** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 /** `uci get` of the configs for the caller's session (committed + staged): done({ config: values }). */
 function configs(ctx, done, i, out) {

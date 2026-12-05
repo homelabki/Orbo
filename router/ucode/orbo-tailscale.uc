@@ -40,6 +40,8 @@ const LOGIN_TIMEOUT = '600s';
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.tailscale'), deferred = R.deferred('orbo.tailscale');
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall;
 
 /** A deferred method; `needs_session`: refused without the caller's ubus_rpc_session. */
 function handler(fn, needs_session) {
@@ -49,40 +51,7 @@ function handler(fn, needs_session) {
 	});
 }
 
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
-
 /* ── request plumbing ────────────────────────────────────────────────── */
-
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 /** `uci get` of network and firewall for the caller's session (committed + staged). */
 function configs(ctx, done, i, out) {

@@ -30,6 +30,8 @@ const APK_DB = `${ROOT}/lib/apk/db/installed`;
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
 
 const respond = R.respond, fail = R.fail, guard = R.attempt('orbo.mesh');
+const C = R.caller(connect, 30, guard);
+const bus = C.bus, acall = C.acall;
 
 /** A method: an object returned is the answer, else rpcd waits for respond(). */
 function handler(fn) {
@@ -48,42 +50,7 @@ function handler(fn) {
 
 const CONFIGS = ['network', 'dhcp', 'firewall', 'wireless', 'orbo', 'system'];
 
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 30);
-	return conn;
-}
-
 /* ── request plumbing ────────────────────────────────────────────────── */
-
-/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 /** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
 function session_configs(ctx, names, done, i, out) {

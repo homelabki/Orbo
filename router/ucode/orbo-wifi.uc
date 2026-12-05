@@ -27,16 +27,12 @@ const RADIO_NAME = /^[A-Za-z0-9_]{1,32}$/;
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.wifi'), handler = R.deferred('orbo.wifi');
-
-let conn = null;
+const C = R.caller(connect, 30, guard), bus = C.bus;
+/** Asynchronous call to rpcd's `iwinfo` object; cb(rc, data) runs exactly once. */
+const icall = (ctx, method, args, cb) => C.acall(ctx, 'iwinfo', method, args, cb);
 
 /** Scans in flight, per radio: callbacks waiting for the same scan (two tabs never scan twice). */
 const inflight = {};
-
-function bus() {
-	conn ??= connect(null, 30);
-	return conn;
-}
 
 /* ── cache file ──────────────────────────────────────────────────────── */
 
@@ -66,35 +62,6 @@ function save(c) {
 	f.close();
 
 	return rename(tmp, CACHE_FILE);
-}
-
-/* ── request plumbing ────────────────────────────────────────────────── */
-
-/** Asynchronous call to rpcd's `iwinfo` object; cb(rc, data) runs exactly once. */
-function icall(ctx, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer('iwinfo', method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
 }
 
 /* ── radios ──────────────────────────────────────────────────────────── */
