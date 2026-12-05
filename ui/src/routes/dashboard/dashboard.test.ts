@@ -340,21 +340,79 @@ describe('Dashboard screen', () => {
     expect(await screen.findByText('Not applied yet')).toBeTruthy();
   });
 
-  it('quick toggles can be chosen', async () => {
+  it('quick toggles: the Customize sheet reorders, removes and adds, live and saved (#287)', async () => {
     render(Page);
     await screen.findByRole('switch', { name: 'VPN server' });
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
-    const dialog = screen.getByRole('dialog', { name: 'Quick toggles' });
-    await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VPN server' }));
-    await waitFor(() => expect(screen.queryByRole('switch', { name: 'VPN server' })).toBeNull());
+    const sheet = screen.getByRole('dialog', { name: 'Quick toggles' });
+    const saved = async () => unwrap(await backend.uci.get('orbo')).main?.quick;
+    expect(within(sheet).getByText('4 of 4 slots')).toBeTruthy();
+    expect(within(sheet).getByText('Every quick toggle is on the dashboard.')).toBeTruthy();
+    expect(
+      (within(sheet).getByRole('button', { name: 'Move Guest Wi-Fi up' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Move VPN server up' }));
+    await waitFor(async () =>
+      expect(await saved()).toEqual(['guest-wifi', 'pause:kids', 'vpn-server', 'adblock']),
+    );
+    // the tiles behind follow
+    const names = () => screen.getAllByRole('switch').map((x) => x.getAttribute('aria-labelledby'));
+    const order = names().map((id) => document.getElementById(id!)!.textContent);
+    expect(order).toEqual(['Guest Wi-Fi', 'Pause Kids', 'VPN server', 'Ad blocking']);
+    // focus stays on the moved toggle
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Move VPN server up' })),
+    );
+
+    await fireEvent.click(
+      within(sheet).getByRole('button', { name: 'Remove Guest Wi-Fi from the dashboard' }),
+    );
+    await waitFor(async () => expect(await saved()).toEqual(['pause:kids', 'vpn-server', 'adblock']));
+    expect(screen.queryByRole('switch', { name: 'Guest Wi-Fi' })).toBeNull();
+    expect(within(sheet).getByText('3 of 4 slots')).toBeTruthy();
+    expect(within(sheet).getByText('Empty slot. Add one from the list below.')).toBeTruthy();
+
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Add Guest Wi-Fi' }));
+    await waitFor(async () =>
+      expect(await saved()).toEqual(['pause:kids', 'vpn-server', 'adblock', 'guest-wifi']),
+    );
+    expect(await screen.findByRole('switch', { name: 'Guest Wi-Fi' })).toBeTruthy();
+    expect(unwrap(await backend.apply.diff())).toEqual([]); // a preference, not staged
+
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Back to the default four' }));
+    await waitFor(async () =>
+      expect(await saved()).toEqual(['guest-wifi', 'pause:*', 'adblock', 'vpn-server']),
+    );
+  });
+
+  it('quick toggles: when the four slots are full, Swap in… replaces a chosen one (#287)', async () => {
+    unwrap(await backend.parental.setGroup({ name: 'Teens', macs: ['aa:bb:cc:dd:ee:ff'] }));
+    unwrap(await backend.apply.apply());
+    unwrap(await backend.apply.keep());
+    await apply.refresh();
+    render(Page);
+    await screen.findByRole('switch', { name: 'VPN server' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    const sheet = screen.getByRole('dialog', { name: 'Quick toggles' });
+    const swap = await within(sheet).findByRole('button', { name: 'Swap in Pause Teens…' });
+    expect(within(sheet).queryByRole('button', { name: 'Add Pause Teens' })).toBeNull();
+    await fireEvent.click(swap);
+    expect(within(sheet).getByText('Which tile does Pause Teens replace?')).toBeTruthy();
+    await fireEvent.click(
+      within(sheet).getByRole('button', { name: 'Replace Ad blocking with Pause Teens' }),
+    );
     await waitFor(async () =>
       expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
         'guest-wifi',
         'pause:kids',
-        'adblock',
+        'pause:teens',
+        'vpn-server',
       ]),
     );
-    expect(unwrap(await backend.apply.diff())).toEqual([]); // a preference, not staged
+    expect(await screen.findByRole('switch', { name: 'Pause Teens' })).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Ad blocking' })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Swap in Ad blocking…' })).toBeTruthy();
   });
 });
 

@@ -6,7 +6,7 @@
 #   build-feed.sh <apk-dir> <out-dir> [<more-apk-dir>...]
 #
 # Each <apk-dir> holds orbo*.apk already signed by scripts/sign-apk.sh: orbo (noarch) and the
-# per-architecture orbo-tailscale packages (#230). <out-dir> is recreated with the layout OpenWrt
+# per-architecture orbo-tailscale (#230) and orbo-ttyd (#284) packages. <out-dir> is recreated with the layout OpenWrt
 # 25.12's apk reads. The repository line is the URL of packages.adb itself, and the index tells
 # apk where each package is (--pkgname-spec), so one index serves every architecture:
 #   <out-dir>/packages.adb                index signed with $APK_SIGNING_KEY

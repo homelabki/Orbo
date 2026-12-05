@@ -1,9 +1,9 @@
 <!--
   @component
   Settings (#64): the root password and SSH sign-in (`orbo.admin`), the accounts shared with LuCI (#257), Force HTTPS and how long you stay
-  signed in, the router's name, time zone and clock, theme and language, the dashboard's quick toggles,
+  signed in, the router's name, time zone and clock, theme and language,
   re-running the setup wizard, and About. Hostname, time zone and Force HTTPS are staged into safe apply
-  (the quick toggles are saved on the router right away, the same component as the dashboard's "Customize"); Force HTTPS is only offered over HTTPS so the redirect cannot cut this browser off.
+  (the dashboard's quick toggles are chosen on the dashboard only, #287); Force HTTPS is only offered over HTTPS so the redirect cannot cut this browser off.
   Never touches LuCI's `uhttpd.main`.
 -->
 <script lang="ts">
@@ -14,7 +14,6 @@
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
-  import QuickTogglesSettings from '$lib/dashboard/QuickTogglesSettings.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -392,13 +391,6 @@
             onchange={(e) => changeLanguage(e.currentTarget.value)}
           />
         </div>
-      </Card>
-
-      <Card title={t('settings.dash.title')}>
-        <div class="text">
-          <strong>{t('settings.quick.label')}</strong>
-        </div>
-        <QuickTogglesSettings />
       </Card>
 
       <Card title={t('settings.setup.title')}>

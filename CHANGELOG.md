@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.1 (2026-12-05)
+
+[Compare v1.2.0...v1.2.1](https://github.com/homelabki/Orbo/compare/v1.2.0...v1.2.1)
+
+Fixes from a real RBR350 on the OpenWrt snapshot (apk-tools 3.0.5): *Check for updates* finds new versions again, the Tailscale install no longer asks for 24 MB, and in bridge mode the dashboard no longer says the internet is down. **To get it:** 1.1.x and 1.2.0 cannot see this update themselves (that is the bug fixed here); run `apk update && apk upgrade orbo` once over SSH. **Known issue:** the Terminal page fails with "ttyd did not start" on the snapshot (#271, #284).
+
+### Fixes
+
+- **router:** detect updates with apk list --upgradable, not --manifest ([#278](https://github.com/homelabki/Orbo/issues/278)) ([#279](https://github.com/homelabki/Orbo/pull/279))
+- **router:** count each package once in the install size fallback ([#280](https://github.com/homelabki/Orbo/issues/280)) ([#281](https://github.com/homelabki/Orbo/pull/281))
+- **router:** bridge mode: the Wi-Fi uplink is online when netifd says so ([#282](https://github.com/homelabki/Orbo/issues/282)) ([#283](https://github.com/homelabki/Orbo/pull/283))
+
 ## 1.2.0 (2026-12-04)
 
 [Compare v1.1.1...v1.2.0](https://github.com/homelabki/Orbo/compare/v1.1.1...v1.2.0)
