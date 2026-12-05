@@ -5,6 +5,8 @@
   Focus moves to the first control on open and returns to the trigger on close. Esc and the close button call
   `onClose` (default: set `open` to false) unless `busy` is set; `onClose={null}` hides the close button and
   makes the dialog non-dismissible. The confirm button repeats the action ("Reboot now"); primary goes last.
+  `sheet` slides it in at the right edge, full height, over a lighter scrim so the page behind stays readable
+  (a full screen on a phone); its content should scroll on its own (`flex: 1; overflow: auto`).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -24,6 +26,8 @@
     /** An action is in progress: Esc and close do nothing. */
     busy?: boolean;
     width?: number;
+    /** A side sheet at the right edge instead of a centred dialog. */
+    sheet?: boolean;
     footer?: Snippet;
     class?: string;
     children?: Snippet;
@@ -38,6 +42,7 @@
     onClose,
     busy = false,
     width,
+    sheet = false,
     footer,
     class: cls,
     children,
@@ -110,9 +115,9 @@
 </script>
 
 {#if open}
-  <div class="scrim" use:layer>
+  <div class={['scrim', sheet && 'sheet']} use:layer>
     <div
-      class={['modal', cls]}
+      class={['modal', sheet && 'sheet', cls]}
       role="dialog"
       aria-modal="true"
       aria-labelledby="{uid}-title"
@@ -210,12 +215,45 @@
     gap: var(--space-2);
     flex-wrap: wrap;
   }
+  .scrim.sheet {
+    padding: 0;
+    justify-content: flex-end;
+    align-items: stretch;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--scrim) 55%, transparent);
+  }
+  .modal.sheet {
+    max-width: 440px;
+    height: 100%;
+    margin: 0;
+    padding: var(--space-5) var(--space-6);
+    border-radius: 0;
+    animation: slide-in 0.18s ease-out;
+  }
+  .sheet .foot {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(32px);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .modal.sheet {
+      animation: none;
+    }
+  }
   @media (max-width: 639px) {
-    .scrim {
+    .scrim:not(.sheet) {
       padding: var(--space-4);
     }
     .modal {
       padding: var(--space-5);
+    }
+    .modal.sheet {
+      max-width: none;
     }
     .foot {
       flex-direction: column-reverse;

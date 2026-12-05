@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Settings (#64) on the demo build: password change, hostname through safe apply, Force HTTPS staged
-// on Orbo's own instance, theme, quick toggles, About.
+// on Orbo's own instance, theme, About (quick toggles live on the dashboard, #287).
 
 async function start(page: Page) {
   await page.goto('./#/settings');
@@ -35,19 +35,16 @@ test('rename the router → apply → keep', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Hostname' })).toHaveValue('gateway');
 });
 
-test('Force HTTPS is staged, theme and quick toggles', async ({ page }) => {
+test('Force HTTPS is staged, theme, no quick toggles', async ({ page }) => {
   await start(page);
   await page.getByRole('switch', { name: /Force HTTPS/ }).click();
   await expect(page.getByText(/pending changes?:/)).toBeVisible();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  // Quick toggles (#204): saved on the router right away, and the dashboard shows the same ones.
-  await page.getByRole('checkbox', { name: 'VPN server' }).uncheck();
-  await expect(page.getByRole('checkbox', { name: 'VPN server' })).not.toBeChecked();
+  // Quick toggles are chosen on the dashboard only (#287).
   await expect(page.getByText('No telemetry, no external calls.', { exact: false })).toBeVisible();
-  await page.goto('./#/');
-  await expect(page.getByRole('switch', { name: 'Ad blocking' })).toBeVisible();
-  await expect(page.getByRole('switch', { name: 'VPN server' })).toHaveCount(0);
+  await expect(page.getByText('Quick toggles')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'VPN server' })).toHaveCount(0);
 });
 
 test('dark theme at phone width has no horizontal page scroll', async ({ page }) => {
