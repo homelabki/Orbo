@@ -851,7 +851,7 @@
   "error.not-found": "The router does not offer this.",
   "error.not-found.fix": "A package may be missing. Check Packages, then try again.",
   "error.invalid": "The router refused the request.",
-  "error.invalid.fix": "Check the highlighted values and try again.",
+  "error.invalid.fix": "Check the values and try again.",
   "error.conflict": "Another change is being applied.",
   "error.conflict.fix": "Wait for it to finish, then try again.",
   "error.timeout": "The router did not answer in time.",

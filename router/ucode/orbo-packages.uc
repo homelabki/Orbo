@@ -328,7 +328,8 @@ function feature_sizes(d) {
 	const sizes = {}, unavailable = {};
 
 	for (let f in P.FEATURES) {
-		const pk = P.feature_packages(f, d), pkgs = pk.packages;
+		// #310: what install adds (orbo-ttyd next to OpenWrt's ttyd).
+		const pk = P.install_packages(f, d), pkgs = pk.packages;
 
 		if (length(filter(pkgs, (p) => d[p] == null))) {
 			const r = run(`${APK} add --simulate -v ${quote_all(pk.args ?? pkgs)} 2>/dev/null`);
@@ -470,7 +471,8 @@ function m_install(req, args) {
 		return;
 
 	// tailscale (#209): Orbo's slim build (the stock package when that one is installed).
-	const pk = P.feature_packages(f, db()), pkgs = pk.packages;
+	// #310: the Terminal adds orbo-ttyd even next to OpenWrt's ttyd.
+	const pk = P.install_packages(f, db()), pkgs = pk.packages;
 	// mesh (#250): `args` also names the packages it replaces (`!wpad-basic-mbedtls`).
 	const bad = space_check('add', pk.args ?? pkgs);
 
@@ -604,8 +606,8 @@ function m_estimate(req, args) {
 		if (!f)
 			return fail(req, 'invalid', `Unknown feature "${args.feature}"`, { feature: 'unknown' });
 
-		// tailscale (#209): the variant install would add.
-		const pk = P.feature_packages(f, db());
+		// tailscale (#209): the variant install would add (#310: orbo-ttyd next to OpenWrt's ttyd).
+		const pk = P.install_packages(f, db());
 
 		names = pk.args ?? pk.packages;
 	}

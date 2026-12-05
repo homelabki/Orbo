@@ -851,7 +851,7 @@
   "error.not-found": "Le routeur ne propose pas cette fonction.",
   "error.not-found.fix": "Il manque peut-être un paquet. Vérifiez dans Paquets, puis réessayez.",
   "error.invalid": "Le routeur a refusé la demande.",
-  "error.invalid.fix": "Vérifiez les valeurs en surbrillance et réessayez.",
+  "error.invalid.fix": "Vérifiez les valeurs et réessayez.",
   "error.conflict": "Une autre modification est en cours d'application.",
   "error.conflict.fix": "Attendez qu'elle se termine, puis réessayez.",
   "error.timeout": "Le routeur n'a pas répondu à temps.",

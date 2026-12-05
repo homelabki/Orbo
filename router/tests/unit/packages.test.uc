@@ -588,4 +588,40 @@ test('mesh: replaces the stock wpad', () => {
 	ok(index(cmd, "add '\\''wpad-mesh-mbedtls'\\'' '\\''!wpad-basic-mbedtls'\\'' && { /sbin/wifi >/dev/null 2>&1; true; }") > 0, cmd);
 });
 
+// #310: OpenWrt's ttyd installed (and failing on snapshot): install adds orbo-ttyd next to it; the list
+// says what install would add and whether OpenWrt's ttyd can run (libwebsockets 5, #271).
+test('terminal (#310): orbo-ttyd next to OpenWrt\'s ttyd; stock_broken with libwebsockets 5', () => {
+	const f = P.feature('terminal');
+	const stock = { ttyd: { version: '1.7.7-r1' }, 'libwebsockets-full': { version: '4.3.3-r1' } };
+	const snap = { ttyd: { version: '1.7.7-r1' }, 'libwebsockets-full23': { version: '5.1.0-r1' } };
+
+	eq(P.install_packages(f, stock), { packages: ['orbo-ttyd'], variant: 'small' });
+	eq(P.install_packages(f, {}), { packages: ['orbo-ttyd'], variant: 'small' });
+	eq(P.install_packages(P.feature('tailscale'), { tailscale: {} }), { packages: ['tailscale'], variant: 'stock' }, 'only the Terminal prefers its own build');
+	eq(P.stock_broken(f, stock), false);
+	eq(P.stock_broken(f, snap), true);
+	eq(P.stock_broken(f, { 'libwebsockets-mbedtls': { version: '5.0.1' } }), true);
+	eq(P.stock_broken(P.feature('tailscale'), snap), false);
+
+	const t = (db, sizes, unavailable) => filter(P.features(db, sizes ?? {}, unavailable ?? {}), (x) => x.id == 'terminal')[0];
+
+	eq(t(stock, { terminal: 900000 }), { id: 'terminal', installed: true, packages: ['ttyd'], variant: 'stock', own: { packages: ['orbo-ttyd'], installed_size: 900000 } });
+	eq(t(snap, {}, { terminal: true }), { id: 'terminal', installed: true, packages: ['ttyd'], variant: 'stock', own: { packages: ['orbo-ttyd'], available: false }, stock_broken: true });
+	eq(t({ ...snap, 'orbo-ttyd': {} }), { id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }, 'orbo-ttyd installed: nothing more to offer');
+
+	const F = global.FAKE;
+
+	F.files['/lib/apk/db/installed'] += 'P:ttyd\nV:1.7.7-r1\nI:90000\n\nP:libwebsockets-full23\nV:5.1.0-r1\nI:400000\n\n';
+	F.files[`${JOBS}/j${T0 + 600}/rc`] = '0\n';
+	F.wall = T0 + 700;
+	F.system = [];
+	F.sim['orbo-ttyd'] = '(1/1) Installing orbo-ttyd (1.7.7-r1)\n';
+
+	const j = call('install', { feature: 'terminal' }).data;
+	const cmd = filter(F.system, (c) => index(c, 'apk --progress-fd') > 0)[0];
+
+	eq([j.action, j.packages], ['install', ['orbo-ttyd']]);
+	ok(index(cmd, "add --no-scripts '\\''orbo-ttyd'\\''") > 0, cmd);
+});
+
 done();

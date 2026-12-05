@@ -361,6 +361,14 @@ export interface Feature {
   variant?: 'stock' | 'small';
   /** `false`: apk cannot find the package in the configured feeds (not published there yet). */
   available?: false;
+  /* terminal ttyd (#310) */
+  /**
+   * The stock package is the one installed (`variant: 'stock'`) and `install` adds Orbo's own build
+   * next to it (the Terminal: orbo-ttyd next to OpenWrt's ttyd): its packages, size and availability.
+   */
+  own?: { packages: string[]; installed_size?: number; available?: false };
+  /** The stock package is known not to run on this router (OpenWrt's ttyd with libwebsockets 5, #271). */
+  stock_broken?: true;
 }
 
 export interface PackageJob {

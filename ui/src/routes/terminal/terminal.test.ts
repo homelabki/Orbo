@@ -89,6 +89,49 @@ describe('terminal page', () => {
   });
 });
 
+// #310: OpenWrt's ttyd installed: the router lists the feature as `stock` with Orbo's build to add.
+const STOCK = {
+  id: 'terminal' as const,
+  installed: true,
+  packages: ['ttyd'],
+  variant: 'stock' as const,
+  own: { packages: ['orbo-ttyd'], installed_size: 1_100_000 },
+};
+
+describe("terminal page with OpenWrt's ttyd (#310)", () => {
+  it("offers orbo-ttyd first where OpenWrt's ttyd cannot run, without opening", async () => {
+    resetDemo();
+    unwrap(await backend.session.login('root', 'demo'));
+    const open = vi.spyOn(backend.terminal, 'open');
+    features.list = [{ ...STOCK, stock_broken: true }];
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByText('Terminal needs orbo-ttyd')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Install orbo-ttyd \(1\.0 MB\)/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Router terminal' })).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it('elsewhere: the terminal opens, with Install orbo-ttyd above it', async () => {
+    resetDemo();
+    unwrap(await backend.session.login('root', 'demo'));
+    features.list = [STOCK];
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Router terminal' })).toBeTruthy();
+  });
+
+  it('nothing to offer once orbo-ttyd is installed', async () => {
+    features.list = [{ id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }];
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByRole('heading', { name: 'Router terminal' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
+  });
+});
+
 function fakeApi(open: Backend['terminal']['open']) {
   const close = vi.fn(async () => ok({ closed: true }));
   const api = { kind: 'router' as const, terminal: { open: vi.fn(open), close } };
