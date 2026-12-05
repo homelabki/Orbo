@@ -305,8 +305,8 @@ function upgradable() {
 	if (c != null && time() - c.at < UPGRADABLE_TTL)
 		return c.list;
 
-	const r = run(`${APK} list --upgradable --manifest 2>/dev/null`);
-	const list = r[1] == 0 ? P.parse_manifest(r[0]) : {};
+	const r = run(`${APK} list --upgradable 2>/dev/null`);
+	const list = r[1] == 0 ? P.parse_upgradable(r[0]) : {};
 
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
@@ -587,8 +587,8 @@ function m_self(req) {
 	unpin(['orbo', 'orbo-tailscale']);
 
 	// Not the cached upgradable list: right after "Check for updates" it must read the new index.
-	const r = run(`${APK} list --upgradable --manifest orbo 2>/dev/null`);
-	const up = r[1] == 0 ? P.parse_manifest(r[0]) : {};
+	const r = run(`${APK} list --upgradable orbo 2>/dev/null`);
+	const up = r[1] == 0 ? P.parse_upgradable(r[0]) : {};
 	const pem = readfile(`${ROOT}${P.ORBO_KEY}`);
 
 	return P.self_view(db(), up, feeds(), pem != null, pem != null ? key_fingerprint(pem) : null, lists_at(), running_job() ?? last_job());
