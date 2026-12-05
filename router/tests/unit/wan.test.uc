@@ -389,6 +389,16 @@ test('status: balance → both online; connecting/disconnecting; no track file',
 	eq(W.mwan3_states(cfg, { wan: 'online', wan2: 'online' }, { wan: false, wan2: true }), { wan: 'offline', wan2: 'online' }, 'netifd down wins');
 });
 
+test('status: bridge mode (#282): wwan with mwan3 off follows netifd', () => {
+	const cfg = { network: { relay: sec('interface', 'relay', 9, { proto: 'relay', network: ['lan', 'wwan'] }) },
+		mwan3: { wwan: sec('interface', 'wwan', 3, { enabled: '0' }), wan: sec('interface', 'wan', 1, { enabled: '0' }) } };
+
+	eq(W.mwan3_states(cfg, {}, { wwan: true, wan: true }), { wan: 'disabled', wwan: 'online' });
+	eq(W.mwan3_states(cfg, {}, { wwan: false }), { wan: 'disabled', wwan: 'offline' });
+	cfg.network.relay.disabled = '1';
+	eq(W.mwan3_states(cfg, {}, { wwan: true }).wwan, 'disabled', 'router mode: mwan3 off means not in use');
+});
+
 test('status: disabled uplinks, wwan device, modems, no mwan3', () => {
 	const cfg = stock();
 

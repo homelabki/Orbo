@@ -132,6 +132,10 @@ function mwan3_policy(cfg) {
  */
 function mwan3_states(cfg, track, up) {
 	const out = {};
+	// #282: bridge mode (#232, `network.relay`, see is_bridge) turns mwan3 off on wwan, the router's
+	// only way out: netifd says whether it is online.
+	const relay = cfg?.network?.relay;
+	const bridged = relay?.['.type'] == 'interface' && opt(relay, 'proto') == 'relay' && opt(relay, 'disabled') != '1';
 
 	for (let id in UPLINKS) {
 		const s = cfg?.mwan3?.[id];
@@ -142,7 +146,9 @@ function mwan3_states(cfg, track, up) {
 		const raw = track?.[id];
 		let st;
 
-		if (opt(s, 'enabled') != '1')
+		if (bridged && id == 'wwan')
+			st = up?.[id] ? 'online' : 'offline';
+		else if (opt(s, 'enabled') != '1')
 			st = 'disabled';
 		else if (raw == 'online' || raw == 'disconnecting')
 			st = 'online';
