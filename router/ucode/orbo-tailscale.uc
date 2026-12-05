@@ -23,6 +23,7 @@ import { readfile, open, mkdir, unlink, popen, lsdir, access, chmod, readlink, r
 import { connect } from 'ubus';
 import * as T from 'orbo.tailscale';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -33,13 +34,16 @@ const INIT = '/etc/init.d/tailscale';
 const CONFIGS = ['network', 'firewall'];
 const LOGIN_TIMEOUT = '600s';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.tailscale'), deferred = R.deferred('orbo.tailscale');
+
+/** A deferred method; `needs_session`: refused without the caller's ubus_rpc_session. */
+function handler(fn, needs_session) {
+	return deferred((ctx, args) => {
+		if (!needs_session || R.need_session(ctx))
+			fn(ctx, args);
+	});
+}
 
 let conn = null;
 
@@ -48,40 +52,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (as in orbo-vpn.uc) ────────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields && length(fields))
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		warn(`orbo.tailscale: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-		fail(ctx, 'unknown', `${e}`);
-	}
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 function acall(ctx, object, method, args, cb) {
 	let called = false;
@@ -129,21 +100,6 @@ function configs(ctx, done, i, out) {
 		out[CONFIGS[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : {};
 		configs(ctx, done, i + 1, out);
 	});
-}
-
-function handler(fn, needs_session) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		guard(ctx, () => {
-			if (needs_session && !ctx.sid)
-				return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
-
-			fn(ctx, req.args ?? {});
-		});
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /* ── the CLI ─────────────────────────────────────────────────────────── */

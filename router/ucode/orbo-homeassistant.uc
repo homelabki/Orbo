@@ -15,6 +15,7 @@ import { readfile, open, mkdir, unlink, access, popen, chmod } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as H from 'orbo.homeassistant';
+import * as R from 'orbo.rpc';
 
 const RUN = getenv('ORBO_HA_DIR') ?? H.RUN_DIR;
 const SECRET = getenv('ORBO_HA_SECRET') ?? H.SECRET;
@@ -29,27 +30,8 @@ function bus() {
 	return conn;
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, kind == 'invalid' ? UBUS_STATUS_INVALID_ARGUMENT : UBUS_STATUS_UNKNOWN_ERROR);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.homeassistant: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.homeassistant');
 
 function write(path, data) {
 	const f = open(path, 'w', 0600);

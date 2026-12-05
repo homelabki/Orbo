@@ -9,6 +9,7 @@
 
 import { readfile, popen } from 'fs';
 import { cursor } from 'uci';
+import * as R from 'orbo.rpc';
 
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const SHADOW = `${ROOT}/etc/shadow`;
@@ -16,27 +17,8 @@ const AUTHORIZED_KEYS = `${ROOT}/etc/dropbear/authorized_keys`;
 const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 256;
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, kind == 'invalid' ? UBUS_STATUS_INVALID_ARGUMENT : UBUS_STATUS_UNKNOWN_ERROR);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.admin: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.admin');
 
 /** root's shadow entry: [has a password, last change (Unix seconds) or null]. */
 function root_shadow() {

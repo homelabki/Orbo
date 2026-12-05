@@ -14,6 +14,7 @@
 import { readfile, open, rename, mkdir, unlink, popen, stat, lsdir, readlink, realpath } from 'fs';
 import * as P from 'orbo.packages';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const Proc = proc({ readlink, lsdir, realpath });
 
@@ -25,34 +26,8 @@ const KEEP_JOBS = 5;
 const UPGRADABLE_TTL = 60;
 const SIZES_TTL = 600;
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
-
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.packages: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.packages');
 
 function load(path) {
 	try {

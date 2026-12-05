@@ -23,18 +23,28 @@ import * as U from 'orbo.uciops';
 import { board_ports, port_ops } from 'orbo.ports';
 import { is_bridge } from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
+import * as R from 'orbo.rpc';
 
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const APK_DB = `${ROOT}/lib/apk/db/installed`;
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail, guard = R.attempt('orbo.mesh');
+
+/** A method: an object returned is the answer, else rpcd waits for respond(). */
+function handler(fn) {
+	return (req) => {
+		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
+		let r = null;
+
+		guard(ctx, () => { r = fn(ctx, req.args ?? {}); });
+
+		if (type(r) == 'object')
+			return r;
+
+		return ctx.done ? null : req.defer();
+	};
+}
 
 const CONFIGS = ['network', 'dhcp', 'firewall', 'wireless', 'orbo', 'system'];
 
@@ -45,53 +55,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (as in orbo-wan.uc) ────────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function report(ctx, e) {
-	warn(`orbo.mesh: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	fail(ctx, 'unknown', `${e}`);
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		try {
-			const r = fn(ctx, req.args ?? {});
-
-			if (type(r) == 'object')
-				return r;
-		}
-		catch (e) {
-			report(ctx, e);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 /** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
 function acall(ctx, object, method, args, cb) {
@@ -103,12 +67,7 @@ function acall(ctx, object, method, args, cb) {
 
 		called = true;
 
-		try {
-			cb(rc, data);
-		}
-		catch (e) {
-			report(ctx, e);
-		}
+		guard(ctx, () => cb(rc, data));
 	};
 
 	let d = null;

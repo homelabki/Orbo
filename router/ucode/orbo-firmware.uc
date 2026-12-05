@@ -16,6 +16,7 @@ import { connect } from 'ubus';
 import * as A from 'orbo.asu';
 import * as S from 'orbo.system';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -26,12 +27,6 @@ const RUNNER = getenv('ORBO_ASU_BIN') ?? '/usr/libexec/orbo-asu';
 const UCODE = '/usr/bin/ucode';
 /** A lock without a pid yet: the runner is starting. */
 const START_GRACE = 15;
-
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
 
 let conn = null;
 
@@ -62,27 +57,8 @@ function save(path, data) {
 	return rename(tmp, path);
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.firmware: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.firmware');
 
 function lock_time() {
 	return stat(`${DIR}/lock`)?.mtime;

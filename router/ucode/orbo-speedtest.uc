@@ -15,6 +15,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.speedtest';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -24,12 +25,6 @@ const MWAN3 = '/usr/sbin/mwan3';
 /** The runner is a ucode script: its process runs the interpreter. */
 const UCODE = '/usr/bin/ucode';
 const LIMIT_MAX = S.MAX_HISTORY;
-
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
 
 let conn = null;
 
@@ -60,27 +55,8 @@ function save(path, data) {
 	return rename(tmp, path);
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.speedtest: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.speedtest');
 
 function config() {
 	return S.settings(cursor().get_all('orbo', 'speedtest'));

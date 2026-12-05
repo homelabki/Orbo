@@ -20,18 +20,13 @@ import { readfile, popen, unlink, mkdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as V from 'orbo.vpn';
+import * as R from 'orbo.rpc';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const CONFIGS = ['network', 'firewall', 'dhcp', 'orbo'];
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.vpn'), deferred = R.deferred('orbo.vpn');
 
 let conn = null;
 
@@ -46,43 +41,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (as in orbo-ports.uc) ──────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	if (ctx.owns_busy)
-		busy = false;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields && length(fields))
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		warn(`orbo.vpn: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-		fail(ctx, 'unknown', `${e}`);
-	}
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 /** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
 function acall(ctx, object, method, args, cb) {
@@ -134,26 +93,21 @@ function configs(ctx, done, i, out) {
 }
 
 function handler(fn, writes) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
+	return deferred((ctx, args) => {
+		if (writes) {
+			if (!R.need_session(ctx))
+				return;
 
-		guard(ctx, () => {
-			if (writes) {
-				if (!ctx.sid)
-					return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
+			if (busy)
+				return fail(ctx, 'conflict', 'another VPN change is being staged');
 
-				if (busy)
-					return fail(ctx, 'conflict', 'another VPN change is being staged');
+			// Released with the answer, whichever it is.
+			busy = true;
+			ctx.on_done = () => { busy = false; };
+		}
 
-				busy = true;
-				ctx.owns_busy = true;
-			}
-
-			fn(ctx, req.args ?? {});
-		});
-
-		return ctx.done ? null : req.defer();
-	};
+		fn(ctx, args);
+	});
 }
 
 /** Stages ops through orbo.apply; then(status) on success, else its error is passed on. */

@@ -25,6 +25,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as C from 'orbo.clients';
 import OUI from 'orbo.oui';
+import * as R from 'orbo.rpc';
 
 const META_DIR = getenv('ORBO_CLIENTS_DIR') ?? '/etc/orbo';
 const META_FILE = `${META_DIR}/clients.json`;
@@ -32,14 +33,8 @@ const META_MAX = 1000;
 const MAX_LABEL = 120;
 const WOL_PORT = 9;
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail, need_session = R.need_session;
+const guard = R.attempt('orbo.clients'), handler = R.deferred('orbo.clients');
 
 let conn = null;
 let oui = null;
@@ -54,54 +49,7 @@ function vendor(mac) {
 	return C.vendor(oui, mac);
 }
 
-/* ── request plumbing (as in orbo-apply.uc) ──────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function report(ctx, e) {
-	warn(`orbo.clients: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	fail(ctx, 'unknown', `${e}`);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		report(ctx, e);
-	}
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		guard(ctx, () => fn(ctx, req.args ?? {}));
-
-		return ctx.done ? null : req.defer();
-	};
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 /** Asynchronous call to an object served by rpcd; cb(rc, data) runs exactly once. */
 function acall(ctx, object, method, args, cb) {
@@ -310,14 +258,6 @@ function need_mac(ctx, args) {
 		fail(ctx, 'invalid', 'mac must be a MAC address', { mac: args.mac == null ? 'required' : 'bad-value' });
 
 	return mac;
-}
-
-function need_session(ctx) {
-	if (ctx.sid)
-		return true;
-
-	fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
-	return false;
 }
 
 function label_of(args, fallback) {

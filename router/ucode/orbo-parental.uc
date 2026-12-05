@@ -15,58 +15,19 @@ import { readfile } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.parental';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_PARENTAL_DIR') ?? P.STATE_DIR;
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.parental'), handler = R.deferred('orbo.parental');
 
 let conn = null;
 
 function bus() {
 	conn ??= connect(null, 10);
 	return conn;
-}
-
-/* ── request plumbing (same shape as orbo-ports.uc) ───────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		warn(`orbo.parental: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-		fail(ctx, 'unknown', `${e}`);
-	}
 }
 
 /** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
@@ -94,16 +55,6 @@ function acall(ctx, object, method, args, cb) {
 		conn = null;
 		once(UBUS_STATUS_CONNECTION_FAILED, null);
 	}
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		guard(ctx, () => fn(ctx, req.args ?? {}));
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /** Replies with orbo.apply's answer (ApplyStatus, or its error body and status). */

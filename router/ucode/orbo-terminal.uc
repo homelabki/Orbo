@@ -20,19 +20,13 @@ import { cursor } from 'uci';
 import { is_bridge } from 'orbo.wan';
 import * as T from 'orbo.terminal';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc({ readlink, lsdir, realpath });
 
 const DIR = getenv('ORBO_TERMINAL_DIR') ?? T.DIR;
 const RUNNER = getenv('ORBO_TERMINAL_BIN') ?? '/usr/libexec/orbo-terminal';
 const LOGIN = '/bin/login';
-
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
 
 let conn = null;
 
@@ -63,27 +57,8 @@ function save(path, data) {
 	return rename(tmp, path);
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.terminal: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.terminal');
 
 function random_hex(bytes) {
 	const raw = readfile('/dev/urandom', bytes);

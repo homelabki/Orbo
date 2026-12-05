@@ -17,33 +17,15 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as U from 'orbo.upnp';
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc(fs);
 
 /** miniupnpd's nftables chains (in fw4's table), flushed by clear in case its stop left rules. */
 const CHAINS = ['upnp_forward', 'upnp_prerouting', 'upnp_postrouting'];
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, kind == 'not-found' ? UBUS_STATUS_NOT_FOUND : UBUS_STATUS_UNKNOWN_ERROR);
-	return null;
-}
-
-function guarded(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.upnp: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.upnp');
 
 function config() {
 	let first = null;
@@ -99,7 +81,7 @@ function m_clear(req) {
 
 return {
 	'orbo.upnp': {
-		status: { args: {}, call: guarded(m_status) },
-		clear: { args: {}, call: guarded(m_clear) },
+		status: { args: {}, call: guard(m_status) },
+		clear: { args: {}, call: guard(m_clear) },
 	},
 };

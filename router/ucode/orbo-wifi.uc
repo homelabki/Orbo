@@ -18,17 +18,15 @@
 import { open, readfile, rename, mkdir } from 'fs';
 import { connect } from 'ubus';
 import * as W from 'orbo.wifi';
+import * as R from 'orbo.rpc';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const CACHE_FILE = `${STATE_DIR}/wifi-scan.json`;
 
 const RADIO_NAME = /^[A-Za-z0-9_]{1,32}$/;
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.wifi'), handler = R.deferred('orbo.wifi');
 
 let conn = null;
 
@@ -72,43 +70,6 @@ function save(c) {
 
 /* ── request plumbing ────────────────────────────────────────────────── */
 
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function report(ctx, e) {
-	warn(`orbo.wifi: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	fail(ctx, 'unknown', `${e}`);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		report(ctx, e);
-	}
-}
-
 /** Asynchronous call to rpcd's `iwinfo` object; cb(rc, data) runs exactly once. */
 function icall(ctx, method, args, cb) {
 	let called = false;
@@ -134,21 +95,6 @@ function icall(ctx, method, args, cb) {
 		conn = null;
 		once(UBUS_STATUS_CONNECTION_FAILED, null);
 	}
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false };
-
-		try {
-			fn(ctx, req.args ?? {});
-		}
-		catch (e) {
-			report(ctx, e);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /* ── radios ──────────────────────────────────────────────────────────── */

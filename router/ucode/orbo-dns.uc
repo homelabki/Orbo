@@ -18,61 +18,21 @@ import { readfile, writefile, mkdir, access, stat, chmod } from 'fs';
 import { connect } from 'ubus';
 import * as D from 'orbo.dns';
 import * as U from 'orbo.uciops';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_DNS_DIR') ?? D.DIR;
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 const DOH_INIT = '/etc/init.d/https-dns-proxy';
 const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy'];
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.dns'), handler = R.deferred('orbo.dns');
 
 let conn = null;
 
 function bus() {
 	conn ??= connect(null, 10);
 	return conn;
-}
-
-/* ── request plumbing (same shape as orbo-ports.uc) ───────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		warn(`orbo.dns: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-		fail(ctx, 'unknown', `${e}`);
-	}
 }
 
 /** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
@@ -123,16 +83,6 @@ function configs(ctx, names, done, i, out) {
 		out[names[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : {};
 		configs(ctx, names, done, i + 1, out);
 	});
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		guard(ctx, () => fn(ctx, req.args ?? {}));
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /** Replies with orbo.apply's answer (ApplyStatus, or its error body and status). */

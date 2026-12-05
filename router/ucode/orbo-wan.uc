@@ -36,6 +36,7 @@ import * as P from 'orbo.portal';
 import * as Q from 'orbo.quality';
 import { tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
+import * as R from 'orbo.rpc';
 
 const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe';
 const MWAN3TRACK = '/var/run/mwan3track';
@@ -43,13 +44,8 @@ const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
 const RELAYD = '/usr/sbin/relayd';
 const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.wan'), handler = R.deferred('orbo.wan');
 
 let conn = null;
 
@@ -58,46 +54,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (same shape as orbo-apply.uc) ──────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		try {
-			fn(ctx, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			fail(ctx, 'unknown', `${e}`);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 function call_or_null(object, method, args) {
 	try {
@@ -118,13 +75,7 @@ function acall(ctx, object, method, args, cb) {
 
 		called = true;
 
-		try {
-			cb(rc, data);
-		}
-		catch (e) {
-			warn(`orbo.wan: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			fail(ctx, 'unknown', `${e}`);
-		}
+		guard(ctx, () => cb(rc, data));
 	};
 
 	let d = null;

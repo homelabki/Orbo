@@ -29,6 +29,7 @@ import * as R from 'orbo.reconnect';
 // notifications (#253): a rolled-back change is notified (queued here, sent by orbo-notify flush).
 import * as N from 'orbo.notify';
 import * as NQ from 'orbo.notifyq';
+import * as RPC from 'orbo.rpc';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -36,20 +37,15 @@ const STATE_FILE = `${STATE_DIR}/apply.json`;
 /** Never a real session id: `uci confirm` with it answers NO_DATA (nothing pending) or PERMISSION_DENIED (pending). */
 const PROBE_SID = 'orbo-apply-probe';
 
-/** ubus status for each error kind (the body carries the kind; see docs/api.md "Errors"). */
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
-
 let conn = null;
 
 /** In-flight operation of this engine ('staging', 'applying', 'rolling-back', …) or null. One at a time. */
 let busy = null;
+
+const respond = RPC.respond, fail = RPC.fail, need_session = RPC.need_session;
+// An exception also ends the change in flight.
+const reset = () => { busy = null; };
+const guard = RPC.attempt('orbo.apply', reset), handler = RPC.deferred('orbo.apply', reset);
 
 function bus() {
 	conn ??= connect(null, 10);
@@ -130,57 +126,9 @@ function save(s) {
 
 /* ── request plumbing ────────────────────────────────────────────────── */
 
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout); nothing left to do.
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
 /** Error for a failed rpcd `uci` call. */
 function fail_rc(ctx, method, rc) {
-	let kind = 'unknown';
-
-	switch (rc) {
-	case UBUS_STATUS_PERMISSION_DENIED: kind = 'permission-denied'; break;
-	case UBUS_STATUS_NOT_FOUND: kind = 'not-found'; break;
-	case UBUS_STATUS_INVALID_ARGUMENT: kind = 'invalid'; break;
-	case UBUS_STATUS_TIMEOUT: kind = 'timeout'; break;
-	}
-
-	fail(ctx, kind, `uci ${method} failed (ubus status ${rc})`);
-}
-
-function report(ctx, e) {
-	warn(`orbo.apply: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	busy = null;
-	fail(ctx, 'unknown', `${e}`);
-}
-
-/** Runs fn; an exception becomes an `unknown` error instead of escaping into rpcd's event loop. */
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		report(ctx, e);
-	}
+	fail(ctx, RPC.kind_of(rc), `uci ${method} failed (ubus status ${rc})`);
 }
 
 /** Asynchronous call to rpcd's `uci` object; cb(rc, data) runs exactly once. */
@@ -226,29 +174,6 @@ function seq(ctx, calls, done, i, out) {
 
 		seq(ctx, calls, done, i + 1, out);
 	});
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		try {
-			fn(ctx, req.args ?? {});
-		}
-		catch (e) {
-			report(ctx, e);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
-}
-
-function need_session(ctx) {
-	if (ctx.sid)
-		return true;
-
-	fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
-	return false;
 }
 
 function idle_or_conflict(ctx, s) {

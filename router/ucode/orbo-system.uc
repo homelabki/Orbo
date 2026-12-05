@@ -17,6 +17,7 @@
 import { readfile, open, rename, mkdir, unlink, popen, stat } from 'fs';
 import { cursor } from 'uci';
 import * as S from 'orbo.system';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_SYSTEM_DIR') ?? S.DIR;
 const UPLOAD = `${DIR}/upload`;
@@ -24,37 +25,8 @@ const STATE = `${DIR}/upload.json`;
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 const SYSUPGRADE = '/sbin/sysupgrade';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
-
-function fail(req, kind, message, fields, params) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	if (params)
-		error.params = params;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.system: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.system');
 
 function load(path) {
 	try {

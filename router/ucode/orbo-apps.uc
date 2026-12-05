@@ -16,39 +16,14 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as A from 'orbo.apps';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_APPS_DIR') ?? A.DIR;
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const INIT = '/etc/init.d/netifyd';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
-
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guarded(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.apps: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.apps');
 
 function load() {
 	try {
@@ -232,8 +207,8 @@ function m_reset(req) {
 
 return {
 	'orbo.apps': {
-		status: { args: {}, call: guarded(m_status) },
-		setEnabled: { args: { enabled: false }, call: guarded(m_set_enabled) },
-		reset: { args: {}, call: guarded(m_reset) },
+		status: { args: {}, call: guard(m_status) },
+		setEnabled: { args: { enabled: false }, call: guard(m_set_enabled) },
+		reset: { args: {}, call: guard(m_reset) },
 	},
 };
