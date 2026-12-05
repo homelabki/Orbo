@@ -225,14 +225,15 @@ describe('Topology screen', () => {
     );
   });
 
-  it('filters, hides names and switches to the list', async () => {
+  it('filters, always names devices and switches to the list', async () => {
     render(Page);
     const map = await screen.findByRole('group', { name: /Network map of/ });
     await within(map).findByRole('button', { name: /2.4 GHz/ });
     await fireEvent.click(screen.getByRole('button', { name: /^Wired\s+5$/ }));
     expect(within(map).queryByRole('button', { name: /2.4 GHz/ })).toBeNull();
-    await fireEvent.click(screen.getByRole('switch', { name: 'Show device names' }));
-    expect(within(map).queryByRole('link', { name: 'Apple TV' })).toBeNull();
+    // #315: names are always shown, there is no toggle.
+    expect(screen.queryByRole('switch', { name: 'Show device names' })).toBeNull();
+    expect(within(map).getByRole('link', { name: 'Apple TV' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.queryByRole('group', { name: /Network map of/ })).toBeNull();
     expect(screen.getByText('Network list')).toBeTruthy();
