@@ -2730,7 +2730,6 @@
   "topology.chip.all": "All",
   "topology.chip.wired": "Wired",
   "topology.chip.wifi": "Wi-Fi",
-  "topology.names": "Show device names",
   "topology.mapTitle": "Network map",
   "topology.listTitle": "Network list",
   "topology.hint": "Select a node to see its details",
