@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
+import AreaChart from './AreaChart.svelte'; // chart tooltips (#308)
 import Modal from './Modal.svelte';
 import PortPanel from './PortPanel.svelte';
 import Select from './Select.svelte';
@@ -239,5 +240,30 @@ describe('PortPanel', () => {
     expect(document.activeElement?.textContent).toContain('Port 1');
     await fireEvent.click(here);
     expect(onSelect).toHaveBeenCalledWith(ports[1]);
+  });
+});
+
+// chart tooltips (#308): opt-in dots and a tooltip per point.
+describe('AreaChart tooltips', () => {
+  const series = [{ name: 'Latency', values: [10, NaN, 30] }];
+  it('without tip: no dots, no slider (other charts unchanged)', () => {
+    const { container } = render(AreaChart, { series, label: 'Latency' });
+    expect(container.querySelectorAll('.dot')).toHaveLength(0);
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+  it('with tip: a dot per measured point, arrow keys pick a point and show its lines', async () => {
+    const tip = (i: number) => [`point ${i}`, `value ${series[0]!.values[i]}`];
+    const { container } = render(AreaChart, { series, label: 'Latency', tip });
+    expect(container.querySelectorAll('.dot')).toHaveLength(2);
+    const s = screen.getByRole('slider', { name: /^Latency/ });
+    await fireEvent.focus(s);
+    expect(s.getAttribute('aria-valuetext')).toBe('point 2, value 30');
+    expect(container.querySelector('.tip')?.textContent).toContain('value 30');
+    await fireEvent.keyDown(s, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(s, { key: 'ArrowLeft' });
+    expect(s.getAttribute('aria-valuenow')).toBe('0');
+    expect(container.querySelector('.tip')?.textContent).toContain('point 0');
+    await fireEvent.blur(s);
+    expect(container.querySelector('.tip')).toBeNull();
   });
 });

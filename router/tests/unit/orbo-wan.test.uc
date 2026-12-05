@@ -263,4 +263,53 @@ test('status: no assoclist falls back to the info bit rate; both failing or down
 	ok(!length(filter(global.FAKE.log, (l) => match(l, /^iwinfo/))), 'no iwinfo call while down');
 });
 
+/* ── live view (#308) ────────────────────────────────────────────────── */
+
+const LIVE_DIR = '/tmp/orbo/quality';
+
+function live_router() {
+	const F = router();
+	const call0 = F.call;
+
+	F.call = (object, method, args) => {
+		if (object == 'network.interface' && method == 'dump')
+			return { interface: [{ interface: 'wan', up: true, l3_device: 'wan', proto: 'dhcp', 'ipv4-address': [{ address: '84.12.53.201', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '84.12.53.1' }] }] };
+
+		return call0(object, method, args);
+	};
+	F.dirs = {};
+	F.wall = time(); // the lock's mtime (fake mkdir)
+	F.uciconf = { network: { wan: { '.type': 'interface', '.name': 'wan', '.index': 0, proto: 'dhcp', device: 'wan' } } };
+
+	return F;
+}
+
+test('qualityLive: nothing pinged while connection quality is off', () => {
+	global.FAKE = live_router();
+	global.FAKE.uciconf.orbo = { quality: { '.type': 'quality', '.name': 'quality', '.index': 0, enabled: '0' } };
+	eq(call('qualityLive', {}), [0, { enabled: false, interval: 2, uplinks: [] }]);
+	ok(!length(global.FAKE.cmds ?? []), 'no command');
+});
+
+test('qualityLive: returns the last round and starts the next one in the background', () => {
+	global.FAKE = live_router();
+	global.FAKE.files[`${LIVE_DIR}/live`] = `t ${time()}\nwan up 1.1.1.1 start\nwan up 1.1.1.1 64 bytes from 1.1.1.1: seq=0 ttl=57 time=9.000 ms\nwan up 1.1.1.1 1 packets transmitted, 1 packets received, 0% packet loss\n`;
+
+	const r = call('qualityLive', {});
+
+	eq(r[1].uplinks, [{ interface: 'wan', state: 'up', targets: ['1.1.1.1'], loss: 0, ms: 9 }]);
+	eq(length(global.FAKE.cmds), 1);
+	ok(match(global.FAKE.cmds[0], /ping -c 1 -W 1 -w 2 -I wan 1\.1\.1\.1 .*rmdir \/tmp\/orbo\/quality\/live\.lock \) <\/dev\/null >\/dev\/null 2>&1 &$/), global.FAKE.cmds[0]);
+	ok(global.FAKE.dirs[`${LIVE_DIR}/live.lock`], 'locked while the round runs');
+
+	// A round running: no second one.
+	call('qualityLive', {});
+	eq(length(global.FAKE.cmds), 1);
+
+	// A lock left by a round that died is ignored.
+	global.FAKE.dirs[`${LIVE_DIR}/live.lock`] = time() - 60;
+	call('qualityLive', {});
+	eq(length(global.FAKE.cmds), 2);
+});
+
 done();
