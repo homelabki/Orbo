@@ -17,6 +17,7 @@ import type {
   UciSection,
 } from '$api';
 import { t } from '$i18n';
+import { uciText } from '$lib/uci-text';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 
@@ -251,24 +252,6 @@ export function localDomainOps(cfg: Configs, next: string): ChangeOp[] {
 }
 
 /* ── advanced details ────────────────────────────────────────────────── */
-
-const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
-
-/** The sections this page reads and writes, as they would read in /etc/config. */
-export function uciText(sections: (UciSection | undefined)[]): string {
-  return sections
-    .filter((s): s is UciSection => !!s)
-    .map((s) => {
-      const head = s['.anonymous'] ? `config ${s['.type']}` : `config ${s['.type']} ${q(s['.name'])}`;
-      const lines = Object.entries(s)
-        .filter(([k]) => !k.startsWith('.'))
-        .flatMap(([k, v]) =>
-          Array.isArray(v) ? v.map((x) => `\tlist ${k} ${q(String(x))}`) : [`\toption ${k} ${q(String(v))}`],
-        );
-      return [head, ...lines].join('\n');
-    })
-    .join('\n\n');
-}
 
 const DNSMASQ_KEYS = [
   'domain',

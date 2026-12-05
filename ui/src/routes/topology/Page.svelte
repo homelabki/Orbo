@@ -23,6 +23,7 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { linkSpeed } from '$lib/units';
   import {
     bandLabel,
     build,
@@ -30,7 +31,6 @@
     devicesText,
     uplinkTiles,
     headline,
-    linkSpeed,
     netLabel,
     netRole,
     nodeOrder,

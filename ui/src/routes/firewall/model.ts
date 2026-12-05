@@ -475,23 +475,3 @@ export function luciOnly(cfg: Configs): { nat: number; ipsets: number; includes:
   const n = (type: string) => sectionsOf(cfg.firewall, type).length;
   return { nat: n('nat'), ipsets: n('ipset'), includes: n('include') };
 }
-
-/* ── advanced details ─────────────────────────────────────────────────── */
-
-const quote = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
-
-/** Sections as /etc/config text (anonymous sections without a name). */
-export function uciText(sections: (UciSection | undefined)[]): string {
-  return sections
-    .filter((s): s is UciSection => !!s)
-    .map((s) => {
-      const head = `config ${s['.type']}${s['.anonymous'] ? '' : ` ${quote(s['.name'])}`}`;
-      const lines = Object.entries(s)
-        .filter(([k]) => !k.startsWith('.'))
-        .flatMap(([k, v]) =>
-          Array.isArray(v) ? v.map((x) => `\tlist ${k} ${quote(x)}`) : [`\toption ${k} ${quote(String(v))}`],
-        );
-      return [head, ...lines].join('\n');
-    })
-    .join('\n\n');
-}

@@ -34,10 +34,10 @@
     readRules,
     readZones,
     sectionsOf,
-    uciText,
     type Configs,
     type Zone,
   } from './model';
+  import { uciText } from '$lib/uci-text';
   import PolicyModal from './PolicyModal.svelte';
   import RulesCard from './RulesCard.svelte';
   import ZoneMatrix from './ZoneMatrix.svelte';

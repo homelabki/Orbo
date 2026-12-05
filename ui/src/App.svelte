@@ -11,7 +11,7 @@
   import { shell } from '$lib/shell/state.svelte';
   import AppShell from '$lib/shell/AppShell.svelte';
   import DemoBanner from '$lib/shell/DemoBanner.svelte';
-  import Placeholder from '$lib/shell/Placeholder.svelte';
+  import NotFound from '$lib/shell/NotFound.svelte';
   import SearchHost from '$lib/search/SearchHost.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -41,7 +41,7 @@
   });
 
   const resolved = $derived(resolve(route));
-  const nav = $derived(resolved.kind === 'page' || resolved.kind === 'soon' ? resolved.nav : undefined);
+  const nav = $derived(resolved.kind === 'page' ? resolved.nav : undefined);
   const title = $derived(
     resolved.kind === 'not-found'
       ? t('route.notFound.title')
@@ -154,10 +154,8 @@
           </Banner>
         {/await}
       {/key}
-    {:else if resolved.kind === 'soon'}
-      <Placeholder kind="soon" name={t(resolved.nav.label)} icon={resolved.nav.icon} />
     {:else}
-      <Placeholder kind="not-found" />
+      <NotFound />
     {/if}
   </AppShell>
   <SearchHost />

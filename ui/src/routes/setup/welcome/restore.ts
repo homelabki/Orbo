@@ -30,9 +30,3 @@ export function checkArchive(bytes: Uint8Array): ArchiveError | null {
   if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return 'not-gzip';
   return null;
 }
-
-export function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}

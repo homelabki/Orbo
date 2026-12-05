@@ -14,7 +14,7 @@
   import Card from '$lib/components/Card.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import { dohArg, fieldError, splitList } from './model';
   import ProviderModal from './ProviderModal.svelte';
   import { stageDns, type Failure } from './stage';
@@ -154,6 +154,7 @@
     </p>
   {:else}
     <Segmented
+      plain
       label={t('dns.up.plain')}
       options={[
         { value: 'provider', label: t('dns.up.isp') },

@@ -11,6 +11,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import TextField from '$lib/components/TextField.svelte';
+  import { linkSpeed } from '$lib/units';
   import { PROTOS, withProto, type Probe } from './plan';
 
   interface Props {
@@ -30,18 +31,12 @@
 
   const uid = $props.id();
   const f = $derived(`internet.uplinks.${index}`);
-  const speed = (m?: number) =>
-    !m
-      ? ''
-      : m >= 1000
-        ? t('setup.internet.gbps', { n: +(m / 1000).toFixed(1) })
-        : t('setup.internet.mbps', { n: m });
   const where = $derived(
     port
       ? [
           t('ports.port', { label: port.label }),
           port.name,
-          port.carrier ? speed(port.speed) : t('ports.noLink'),
+          port.carrier ? linkSpeed(port.speed) : t('ports.noLink'),
         ]
           .filter(Boolean)
           .join(' · ')

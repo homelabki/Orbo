@@ -3,15 +3,15 @@
 Full-screen wizard (no app shell). Runs on first access and can be re-run at any time. Nothing touches the
 router before the review step: the steps only fill a draft, and the review step stages it through safe apply.
 
-| File                     | What it is                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `Screen.svelte`          | The frame: header (logo, Skip), stepper (vertical; a bar on phones), current step, Back/Next. |
-| `steps.ts`               | Step registry, in order: `id`, `label` / `title` / `lead` keys, `load()`.                     |
-| `steps/<Id>.svelte`      | One component per step: Welcome, Admin, Ports, Internet, Lan, Wifi, System, Review.           |
-| `draft.svelte.ts`        | The draft (`current`, `sections`), saved to sessionStorage so a reload keeps the progress.    |
-| `status.ts`              | `setupStatus()`, the first-access redirect, `SETUP_PATH` and `rerunSetup()`.                  |
-| `search.ts`              | "Re-run setup" in the global search.                                                          |
-| `StepPlaceholder.svelte` | Body of the steps that are not built yet.                                                     |
+| File                | What it is                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `Screen.svelte`     | The frame: header (logo, Skip), stepper (vertical; a bar on phones), current step, Back/Next. |
+| `steps.ts`          | Step registry, in order: `id`, `label` / `title` / `lead` keys, `load()`.                     |
+| `steps/<Id>.svelte` | One component per step: Welcome, Admin, Ports, Internet, Lan, Wifi, System, Review.           |
+| `draft.svelte.ts`   | The draft (`current`, `sections`), saved to sessionStorage so a reload keeps the progress.    |
+| `status.ts`         | `setupStatus()`, the first-access redirect, `SETUP_PATH` and `rerunSetup()`.                  |
+| `leave.ts`          | `toDashboard()` (Skip, the end of setup) and `discardStaged()` after a revert.                |
+| `search.ts`         | "Re-run setup" in the global search.                                                          |
 
 ## Step API
 

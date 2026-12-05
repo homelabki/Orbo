@@ -12,6 +12,7 @@ import type {
   UciSection,
 } from '$api';
 import { t } from '$i18n';
+import { uciText as sectionsText } from '$lib/uci-text';
 
 export const DAYS: ParentalDay[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 /** Display order of the timeline and the day pickers (the design starts the week on Monday). */
@@ -396,20 +397,6 @@ export function deviceState(
 
 /* ── advanced details ────────────────────────────────────────────────── */
 
-const quote = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
-
 /** /etc/config/orbo_parental as `uci export` prints it. */
-export function uciText(raw: UciConfig | undefined): string {
-  const all = Object.values(raw ?? {}).sort((a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
-  const out: string[] = [];
-  for (const s of all) {
-    out.push(`config ${s['.type']}${s['.anonymous'] ? '' : ` ${quote(s['.name'])}`}`);
-    for (const [k, v] of Object.entries(s)) {
-      if (k.startsWith('.')) continue;
-      if (Array.isArray(v)) for (const x of v) out.push(`\tlist ${k} ${quote(String(x))}`);
-      else out.push(`\toption ${k} ${quote(String(v))}`);
-    }
-    out.push('');
-  }
-  return out.join('\n').trim();
-}
+export const uciText = (raw: UciConfig | undefined): string =>
+  sectionsText(Object.values(raw ?? {}).sort((a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0)));
