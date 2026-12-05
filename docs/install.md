@@ -1,6 +1,6 @@
 # Installing Orbo from its apk feed
 
-Orbo is published as a signed apk repository for OpenWrt 25.12 and later. The `orbo` package is architecture-independent, so the same feed works on every target; Orbo is tested on arm64. The feed also has the optional [orbo-tailscale](#tailscale-on-a-router-with-little-flash-orbo-tailscale) for aarch64 routers.
+Orbo is published as a signed apk repository for OpenWrt 25.12 and later. The `orbo` package is architecture-independent, so the same feed works on every target; Orbo is tested on arm64. The feed also has the optional [orbo-tailscale](#tailscale-on-a-router-with-little-flash-orbo-tailscale) and [orbo-ttyd](#terminal-orbo-ttyd) for aarch64 routers.
 
 > The feed is served by GitHub Pages at `https://homelabki.github.io/Orbo/feed/`. Each [GitHub Release](https://github.com/homelabki/Orbo/releases) also has the `.apk` for [the direct install](#direct-install-from-a-release).
 
@@ -71,3 +71,15 @@ tailscale up
 It uses the same `/etc/config/tailscale` and node state (`/etc/tailscale/`) as OpenWrt's `tailscale` package, and replaces it: remove one before installing the other (`apk del tailscale && apk add orbo-tailscale`). The node stays signed in. Orbo's Tailscale page installs `tailscale` when 30 MB or more is free, and `orbo-tailscale` otherwise.
 
 If tailscaled does not start, `logread -e orbo-tailscale` says why. The usual causes are not enough free RAM and a checksum mismatch; for a mismatch, reinstall the package. The licenses and build details are in `/usr/share/licenses/orbo-tailscale/`.
+
+## Terminal (orbo-ttyd)
+
+Orbo's Terminal page runs [ttyd](https://github.com/tsl0922/ttyd) for one session at a time. OpenWrt's `ttyd` package uses the router's `libwebsockets`, and on OpenWrt snapshot (libwebsockets 5.1) ttyd 1.7.7 stops right after it starts (#271). The feed therefore has `orbo-ttyd`: the same ttyd release built by Orbo with its libraries (libwebsockets 4.3, libuv, json-c, Mbed TLS, zlib) linked in, so it needs no other package and works on 25.12 and on snapshot.
+
+- **Size.** One file, `/usr/bin/orbo-ttyd`, about 1 MB installed. The licenses and build details (sources and their checksums, toolchain) are in `/usr/share/licenses/orbo-ttyd/`.
+- **No service.** It installs no init script and no configuration, and does not replace OpenWrt's `ttyd` (`/usr/bin/ttyd`): both can be installed.
+
+```sh
+apk add orbo-ttyd
+```
+
