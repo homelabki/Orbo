@@ -9,7 +9,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, isDemo, type ChangeOp, type Result } from '$api';
+  import { backend, isDemo, type ChangeOp } from '$api';
   import { LANGUAGE_NAMES, lang, languages, setLanguagePreference, t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -36,7 +36,7 @@
   import { forceHttps, hostnameError, httpsOps, routerOps, systemSection, type Configs } from './model';
 
   const CONFIGS = ['system', 'orbo', 'dhcp'] as const;
-  const loadConfigs = () => readConfigs(CONFIGS) as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS);
 
   const cfg = resource(loadConfigs);
   const admin = resource(() => backend.admin.status());
