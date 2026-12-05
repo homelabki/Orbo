@@ -177,4 +177,55 @@ test('portalOpen: uplink down → conflict; a failing command is undone', () => 
 	ok(index(global.FAKE.cmds[-1], 'nft delete table inet orbo_portal') >= 0, 'undone');
 });
 
+/* ── status: the Wi-Fi uplink's link rate (#292) ─────────────────────── */
+
+// rpcd-mod-iwinfo on the station of a Wi-Fi uplink to a Livebox (5 GHz, VHT80).
+const ASSOC = { results: [{ mac: 'E4:5D:51:12:34:56', signal: -58, noise: -92, inactive: 10, connected_time: 3612,
+	rx: { ht: false, vht: true, he: false, mhz: 80, rate: 866700, mcs: 9, '40mhz': false, short_gi: true, nss: 2 },
+	tx: { ht: false, vht: true, he: false, mhz: 80, rate: 780000, mcs: 8, '40mhz': false, short_gi: true, nss: 2 } }] };
+const INFO = { phy: 'phy1', ssid: 'Livebox-1234', bssid: 'E4:5D:51:12:34:56', mode: 'Client', channel: 36, frequency: 5180, signal: -58, noise: -92, bitrate: 780000 };
+
+function sta(dump) {
+	const F = router(), base = F.call, base_defer = F.defer;
+
+	F.call = (object, method, args) => object == 'network.interface' && method == 'dump' ? dump : base(object, method, args);
+	F.uciconf = { network: { wwan: { '.type': 'interface', proto: 'dhcp' } }, orbo: {}, mwan3: {} };
+	F.defer = (object, method, args, cb) => {
+		if (object != 'iwinfo' || !(method in ['assoclist', 'info']))
+			return base_defer(object, method, args, cb);
+
+		push(F.log, `${object}.${method}:${args.device}`);
+		push(F.queue, () => F.inject[method] ? cb(UBUS_STATUS_NOT_FOUND, null) : cb(UBUS_STATUS_OK, method == 'info' ? INFO : ASSOC));
+		return 'deferred';
+	};
+	return F;
+}
+
+const STA_DUMP = { interface: [{ interface: 'wwan', up: true, uptime: 60, device: 'phy1-sta0', 'ipv4-address': [{ address: '192.168.1.24', mask: 24 }] }] };
+
+test('status: the Wi-Fi uplink gets its link rate from iwinfo on its station', () => {
+	global.FAKE = sta(STA_DUMP);
+
+	const r = call('status', {});
+
+	eq(r[0], 0);
+	eq(r[1].uplinks[0].link, { down: 866700000, up: 780000000, signal: -58, band: '5g' });
+	eq(filter(global.FAKE.log, (l) => match(l, /^iwinfo/)), ['iwinfo.assoclist:phy1-sta0', 'iwinfo.info:phy1-sta0']);
+});
+
+test('status: no assoclist falls back to the info bit rate; both failing or down leaves no link', () => {
+	global.FAKE = sta(STA_DUMP);
+	global.FAKE.inject.assoclist = true;
+	eq(call('status', {})[1].uplinks[0].link, { up: 780000000, signal: -58, band: '5g' });
+
+	global.FAKE = sta(STA_DUMP);
+	global.FAKE.inject.assoclist = true;
+	global.FAKE.inject.info = true;
+	eq(call('status', {})[1].uplinks[0].link, null);
+
+	global.FAKE = sta({ interface: [{ interface: 'wwan', up: false }] });
+	eq(call('status', {})[1].uplinks[0].link, null);
+	ok(!length(filter(global.FAKE.log, (l) => match(l, /^iwinfo/))), 'no iwinfo call while down');
+});
+
 done();

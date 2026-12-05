@@ -104,6 +104,9 @@ export const WWAN_UPLINK = {
   line: [120, 40] as [number, number],
   latency: 22,
   uptime: 0,
+  /** Wi-Fi uplink (#292): the station's link (5 GHz, 2×2 VHT80 at a modest signal), never speed-tested. */
+  device: 'phy1-sta0',
+  link: { down: 433_300_000, up: 390_000_000, signal: -61, band: '5g' },
 } as const;
 
 /** Optional features (Packages board): everything is installed except per-device history. */

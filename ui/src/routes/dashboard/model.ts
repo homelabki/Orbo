@@ -37,6 +37,20 @@ export function mbpsPair(r: { down: number; up: number }): string {
   return `${m(r.down)} / ${m(r.up)}`;
 }
 
+/**
+ * Wi-Fi uplink (#292): "Wi-Fi link 867 / 780 Mbps · -58 dBm" for an online uplink with a link rate and
+ * no speed test (the speed test figure wins), else ''.
+ */
+export function linkLine(u: WanStatus): string {
+  const l = u.link;
+  if (!u.up || u.speed || !l || (!l.down && !l.up)) return '';
+  const m = (b: number) => (b >= 1e7 ? String(Math.round(b / 1e6)) : (b / 1e6).toFixed(1));
+  const rate = l.down && l.up ? mbpsPair({ down: l.down, up: l.up }) : m((l.up ?? l.down)!);
+  return l.signal !== undefined
+    ? t('dashboard.wan.linkSignal', { rate, signal: l.signal })
+    : t('dashboard.wan.link', { rate });
+}
+
 export interface Summary {
   tone: Tone;
   badge: string;

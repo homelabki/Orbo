@@ -30,6 +30,7 @@
     eventText,
     health as readHealth,
     hourLabels,
+    linkLine,
     linkSpeed,
     mbpsPair,
     mib,
@@ -391,6 +392,10 @@
                 </strong>
               </span>
             </div>
+            {#if linkLine(u)}
+              <!-- Wi-Fi uplink (#292): its link rate, while no speed test measured it -->
+              <p class="muted tiny m0 num">{linkLine(u)}</p>
+            {/if}
           </div>
         {:else}
           <p class="muted small m0">{t('dashboard.wan.none')}</p>
