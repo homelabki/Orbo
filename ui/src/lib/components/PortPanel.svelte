@@ -19,6 +19,8 @@
     selected?: boolean;
     /** false dims the activity LED on a port that has link. */
     activity?: boolean;
+    /** What is plugged in, under the port (dashboard, #312). */
+    note?: string;
   }
 </script>
 
@@ -74,7 +76,7 @@
       {@const role = p.role ?? 'off'}
       <li>
         {#snippet body()}
-          <span class="sr-only">{describe(p)}</span>
+          <span class="sr-only">{describe(p)}{p.note ? `, ${p.note}` : ''}</span>
           <span class="num" aria-hidden="true">
             {size === 'sm' ? p.label : t('ports.port', { label: p.label })}
           </span>
@@ -85,7 +87,10 @@
           <span aria-hidden="true"><RoleTag {role}>{p.roleLabel}</RoleTag></span>
           {#if size !== 'sm'}
             <span class="speed" aria-hidden="true">{up ? (p.speed ?? '') : t('ports.noLink')}</span>
+          {:else if up && p.speed}
+            <span class="speed" aria-hidden="true">{p.speed}</span>
           {/if}
+          {#if p.note}<span class="note" aria-hidden="true" title={p.note}>{p.note}</span>{/if}
           {#if p.here}<span class="here" aria-hidden="true">{t('ports.here')}</span>{/if}
         {/snippet}
         {#if onSelect}
@@ -204,6 +209,16 @@
     line-height: 14px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .note {
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 14px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.8;
   }
   .here {
     font-size: 11px;

@@ -212,6 +212,7 @@
       link: p.carrier ? 'up' : 'down',
       ...(p.speed ? { speed: linkSpeed(p.speed) } : {}),
       here: p.is_request_port,
+      note: portUse(p),
     })),
   );
   const inUse = $derived((ports.data ?? []).filter((p) => p.carrier).length);
@@ -447,15 +448,6 @@
           </div>
           {#if ports.data}
             <PortPanel size="sm" ports={panel} label={t('dashboard.ports.label')} />
-            <ul class="port-rows">
-              {#each ports.data as p (p.device)}
-                <li>
-                  <strong class="pnum">{t('dashboard.ports.port', { label: p.label })}</strong>
-                  <span class="ellipsis grow">{portUse(p)}</span>
-                  <span class="muted num">{p.carrier ? linkSpeed(p.speed) || '—' : '—'}</span>
-                </li>
-              {/each}
-            </ul>
           {:else}
             <Skeleton height="200px" />
           {/if}
@@ -822,26 +814,6 @@
   }
   .facts strong {
     color: var(--ink);
-  }
-  .port-rows {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-    gap: 0 20px;
-    font-size: 13px;
-  }
-  .port-rows li {
-    display: flex;
-    gap: 8px;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--border);
-    min-width: 0;
-  }
-  .pnum {
-    width: 52px;
-    flex-shrink: 0;
   }
   .top {
     display: flex;

@@ -2673,7 +2673,6 @@
   "dashboard.ports.meta": "{n} sur {total} utilisés",
   "dashboard.ports.edit": "Modifier les rôles",
   "dashboard.ports.label": "Ports du routeur",
-  "dashboard.ports.port": "Port {label}",
   "dashboard.ports.named": "{name} ({n} appareils)",
   "dashboard.ports.devices": "{n} appareils",
   "dashboard.ports.plugged": "Branché",
