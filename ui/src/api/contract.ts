@@ -56,6 +56,8 @@ import type {
 // traffic (#41)
 // connection quality (#254)
 import type { ConnectionQuality } from './types';
+// live view (#308)
+import type { QualityLive } from './types';
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
 import type {
@@ -377,6 +379,8 @@ export interface Backend {
     portalClose(): R<{ closed: boolean }>;
     /** connection quality (#254): latency, jitter and loss of each uplink over 24 hours. */
     quality(): R<ConnectionQuality>;
+    /** live view (#308): the last round of one ping per target; starts the next one in the background. */
+    qualityLive(): R<QualityLive>;
     /**
      * bridge mode (#232): relay the Wi-Fi uplink to the LAN ports with relayd (on) or route again (off).
      * Stages through `orbo.apply` (labels "Bridge mode" / "Router mode"). `fallback`: Orbo's address on

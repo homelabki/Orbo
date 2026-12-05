@@ -6,6 +6,8 @@
   `marks` (connection quality, #254) shade stretches (`from`-`to`, 0-1 across the chart) or draw a line at `from`.
   `slide` (ms, live chart #311): each new set of values (shifted by one point) glides in from the right over that
   time instead of jumping, without any layout change; off with reduced motion.
+  `tip` (opt-in, #308): a dot on each point (up to 120 per series; denser charts dot only the point picked) and a
+  tooltip with `tip(i)`'s lines for the point under the pointer, tapped, or picked with the arrow keys.
 -->
 <script lang="ts" module>
   export interface Series {
@@ -38,6 +40,8 @@
     marks?: Mark[];
     /** Glide each update in from the right over this many ms (one point per update). 0: off. */
     slide?: number;
+    /** Tooltip lines of point `i` (dots and tooltips on, #308). */
+    tip?: (i: number) => string[];
     class?: string;
   }
 
@@ -51,6 +55,7 @@
     fill = true,
     marks = [],
     slide = 0,
+    tip,
     class: cls,
   }: Props = $props();
 
@@ -95,6 +100,23 @@
     return () => a.cancel();
   });
 
+  // dots and tooltips (#308)
+  let active = $state<number | null>(null);
+  const count = $derived(series[0]?.values.length ?? 0);
+  const xf = (i: number) => (count > 1 ? i / (count - 1) : 0);
+  const tipLines = $derived(active === null || !tip ? null : tip(active));
+  const pick = (i: number) => (active = Math.min(count - 1, Math.max(0, i)));
+  function move(e: PointerEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    pick(Math.round(((e.clientX - r.left) / r.width) * (count - 1)));
+  }
+  function key(e: KeyboardEvent) {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (d) {
+      e.preventDefault();
+      pick((active ?? count) + d);
+    }
+  }
   const summary = $derived(
     [label ?? t('chart.label'), ...series.map((s) => (s.current ? `${s.name} ${s.current}` : s.name))].join(
       ', ',
@@ -113,59 +135,102 @@
       {/each}
     </div>
   {/if}
-  <svg
-    viewBox="0 0 {W} {height}"
-    preserveAspectRatio="none"
-    style:height="{height}px"
-    role="img"
-    aria-label={summary}
-  >
-    {#each [0, 0.5, 1] as f (f)}
-      <line x1="0" x2={W} y1={f * height} y2={f * height} class="grid" vector-effect="non-scaling-stroke" />
-    {/each}
-    {#each marks as m, i (i)}
-      {#if m.to !== undefined}
-        <rect x={m.from * W} y="0" width={Math.max((m.to - m.from) * W, 2)} {height} class={['band', m.tone]}>
-          <title>{m.label}</title>
-        </rect>
-      {:else}
-        <line
-          x1={m.from * W}
-          x2={m.from * W}
-          y1="0"
-          y2={height}
-          class={['mark', m.tone]}
-          vector-effect="non-scaling-stroke"
-        >
-          <title>{m.label}</title>
-        </line>
-      {/if}
-    {/each}
-    {#if slide}
-      <clipPath id="{uid}-clip"><rect x="0" y="-4" width={W} height={height + 8} /></clipPath>
-    {/if}
-    <g clip-path={slide ? `url(#${uid}-clip)` : undefined}>
-      <g bind:this={plot}>
-        {#each lines as pts, i (i)}
-          {@const shown = pts.filter((p) => p !== null)}
-          {#if i === 0 && fill && shown.length > 0}
-            <path
-              d="M{shown[0]!.split(',')[0]},{height} L{shown.join(' L')} L{shown
-                .at(-1)!
-                .split(',')[0]},{height} Z"
-              class="area"
-            />
-          {/if}
-          <path
-            d={path(pts)}
-            class={['line', `c${i + 1}`]}
-            stroke-linejoin="round"
+  <div class="plot">
+    <svg
+      viewBox="0 0 {W} {height}"
+      preserveAspectRatio="none"
+      style:height="{height}px"
+      role="img"
+      aria-label={summary}
+    >
+      {#each [0, 0.5, 1] as f (f)}
+        <line x1="0" x2={W} y1={f * height} y2={f * height} class="grid" vector-effect="non-scaling-stroke" />
+      {/each}
+      {#each marks as m, i (i)}
+        {#if m.to !== undefined}
+          <rect
+            x={m.from * W}
+            y="0"
+            width={Math.max((m.to - m.from) * W, 2)}
+            {height}
+            class={['band', m.tone]}
+          >
+            <title>{m.label}</title>
+          </rect>
+        {:else}
+          <line
+            x1={m.from * W}
+            x2={m.from * W}
+            y1="0"
+            y2={height}
+            class={['mark', m.tone]}
             vector-effect="non-scaling-stroke"
-          />
-        {/each}
+          >
+            <title>{m.label}</title>
+          </line>
+        {/if}
+      {/each}
+      {#if slide}
+        <clipPath id="{uid}-clip"><rect x="0" y="-4" width={W} height={height + 8} /></clipPath>
+      {/if}
+      <g clip-path={slide ? `url(#${uid}-clip)` : undefined}>
+        <g bind:this={plot}>
+          {#each lines as pts, i (i)}
+            {@const shown = pts.filter((p) => p !== null)}
+            {#if i === 0 && fill && shown.length > 0}
+              <path
+                d="M{shown[0]!.split(',')[0]},{height} L{shown.join(' L')} L{shown
+                  .at(-1)!
+                  .split(',')[0]},{height} Z"
+                class="area"
+              />
+            {/if}
+            <path
+              d={path(pts)}
+              class={['line', `c${i + 1}`]}
+              stroke-linejoin="round"
+              vector-effect="non-scaling-stroke"
+            />
+          {/each}
+        </g>
       </g>
-    </g>
-  </svg>
+    </svg>
+    {#if tip && count}
+      <div
+        class="hit"
+        role="slider"
+        tabindex="0"
+        aria-label={summary}
+        aria-valuemax={count - 1}
+        aria-valuenow={active ?? count - 1}
+        aria-valuetext={tipLines?.join(', ')}
+        onpointermove={move}
+        onpointerdown={move}
+        onpointerleave={(e) => e.pointerType !== 'touch' && (active = null)}
+        onfocus={() => active ?? pick(count - 1)}
+        onblur={() => (active = null)}
+        onkeydown={key}
+      >
+        {#each series.slice(0, 3) as s, k (k)}
+          {#each s.values as v, i (i)}
+            {#if Number.isFinite(v) && (i === active || count <= 120)}
+              <span
+                class={['dot', i === active && 'on']}
+                style:color="var(--chart-{k + 1})"
+                style:left="{xf(i) * 100}%"
+                style:top="{height - (v / top) * height}px"
+              ></span>
+            {/if}
+          {/each}
+        {/each}
+        {#if tipLines && active !== null}
+          <div class="tip" style:left="{xf(active) * 100}%" style:translate="-{xf(active) * 100}%">
+            {#each tipLines as l, i (i)}<div>{l}</div>{/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
   {#if xLabels}
     <div class="axis" aria-hidden="true">
       {#each xLabels as l, i (i)}<span>{l}</span>{/each}
@@ -179,6 +244,46 @@
     flex-direction: column;
     gap: 6px;
     margin: 0;
+  }
+  .plot {
+    position: relative;
+  }
+  .hit {
+    position: absolute;
+    inset: 0;
+    touch-action: pan-y;
+  }
+  .dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1.5px solid;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+  .on {
+    background: currentColor;
+    scale: 1.6;
+  }
+  .tip {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    z-index: 5;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .tip :first-child {
+    font-weight: 600;
   }
   svg {
     width: 100%;

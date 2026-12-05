@@ -168,13 +168,7 @@ function sample() {
 			const ov = dump ? W.live_overview(fs, cur, dump) : null;
 
 			if (ov) {
-				const devs = {};
-
-				for (let i in dump?.interface ?? [])
-					if (i?.up && (i.l3_device ?? i.device))
-						devs[i.interface] = i.l3_device ?? i.device;
-
-				const jobs = Q.plan(ov, devs, cfg, cur.get_all('mwan3'));
+				const jobs = Q.plan(ov, Q.devices(dump), cfg, cur.get_all('mwan3'));
 				const runs = ping_all(jobs, cfg.count);
 				const now = time();
 				let ring = Q.ring_check(load(path));
