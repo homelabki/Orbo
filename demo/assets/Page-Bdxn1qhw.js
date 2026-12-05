@@ -1,1 +1,0 @@
-export{r as default}from"./insights-CmH4FWd3.js";
