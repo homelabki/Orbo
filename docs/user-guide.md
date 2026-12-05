@@ -7,7 +7,9 @@ can use either one (or both).
 
 1. Install Orbo ([install.md](install.md)) and open `http://<router-ip>:8888` from a device on your
    home network. `https://<router-ip>:8889` works too; the browser warns once because the certificate
-   is made by the router itself (accept it, or keep using 8888 on a trusted network).
+   is made by the router itself (accept it, or keep using 8888 on a trusted network). The router also
+   answers to its name over mDNS: `http://<hostname>.local:8888` (for example `http://orbo.local:8888`;
+   names are not case-sensitive, lowercase is easiest). Change the name in Settings › Router › Hostname.
 2. Sign in with the router's `root` password (the same as SSH and LuCI). A fresh OpenWrt has none
    yet: set one first with `passwd` over SSH or in LuCI. The wizard's Password step lets you change
    it again.
@@ -71,7 +73,9 @@ Choose in the setup wizard (Internet › Join a Wi-Fi network) or on the **Inter
   as if plugged into it; the box sees them and they see its devices. The router uses relayd, a pseudo-bridge that
   works with any box (Orbo offers to install it). Orbo's own address on the box's network comes from the box: find
   the router's name in the box's list of connected devices. Orbo also keeps a fallback address on the LAN ports
-  (192.168.254.1 by default) for a computer set to a fixed address such as 192.168.254.2.
+  (192.168.254.1 by default) for a computer set to a fixed address such as 192.168.254.2. The easiest way back to
+  Orbo is its name: `http://<hostname>.local:8888` (for example `http://orbo.local:8888`) also works on the box's
+  network in bridge mode.
 
 Switching applies with a 5 minute rollback: unplug and plug back your computer's cable (or turn its Wi-Fi off and on)
 so it gets a new address, open Orbo at the address shown, and press **Keep changes**. **Back to router mode** on the

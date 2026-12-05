@@ -37,7 +37,7 @@ define Package/orbo
 	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
 	+ucode-mod-uclient +ucode-mod-uloop \
 	+mwan3 +sqm-scripts +wireguard-tools \
-	+https-dns-proxy +pppoe-discovery
+	+https-dns-proxy +pppoe-discovery +umdns
 endef
 
 define Package/orbo/description
@@ -46,8 +46,8 @@ define Package/orbo/description
   ucode plugins, applies every change with automatic rollback, and leaves
   LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts),
   WireGuard and DNS-over-HTTPS (https-dns-proxy, off until turned on) are
-  always installed. It works with the Wi-Fi daemon the image already has
-  (e.g. wpad-basic-mbedtls).
+  always installed. umdns answers <hostname>.local on the network. It works
+  with the Wi-Fi daemon the image already has (e.g. wpad-basic-mbedtls).
 endef
 
 # /etc/orbo/ (the generated certificate) is not a package file; listing it
@@ -98,6 +98,11 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-parental $(1)/etc/init.d/orbo-parental
 	# settings (#64): Force HTTPS sync, orbo.main.force_https → uhttpd.orbo.redirect_https (no instance)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-https $(1)/etc/init.d/orbo-https
+	# mdns (#317): <hostname>.local and Orbo's web UI announced by umdns; procd service without
+	# instance that keeps umdns on the right networks (bridge mode) and follows hostname changes
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-mdns $(1)/etc/init.d/orbo-mdns
+	$(INSTALL_DIR) $(1)/etc/umdns
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/umdns/orbo.json $(1)/etc/umdns/orbo.json
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/nftables.d/ruleset-post/90-orbo-parental.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
@@ -176,6 +181,13 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # settings (#64): register the Force HTTPS reload trigger.
 /etc/init.d/orbo-https enable
 /etc/init.d/orbo-https start
+# mdns (#317): umdns starts before Orbo's files exist in the same transaction; its jail mounts
+# /etc/umdns only when that exists at start, so restart it to announce Orbo's web UI. Then the
+# service that follows bridge mode and hostname changes.
+/etc/init.d/umdns enable
+/etc/init.d/umdns restart
+/etc/init.d/orbo-mdns enable
+/etc/init.d/orbo-mdns restart
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
@@ -207,6 +219,7 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 # parental (#58): no boot link left behind.
 /etc/init.d/orbo-parental disable 2>/dev/null
 /etc/init.d/orbo-https disable 2>/dev/null
+/etc/init.d/orbo-mdns disable 2>/dev/null
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
@@ -321,6 +334,8 @@ if grep -qs '/usr/libexec/orbo-notify' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/notify
+# mdns (#317): umdns (when it stays installed) stops announcing Orbo's web UI.
+ubus -t 5 call umdns reload >/dev/null 2>&1
 exit 0
 endef
 

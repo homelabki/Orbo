@@ -156,8 +156,12 @@
   const hostErr = $derived(hostnameError(hostname));
   const tz = $derived(zones.data?.find((z) => z.name === zonename)?.tz);
   const routerChanges = $derived(cfg.data ? routerOps(cfg.data, hostname, zonename, tz) : []);
-  const domain = $derived(
-    String(Object.values(cfg.data?.dhcp ?? {}).find((x) => x['.type'] === 'dnsmasq')?.domain ?? 'lan'),
+  // mdns (#317): umdns answers <hostname>.local; mDNS names ignore case, so lowercase is suggested.
+  const mdnsName = $derived(hostname.trim().toLowerCase());
+  const hostHint = $derived(
+    t(mdnsName === hostname.trim() ? 'settings.hostname.hint' : 'settings.hostname.hintCase', {
+      name: `${mdnsName}.local`,
+    }),
   );
   const zoneOptions = $derived(
     (zones.data ?? [{ name: zonename, tz: '' }]).map((z) => ({ value: z.name, label: z.name })),
@@ -314,7 +318,7 @@
             label={t('settings.hostname.label')}
             mono
             bind:value={hostname}
-            hint={hostErr ? undefined : t('settings.hostname.hint', { name: `${hostname}.${domain}` })}
+            hint={hostErr ? undefined : hostHint}
             error={hostErr ? t(`settings.hostname.error.${hostErr}`) : undefined}
           />
         </div>
