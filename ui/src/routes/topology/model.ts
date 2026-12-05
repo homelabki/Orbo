@@ -297,10 +297,10 @@ export function uplinkTiles(
         ? t('topology.d.tested', { n: mb(test) })
         : link
           ? t('topology.d.wifiLink', { n: mb(link) })
-          : t('topology.d.now');
+          : undefined;
       return { value: bits(live[k]), sub };
     }
-    if (test) return { value: t('topology.mbps', { n: mb(test) }), sub: t('topology.d.speedTest') };
+    if (test) return { value: t('topology.mbps', { n: mb(test) }) };
     if (link) return { value: t('topology.mbps', { n: mb(link) }), sub: t('topology.d.linkRate') };
     return { value: '—' };
   };

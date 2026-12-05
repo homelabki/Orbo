@@ -260,13 +260,15 @@ describe('uplink panel tiles (#316)', () => {
       value: '1.0 Mbps',
       sub: 'Speed test: 300 Mbps',
     });
-    expect(uplinkTiles({ ...livebox, link: undefined }, { down: 5e6, up: 1e6 }).up.sub).toBe('Right now');
+    expect(uplinkTiles({ ...livebox, link: undefined }, { down: 5e6, up: 1e6 }).up).toEqual({
+      value: '1.0 Mbps',
+      sub: undefined,
+    });
   });
 
   it('without a live rate: the speed test, then the link rate, else a dash', () => {
     expect(uplinkTiles({ ...livebox, speed: { down: 300e6, up: 50e6 } }, null).up).toEqual({
       value: '50 Mbps',
-      sub: 'Last speed test',
     });
     expect(uplinkTiles(livebox, undefined).down).toEqual({
       value: '867 Mbps',
