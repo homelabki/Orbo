@@ -52,7 +52,7 @@ Adding a call: list it in api.md and add the narrowest entry to the ACL. `ui/src
 | Static SPA + uhttpd + rpcd + ucode, no daemon | As specified |
 | Package format `.apk` only, OpenWrt 25.12+, `PKGARCH:=all` | As specified |
 | Design: "A + C mix" (UniFi-like structure, friendly voice), system font stack only, Satellite O logo | Chosen by the maintainer in Phase 1 |
-| Public repository: GitHub Pages serves the demo site and the apk feed, CodeQL scans every PR. It was private at first (maintainer decision, 2026-11-22). | As specified |
+| Public repository: GitHub Pages serves the demo site and the apk feed, CodeQL scans every PR. Private from 2026-11-22, public since 2026-12-02 (maintainer decisions). | As specified |
 | CI runs on GitHub-hosted runners (`ubuntu-24.04`, QEMU x86/64 with KVM), so fork PRs get the full suite after approval. Self-hosted runners were used while the repository was private (maintainer decision, 2026-12-02). | Deviation, reversible |
 | Single package `orbo` with all features as dependencies; no `orbo-full` variant (maintainer decision, 2026-11-22). `orbo-tailscale` (#230) and `orbo-ttyd` (#284) are approved exceptions: optional, built by Orbo for aarch64. | Deviation from the brief |
 | Mesh Wi-Fi was removed in 0.x (#138) and came back in 1.2 (#250) without a wpad dependency: the mesh wpad is an optional feature installed on demand. | As specified |
