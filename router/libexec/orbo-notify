@@ -87,12 +87,12 @@ function check_updates(now) {
 	// orbo.packages caches the upgradable list: the next screen read must see the new lists.
 	fs.unlink('/tmp/orbo/packages/upgradable.json');
 
-	const r = run('/usr/bin/apk list --upgradable --manifest 2>/dev/null');
+	const r = run('/usr/bin/apk list --upgradable 2>/dev/null');
 
 	if (r[1] != 0)
 		return null;
 
-	const it = NQ.update_item(PK.parse_manifest(r[0]), now);
+	const it = NQ.update_item(PK.parse_upgradable(r[0]), now);
 	let item = null;
 
 	q.update((st) => {
