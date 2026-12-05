@@ -215,3 +215,186 @@ describe('ops', () => {
     ]);
   });
 });
+
+/* ── one Internet zone (#293) ─────────────────────────────────────────── */
+
+describe('one Internet zone in router mode (#293)', () => {
+  /** A router with a wired uplink and a Wi-Fi uplink as backup (wan.uc wwan_ops: zone orbo_wwan, NAT). */
+  const routed = (): Configs => ({
+    firewall: fw([
+      ['defaults', 'cfg01', { input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }],
+      [
+        'zone',
+        'cfg02',
+        { name: 'lan', network: ['lan'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT' },
+      ],
+      [
+        'zone',
+        'cfg03',
+        { name: 'wan', network: ['wan', 'wan6'], input: 'REJECT', forward: 'REJECT', masq: '1' },
+      ],
+      ['forwarding', 'cfg04', { src: 'lan', dest: 'wan' }],
+      [
+        'zone',
+        'orbo_wwan',
+        { name: 'wwan', network: ['wwan'], input: 'REJECT', forward: 'REJECT', masq: '1' },
+      ],
+      ['forwarding', 'orbo_lan_wwan', { src: 'lan', dest: 'wwan' }],
+      ['rule', 'cfg05', { name: 'Allow-Ping', src: 'wan', proto: 'icmp', target: 'ACCEPT' }],
+      [
+        'rule',
+        'cfg06',
+        { name: 'Allow-SSH-wwan', src: 'wwan', dest_port: '22', proto: 'tcp', target: 'ACCEPT' },
+      ],
+      [
+        'redirect',
+        'cfg07',
+        { name: 'NAS', src: 'wwan', src_dport: '443', dest_ip: '192.168.1.10', target: 'DNAT' },
+      ],
+    ]),
+    network: fw([
+      ['interface', 'lan', { proto: 'static', ipaddr: '192.168.1.1/24' }],
+      ['interface', 'wan', { proto: 'dhcp' }],
+      ['interface', 'wwan', { proto: 'dhcp' }],
+    ]),
+    wireless: fw([['wifi-iface', 'wwan', { mode: 'sta', network: 'wwan', ssid: 'Livebox-1234' }]]),
+  });
+  /** Bridge mode (#232, wan.uc bridge_ops): relayd, the wwan zone open both ways, no NAT. */
+  const bridged = (): Configs => {
+    const c = routed();
+    c.network!.relay = {
+      '.anonymous': false,
+      '.type': 'interface',
+      '.name': 'relay',
+      proto: 'relay',
+      network: ['lan', 'wwan'],
+    };
+    c.network!.wan = { ...c.network!.wan!, disabled: '1' };
+    c.firewall!.orbo_wwan = { ...c.firewall!.orbo_wwan!, input: 'ACCEPT', forward: 'ACCEPT', masq: '' };
+    c.firewall!.orbo_wwan_lan = {
+      '.anonymous': false,
+      '.type': 'forwarding',
+      '.name': 'orbo_wwan_lan',
+      '.index': 20,
+      src: 'wwan',
+      dest: 'lan',
+    };
+    return c;
+  };
+  /** Repeater mode (#182): the Wi-Fi uplink is the only uplink, the wired one is disabled. */
+  const repeater = (): Configs => {
+    const c = routed();
+    c.network!.wan = { ...c.network!.wan!, disabled: '1' };
+    return c;
+  };
+
+  it('router mode: wan and wwan are one Internet zone with both uplinks', () => {
+    const z = readZones(routed());
+    expect(z.map((x) => [x.name, x.label, x.internet])).toEqual([
+      ['wan', 'Internet', true],
+      ['lan', 'Home', false],
+    ]);
+    expect(z[0]).toMatchObject({
+      section: 'cfg03',
+      networks: ['wan', 'wan6', 'wwan'],
+      input: 'REJECT',
+      forward: 'REJECT',
+    });
+    expect(z[0]!.members.map((m) => [m.name, m.section])).toEqual([
+      ['wan', 'cfg03'],
+      ['wwan', 'orbo_wwan'],
+    ]);
+  });
+
+  it('bridge mode and repeater mode keep the zones apart, as before', () => {
+    for (const c of [bridged(), repeater()]) {
+      const z = readZones(c);
+      expect(z.map((x) => [x.name, x.label])).toEqual([
+        ['wan', 'Internet'],
+        ['wwan', 'Wi-Fi uplink'],
+        ['lan', 'Home'],
+      ]);
+      expect(z.every((x) => x.members.length === 1)).toBe(true);
+    }
+    // Bridge mode: the Wi-Fi uplink reaches Home (open both ways), the wired Internet does not.
+    const c = bridged();
+    const m = matrix(c, readZones(c));
+    expect(m.get('wwan', 'lan').allowed).toBe(true);
+    expect(m.get('wan', 'lan').allowed).toBe(false);
+  });
+
+  it('back to router mode merges them again', () => {
+    const c = bridged();
+    delete c.network!.relay;
+    c.network!.wan = { ...c.network!.wan!, disabled: '' };
+    expect(readZones(c).map((x) => x.name)).toEqual(['wan', 'lan']);
+  });
+
+  it('a single uplink zone (wan with wan2) is unchanged', () => {
+    const z = readZones(demo());
+    expect(z.filter((x) => x.members.length > 1)).toEqual([]);
+  });
+
+  it('the matrix, rules and port forwards count every member once', () => {
+    const c = routed();
+    const z = readZones(c);
+    const m = matrix(c, z);
+    expect(m.cols.map((x) => x.name)).toEqual(['wan', 'lan']);
+    expect(m.get('lan', 'wan')).toMatchObject({ allowed: true, locked: false });
+    expect(m.get('wan', 'lan')).toMatchObject({ allowed: false, forwards: 1 });
+    expect(readRules(c, z).map((r) => r.summary.split(' · ')[0])).toEqual([
+      'Internet → Router',
+      'Internet → Router',
+    ]);
+  });
+
+  it('an open member opens the Internet zone (Internet → Home allowed by wwan → lan)', () => {
+    const c = routed();
+    c.firewall!.x = {
+      '.anonymous': false,
+      '.type': 'forwarding',
+      '.name': 'x',
+      '.index': 30,
+      src: 'wwan',
+      dest: 'lan',
+    };
+    const z = readZones(c);
+    expect(matrix(c, z).get('wan', 'lan').allowed).toBe(true);
+    expect(flows(c, z).find((f) => f.from.name === 'wan' && f.to.name === 'lan')?.tone).toBe('danger');
+  });
+
+  it('zone rule edits go to every member pair', () => {
+    const c = routed();
+    const z = readZones(c);
+    expect(matrixOps(c, { [pairKey('lan', 'wan')]: false }, z)).toEqual([
+      { op: 'delete', config: 'firewall', section: 'cfg04' },
+      { op: 'delete', config: 'firewall', section: 'orbo_lan_wwan' },
+    ]);
+    delete c.firewall!.orbo_lan_wwan;
+    // Allowing again adds the missing member pair only.
+    expect(matrixOps(c, { [pairKey('lan', 'wan')]: true }, readZones(c))).toEqual([
+      {
+        op: 'add',
+        config: 'firewall',
+        type: 'forwarding',
+        name: 'orbo_fwd_lan_wwan',
+        values: { src: 'lan', dest: 'wwan' },
+      },
+    ]);
+  });
+
+  it('a policy change is set on every member zone that differs, an unchanged one on none', () => {
+    const c = routed();
+    c.firewall!.orbo_wwan = { ...c.firewall!.orbo_wwan!, forward: 'DROP' };
+    const wan = readZones(c)[0]!;
+    expect(wan.forward).toBe('REJECT');
+    expect(policyOps(wan, { input: 'REJECT', forward: 'REJECT' })).toEqual([]);
+    expect(policyOps(wan, { input: 'DROP', forward: 'REJECT' })).toEqual([
+      { op: 'set', config: 'firewall', section: 'cfg03', values: { input: 'DROP' } },
+      { op: 'set', config: 'firewall', section: 'orbo_wwan', values: { input: 'DROP' } },
+    ]);
+    expect(policyOps(wan, { input: 'REJECT', forward: 'DROP' })).toEqual([
+      { op: 'set', config: 'firewall', section: 'cfg03', values: { forward: 'DROP' } },
+    ]);
+  });
+});

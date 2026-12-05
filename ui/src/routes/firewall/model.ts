@@ -5,10 +5,16 @@
 // sections, Orbo's own are `orbo_<role>` (router/lib/orbo/ports.uc). Known names get friendly labels:
 // wan → Internet, lan → Home, guest → Guest, iot → Smart home, wwan → Wi-Fi uplink, vpn → VPN (the WireGuard server),
 // vpnc → VPN client.
+//
+// One "Internet" zone (#293): in router mode, every uplink zone (wan with wan2, wwan, any zone of an uplink
+// network) is shown as one zone. Presentation only: the fw4 zones stay as they are, the edits go to every
+// member zone (forwardings for each pair, the policy on each zone). In bridge mode (#232) and repeater mode
+// (#182) the wwan zone is different in nature (open both ways, or the only uplink), so the zones stay apart.
 import type { UciConfig, UciSection } from '$api';
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import type { IconName } from '$lib/icons';
+import { isBridge, isRepeater } from '../internet/ops';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 export type Policy = 'ACCEPT' | 'REJECT' | 'DROP';
@@ -39,8 +45,17 @@ const KNOWN: Record<string, { label: string; role: Role; icon: IconName; order: 
   vpnc: { label: 'firewall.zone.vpnc', role: 'off', icon: 'vpn', order: 6 },
 };
 
+/** One fw4 zone behind a zone of this screen. */
+export interface Member {
+  name: string;
+  section: string;
+  input: Policy;
+  output: Policy;
+  forward: Policy;
+}
+
 export interface Zone {
-  /** fw4 zone name (`option name`), what forwardings and rules refer to. */
+  /** fw4 zone name (`option name`), what forwardings and rules refer to; the first member's when merged. */
   name: string;
   /** UCI section, what the ops edit. */
   section: string;
@@ -55,7 +70,34 @@ export interface Zone {
   input: Policy;
   output: Policy;
   forward: Policy;
+  /** The fw4 zones it stands for: itself, or every uplink zone of the merged Internet zone (#293). */
+  members: Member[];
 }
+
+/** The fw4 zone names a zone of this screen stands for (`name` itself when it is not one of `zones`). */
+export function membersOf(zones: Zone[], name: string): string[] {
+  return zones.find((z) => z.name === name)?.members.map((m) => m.name) ?? [name];
+}
+
+/** The zone of this screen that holds fw4 zone `name`. */
+export const zoneOf = (zones: Zone[], name: string | undefined): Zone | undefined =>
+  zones.find((z) => z.members.some((m) => m.name === name));
+
+/** Every fw4 zone name of the internet zones (port forwards and the DMZ come from one of them). */
+export const internetNames = (zones: Zone[]): Set<string> =>
+  new Set(zones.filter((z) => z.internet).flatMap((z) => z.members.map((m) => m.name)));
+
+/** Uplink networks: a zone holding one of them faces the internet through the router's own uplink. */
+const UPLINK_NETS = new Set(['wan', 'wan6', 'wan2', 'wwan']);
+const isUplink = (z: Zone) =>
+  z.name === 'wan' || z.name === 'wwan' || z.networks.some((n) => UPLINK_NETS.has(n));
+
+/** Router mode: neither bridge mode (#232) nor repeater mode (#182, the Wi-Fi uplink alone). */
+export const routerMode = (cfg: Configs) => !isBridge(cfg) && !isRepeater(cfg);
+
+const OPEN: Policy[] = ['DROP', 'REJECT', 'ACCEPT'];
+/** The most open policy of the members: what can get through some uplink. */
+const loosest = (ps: Policy[]): Policy => ps.reduce((a, b) => (OPEN.indexOf(b) > OPEN.indexOf(a) ? b : a));
 
 export function policyOf(v: string | undefined, fallback: Policy): Policy {
   const p = v?.toUpperCase();
@@ -119,10 +161,40 @@ export function readZones(cfg: Configs): Zone[] {
       input: policyOf(opt(s, 'input'), policyOf(opt(defaults, 'input'), 'DROP')),
       output: policyOf(opt(s, 'output'), policyOf(opt(defaults, 'output'), 'ACCEPT')),
       forward: policyOf(opt(s, 'forward'), policyOf(opt(defaults, 'forward'), 'DROP')),
+      members: [],
       order: k?.order ?? 10 + zones.length,
     });
   }
-  return zones.sort((a, b) => a.order - b.order).map(({ order: _, ...z }) => z);
+  for (const z of zones)
+    z.members = [{ name: z.name, section: z.section, input: z.input, output: z.output, forward: z.forward }];
+  const sorted = zones.sort((a, b) => a.order - b.order);
+  const uplinks = routerMode(cfg) ? sorted.filter(isUplink) : [];
+  const merged = uplinks.length > 1 ? mergeUplinks(uplinks) : null;
+  return sorted
+    .filter((z) => !merged || !uplinks.includes(z) || z === uplinks[0])
+    .map((z) => (merged && z === uplinks[0] ? merged : z))
+    .map(({ order: _, ...z }) => z);
+}
+
+/** The uplink zones as one Internet zone (#293), named after the first (`wan` when there is one). */
+function mergeUplinks(zs: (Zone & { order: number })[]): Zone & { order: number } {
+  const first = zs[0]!;
+  const members = zs.flatMap((z) => z.members);
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  return {
+    ...first,
+    label: t('firewall.zone.wan'),
+    role: 'wan',
+    icon: 'internet',
+    internet: true,
+    networks: uniq(zs.flatMap((z) => z.networks)),
+    subnets: uniq(zs.flatMap((z) => z.subnets)),
+    input: loosest(members.map((m) => m.input)),
+    output: loosest(members.map((m) => m.output)),
+    forward: loosest(members.map((m) => m.forward)),
+    members,
+    order: 0,
+  };
 }
 
 /* ── From × To ────────────────────────────────────────────────────────── */
@@ -153,22 +225,31 @@ function redirectDest(s: UciSection, zones: Zone[]): string | undefined {
   return ip ? zones.find((z) => z.subnets.some((n) => inSubnet(ip, n)))?.name : undefined;
 }
 
+/**
+ * From → To, both zones of this screen. For the merged Internet zone (#293) every member counts: allowed
+ * when a forwarding lets some uplink through (the risky reading for Internet → Home).
+ */
 export function reach(cfg: Configs, zones: Zone[], from: string, to: string): Reach {
   const fw = cfg.firewall;
+  const F = membersOf(zones, from);
+  const T = membersOf(zones, to);
+  const inF = (v: string | undefined) => F.some((n) => matches(v, n));
+  const inT = (v: string | undefined) => T.some((n) => matches(v, n));
   const fwd = sectionsOf(fw, 'forwarding').filter(
-    (s) => enabled(s) && matches(opt(s, 'src'), from) && matches(opt(s, 'dest'), to),
+    (s) => enabled(s) && inF(opt(s, 'src')) && inT(opt(s, 'dest')),
   );
-  const exact = fwd.some((s) => opt(s, 'src') === from && opt(s, 'dest') === to);
-  const forwards = sectionsOf(fw, 'redirect').filter(
-    (s) =>
+  const exact = fwd.some((s) => F.includes(opt(s, 'src') ?? '') && T.includes(opt(s, 'dest') ?? ''));
+  const forwards = sectionsOf(fw, 'redirect').filter((s) => {
+    const dest = redirectDest(s, zones);
+    return (
       enabled(s) &&
       (opt(s, 'target') ?? 'DNAT').toUpperCase() === 'DNAT' &&
-      (opt(s, 'src') ?? 'wan') === from &&
-      redirectDest(s, zones) === to,
-  ).length;
-  const rules = sectionsOf(fw, 'rule').filter(
-    (s) => enabled(s) && matches(opt(s, 'src'), from) && matches(opt(s, 'dest'), to),
-  );
+      F.includes(opt(s, 'src') ?? 'wan') &&
+      dest !== undefined &&
+      T.includes(dest)
+    );
+  }).length;
+  const rules = sectionsOf(fw, 'rule').filter((s) => enabled(s) && inF(opt(s, 'src')) && inT(opt(s, 'dest')));
   const target = (s: UciSection) => (opt(s, 'target') ?? 'DROP').toUpperCase();
   return {
     from,
@@ -352,7 +433,7 @@ export interface RuleRow {
 }
 
 const zoneLabel = (zones: Zone[], name: string | undefined) =>
-  name === '*' ? t('firewall.rule.anyZone') : (zones.find((z) => z.name === name)?.label ?? name);
+  name === '*' ? t('firewall.rule.anyZone') : (zoneOf(zones, name)?.label ?? name);
 
 export function readRules(cfg: Configs, zones: Zone[]): RuleRow[] {
   return sectionsOf(cfg.firewall, 'rule').map((s) => {

@@ -10,7 +10,7 @@
 // - Turning one on deletes `enabled` (fw4's default is on), turning it off sets `enabled '0'`, as LuCI does.
 import type { ChangeOp, DhcpLease, HostHints, UciSection, UciValue } from '$api';
 import { t } from '$i18n';
-import { enabled, inSubnet, list, opt, sectionsOf, type Configs, type Zone } from './model';
+import { enabled, inSubnet, list, opt, sectionsOf, internetNames, type Configs, type Zone } from './model';
 
 export type Proto = 'tcp' | 'udp' | 'tcpudp';
 export const PROTOS: Proto[] = ['tcp', 'udp', 'tcpudp'];
@@ -59,7 +59,7 @@ const isDnat = (s: UciSection) => (opt(s, 'target') ?? 'DNAT').toUpperCase() ===
 
 /** Port forwards in section order (what the table lists). */
 export function readForwards(cfg: Configs, zones: Zone[]): Forward[] {
-  const internet = new Set(zones.filter((z) => z.internet).map((z) => z.name));
+  const internet = internetNames(zones);
   return sectionsOf(cfg.firewall, 'redirect')
     .filter((s) => isDnat(s) && internet.has(opt(s, 'src') ?? '') && !!opt(s, 'src_dport'))
     .map((s) => {
