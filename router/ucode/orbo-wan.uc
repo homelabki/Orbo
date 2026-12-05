@@ -9,6 +9,7 @@
 //             and the Wi-Fi uplink's link rate (`iwinfo assoclist` / `info` on its station, #292)
 //   detect    a DHCP discover (udhcpc with a print-only script) and a PPPoE discovery on one port
 //   wwanScan  `iwinfo scan` per radio, merged by SSID
+//   wwanInfo  the Wi-Fi uplink now (#286): its radio and band, `iwinfo info` of the station, the radios
 //   portalCheck, portalOpen, portalClose  captive portal sign-in on the Wi-Fi uplink (#185),
 //             runtime state only ('orbo.portal')
 //   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
@@ -397,6 +398,48 @@ function m_wwan_scan(ctx, args) {
 	scan_next(ctx, (radio != null && radio != '') ? [radio] : sort(radios), [], 0);
 }
 
+/* ── wwanInfo (wwan band #286) ──────────────────────────────────────── */
+
+function m_wwan_info(ctx) {
+	const wireless = cursor().get_all('wireless') ?? {};
+	const wstatus = call_or_null('network.wireless', 'status') ?? {};
+	const live = W.wwan_iface(wstatus);
+	const ifname = live?.ifname && match(live.ifname, /^[A-Za-z0-9._-]+$/) ? live.ifname : null;
+	const mac = ifname ? fs.readfile(`/sys/class/net/${ifname}/address`) : null;
+
+	if (!ifname)
+		return respond(ctx, W.wwan_link(wireless, wstatus, null, mac));
+
+	let called = false;
+	const cb = (rc, data) => {
+		if (called)
+			return;
+
+		called = true;
+
+		try {
+			respond(ctx, W.wwan_link(wireless, wstatus, rc == UBUS_STATUS_OK ? data : null, mac));
+		}
+		catch (e) {
+			fail(ctx, 'unknown', `${e}`);
+		}
+	};
+
+	let d = null;
+
+	try {
+		d = bus().defer('iwinfo', 'info', { device: ifname }, cb);
+	}
+	catch (e) {
+		d = null;
+	}
+
+	if (!d && !called) {
+		conn = null;
+		cb(UBUS_STATUS_CONNECTION_FAILED, null);
+	}
+}
+
 /* ── captive portal (#185) ───────────────────────────────────────────── */
 
 const PORTAL_NFT = '/tmp/orbo/portal.nft';
@@ -650,6 +693,7 @@ return {
 		status: { args: {}, call: handler(m_status) },
 		detect: { args: { device: '' }, call: handler(m_detect) },
 		wwanScan: { args: { radio: '' }, call: handler(m_wwan_scan) },
+		wwanInfo: { args: {}, call: handler(m_wwan_info) },
 		portalCheck: { args: {}, call: handler(m_portal_check) },
 		portalOpen: { args: {}, call: handler(m_portal_open) },
 		portalClose: { args: {}, call: handler(m_portal_close) },

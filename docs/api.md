@@ -364,6 +364,7 @@ The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplin
 | `status` | | `WanOverview`: one `WanStatus` per configured `wan`, `wan2`, `wwan` (netifd, plus the mwan3 tracking state when mwan3 runs), detected modems (ModemManager over ubus, else none), the default rule's policy. |
 | `detect` | `device` | `WanDetect`. Sends a DHCP discover (`udhcpc -n -q -t 3` without applying the lease) and a PPPoE discovery on `device`, at most 10 s. `not-found` for an unknown device. Changes no config. |
 | `wwanScan` | `radio?` | `{ results: WwanScanResult[] }`: `iwinfo scan` on the radio (or every radio), merged by SSID, strongest first. |
+| `wwanInfo` | | `WwanLink` (wwan band #286): the Wi-Fi uplink now, `{ connected, radio?, band?, ssid?, bssid?, channel?, signal?, quality?, macaddr?, radios: [{ radio, band, channel?, ap: string[] }] }`. See [Wi-Fi uplink band](#wi-fi-uplink-band-286). |
 | `portalCheck` | | `PortalCheck`: `state` `online`, `portal` (with `url`), `offline` (with `reason`: `dns`, `no-answer`, `server-error`) or `not-connected`. See [Captive portal sign-in](#captive-portal-sign-in-185). |
 | `portalOpen` | | `PortalAccess` `{ client, seconds, router? }`. Runtime only. `conflict` with `fields: { wwan: "not-found" }` when the Wi-Fi uplink is down, `not-found` with `fields: { client: "not-found" }` when the calling device has no MAC on the local network. |
 | `portalClose` | | `{ closed: true }`. Ends the access of every device; does nothing when there is none. |
@@ -401,6 +402,22 @@ Limitations, also listed in the UI: IPv6 is not relayed (IPv4 only for wired dev
 `detect` runs udhcpc in the foreground with a print-only script (`/usr/libexec/orbo-dhcp-probe`), so the lease is reported and never applied, and without releasing: a port that already is a DHCP WAN keeps its lease (the server answers the second request from the same MAC with the same address). `pppoe-discovery -t 3 -a 1` (package dependency) only sends PADI and waits for PADO; it never opens a session. Both run at once, about 7 s at most (this blocks rpcd meanwhile; only the wizard's Internet step calls it). A port that is administratively down (unconfigured) is brought up for the probe and down again. A port that is a bridge member (still a LAN port) cannot be probed without cutting what is plugged in there: the bridge takes every frame before the probes' packet sockets see it, so only `carrier` is reported. `invalid` with `fields: { device: "required" | "bad-value" }` for a missing or malformed name.
 
 `wwanScan` calls rpcd's `iwinfo scan` deferred, one radio after the other (rpcd serves `iwinfo` itself). One row per SSID (hidden networks: one per BSSID) with the bands it was heard on and the strongest BSSID's channel, signal, quality and radio. `not-found` with `fields: { radio: "not-found" }` for an unknown radio.
+
+<!-- wwan band (#286) -->
+### Wi-Fi uplink band (#286)
+
+`WwanScanResult.seen` lists, per band the SSID was heard on (2.4, 5, 6 GHz order), the strongest BSSID there: `{ band, radio, bssid, channel, signal, quality }`. The Internet screen's Wi-Fi uplink › Edit opens on the network configured now (`wireless.wwan`: SSID, security, password, band) with the live link from `wwanInfo`; "Choose another network" opens the scan. When an SSID is heard on several bands the user picks the band, staged as `wireless.wwan.device` (the radio of that band) through `orbo.apply stage` like every Wi-Fi uplink change.
+
+`wwanInfo` reads `wireless` (UCI), `network.wireless status` (the station's netifd interface: the iface whose `section` is `wwan`), rpcd's `iwinfo info` on that interface (deferred) and `/sys/class/net/<ifname>/address`. `connected` is true when the station on the configured radio has a non-zero BSSID and a signal; then `ssid`, `bssid`, `channel`, `signal` (dBm) and `quality` (0–100) are set. `radios` lists each `wifi-device` with a known `band`, its fixed `channel` (absent for `auto`) and the SSIDs of the enabled access points it serves (`ap`).
+
+What moving the station to another radio implies:
+
+- A station sets the channel of its radio: the access points on the new radio move to the upstream network's channel (a fixed `channel` there is overridden), and their clients drop for a moment while the radio switches (longer on a 5 GHz DFS channel: radar check). The UI says so when the new radio serves access points.
+- The station's MAC address is the new radio's, so the upstream box sees a new client and may give a new address. In bridge mode (#232) that address is Orbo's address on the box's network, so the UI also sets `network.wwan.clientid` to the old station's client identifier (`01` + `macaddr`, when not set yet): most boxes then hand out the same lease. If the box ignores it, Orbo moves to a new address and the change is rolled back after 60 s unless confirmed from there.
+- Bridge mode (relayd over `lan` and `wwan`), the zone and mwan3 settings do not depend on the radio and stay as they are. The setup wizard reads the radio back as `internet.wwan.radio` and keeps it.
+
+`orbo.apply stage` checks the `device` of every `wireless` op when the wireless config has sections (a router without radios, such as the QEMU VM, stages into an empty one): it must name a section that exists (committed, staged or added before in the same change set), else `invalid` with `fields: { "ops.<i>.values.device": "not-found" }`.
+<!-- /wwan band (#286) -->
 
 Generators (`router/lib/orbo/wan.uc`, for `orbo.wizard stage`): `internet_ops(b, internet, ports)` adds the ops of a valid `WizardInternet` to an op builder `b` (`orbo.uciops` `builder(cfg)`, shared with the wizard, which calls this for its Internet step), with `ports` = the device of each uplink's port (`{ wan: "wan", wan2: "lan1" }`). `internet_plan_ops(cfg, internet, ports)` returns the ops directly. Values already set are left out, so building on the result gives no ops. Beyond the UCI mapping above:
 

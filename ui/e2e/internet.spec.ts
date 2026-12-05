@@ -135,6 +135,54 @@ test('bridge mode: wired devices on the box network, and back to router mode (#2
   ).toBeVisible();
 });
 
+// wwan band (#286): Edit opens on the network joined now; the band (radio) is picked, scan is secondary.
+test('Wi-Fi uplink: join on 5 GHz, then edit in place and move to 2.4 GHz (#286)', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const join = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await join.getByText('Neighbour-5G').click();
+  await join.getByLabel('Password for Neighbour-5G').fill('neighbour-pass');
+  await expect(join.getByRole('radio', { name: /^2.4 GHz/ })).toBeChecked();
+  await join.getByRole('radio', { name: /^5 GHz/ }).check();
+  await join.getByRole('button', { name: 'Save' }).click();
+  await expect(join).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Wi-Fi uplink' }).click();
+  const edit = page.getByRole('dialog', { name: 'Wi-Fi uplink' });
+  await expect(edit.getByText('Connected to Neighbour-5G')).toBeVisible();
+  await expect(edit.getByText('5 GHz · channel 44 · -69 dBm')).toBeVisible();
+  await expect(edit.getByLabel('Network name (SSID)')).toHaveValue('Neighbour-5G');
+  await expect(edit.getByLabel('Password for Neighbour-5G')).toHaveValue('neighbour-pass');
+  await expect(edit.getByRole('radio', { name: /^5 GHz/ })).toBeChecked();
+
+  await edit.getByRole('radio', { name: /^2.4 GHz/ }).check();
+  await expect(
+    edit.getByText('Neighbour-5G is in range on 2.4 GHz: -61 dBm, channel 6 (Strong).'),
+  ).toBeVisible();
+  await expect(
+    edit.getByText(/Orbo-Home, Orbo-Guest, Orbo-IoT on 2.4 GHz will move to channel 6/),
+  ).toBeVisible();
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Wi-Fi uplink' }).click();
+  await expect(edit.getByText('2.4 GHz · channel 6 · -61 dBm')).toBeVisible();
+  // The scan is one click away.
+  await edit.getByRole('button', { name: 'Choose another network' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Join a Wi-Fi network' }).getByText('CafeLibre'),
+  ).toBeVisible();
+});
+
 test('install ddns-scripts, then set up Dynamic DNS', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: /Install ddns-scripts/ }).click();

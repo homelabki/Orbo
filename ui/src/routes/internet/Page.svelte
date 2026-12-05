@@ -41,6 +41,7 @@
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import WwanModal from './WwanModal.svelte';
+  import WwanEdit from './WwanEdit.svelte'; // wwan band (#286)
   import { setupSatellite } from '../setup/status'; // mesh (#250)
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
   // router mode (#290)
@@ -99,6 +100,7 @@
     | { kind: 'pppoe' }
     | { kind: 'modem' }
     | { kind: 'wwan' }
+    | { kind: 'wwanEdit' } // wwan band (#286)
     | { kind: 'bridge'; on: boolean } // bridge mode (#232)
     | { kind: 'wwanMode'; use: 'repeater' | 'bridge' }; // router mode (#290)
   let dialog = $state<Dialog | null>(null);
@@ -230,7 +232,12 @@
           active={active?.interface === u.interface}
           ports={ports.data}
           onedit={() =>
-            (dialog = u.interface === 'wwan' ? { kind: 'wwan' } : { kind: 'edit', id: u.interface })}
+            (dialog =
+              u.interface === 'wwan'
+                ? c.wireless?.wwan
+                  ? { kind: 'wwanEdit' }
+                  : { kind: 'wwan' }
+                : { kind: 'edit', id: u.interface })}
           onremove={u.interface === 'wwan' ? removeWwan : undefined}
         />
       </div>
@@ -291,7 +298,9 @@
     </details>
   {/if}
 
-  {#if dialog?.kind === 'wwan'}
+  {#if dialog?.kind === 'wwanEdit'}
+    <WwanEdit cfg={c} {dual} onclose={() => (dialog = null)} onscan={() => (dialog = { kind: 'wwan' })} />
+  {:else if dialog?.kind === 'wwan'}
     <WwanModal
       cfg={c}
       {dual}

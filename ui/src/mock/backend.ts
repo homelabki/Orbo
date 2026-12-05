@@ -62,6 +62,7 @@ import * as traffic from './traffic-history';
 import * as ev from './events';
 import { changesOf, freshAnonName, replay, stageOps, type ChangeSet, type Configs } from './uci';
 import * as wifi from './wifi';
+import { wwanLink } from './wwan'; // wwan band (#286)
 import * as wz from './wizard';
 import * as pc from './parental'; // parental (#58)
 import * as vpn from './vpn'; // vpn (#54)
@@ -1427,11 +1428,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
               WWAN_SCAN.filter((n) => !r || n.bands.includes(r.band)).map((n) => ({
                 ...n,
                 bands: [...n.bands],
+                // wwan band (#286)
+                ...(n.seen
+                  ? { seen: n.seen.filter((x) => !r || x.radio === r.radio).map((x) => ({ ...x })) }
+                  : {}),
               })),
             );
           },
           { delay: (opts.latency ?? 0) + (opts.scanLatency ?? 0) },
         ),
+      // wwan band (#286)
+      wwanInfo: () => call('orbo.wan.wwanInfo', () => ok(wwanLink(running(), WWAN_SCAN))),
       // The open network has a sign-in page (#185); the visit to it is taken as signing in.
       portalCheck: () =>
         call('orbo.wan.portalCheck', (): Result<PortalCheck> => {

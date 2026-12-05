@@ -5,7 +5,7 @@
   only uplink and the Internet port becomes a LAN port (`ports.setRoles`, in the same safe-apply session).
 -->
 <script lang="ts">
-  import { backend, type WwanScanResult } from '$api';
+  import { backend, type WifiBand, type WwanScanResult } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
   import Banner from '$lib/components/Banner.svelte';
@@ -65,6 +65,12 @@
     t(q >= 60 ? 'internet.wwan.strong' : q >= 35 ? 'internet.wwan.fair' : 'internet.wwan.weak');
   const bands = (n: WwanScanResult) =>
     n.bands.map((b) => ({ '2g': '2.4', '5g': '5', '6g': '6' })[b]).join(' + ') + ' GHz';
+  // wwan band (#286): a network heard on several bands is joined on the band the user picks.
+  let bandPick = $state<string | null>(null);
+  const GHZ: Record<WifiBand, string> = { '2g': '2.4', '5g': '5', '6g': '6' };
+  const joinRadio = $derived(
+    bandPick && choice?.seen?.some((x) => x.radio === bandPick) ? bandPick : choice?.radio,
+  );
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -73,7 +79,7 @@
       return;
     }
     const w: WwanSettings = {
-      radio: choice.radio,
+      radio: joinRadio ?? choice.radio,
       ssid: choice.ssid ?? '',
       encryption: choice.encryption as WwanSettings['encryption'],
       key: choice.encryption === 'none' ? undefined : key,
@@ -167,6 +173,34 @@
         />
       {:else}
         <Banner tone="warning" flat>{t('internet.wwan.open')}</Banner>
+      {/if}
+      {#if choice.seen && choice.seen.length > 1}
+        <!-- wwan band (#286) -->
+        <fieldset>
+          <legend class="legend">{t('internet.wwanEdit.band')}</legend>
+          <div class="list">
+            {#each choice.seen as s (s.radio)}
+              <label class={['net', joinRadio === s.radio && 'on']}>
+                <input
+                  type="radio"
+                  name="wwan-band"
+                  value={s.radio}
+                  checked={joinRadio === s.radio}
+                  onchange={() => (bandPick = s.radio)}
+                />
+                <span class="text">
+                  <strong>{t('internet.wwanEdit.ghz', { n: GHZ[s.band] })}</strong>
+                  <span class="muted small">
+                    {t('internet.wwanEdit.seen', { dbm: s.signal, channel: s.channel })}
+                  </span>
+                </span>
+                <Badge tone={s.quality >= 60 ? 'success' : s.quality >= 35 ? 'neutral' : 'warning'}>
+                  {signal(s.quality)}
+                </Badge>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
       {/if}
       <TextField
         label={t('internet.form.name')}
