@@ -374,4 +374,88 @@ test('cron line detection', () => {
 	ok(!D.cron_installed(null));
 });
 
+/* ── statistics (#294) ───────────────────────────────────────────────── */
+
+test('statistics: lookups per hour and per day, top names, devices, one device', () => {
+	const now = timelocal({ year: 2026, mon: 11, mday: 23, hour: 14, min: 3, sec: 0 });
+	const L = (hm, s) => `Nov 23 ${hm}:11 dnsmasq[1234]: ${s}`;
+	const Y = (s) => `Nov 22 20:15:02 dnsmasq[1234]: ${s}`;
+	const s = D.log_state(null), ins = D.ins_state(null);
+
+	D.log_ingest(s, [
+		Y('5 192.168.1.23/50000 query[A] www.youtube.com from 192.168.1.23'),
+		Y('5 192.168.1.23/50000 forwarded www.youtube.com to 127.0.0.1#5053'),
+		Y('5 192.168.1.23/50000 reply www.youtube.com is <CNAME>'),
+		L('13:58', '17 192.168.1.23/53000 query[A] doubleclick.net from 192.168.1.23'),
+		L('13:58', '17 192.168.1.23/53000 config doubleclick.net is 0.0.0.0'),
+		L('14:01', '18 192.168.1.20/41000 query[HTTPS] api.spotify.com from 192.168.1.20'),
+		L('14:01', '18 192.168.1.20/41000 forwarded api.spotify.com to 127.0.0.1#5053'),
+		L('14:01', '18 192.168.1.20/41000 reply api.spotify.com is NODATA'),
+		L('14:02', '19 192.168.1.23/41001 query[A] www.youtube.com from 192.168.1.23'),
+		L('14:02', '19 192.168.1.23/41001 cached www.youtube.com is <CNAME>'),
+		L('14:02', '20 192.168.1.23/41002 query[AAAA] www.youtube.com from 192.168.1.23'),
+		L('14:02', '20 192.168.1.23/41002 forwarded www.youtube.com to 127.0.0.1#5053'),
+		L('14:02', '20 192.168.1.23/41002 reply youtube-ui.l.google.com is 2a00:1450:4007:80f::200e'),
+		L('14:02', '21 fe80::1c2:3ff:fe44:5566/41003 query[A] doubleclick.net from fe80::1c2:3ff:fe44:5566'),
+		L('14:02', '21 fe80::1c2:3ff:fe44:5566/41003 config doubleclick.net is NXDOMAIN'),
+	], now, ins);
+
+	const v = D.ins_view(D.ins_prune(ins, now), '24h', '192.168.1.23', now, true);
+
+	eq(v.range, '24h');
+	eq(length(v.buckets), 24);
+	eq(v.buckets[23], { t: now - now % 3600, allowed: 3, blocked: 1 });
+	eq(v.buckets[22], { t: now - now % 3600 - 3600, allowed: 0, blocked: 1 });
+	eq([v.lookups, v.blocked, v.cached], [6, 2, 1], 'yesterday 20:15 is within 24 h');
+	eq(v.devices, 3, 'today only');
+	eq(v.top_domains, [{ domain: 'www.youtube.com', count: 2 }, { domain: 'api.spotify.com', count: 1 }]);
+	eq(v.top_blocked, [{ domain: 'doubleclick.net', count: 2, client: '192.168.1.23' }]);
+	eq(v.top_clients, [
+		{ client: '192.168.1.23', count: 3, blocked: 1 },
+		{ client: '192.168.1.20', count: 1, blocked: 0 },
+		{ client: 'fe80::1c2:3ff:fe44:5566', count: 1, blocked: 1 },
+	]);
+	eq(v.device.lookups, 3);
+	eq(v.device.blocked, 1);
+	eq(v.device.last.domain, 'www.youtube.com');
+	eq(v.device.top_domains, [{ domain: 'www.youtube.com', count: 2 }]);
+	eq(v.device.top_blocked, [{ domain: 'doubleclick.net', count: 1 }]);
+	eq(v.device.buckets[23].allowed, 2);
+
+	const w = D.ins_view(ins, '7d', null, now, true);
+
+	eq(length(w.buckets), 7);
+	eq(w.buckets[6].allowed + w.buckets[6].blocked, 5, 'today');
+	eq(w.buckets[5].allowed, 1, 'yesterday');
+	eq(w.top_domains[0], { domain: 'www.youtube.com', count: 3 });
+	eq(w.device, null);
+});
+
+test('statistics: bounded names, devices and days; pruned after 7 days', () => {
+	const now = timelocal({ year: 2026, mon: 11, mday: 23, hour: 14, min: 3, sec: 0 });
+	const ins = D.ins_state(null);
+
+	for (let i = 0; i < 450; i++)
+		D.ins_add(ins, { t: now - 60, client: `10.0.0.${i % 40}`, domain: `d${i}.example`, result: 'allowed' });
+
+	const day = ins.days[D.day_of(now)];
+
+	ok(length(day.q) <= 400, 'names capped');
+	ok(length(day.c) <= 32, 'devices capped');
+
+	for (let c, v in day.c)
+		ok(length(v.q) <= 40, 'device names capped');
+
+	D.ins_add(ins, { t: now - 8 * 86400, client: '10.0.0.1', domain: 'old.example', result: 'allowed' });
+	D.ins_add(ins, { t: now - 2 * 86400, client: '10.0.0.1', domain: 'x.example', result: 'blocked' });
+	D.ins_prune(ins, now);
+	eq(length(ins.days), 2, 'the 8-day-old day is gone');
+	ok(!(`${now - 8 * 86400 - (now - 8 * 86400) % 3600}` in keys(ins.hours)), 'its hour too');
+	eq(ins.ch['10.0.0.1'] ? length(ins.ch['10.0.0.1']) : 0, 1, 'per device: the last 24 h only');
+	eq(D.ins_view(D.ins_state('garbage'), '24h', null, now, false), {
+		enabled: false, range: '24h', buckets: D.ins_view(D.ins_state(null), '24h', null, now, false).buckets,
+		lookups: 0, blocked: 0, cached: 0, devices: 0, top_domains: [], top_blocked: [], top_clients: [],
+	});
+});
+
 done();

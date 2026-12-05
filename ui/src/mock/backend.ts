@@ -1558,6 +1558,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             });
           return ok(dnsMock.dnsLog(dnsCtx(t), limit));
         }),
+      // statistics (#294)
+      stats: (o) =>
+        call('orbo.dns.stats', (t) => {
+          const range = o?.range ?? '24h';
+          if (range !== '24h' && range !== '7d')
+            return err('invalid', 'range must be 24h or 7d', {
+              call: 'orbo.dns.stats',
+              fields: { range: 'bad-value' },
+            });
+          return ok(dnsMock.dnsStats(dnsCtx(t), range, o?.client || undefined));
+        }),
       setUpstream: (u) => dnsStage('orbo.dns.setUpstream', (cfg) => dnsMock.upstreamOps(cfg, u)),
       setFiltering: (f) => dnsStage('orbo.dns.setFiltering', (cfg) => dnsMock.filteringOps(cfg, f ?? {})),
       setLists: (lists) => dnsStage('orbo.dns.setLists', (cfg) => dnsMock.listsOps(cfg, lists)),

@@ -83,3 +83,21 @@ test('touch targets are at least 44 px on phones, no sideways scroll at 360 px',
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(360);
 });
+
+test('statistics (#294): top lists, 7 days, a device opens its own figures, Allow from there', async ({
+  page,
+}) => {
+  await start(page);
+  await expect(page.getByRole('region', { name: 'Most looked-up' })).toContainText(
+    'connectivity-check.example.net',
+  );
+  await expect(page.getByRole('img', { name: /lookups, busiest at/ })).toBeVisible();
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await expect(page.getByText('Last 7 days')).toBeVisible();
+  const busiest = page.getByRole('region', { name: 'Busiest devices' });
+  await busiest.getByRole('button').first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Lookups per hour')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Allow ads.tracker-cdn.net' }).click();
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+});

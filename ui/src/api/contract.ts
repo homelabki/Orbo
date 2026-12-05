@@ -56,7 +56,15 @@ import type {
 import type { ConnectionQuality } from './types';
 import type { TrafficQuery, TrafficSeries, TrafficSettings, TrafficSummary } from './types';
 // dns (#56)
-import type { BlocklistSet, DnsFilteringSet, DnsLog, DnsStatus, DnsUpstreamSet } from './types';
+import type {
+  BlocklistSet,
+  DnsFilteringSet,
+  DnsInsights,
+  DnsLog,
+  DnsRange,
+  DnsStatus,
+  DnsUpstreamSet,
+} from './types';
 // parental (#58)
 import type { ParentalGroupInput, ParentalScheduleInput, ParentalStatus, ParentalTarget } from './types';
 // vpn (#54)
@@ -396,6 +404,8 @@ export interface Backend {
     status(): R<DnsStatus>;
     /** Recent lookups (newest first, `limit` 1–200, default 50) and today's top blocked domains. */
     log(opts?: { limit?: number }): R<DnsLog>;
+    /** statistics (#294): 24 h or 7 days of the query log; with `client`, that device's figures too. */
+    stats(opts?: { range?: DnsRange; client?: string }): R<DnsInsights>;
     setUpstream(u: DnsUpstreamSet): R<ApplyStatus>;
     setFiltering(f: DnsFilteringSet): R<ApplyStatus>;
     /** Replaces every blocklist, in display order. */

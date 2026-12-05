@@ -107,7 +107,7 @@ function call(method, args, sid) {
 }
 
 test('signature', () => {
-	eq(sort(keys(api)), ['log', 'setFiltering', 'setGroup', 'setLists', 'setUpstream', 'status', 'update']);
+	eq(sort(keys(api)), ['log', 'setFiltering', 'setGroup', 'setLists', 'setUpstream', 'stats', 'status', 'update']);
 	// rpcd drops undeclared arguments: every key setFiltering reads must be declared.
 	eq(sort(keys(api.setFiltering.args)), ['allow', 'enabled', 'query_log', 'rebind_protection', 'schedule', 'update_at']);
 });

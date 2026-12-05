@@ -961,6 +961,237 @@ function stats_view(st, total, now) {
 	return out;
 }
 
+/* ── statistics (#294) ───────────────────────────────────────────────── */
+
+// What the query log adds up to over 7 days, kept in RAM only (`/tmp/orbo/dns/insights.json`), only while
+// the log is on. Bounded: per day the 400 most looked-up and 400 most blocked names (pruned to 250 when
+// over), 32 devices with their 40 most looked-up and 40 most blocked names (pruned to 25), hourly counts
+// for 7 days and per device for 24 h. Pruning drops the least counted names, so long-tail counts are
+// approximate.
+const INS_DAYS = 7;
+const INS_NAMES = [400, 250];
+const INS_CLIENTS = 32;
+const INS_CLIENT_NAMES = [40, 25];
+
+function ins_state(s) {
+	if (type(s) != 'object')
+		s = {};
+
+	return {
+		hours: type(s.hours) == 'object' ? s.hours : {},
+		days: type(s.days) == 'object' ? s.days : {},
+		ch: type(s.ch) == 'object' ? s.ch : {},
+	};
+}
+
+/** Counts `name` in `set`; over `cap[0]` names, keeps the `cap[1]` most counted. */
+function ins_count(set, name, cap) {
+	set[name] = (set[name] ?? 0) + 1;
+
+	if (length(set) > cap[0]) {
+		const names = sort(keys(set), (a, b) => set[b] - set[a]);
+
+		for (let i = cap[1]; i < length(names); i++)
+			if (names[i] != name)
+				delete set[names[i]];
+	}
+}
+
+/** One settled lookup (a `log_ingest` entry) into the statistics. */
+function ins_add(s, e) {
+	if (type(e?.t) != 'int' || !e.domain)
+		return;
+
+	const blocked = e.result == 'blocked';
+	const hour = `${e.t - e.t % 3600}`;
+	const h = s.hours[hour] ??= [0, 0, 0];
+
+	h[blocked ? 1 : 0]++;
+
+	if (e.result == 'cached')
+		h[2]++;
+
+	const d = s.days[day_of(e.t)] ??= { q: {}, b: {}, c: {} };
+
+	ins_count(blocked ? d.b : d.q, e.domain, INS_NAMES);
+
+	const client = e.client ?? '?';
+
+	if (d.c[client] == null && length(d.c) >= INS_CLIENTS) {
+		const least = sort(keys(d.c), (a, b) => d.c[a].n - d.c[b].n)[0];
+
+		delete d.c[least];
+	}
+
+	const c = d.c[client] ??= { n: 0, b: 0, q: {}, k: {} };
+
+	c.n++;
+
+	if (blocked)
+		c.b++;
+
+	ins_count(blocked ? c.k : c.q, e.domain, INS_CLIENT_NAMES);
+
+	if (e.t >= (c.t ?? 0)) {
+		c.t = e.t;
+		c.d = e.domain;
+	}
+
+	const ch = (s.ch[client] ??= {})[hour] ??= [0, 0];
+
+	ch[blocked ? 1 : 0]++;
+}
+
+/** Drops what is older than 7 days (24 h per device). */
+function ins_prune(s, now) {
+	const hour = now - now % 3600;
+
+	for (let k in keys(s.hours))
+		if (+k <= hour - INS_DAYS * 86400)
+			delete s.hours[k];
+
+	const first = day_of(now - (INS_DAYS - 1) * 86400);
+
+	for (let d in keys(s.days))
+		if (d < first)
+			delete s.days[d];
+
+	for (let c in keys(s.ch)) {
+		for (let k in keys(s.ch[c]))
+			if (+k <= hour - 86400)
+				delete s.ch[c][k];
+
+		if (!length(s.ch[c]))
+			delete s.ch[c];
+	}
+
+	return s;
+}
+
+function ins_top(set, n) {
+	const out = [];
+
+	for (let name in slice(sort(keys(set ?? {}), (a, b) => set[b] - set[a] || (a < b ? -1 : 1)), 0, n))
+		push(out, { domain: name, count: set[name] });
+
+	return out;
+}
+
+function ins_merge(into, set) {
+	for (let k, v in set ?? {})
+		into[k] = (into[k] ?? 0) + v;
+
+	return into;
+}
+
+/** Hourly buckets for the last 24 h from `hours` ({ <hour start>: [allowed, blocked, …] }). */
+function ins_hours(hours, now) {
+	const out = [], h0 = now - now % 3600 - 23 * 3600;
+
+	for (let i = 0; i < 24; i++) {
+		const h = hours?.[`${h0 + i * 3600}`];
+
+		push(out, { t: h0 + i * 3600, allowed: h?.[0] ?? 0, blocked: h?.[1] ?? 0 });
+	}
+
+	return out;
+}
+
+/**
+ * The `stats` method's answer (`DnsInsights`). `range`: `24h` (chart: the last 24 hours; lists: today)
+ * or `7d` (daily chart and lists over the last 7 days). `client`: also that device's figures.
+ */
+function ins_view(s, range, client, now, enabled) {
+	const week = range == '7d';
+	const today = day_of(now);
+	const out = { enabled, range: week ? '7d' : '24h' };
+
+	if (week) {
+		const by = {};
+
+		for (let k, h in s.hours) {
+			const b = by[day_of(+k)] ??= [0, 0, 0];
+
+			b[0] += h[0]; b[1] += h[1]; b[2] += h[2] ?? 0;
+		}
+
+		out.buckets = [];
+
+		for (let i = INS_DAYS - 1; i >= 0; i--) {
+			const lt = localtime(now - i * 86400);
+			const t = timelocal({ year: lt.year, mon: lt.mon, mday: lt.mday, hour: 0, min: 0, sec: 0 });
+			const b = by[day_of(t)];
+
+			push(out.buckets, { t, allowed: b?.[0] ?? 0, blocked: b?.[1] ?? 0 });
+		}
+	}
+	else
+		out.buckets = ins_hours(s.hours, now);
+
+	let cached = 0;
+
+	for (let k, h in s.hours)
+		if (week ? +k > now - INS_DAYS * 86400 : +k > now - now % 3600 - 24 * 3600)
+			cached += h[2] ?? 0;
+
+	out.lookups = 0;
+	out.blocked = 0;
+
+	for (let b in out.buckets) {
+		out.lookups += b.allowed + b.blocked;
+		out.blocked += b.blocked;
+	}
+
+	out.cached = cached;
+
+	const days = week ? keys(s.days) : (s.days[today] ? [today] : []);
+	const q = {}, k = {}, cl = {}, who = {};
+
+	for (let day in days) {
+		const d = s.days[day];
+
+		ins_merge(q, d.q);
+		ins_merge(k, d.b);
+
+		for (let c, v in d.c) {
+			const e = cl[c] ??= { n: 0, b: 0, q: {}, k: {}, t: 0 };
+
+			e.n += v.n;
+			e.b += v.b;
+			ins_merge(e.q, v.q);
+			ins_merge(e.k, v.k);
+
+			if ((v.t ?? 0) >= e.t) {
+				e.t = v.t ?? 0;
+				e.d = v.d;
+			}
+
+			for (let name, n in v.k)
+				if (who[name] == null || n > who[name][1])
+					who[name] = [c, n];
+		}
+	}
+
+	out.devices = length(cl);
+	out.top_domains = ins_top(q, 10);
+	out.top_blocked = map(ins_top(k, 10), (e) => who[e.domain] ? { ...e, client: who[e.domain][0] } : e);
+	out.top_clients = map(slice(sort(keys(cl), (a, b) => cl[b].n - cl[a].n || (a < b ? -1 : 1)), 0, 10),
+		(c) => ({ client: c, count: cl[c].n, blocked: cl[c].b }));
+
+	if (client != null) {
+		const e = cl[client];
+		const dev = { client, lookups: e?.n ?? 0, blocked: e?.b ?? 0, buckets: ins_hours(s.ch[client], now),
+			top_domains: ins_top(e?.q, 10), top_blocked: ins_top(e?.k, 10) };
+
+		if (e?.d)
+			dev.last = { t: e.t, domain: e.d };
+
+		out.device = dev;
+	}
+
+	return out;
+}
+
 /* ── query log ───────────────────────────────────────────────────────── */
 
 const MONTHS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
@@ -1043,10 +1274,10 @@ function top_add(top, name, client) {
 
 /**
  * Feeds log lines into the ring (`entries`, newest last, LOG_LEN at most), the day's top blocked
- * domains and the queries still waiting for their answer (`pending`, by serial). Returns the number
- * of blocked queries among them.
+ * domains and the queries still waiting for their answer (`pending`, by serial), and each settled
+ * lookup into `ins` (statistics, #294) when given. Returns the number of blocked queries among them.
  */
-function log_ingest(s, lines, now) {
+function log_ingest(s, lines, now, ins) {
 	const day = day_of(now);
 	let blocked = 0;
 
@@ -1079,6 +1310,10 @@ function log_ingest(s, lines, now) {
 
 		delete s.pending[p.serial];
 		push(s.entries, { ...q, result: r });
+
+		// statistics (#294)
+		if (ins)
+			ins_add(ins, { ...q, result: r });
 
 		if (r == 'blocked') {
 			blocked++;
@@ -1177,6 +1412,10 @@ export {
 	stats_view,
 	parse_log_line,
 	log_state,
+	ins_state,
+	ins_add,
+	ins_prune,
+	ins_view,
 	log_ingest,
 	log_view,
 	cron_installed
