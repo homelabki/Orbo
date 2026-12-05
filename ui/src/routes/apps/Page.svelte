@@ -6,6 +6,7 @@
   disk is not local-only, a warning offers to write it again. Without netifyd the install card shows.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { backend, type AppsStatus } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
@@ -35,8 +36,7 @@
   let open = $state<string | null>(null);
   let busy = $state(false);
 
-  const time = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const time = clockTime;
 
   async function setEnabled(on: boolean, fix = false) {
     busy = true;

@@ -6,6 +6,8 @@
   sqm-scripts the queue card is the install card; the speed test still works.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
+  import { dayMonth } from '$lib/dates';
   import { untrack } from 'svelte';
   import { backend, ok, type SpeedtestResult, type UciConfig } from '$api';
   import { speedtestRun } from '$lib/speedtest/run.svelte';
@@ -57,8 +59,7 @@
   // Read the queue again after each safe-apply step.
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) void sqmCfg.reload();
       seen = k;
@@ -130,12 +131,11 @@
   const sqmMissing = $derived(features.get('sqm')?.installed === false);
 
   const when = (ts: number) => {
-    const d = new Date(ts * 1000);
     const days = daysAgo(ts, Date.now());
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const time = clockTime(ts);
     if (days === 0) return t('qos.when.today', { time });
     if (days === 1) return t('qos.when.yesterday', { time });
-    return t('qos.when.date', { date: d.toLocaleDateString([], { day: 'numeric', month: 'short' }), time });
+    return t('qos.when.date', { date: dayMonth(ts), time });
   };
   const ms = (v: number | undefined) => (v === undefined ? '–' : t('qos.ms', { n: Math.round(v) }));
   const speed = (bps: number) => t('qos.mbps', { n: mbit(bps) });

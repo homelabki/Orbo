@@ -1,5 +1,7 @@
 // Dashboard (#36): plain-language status, live WAN throughput, router health and the pieces of the
 // overview cards. Pure, no Svelte.
+import { clockTime } from '$lib/apply/format';
+import { dayMonth } from '$lib/dates';
 import type {
   Client,
   DeviceStatus,
@@ -226,13 +228,7 @@ export function seriesMbps(s: TrafficSeries, now: number): { down: number[]; up:
 export function hourLabels(s: TrafficSeries): string[] {
   const span = (s.down.length - 1) * s.step;
   return [0, 0.25, 0.5, 0.75]
-    .map((f) =>
-      new Date((s.start + Math.round(span * f)) * 1000).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-    )
+    .map((f) => clockTime(s.start + Math.round(span * f)))
     .concat(t('dashboard.now'));
 }
 
@@ -340,14 +336,15 @@ export const mib = (bytes: number) => t('dashboard.mb', { n: Math.round(bytes / 
 
 // ── Wi-Fi, events ─────────────────────────────────────────────────────────
 
-/** The guest Wi-Fi interfaces (wifi-iface on network `guest`), with their SSID and whether they are on. */
+/** The guest Wi-Fi interfaces (wifi-iface on network `guest`, or `lan`: the main Wi-Fi, #307), with their SSID and whether they are on. */
 export function guestWifi(
   w: UciConfig | undefined,
+  network = 'guest',
 ): { sections: string[]; ssid?: string; on: boolean } | null {
   const s = Object.values(w ?? {}).filter((x) => {
     if (x['.type'] !== 'wifi-iface' || x.mode === 'sta') return false;
     const nets = Array.isArray(x.network) ? x.network : String(x.network ?? '').split(/\s+/);
-    return nets.includes('guest');
+    return nets.includes(network);
   });
   if (!s.length) return null;
   return {
@@ -356,6 +353,8 @@ export function guestWifi(
     on: s.some((x) => x.disabled !== '1'),
   };
 }
+
+export const mainWifi = (w: UciConfig | undefined) => guestWifi(w, 'lan');
 
 const TAG: Record<string, string> = {
   'wan-failover': 'dashboard.alert.wan',
@@ -381,12 +380,12 @@ export const alertTone = (e: RouterEvent): Tone =>
 export function when(ts: number, now: number): string {
   const d = new Date(ts * 1000);
   const today = new Date(now * 1000);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = clockTime(ts);
   if (d.toDateString() === today.toDateString()) return t('dashboard.today', { time });
   const y = new Date(today);
   y.setDate(y.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return t('dashboard.yesterday', { time });
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return dayMonth(ts);
 }
 
 /** "1,204" */

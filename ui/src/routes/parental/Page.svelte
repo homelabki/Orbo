@@ -40,8 +40,7 @@
   // Read both again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void view.reload();

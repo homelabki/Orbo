@@ -265,7 +265,10 @@ test('setQuick saves orbo.main.quick directly (#204)', () => {
 	eq(S.quick_issues(['adblock', 'adblock']), { quick: 'bad-value' }, 'no duplicates');
 	eq(S.quick_issues(['pause-kids']), { quick: 'bad-value' }, 'old Settings ids are the UI\'s to migrate');
 	eq(S.quick_issues(['pause:a b']), { quick: 'bad-value' });
-	eq(S.quick_issues(['guest-wifi', 'adblock', 'vpn-server', 'pause:*', 'pause:x']), { quick: 'too-many' });
+	eq(S.quick_issues(['main-wifi', 'tailscale', 'upnp', 'vpn-client:orbo_vpnc1']), {}, 'more toggles (#307)');
+	eq(S.quick_issues(['vpn-client:']), { quick: 'bad-value' });
+	eq(S.quick_issues(['guest-wifi', 'adblock', 'vpn-server', 'pause:*', 'pause:x', 'main-wifi', 'tailscale', 'upnp']), {}, 'eight (#307)');
+	eq(S.quick_issues(['guest-wifi', 'adblock', 'vpn-server', 'pause:*', 'pause:x', 'main-wifi', 'tailscale', 'upnp', 'pause:y']), { quick: 'too-many' });
 
 	global.FAKE.commits = [];
 	const r = call('setQuick', { quick: ['adblock', 'pause:kids'] });

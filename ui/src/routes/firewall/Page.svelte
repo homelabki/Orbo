@@ -6,8 +6,10 @@
   Port forwarding (#50) has its own card (ForwardsCard); UPnP and DMZ (#51) theirs (UpnpCard, DmzCard).
 -->
 <script lang="ts">
+  import { readConfigs } from '$lib/states/configs';
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
-  import { backend, ok, type Result } from '$api';
+  import { backend, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -46,15 +48,7 @@
   // wireless: router mode or not (the Wi-Fi uplink), for the one Internet zone (#293).
   const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd', 'wireless'];
 
-  async function loadConfigs(): Promise<Result<Configs>> {
-    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
-    const out: Configs = {};
-    for (const [i, r] of rs.entries()) {
-      if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'firewall') return r;
-    }
-    return ok(out);
-  }
+  const loadConfigs = () => readConfigs(CONFIGS, 'firewall') as Promise<Result<Configs>>;
 
   const cfg = resource(loadConfigs);
   const leases = resource(() => backend.hosts.leases(), { poll: 60_000 });
@@ -68,8 +62,7 @@
   // Read the config again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) void cfg.reload();
       seen = k;
@@ -103,8 +96,7 @@
 
   const attempts = $derived(blocked.data?.events.reduce((n, e) => n + (e.count ?? 1), 0) ?? 0);
   const latest = $derived(blocked.data?.events[0]);
-  const time = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime;
 
   function uplinks(z: Zone, c: Configs): string {
     const names = z.networks

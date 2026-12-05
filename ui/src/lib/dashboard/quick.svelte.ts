@@ -1,11 +1,22 @@
-// Quick toggles of the dashboard (#36): which four big switches it shows, in order. Chosen from the
-// dashboard's "Customize" side sheet only (#287), kept on the router in `orbo.main.quick`
-// (#204) so every browser shows the same ones. `pause:<group id>` pauses one parental group.
+// Quick toggles of the dashboard (#36): which big switches it shows (up to MAX_QUICK), in order. Chosen
+// from the dashboard's "Customize" side sheet only (#287), kept on the router in `orbo.main.quick`
+// (#204) so every browser shows the same ones. `pause:<group id>` pauses one parental group;
+// `vpn-client:<id>` turns one imported VPN client on or off (#307).
 import { backend, type Result, type UciValue } from '$api';
 
-export type QuickId = 'guest-wifi' | 'adblock' | 'vpn-server' | `pause:${string}`;
+export type QuickId =
+  | 'guest-wifi'
+  | 'adblock'
+  | 'vpn-server'
+  | `pause:${string}`
+  // more quick toggles (#307)
+  | 'main-wifi'
+  | 'tailscale'
+  | 'upnp'
+  | `vpn-client:${string}`;
 
-export const MAX_QUICK = 4;
+/** Two rows of four on a wide screen (#307; the router's QUICK_MAX). */
+export const MAX_QUICK = 8;
 /** The design's four: Guest Wi-Fi, Pause kids, Ad blocking, VPN server. `pause:*` takes the first group. */
 export const DEFAULT_QUICK: QuickId[] = ['guest-wifi', 'pause:*', 'adblock', 'vpn-server'];
 /** Where this browser kept its choice before #204; moved to the router once, then removed. */
@@ -15,7 +26,9 @@ const LEGACY: Record<string, QuickId> = { 'pause-kids': 'pause:*', 'ad-blocking'
 
 const valid = (s: unknown): s is QuickId =>
   typeof s === 'string' &&
-  (s === 'guest-wifi' || s === 'adblock' || s === 'vpn-server' || /^pause:([A-Za-z0-9_]+|\*)$/.test(s));
+  /^(guest-wifi|adblock|vpn-server|main-wifi|tailscale|upnp|pause:([A-Za-z0-9_]+|\*)|vpn-client:[A-Za-z0-9_]+)$/.test(
+    s,
+  );
 
 /** Known ids in order, old Settings ids translated, unknown ones (and the router's `none`) dropped. */
 export function normalize(list: readonly unknown[]): QuickId[] {
@@ -80,13 +93,18 @@ class QuickStore {
     this.loaded = true;
   }
 
+  /** Saves in the order they were made (#307: quick arrow-key moves while one is still saving). */
+  #saving: Promise<unknown> = Promise.resolve();
+
   /** Save a new choice on the router; shown right away, put back if the router refuses it. */
   async set(ids: QuickId[]): Promise<Result<{ quick: string[] }>> {
     const before = this.ids;
     const next = normalize(ids);
     this.ids = next;
-    const r = await backend.maintenance.setQuick(next);
-    if (!r.ok) this.ids = before;
+    const run = this.#saving.then(() => backend.maintenance.setQuick(next));
+    this.#saving = run;
+    const r = await run;
+    if (!r.ok && this.ids === next) this.ids = before;
     return r;
   }
 

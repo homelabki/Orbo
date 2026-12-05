@@ -431,36 +431,58 @@ describe('Dashboard screen', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
     const sheet = screen.getByRole('dialog', { name: 'Quick toggles' });
     const saved = async () => unwrap(await backend.uci.get('orbo')).main?.quick;
-    expect(within(sheet).getByText('4 of 4 slots')).toBeTruthy();
-    expect(within(sheet).getByText('Every quick toggle is on the dashboard.')).toBeTruthy();
-    expect(
-      (within(sheet).getByRole('button', { name: 'Move Guest Wi-Fi up' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(within(sheet).getByText('4 of 8 slots')).toBeTruthy();
+    // more quick toggles (#307): the new kinds are offered (Main Wi-Fi, the demo's VPN client, Tailscale, UPnP)
+    for (const name of ['Main Wi-Fi', 'Tailscale', 'UPnP'])
+      expect(await within(sheet).findByRole('button', { name: `Add ${name}` })).toBeTruthy();
 
-    await fireEvent.click(within(sheet).getByRole('button', { name: 'Move VPN server up' }));
+    // reorder with the arrow keys on the handle (#307), announced
+    const handle = within(sheet).getByRole('button', {
+      name: 'Move VPN server, position 4 of 4: arrow keys',
+    });
+    handle.focus();
+    await fireEvent.keyDown(handle, { key: 'ArrowUp' });
     await waitFor(async () =>
       expect(await saved()).toEqual(['guest-wifi', 'pause:kids', 'vpn-server', 'adblock']),
     );
+    expect(within(sheet).getByText('VPN server moved to position 3 of 4')).toBeTruthy();
     // the tiles behind follow
     const names = () => screen.getAllByRole('switch').map((x) => x.getAttribute('aria-labelledby'));
     const order = names().map((id) => document.getElementById(id!)!.textContent);
     expect(order).toEqual(['Guest Wi-Fi', 'Pause Kids', 'VPN server', 'Ad blocking']);
-    // focus stays on the moved toggle
+    // focus stays on the moved toggle's handle
     await waitFor(() =>
-      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Move VPN server up' })),
+      expect(document.activeElement).toBe(
+        within(sheet).getByRole('button', { name: 'Move VPN server, position 3 of 4: arrow keys' }),
+      ),
+    );
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' }); // queued behind the first save
+    await waitFor(async () =>
+      expect(await saved()).toEqual(['vpn-server', 'guest-wifi', 'pause:kids', 'adblock']),
+    );
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' }); // already first: nothing
+    await fireEvent.keyDown(
+      within(sheet).getByRole('button', { name: 'Move VPN server, position 1 of 4: arrow keys' }),
+      {
+        key: 'ArrowDown',
+      },
+    );
+    await waitFor(async () =>
+      expect(await saved()).toEqual(['guest-wifi', 'vpn-server', 'pause:kids', 'adblock']),
     );
 
     await fireEvent.click(
       within(sheet).getByRole('button', { name: 'Remove Guest Wi-Fi from the dashboard' }),
     );
-    await waitFor(async () => expect(await saved()).toEqual(['pause:kids', 'vpn-server', 'adblock']));
+    await waitFor(async () => expect(await saved()).toEqual(['vpn-server', 'pause:kids', 'adblock']));
     expect(screen.queryByRole('switch', { name: 'Guest Wi-Fi' })).toBeNull();
-    expect(within(sheet).getByText('3 of 4 slots')).toBeTruthy();
+    expect(within(sheet).getByText('3 of 8 slots')).toBeTruthy();
     expect(within(sheet).getByText('Empty slot. Add one from the list below.')).toBeTruthy();
 
     await fireEvent.click(within(sheet).getByRole('button', { name: 'Add Guest Wi-Fi' }));
     await waitFor(async () =>
-      expect(await saved()).toEqual(['pause:kids', 'vpn-server', 'adblock', 'guest-wifi']),
+      expect(await saved()).toEqual(['vpn-server', 'pause:kids', 'adblock', 'guest-wifi']),
     );
     expect(await screen.findByRole('switch', { name: 'Guest Wi-Fi' })).toBeTruthy();
     expect(unwrap(await backend.apply.diff())).toEqual([]); // a preference, not staged
@@ -471,33 +493,81 @@ describe('Dashboard screen', () => {
     );
   });
 
-  it('quick toggles: when the four slots are full, Swap in… replaces a chosen one (#287)', async () => {
+  it('quick toggles: more kinds (#307): main Wi-Fi, a VPN client, Tailscale and UPnP', async () => {
+    unwrap(await backend.maintenance.setQuick(['main-wifi', 'vpn-client:orbo_vpnc1', 'tailscale', 'upnp']));
+    render(Page);
+    const order = ['Main Wi-Fi', 'Office VPN', 'Tailscale', 'UPnP'];
+    for (const name of order) expect(await screen.findByRole('switch', { name })).toBeTruthy();
+    const names = () =>
+      screen
+        .getAllByRole('switch')
+        .map((x) => document.getElementById(x.getAttribute('aria-labelledby')!)!.textContent);
+    expect(names()).toEqual(order);
+    const sw = (name: string) => screen.getByRole('switch', { name }) as HTMLInputElement;
+    await waitFor(() => expect(sw('UPnP').checked).toBe(true));
+    await waitFor(() => expect(sw('Tailscale').checked).toBe(true));
+    expect(sw('Main Wi-Fi').checked).toBe(true);
+
+    // Tailscale acts at once, nothing staged
+    await fireEvent.click(sw('Tailscale'));
+    await waitFor(async () => expect(unwrap(await backend.tailscale.status()).enabled).toBe(false));
+    expect(unwrap(await backend.apply.diff())).toEqual([]);
+    await waitFor(() => expect(sw('Tailscale').checked).toBe(false));
+
+    // the others stage into safe apply
+    await fireEvent.click(sw('UPnP'));
+    await waitFor(async () =>
+      expect(unwrap(await backend.apply.diff()).some((c) => c.config === 'upnpd')).toBe(true),
+    );
+    await fireEvent.click(sw('Main Wi-Fi'));
+    await waitFor(async () =>
+      expect(unwrap(await backend.apply.diff()).some((c) => c.label === 'Turn off the main Wi-Fi')).toBe(
+        true,
+      ),
+    );
+    const vpnOn = sw('Office VPN').checked;
+    await fireEvent.click(sw('Office VPN'));
+    await waitFor(async () =>
+      expect(unwrap(await backend.apply.diff()).some((c) => c.config === 'network')).toBe(true),
+    );
+    await waitFor(() => expect(sw('Office VPN').checked).toBe(!vpnOn));
+  });
+
+  it('quick toggles: when the eight slots are full, Add waits for a free slot (#307)', async () => {
     unwrap(await backend.parental.setGroup({ name: 'Teens', macs: ['aa:bb:cc:dd:ee:ff'] }));
     unwrap(await backend.apply.apply());
     unwrap(await backend.apply.keep());
     await apply.refresh();
+    const eight = [
+      'guest-wifi',
+      'pause:kids',
+      'adblock',
+      'vpn-server',
+      'main-wifi',
+      'vpn-client:orbo_vpnc1',
+      'tailscale',
+      'upnp',
+    ];
+    unwrap(await backend.maintenance.setQuick(eight));
     render(Page);
     await screen.findByRole('switch', { name: 'VPN server' });
     await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
     const sheet = screen.getByRole('dialog', { name: 'Quick toggles' });
-    const swap = await within(sheet).findByRole('button', { name: 'Swap in Pause Teens…' });
-    expect(within(sheet).queryByRole('button', { name: 'Add Pause Teens' })).toBeNull();
-    await fireEvent.click(swap);
-    expect(within(sheet).getByText('Which tile does Pause Teens replace?')).toBeTruthy();
+    expect(within(sheet).getByText('8 of 8 slots')).toBeTruthy();
+    const add = (await within(sheet).findByRole('button', { name: 'Add Pause Teens' })) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
     await fireEvent.click(
-      within(sheet).getByRole('button', { name: 'Replace Ad blocking with Pause Teens' }),
+      within(sheet).getByRole('button', { name: 'Remove Ad blocking from the dashboard' }),
     );
+    await waitFor(() => expect(add.disabled).toBe(false));
+    await fireEvent.click(add);
     await waitFor(async () =>
       expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
-        'guest-wifi',
-        'pause:kids',
+        ...eight.filter((x) => x !== 'adblock'),
         'pause:teens',
-        'vpn-server',
       ]),
     );
     expect(await screen.findByRole('switch', { name: 'Pause Teens' })).toBeTruthy();
-    expect(screen.queryByRole('switch', { name: 'Ad blocking' })).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Swap in Ad blocking…' })).toBeTruthy();
   });
 });
 
@@ -510,6 +580,11 @@ describe('quick toggles store (#204)', () => {
       'adblock',
       'vpn-server',
     ]);
+    // more quick toggles (#307), at most eight kept
+    expect(
+      normalize(['main-wifi', 'tailscale', 'upnp', 'vpn-client:orbo_vpnc1', 'vpn-client:', 'vpn-client:a b']),
+    ).toEqual(['main-wifi', 'tailscale', 'upnp', 'vpn-client:orbo_vpnc1']);
+    expect(normalize(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((x) => `pause:${x}`))).toHaveLength(8);
     expect(normalize(['adblock', 'ad-blocking', 'pause:kids', 'guest-wifi', 'vpn-server'])).toEqual([
       'adblock',
       'pause:kids',
@@ -534,7 +609,7 @@ describe('quick toggles store (#204)', () => {
     expect(localStorage.getItem('orbo.dashboard.quick')).toBeNull();
   });
 
-  it('the router refuses unknown ids and more than four', async () => {
+  it('the router refuses unknown ids and more than eight', async () => {
     const bad = await backend.maintenance.setQuick(['wifi']);
     expect(!bad.ok && bad.error.fields).toEqual({ quick: 'bad-value' });
     const many = await backend.maintenance.setQuick([
@@ -543,6 +618,10 @@ describe('quick toggles store (#204)', () => {
       'vpn-server',
       'pause:*',
       'pause:x',
+      'main-wifi',
+      'tailscale',
+      'upnp',
+      'vpn-client:x',
     ]);
     expect(!many.ok && many.error.fields).toEqual({ quick: 'too-many' });
     await quick.load();

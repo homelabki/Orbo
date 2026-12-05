@@ -6,6 +6,7 @@
   network and is saved at once.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
   import { backend, ok, type ApplyStatus, type Result } from '$api';
   import { t } from '$i18n';
@@ -89,7 +90,7 @@
   let seen: string | null = null;
   $effect(() => {
     const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void client.reload();
@@ -304,8 +305,7 @@
   );
   const pausedNow = $derived(!!c && !!parental.data?.blocked.includes(c.mac));
   const blocks = $derived(group ? weekBlocks(group) : null);
-  const clock = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const clock = clockTime;
   const accessLine = $derived.by(() => {
     if (!c) return '';
     if (c.blocked) return t('clients.detail.access.blockedLine');

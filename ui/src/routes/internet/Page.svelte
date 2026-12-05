@@ -5,8 +5,9 @@
   apply with rollback, Keep / Revert); the shell does the rest.
 -->
 <script lang="ts">
+  import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, ok, type Result, type UplinkId } from '$api';
+  import { backend, type Result, type UplinkId } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -54,16 +55,8 @@
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
   const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
 
-  async function loadConfigs(): Promise<Result<Configs>> {
-    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
-    const out: Configs = {};
-    for (const [i, r] of rs.entries()) {
-      if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (!['not-found', 'permission-denied'].includes(r.error.kind) || CONFIGS[i] === 'network')
-        return r;
-    }
-    return ok(out);
-  }
+  const loadConfigs = () =>
+    readConfigs(CONFIGS, 'network', ['not-found', 'permission-denied']) as Promise<Result<Configs>>;
 
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
   const cfg = resource(loadConfigs);
@@ -83,8 +76,7 @@
   let version = $state(0);
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void cfg.reload();

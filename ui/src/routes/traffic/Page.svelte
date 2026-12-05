@@ -6,6 +6,8 @@
   from one summary, so the networks and "router itself" add up to the total.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
+  import { dayMonth } from '$lib/dates';
   import { untrack } from 'svelte';
   import { backend } from '$api';
   import { t } from '$i18n';
@@ -85,9 +87,8 @@
     })),
   ]);
 
-  const hour = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const day = (ts: number) => new Date(ts * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const hour = clockTime;
+  const day = dayMonth;
   const weekday = (ts: number) =>
     new Date(ts * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 

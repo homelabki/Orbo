@@ -8,6 +8,7 @@
   shows "Open the sign-in page"; failing checks without one show a warning with "Check for a sign-in page".
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { onDestroy } from 'svelte';
   import { backend, type ApiError, type PortalAccess, type PortalCheck, type PortalWatch } from '$api';
   import { t } from '$i18n';
@@ -41,8 +42,7 @@
     result && (result.state !== 'online' || asked || access) ? result : result ? null : auto,
   );
   const url = $derived(safeUrl(shown?.url));
-  const hhmm = (s: number) =>
-    new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const hhmm = clockTime;
 
   function failed(error: ApiError) {
     const d = describeError(error);
