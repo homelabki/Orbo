@@ -84,20 +84,14 @@
     sec < 60
       ? t('internet.quality.seconds', { n: Math.max(1, Math.round(sec)) })
       : t('internet.quality.minutes', { n: Math.round(sec / 60) });
-  const META: Record<Range, () => string> = {
-    live: () => t('internet.quality.lastLive'),
-    '5m': () => t('internet.quality.last5m'),
-    '15m': () => t('internet.quality.last15m'),
-    '1h': () => t('internet.quality.lastHour'),
-    '24h': () => t('internet.quality.lastDay'),
-  };
-  const LABEL: Record<Range, () => string> = {
-    live: () => t('internet.quality.live'),
-    '5m': () => t('internet.quality.5m'),
-    '15m': () => t('internet.quality.15m'),
-    '1h': () => t('internet.quality.1h'),
-    '24h': () => t('internet.quality.24h'),
-  };
+  /** Each period's name and the card's subtitle, in RANGES order. */
+  const names = () => [
+    [t('internet.quality.live'), t('internet.quality.lastLive')],
+    [t('internet.quality.minutes', { n: 5 }), t('internet.quality.lastMinutes', { n: 5 })],
+    [t('internet.quality.minutes', { n: 15 }), t('internet.quality.lastMinutes', { n: 15 })],
+    [t('internet.quality.1h'), t('internet.quality.lastHour')],
+    [t('internet.quality.24h'), t('internet.quality.lastDay')],
+  ];
 
   const marks = $derived<Mark[]>([
     ...outs.map((o) => ({
@@ -142,33 +136,34 @@
   const ms = (v: number | undefined) => (v === undefined ? '—' : t('internet.quality.ms', { n: v }));
 
   /** Tooltip of chart point `i` (#308): its time, then latency, jitter and lost pings. */
-  const fig = (v: number | undefined, f: (n: number) => string) =>
-    v === undefined || Number.isNaN(v) ? '—' : f(v);
   const tip = (i: number) => {
-    const ts = points.t[i];
-    if (ts === undefined || Number.isNaN(ts)) return [];
-    const head = range === '24h' ? `${clock(ts)}–${clock(ts + 300)}` : clock(ts);
-    if ([points.ms[i], points.jitter[i], points.loss[i]].every((v) => v === undefined || Number.isNaN(v)))
-      return [head, t('internet.quality.nothing')];
-    return [
-      head,
-      `${t('internet.quality.latency')}: ${fig(points.ms[i], (n) => t('internet.quality.ms', { n }))}`,
-      `${t('internet.quality.jitter')}: ${fig(points.jitter[i], (n) => t('internet.quality.ms', { n }))}`,
-      `${t('internet.quality.loss')}: ${fig(points.loss[i], (n) => t('internet.quality.pct', { n }))}`,
-    ];
+    const ts = points.t[i]!;
+    const f = (v: number | undefined, k: 'ms' | 'pct') =>
+      v === undefined || isNaN(v)
+        ? '—'
+        : t(k === 'ms' ? 'internet.quality.ms' : 'internet.quality.pct', { n: v });
+    return isNaN(ts)
+      ? []
+      : [
+          range === '24h' ? `${clock(ts)}–${clock(ts + 300)}` : clock(ts),
+          `${t('internet.quality.latency')}: ${f(points.ms[i], 'ms')}`,
+          `${t('internet.quality.jitter')}: ${f(points.jitter[i], 'ms')}`,
+          `${t('internet.quality.loss')}: ${f(points.loss[i], 'pct')}`,
+        ];
   };
+
   const source = $derived(
     source0.uplinks.find((x) => line && (x.interface === line.id || line.id === 'internet')) ??
       quality.uplinks.find((x) => line && (x.interface === line.id || line.id === 'internet')),
   );
 </script>
 
-<Card title={t('internet.quality.title')} meta={META[range]()}>
+<Card title={t('internet.quality.title')} meta={names()[RANGES.indexOf(range)]![1]}>
   {#snippet action()}
     <Segmented
       size="sm"
       label={t('internet.quality.range')}
-      options={RANGES.map((r) => ({ value: r, label: LABEL[r]() }))}
+      options={names().map(([label], i) => ({ value: RANGES[i]!, label: label! }))}
       bind:value={range}
     />
   {/snippet}
@@ -176,7 +171,7 @@
   {#if !quality.enabled}
     <p class="muted small m0">{t('internet.quality.off')}</p>
   {:else if !line || !samples.length}
-    <p class="muted small m0">{t(live ? 'internet.quality.liveEmpty' : 'internet.quality.empty')}</p>
+    <p class="muted small m0">{t(live ? 'common.loading' : 'internet.quality.empty')}</p>
   {:else}
     {#if all.length > 1}
       <Segmented

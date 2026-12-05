@@ -302,7 +302,7 @@ test('connection quality: graph per uplink, outage and failovers marked', async 
   await card.getByRole('radio', { name: 'Live' }).click();
   await expect(card).toContainText('Last 60 seconds');
   await expect(card.getByRole('img', { name: /Latency and jitter of Cable/ })).toBeVisible();
-  await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 once every 2 seconds');
+  await expect(card).toContainText('pings 1.1.1.1, 9.9.9.9 every 2 seconds');
   await card.getByRole('radio', { name: '24 h' }).click();
   await expect(card).toContainText('Last 24 hours');
 });

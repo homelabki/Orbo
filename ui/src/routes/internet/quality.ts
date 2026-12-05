@@ -5,7 +5,14 @@
 // each minute, so every uplink's samples merge into one "Internet" line (wired, then Wi-Fi: one
 // line). With dual WAN each uplink is its own line and a change of the uplink carrying the traffic
 // is a failover.
-import type { ConnectionQuality, QualityLive, QualitySample, UplinkId, WanOverview } from '$api';
+import type {
+  ConnectionQuality,
+  QualityLive,
+  QualitySample,
+  UplinkId,
+  UplinkQuality,
+  WanOverview,
+} from '$api';
 import { isDual } from '$lib/uplinks';
 
 export type LineId = UplinkId | 'internet';
@@ -189,20 +196,14 @@ export const LIVE_WINDOW = 60;
  * Seconds a period covers, seconds between its samples, and its chart points: one per sample up to
  * an hour (minute samples), 5-minute points over 24 hours, one per live round.
  */
-export function period(range: Range): { seconds: number; step: number; points: number } {
-  switch (range) {
-    case 'live':
-      return { seconds: LIVE_WINDOW, step: 2, points: LIVE_WINDOW / 2 };
-    case '5m':
-      return { seconds: 300, step: 60, points: 5 };
-    case '15m':
-      return { seconds: 900, step: 60, points: 15 };
-    case '1h':
-      return { seconds: 3600, step: 60, points: 60 };
-    case '24h':
-      return { seconds: 86400, step: 60, points: 288 };
-  }
-}
+export const period = (range: Range) =>
+  ({
+    live: { seconds: LIVE_WINDOW, step: 2, points: LIVE_WINDOW / 2 },
+    '5m': { seconds: 300, step: 60, points: 5 },
+    '15m': { seconds: 900, step: 60, points: 15 },
+    '1h': { seconds: 3600, step: 60, points: 60 },
+    '24h': { seconds: 86400, step: 60, points: 288 },
+  })[range];
 
 /**
  * Chart points of the live view: one per round (the last `n`), padded with gaps on the left so the
@@ -210,14 +211,16 @@ export function period(range: Range): { seconds: number; step: number; points: n
  * they are not bucketed by time.
  */
 export function series(samples: QualitySample[], n: number): Buckets {
-  const last = samples.slice(-n);
-  const pad = Array.from({ length: n - last.length }, () => NaN);
-  const loss = (s: QualitySample) => s.loss ?? (s.state === 'down' ? 100 : NaN);
+  const a: Partial<QualitySample>[] = [
+    ...Array<object>(Math.max(0, n - samples.length)).fill({}),
+    ...samples.slice(-n),
+  ];
+  const v = (x?: number) => x ?? NaN;
   return {
-    ms: [...pad, ...last.map((s) => s.ms ?? NaN)],
-    jitter: [...pad, ...last.map((s) => s.jitter ?? NaN)],
-    loss: [...pad, ...last.map(loss)],
-    t: [...pad, ...last.map((s) => s.t)],
+    ms: a.map((s) => v(s.ms)),
+    jitter: a.map((s) => v(s.jitter)),
+    loss: a.map((s) => v(s.loss ?? (s.state === 'down' ? 100 : undefined))),
+    t: a.map((s) => v(s.t)),
   };
 }
 
@@ -225,37 +228,26 @@ export function series(samples: QualitySample[], n: number): Buckets {
  * Adds a live round to those kept in the browser: a round without `t` (none yet, or off) is skipped,
  * the same round twice is kept once, rounds older than `window` seconds before the newest are dropped.
  */
-export function liveAdd(rounds: QualityLive[], r: QualityLive, window = LIVE_WINDOW): QualityLive[] {
-  if (r.t === undefined) return rounds;
-  const t = r.t;
-  const kept = rounds.filter((x) => x.t !== undefined && x.t !== t && x.t > t - window && x.t <= t);
-  return [...kept, r].sort((a, b) => a.t! - b.t!);
-}
+export const liveAdd = (rounds: QualityLive[], r: QualityLive, window = LIVE_WINDOW) =>
+  r.t === undefined ? rounds : [...rounds.filter((x) => x.t! > r.t! - window && x.t! < r.t!), r];
 
 /**
  * Live rounds as `ConnectionQuality` (one sample per round and uplink), so `lines`, `stats` and
  * `outages` work on them. Jitter: the change from the uplink's previous round.
  */
 export function liveQuality(rounds: QualityLive[]): ConnectionQuality {
-  const by = new Map<UplinkId, { targets: string[]; samples: QualitySample[] }>();
+  const by: Record<string, UplinkQuality> = {};
   for (const r of rounds)
     for (const p of r.uplinks) {
-      const u = by.get(p.interface) ?? { targets: p.targets, samples: [] };
-      if (p.targets.length) u.targets = p.targets;
-      const prev = u.samples[u.samples.length - 1];
-      const s: QualitySample = { t: r.t!, state: p.state };
-      if (p.ms !== undefined) s.ms = p.ms;
-      if (p.loss !== undefined) s.loss = p.loss;
-      if (p.ms !== undefined && prev?.ms !== undefined) s.jitter = r1(Math.abs(p.ms - prev.ms))!;
-      u.samples.push(s);
-      by.set(p.interface, u);
+      const u = (by[p.interface] ??= { interface: p.interface, targets: p.targets, samples: [] });
+      const prev = u.samples.at(-1)?.ms;
+      u.samples.push({
+        t: r.t!,
+        state: p.state,
+        ms: p.ms,
+        loss: p.loss,
+        jitter: p.ms === undefined || prev === undefined ? undefined : r1(Math.abs(p.ms - prev)),
+      });
     }
-  const last = rounds[rounds.length - 1];
-  return {
-    enabled: true,
-    interval: last?.interval ?? 2,
-    count: 1,
-    uplinks: [...by].map(([id, u]) => ({ interface: id, targets: u.targets, samples: u.samples })),
-    ...(last?.t !== undefined ? { updated: last.t } : {}),
-  };
+  return { enabled: true, interval: 2, count: 1, uplinks: Object.values(by), updated: rounds.at(-1)?.t };
 }

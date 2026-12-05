@@ -83,7 +83,7 @@
 
   // dots and tooltips (#308)
   let active = $state<number | null>(null);
-  const count = $derived(Math.max(0, ...series.map((s) => s.values.length)));
+  const count = $derived(series[0]?.values.length ?? 0);
   const xf = (i: number) => (count > 1 ? i / (count - 1) : 0);
   const tipLines = $derived(active === null || !tip ? null : tip(active));
   const pick = (i: number) => (active = Math.min(count - 1, Math.max(0, i)));
@@ -92,11 +92,11 @@
     pick(Math.round(((e.clientX - r.left) / r.width) * (count - 1)));
   }
   function key(e: KeyboardEvent) {
-    const i = active ?? count - 1;
-    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: count - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    pick(to);
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (d) {
+      e.preventDefault();
+      pick((active ?? count) + d);
+    }
   }
   const summary = $derived(
     [label ?? t('chart.label'), ...series.map((s) => (s.current ? `${s.name} ${s.current}` : s.name))].join(
@@ -169,8 +169,7 @@
         class="hit"
         role="slider"
         tabindex="0"
-        aria-label={label ?? t('chart.label')}
-        aria-valuemin={0}
+        aria-label={summary}
         aria-valuemax={count - 1}
         aria-valuenow={active ?? count - 1}
         aria-valuetext={tipLines?.join(', ')}
@@ -181,12 +180,12 @@
         onblur={() => (active = null)}
         onkeydown={key}
       >
-        {#if active !== null}<span class="guide" style:left="{xf(active) * 100}%"></span>{/if}
         {#each series.slice(0, 3) as s, k (k)}
           {#each s.values as v, i (i)}
             {#if Number.isFinite(v) && (i === active || count <= 120)}
               <span
-                class={['dot', `c${k + 1}`, i === active && 'on']}
+                class={['dot', i === active && 'on']}
+                style:color="var(--chart-{k + 1})"
                 style:left="{xf(i) * 100}%"
                 style:top="{height - (v / top) * height}px"
               ></span>
@@ -194,12 +193,8 @@
           {/each}
         {/each}
         {#if tipLines && active !== null}
-          <div
-            class="tip"
-            style:left="{xf(active) * 100}%"
-            style:translate={xf(active) > 0.7 ? '-100%' : xf(active) < 0.3 ? '0' : '-50%'}
-          >
-            {#each tipLines as l, i (i)}<div class={[i === 0 && 'tip-head']}>{l}</div>{/each}
+          <div class="tip" style:left="{xf(active) * 100}%" style:translate="-{xf(active) * 100}%">
+            {#each tipLines as l, i (i)}<div>{l}</div>{/each}
           </div>
         {/if}
       </div>
@@ -226,18 +221,6 @@
     position: absolute;
     inset: 0;
     touch-action: pan-y;
-    border-radius: 4px;
-  }
-  .hit:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-  .guide {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 1px;
-    background: var(--chart-grid);
   }
   .dot {
     position: absolute;
@@ -246,24 +229,13 @@
     margin: -3px 0 0 -3px;
     border-radius: 50%;
     background: var(--surface);
-    border: 1.5px solid currentColor;
+    border: 1.5px solid;
     box-sizing: border-box;
     pointer-events: none;
   }
-  .dot.on {
-    width: 10px;
-    height: 10px;
-    margin: -5px 0 0 -5px;
+  .on {
     background: currentColor;
-  }
-  .dot.c1 {
-    color: var(--chart-1);
-  }
-  .dot.c2 {
-    color: var(--chart-2);
-  }
-  .dot.c3 {
-    color: var(--chart-3);
+    scale: 1.6;
   }
   .tip {
     position: absolute;
@@ -279,7 +251,7 @@
     font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
-  .tip-head {
+  .tip :first-child {
     font-weight: 600;
   }
   svg {

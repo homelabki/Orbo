@@ -255,11 +255,12 @@ describe('AreaChart tooltips', () => {
     const tip = (i: number) => [`point ${i}`, `value ${series[0]!.values[i]}`];
     const { container } = render(AreaChart, { series, label: 'Latency', tip });
     expect(container.querySelectorAll('.dot')).toHaveLength(2);
-    const s = screen.getByRole('slider', { name: 'Latency' });
+    const s = screen.getByRole('slider', { name: /^Latency/ });
     await fireEvent.focus(s);
     expect(s.getAttribute('aria-valuetext')).toBe('point 2, value 30');
     expect(container.querySelector('.tip')?.textContent).toContain('value 30');
-    await fireEvent.keyDown(s, { key: 'Home' });
+    await fireEvent.keyDown(s, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(s, { key: 'ArrowLeft' });
     expect(s.getAttribute('aria-valuenow')).toBe('0');
     expect(container.querySelector('.tip')?.textContent).toContain('point 0');
     await fireEvent.blur(s);

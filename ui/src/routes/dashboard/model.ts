@@ -206,16 +206,8 @@ export function hourLabels(s: TrafficSeries): string[] {
 
 // ── durations, ports, health ───────────────────────────────────────────────
 
-/** "12 d 4 h", "3 h 5 min", "4 min". */
-export function duration(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (d) return t('internet.duration.dh', { d, h });
-  if (h) return t('internet.duration.hm', { h, m });
-  return t('internet.duration.m', { m });
-}
+/** "12 d 4 h", "3 h 5 min", "4 min": the Internet screen's (one copy in the bundle). */
+export { duration } from '../internet/format';
 
 /** "1 Gbps", "2.5 Gbps", "100 Mbps". */
 export function linkSpeed(mbit: number | undefined): string {
