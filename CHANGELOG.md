@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0 (2026-12-05)
+
+[Compare v1.2.2...v1.3.0](https://github.com/homelabki/Orbo/compare/v1.2.2...v1.3.0)
+
+Feedback from a real RBR350: up to 8 quick toggles (main Wi-Fi, Tailscale, UPnP, VPN clients) reordered by dragging, a live per-second Throughput chart (Live, 1 h, 24 h), Connection quality down to live seconds with dots and tooltips, a speed test on the Internet page, one view of the ports, device names always on the map, and the router reachable as `<hostname>.local` (umdns). Fixes: the Terminal opens again (1.2.2 sent an argument rpcd refused) and offers to install `orbo-ttyd` where OpenWrt's ttyd cannot run; live rates on the uplink panel, per-device "Speed now" and wired devices' addresses in bridge mode. **To get it:** Settings › About › Check for updates, then Update Orbo.
+
+### Features
+
+- **ui:** more quick toggles, drag to reorder ([#307](https://github.com/homelabki/Orbo/pull/307)) ([#319](https://github.com/homelabki/Orbo/pull/319))
+- **router:** advertise the router over mDNS so <hostname>.local works ([#324](https://github.com/homelabki/Orbo/pull/324))
+- **ui:** connection quality in minutes and live seconds, dots and tooltips ([#308](https://github.com/homelabki/Orbo/pull/308)) ([#320](https://github.com/homelabki/Orbo/pull/320))
+- **ui:** live per-second throughput chart with 1 h and 24 h ([#311](https://github.com/homelabki/Orbo/pull/311)) ([#322](https://github.com/homelabki/Orbo/pull/322))
+- **ui:** one view of the ports on the dashboard ([#313](https://github.com/homelabki/Orbo/pull/313))
+- **ui:** Topology always shows device names ([#315](https://github.com/homelabki/Orbo/pull/315)) ([#318](https://github.com/homelabki/Orbo/pull/318))
+- **ui:** speed test button on the Internet page, per line ([#309](https://github.com/homelabki/Orbo/pull/309)) ([#314](https://github.com/homelabki/Orbo/pull/314))
+
+### Fixes
+
+- **router:** Terminal opens again (host argument) and offers orbo-ttyd next to OpenWrt's ttyd ([#321](https://github.com/homelabki/Orbo/pull/321))
+- **ui:** live rates on the uplink panel and per-client speed now ([#316](https://github.com/homelabki/Orbo/pull/316)) ([#323](https://github.com/homelabki/Orbo/pull/323))
+
 ## 1.2.2 (2026-12-05)
 
 [Compare v1.2.1...v1.2.2](https://github.com/homelabki/Orbo/compare/v1.2.1...v1.2.2)
