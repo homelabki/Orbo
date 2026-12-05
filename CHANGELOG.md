@@ -4,7 +4,7 @@
 
 [Compare v1.2.1...v1.2.2](https://github.com/homelabki/Orbo/compare/v1.2.1...v1.2.2)
 
-The Terminal works on the OpenWrt snapshot: Orbo now uses its own `orbo-ttyd` (stock ttyd exits at once there, #271) and works in bridge mode. Also: a router mode selector on the Internet page, the Wi-Fi uplink's link rate, and quick toggles customized in a side sheet on the dashboard. **On a router that already has stock ttyd:** `apk add orbo-ttyd`.
+The Terminal works on the OpenWrt snapshot: Orbo now uses its own `orbo-ttyd` (stock ttyd exits at once there, #271) and works in bridge mode. Also: a router mode selector on the Internet page, the Wi-Fi uplink's link rate, DNS statistics (most looked-up domains, per device), an iPad layout, and quick toggles customized in a side sheet on the dashboard. **On a router that already has stock ttyd:** `apk add orbo-ttyd`.
 
 ### Features
 
@@ -12,6 +12,11 @@ The Terminal works on the OpenWrt snapshot: Orbo now uses its own `orbo-ttyd` (s
 - **router:** Terminal uses orbo-ttyd, says why ttyd stopped, works in bridge mode ([#284](https://github.com/homelabki/Orbo/issues/284)) ([#295](https://github.com/homelabki/Orbo/pull/295))
 - **router:** Wi-Fi uplink link rate when no speed test measured it ([#292](https://github.com/homelabki/Orbo/issues/292)) ([#301](https://github.com/homelabki/Orbo/pull/301))
 - **ui:** customize quick toggles in a side sheet, not in Settings ([#287](https://github.com/homelabki/Orbo/issues/287)) ([#300](https://github.com/homelabki/Orbo/pull/300))
+- **router:** DNS statistics over 24 h and 7 days, per device ([#294](https://github.com/homelabki/Orbo/issues/294)) ([#304](https://github.com/homelabki/Orbo/pull/304))
+
+### Fixes
+
+- **ui:** iPad layout: tablet rail with menu, container-sized dashboard, no sideways scroll ([#288](https://github.com/homelabki/Orbo/issues/288)) ([#299](https://github.com/homelabki/Orbo/pull/299))
 
 ## 1.2.1 (2026-12-05)
 
