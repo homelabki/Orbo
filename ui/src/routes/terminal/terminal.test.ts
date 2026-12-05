@@ -106,7 +106,7 @@ describe("terminal page with OpenWrt's ttyd (#310)", () => {
     features.list = [{ ...STOCK, stock_broken: true }];
     const { default: Page } = await import('./Page.svelte');
     render(Page);
-    expect(await screen.findByText("OpenWrt's ttyd does not run on this router")).toBeTruthy();
+    expect(await screen.findByText("OpenWrt's ttyd does not run here")).toBeTruthy();
     expect(screen.getByRole('button', { name: /Install orbo-ttyd \(1\.0 MB\)/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Router terminal' })).toBeNull();
     expect(open).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("terminal page with OpenWrt's ttyd (#310)", () => {
     features.list = [{ ...STOCK, stock_broken: true, own: { packages: ['orbo-ttyd'], available: false } }];
     const { default: Page } = await import('./Page.svelte');
     render(Page);
-    expect(await screen.findByText("orbo-ttyd is not in the router's package feeds")).toBeTruthy();
+    expect(await screen.findByText(/orbo-ttyd is not in the router's package feeds/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
   });
 });

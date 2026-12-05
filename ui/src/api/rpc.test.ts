@@ -36,8 +36,7 @@ describe('Rpc', () => {
     const r = await new Rpc({ fetch: f }).call('orbo.terminal', 'open', { tls: false, host: 'x' });
     expect(!r.ok && r.error).toEqual({
       kind: 'invalid',
-      message:
-        'ubus status 2 (invalid argument, no details: rpcd refuses arguments the method does not declare)',
+      message: 'ubus status 2 (undeclared argument?)',
       call: 'orbo.terminal.open',
       code: 2,
     });

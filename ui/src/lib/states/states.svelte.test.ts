@@ -54,7 +54,7 @@ describe('describeError', () => {
       'Check the highlighted values and try again.',
     );
     expect(describeError({ kind: 'invalid', message: 'ubus status 2' }).fix).toMatch(
-      /did not say which value/,
+      /may not match this page/,
     );
   });
 

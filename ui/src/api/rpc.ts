@@ -123,12 +123,8 @@ export class Rpc {
           code: status,
           ...(body.fields ? { fields: body.fields } : {}),
         });
-      // #310: no body. For status 2 that is usually rpcd itself refusing an argument the plugin
-      // method does not declare (it checks them against the method's signature first).
-      const why =
-        status === UBUS_STATUS.INVALID_ARGUMENT
-          ? ' (invalid argument, no details: rpcd refuses arguments the method does not declare)'
-          : '';
+      // #310: a status 2 without body is rpcd refusing an argument the method does not declare.
+      const why = status === UBUS_STATUS.INVALID_ARGUMENT ? ' (undeclared argument?)' : '';
       return err(kindFromUbusStatus(status), `ubus status ${status}${why}`, { call, code: status });
     }
     return ok((data ?? {}) as T);

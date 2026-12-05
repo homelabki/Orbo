@@ -30,9 +30,7 @@
       {broken ? t('terminal.own.brokenBody') : t('terminal.own.failedBody')}
     </Banner>
     {#if own.available === false}
-      <Banner tone="warning" title={t('terminal.own.unavailableTitle')}>
-        {t('terminal.own.unavailable')}
-      </Banner>
+      <Banner tone="warning">{t('terminal.own.unavailable')}</Banner>
     {:else}
       <InstallCard feature="terminal" {store} learnMore={null} />
     {/if}
