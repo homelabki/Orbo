@@ -16,11 +16,10 @@
     tone: 'accent' | 'warning' | 'success';
     mono?: boolean;
     onopen?: (item: T) => void;
-    openLabel?: (row: Row) => string;
     action?: Snippet<[T]>;
     sub?: Snippet<[T]>;
   }
-  let { title, meta, rows, tone, mono = false, onopen, openLabel, action, sub }: Props = $props();
+  let { title, meta, rows, tone, mono = false, onopen, action, sub }: Props = $props();
 </script>
 
 <section class="list" aria-label={title}>
@@ -43,7 +42,7 @@
             <span class="track"><span class="fill {tone}" style:width="{r.width}%"></span></span>
           {/snippet}
           {#if onopen}
-            <button type="button" class="row" aria-label={openLabel?.(r)} onclick={() => onopen(r.item)}>
+            <button type="button" class="row" onclick={() => onopen(r.item)}>
               {@render body()}
             </button>
           {:else}

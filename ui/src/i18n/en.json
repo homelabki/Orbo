@@ -2020,7 +2020,6 @@
   "dns.ins.topBlocked": "Most blocked",
   "dns.ins.topClients": "Busiest devices",
   "dns.ins.none": "Nothing yet.",
-  "dns.ins.open": "Open {device}",
   "dns.ins.count": "{count} lookups",
   "dns.ins.dev.title": "{device}",
   "dns.ins.dev.desc": "Today · {address}",

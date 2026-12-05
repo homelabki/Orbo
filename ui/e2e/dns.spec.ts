@@ -95,10 +95,7 @@ test('statistics (#294): top lists, 7 days, a device opens its own figures, Allo
   await page.getByRole('radio', { name: '7 days' }).click();
   await expect(page.getByText('Last 7 days')).toBeVisible();
   const busiest = page.getByRole('region', { name: 'Busiest devices' });
-  await busiest
-    .getByRole('button', { name: /^Open / })
-    .first()
-    .click();
+  await busiest.getByRole('button').first().click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Lookups per hour')).toBeVisible();
   await dialog.getByRole('button', { name: 'Allow ads.tracker-cdn.net' }).click();

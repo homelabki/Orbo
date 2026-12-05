@@ -2020,7 +2020,6 @@
   "dns.ins.topBlocked": "Les plus bloqués",
   "dns.ins.topClients": "Appareils les plus actifs",
   "dns.ins.none": "Rien pour l’instant.",
-  "dns.ins.open": "Ouvrir {device}",
   "dns.ins.count": "{count} requêtes",
   "dns.ins.dev.title": "{device}",
   "dns.ins.dev.desc": "Aujourd’hui · {address}",

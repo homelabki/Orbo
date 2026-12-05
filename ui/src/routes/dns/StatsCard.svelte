@@ -126,7 +126,6 @@
           (c) => device(c.client),
         )}
         onopen={(c) => (open = c.client)}
-        openLabel={(r) => t('dns.ins.open', { device: r.name })}
       />
     </div>
     {#if !filtering && !s.top_blocked.length}

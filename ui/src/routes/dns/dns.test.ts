@@ -129,8 +129,8 @@ describe('DNS screen', () => {
     const card = await screen.findByRole('region', { name: 'Busiest devices' });
     expect(await screen.findByRole('region', { name: 'Most looked-up' })).toBeTruthy();
     expect(screen.getByText('Answered from cache')).toBeTruthy();
-    const first = (await within(card).findAllByRole('button', { name: /^Open / }))[0]!;
-    const name = first.getAttribute('aria-label')!.slice(5);
+    const first = (await within(card).findAllByRole('button'))[0]!;
+    const name = first.querySelector('.name')!.textContent!.trim();
     await fireEvent.click(first);
     const dialog = await screen.findByRole('dialog', { name });
     expect(await within(dialog).findByText('Last lookup')).toBeTruthy();
