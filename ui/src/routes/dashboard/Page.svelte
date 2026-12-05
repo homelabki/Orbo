@@ -6,6 +6,7 @@
   Live values refresh every 2 s; tiles keep their size while loading so nothing shifts.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { backend, type WanStatus } from '$api';
   import { t } from '$i18n';
   import AreaChart from '$lib/components/AreaChart.svelte';
@@ -20,8 +21,10 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stat from '$lib/components/Stat.svelte';
   import { href } from '$lib/router.svelte';
-  import { resource } from '$lib/states/resource.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
+  import { Resource, resource } from '$lib/states/resource.svelte';
   import {
+    LiveWindow,
     RateMeter,
     activeUplinks,
     alertTag,
@@ -54,9 +57,21 @@
   const devices = resource(() => backend.network.devices(), { poll: LIVE, connection: null });
   const clients = resource(() => backend.clients.list(), { poll: 10_000, connection: null });
   const traffic = resource(() => backend.traffic.summary({ limit: 6 }), { poll: 30_000, connection: null });
-  const hour = resource(() => backend.traffic.series({ scope: 'total', range: '1h', step: 60 }), {
+  // Throughput card (#311): Live (device counters every second, default), 1 h (per minute), 24 h (per 5 min).
+  // The two series load only while their view is shown.
+  type View = 'live' | '1h' | '24h';
+  let view = $state<View>('live');
+  const hour = new Resource(() => backend.traffic.series({ scope: 'total', range: '1h', step: 60 }), {
     poll: 60_000,
     connection: null,
+  });
+  const day24 = new Resource(() => backend.traffic.series({ scope: 'total', range: '24h', step: 300 }), {
+    poll: 60_000,
+    connection: null,
+  });
+  $effect(() => {
+    if (view === '1h') return hour.start();
+    if (view === '24h') return day24.start();
   });
   const ports = resource(() => backend.ports.list(), { poll: 10_000, connection: null });
   const system = resource(() => backend.system.info(), { poll: LIVE * 5, connection: null });
@@ -68,6 +83,9 @@
 
   // ── live rate ──
   const meter = new RateMeter();
+  // Live chart (#311): the last LIVE_WINDOW readings, browser memory only.
+  const window_ = new LiveWindow();
+  let liveChart = $state.raw<{ down: number[]; up: number[] } | null>(null);
   let rate = $state.raw<{ down: number; up: number } | null>(null);
   const wanDevices = $derived(
     (wan.data ? activeUplinks(wan.data) : []).map((u) => u.device).filter((d): d is string => !!d),
@@ -89,7 +107,13 @@
     const at = Date.now();
     if (wanDevices.length) {
       const r = meter.update(d, wanDevices, at);
-      if (r) rate = r;
+      if (r) {
+        rate = r;
+        if (untrack(() => view) === 'live') {
+          window_.push(at, r);
+          liveChart = window_.values();
+        }
+      }
     }
     for (const u of wan.data?.uplinks ?? []) {
       if (!u.device) continue;
@@ -123,8 +147,14 @@
   const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
 
   // ── chart ──
+  // Live (#311): one reading per second while it is shown (2 s otherwise), the last LIVE_WINDOW in memory.
+  // Back to Live after a while, the window starts a fresh line at the next reading (LIVE_GAP).
+  $effect(() => devices.setPoll(view === 'live' ? 1000 : LIVE));
+  const period = $derived(t(`dashboard.throughput.meta.${view}`));
+  const liveLabels = [3, 2, 1].map((n) => t('dashboard.throughput.minAgo', { n })).concat(t('dashboard.now'));
   const chart = $derived.by(() => {
-    const s = hour.data;
+    if (view === 'live') return liveChart ? { ...liveChart, labels: liveLabels } : null;
+    const s = view === '1h' ? hour.data : day24.data;
     if (!s || !s.down.length) return null;
     // The series is in UTC seconds; `now` (system localtime) is shifted by the time zone, which made the
     // running bucket's rate drop (east of UTC) or spike (west). Use the UTC clock here.
@@ -212,6 +242,7 @@
       link: p.carrier ? 'up' : 'down',
       ...(p.speed ? { speed: linkSpeed(p.speed) } : {}),
       here: p.is_request_port,
+      note: portUse(p),
     })),
   );
   const inUse = $derived((ports.data ?? []).filter((p) => p.carrier).length);
@@ -341,10 +372,23 @@
 
 <div class="grid">
   <div class="wide">
-    <Card title={t('dashboard.throughput.title')} meta={t('dashboard.throughput.meta')}>
+    <Card title={t('dashboard.throughput.title')} meta={period}>
+      {#snippet action()}
+        <Segmented
+          size="sm"
+          label={t('dashboard.throughput.title')}
+          options={[
+            { value: 'live', label: t('dashboard.throughput.live') },
+            { value: '1h', label: t('dashboard.throughput.1h') },
+            { value: '24h', label: t('dashboard.throughput.24h') },
+          ]}
+          bind:value={view}
+        />
+      {/snippet}
       {#if chart}
         <AreaChart
-          label={t('dashboard.throughput.aria')}
+          label={t('dashboard.throughput.aria', { period: period.toLowerCase() })}
+          slide={view === 'live' ? 1000 : 0}
           height={190}
           series={[
             {
@@ -447,15 +491,6 @@
           </div>
           {#if ports.data}
             <PortPanel size="sm" ports={panel} label={t('dashboard.ports.label')} />
-            <ul class="port-rows">
-              {#each ports.data as p (p.device)}
-                <li>
-                  <strong class="pnum">{t('dashboard.ports.port', { label: p.label })}</strong>
-                  <span class="ellipsis grow">{portUse(p)}</span>
-                  <span class="muted num">{p.carrier ? linkSpeed(p.speed) || '—' : '—'}</span>
-                </li>
-              {/each}
-            </ul>
           {:else}
             <Skeleton height="200px" />
           {/if}
@@ -822,26 +857,6 @@
   }
   .facts strong {
     color: var(--ink);
-  }
-  .port-rows {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-    gap: 0 20px;
-    font-size: 13px;
-  }
-  .port-rows li {
-    display: flex;
-    gap: 8px;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--border);
-    min-width: 0;
-  }
-  .pnum {
-    width: 52px;
-    flex-shrink: 0;
   }
   .top {
     display: flex;
