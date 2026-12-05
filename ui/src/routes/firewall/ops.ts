@@ -6,8 +6,10 @@
 //   a wildcard (`*`) forwarding is left to LuCI.
 // - Zone policies: `input` (access to the router itself) and `forward` (between devices of the zone) on the
 //   zone's own section. `output` is not edited here.
+// - The merged Internet zone (#293) stands for several fw4 zones: a pair is allowed or blocked for every
+//   member pair, a policy is set on every member zone.
 import type { ChangeOp } from '$api';
-import { enabled, opt, sectionsOf, type Configs, type Policy, type Zone } from './model';
+import { enabled, membersOf, opt, sectionsOf, type Configs, type Policy, type Zone } from './model';
 
 const safe = (s: string) => s.replace(/[^A-Za-z0-9_]/g, '_');
 
@@ -30,20 +32,32 @@ export function forwardingOps(cfg: Configs, from: string, to: string, allow: boo
   return on.map((s) => ({ op: 'delete', config: 'firewall', section: s['.name'] }));
 }
 
-/** `want` maps `"<from>><to>"` to allowed; pairs left out are not touched. */
-export function matrixOps(cfg: Configs, want: Record<string, boolean>): ChangeOp[] {
+/**
+ * `want` maps `"<from>><to>"` (zones of this screen) to allowed; pairs left out are not touched. With
+ * `zones`, a merged zone's pair is every member pair.
+ */
+export function matrixOps(cfg: Configs, want: Record<string, boolean>, zones: Zone[] = []): ChangeOp[] {
   return Object.entries(want).flatMap(([k, allow]) => {
     const [from, to] = k.split('>') as [string, string];
-    return forwardingOps(cfg, from, to, allow);
+    return membersOf(zones, from).flatMap((f) =>
+      membersOf(zones, to)
+        .filter((x) => x !== f)
+        .flatMap((x) => forwardingOps(cfg, f, x, allow)),
+    );
   });
 }
 
 export const pairKey = (from: string, to: string) => `${from}>${to}`;
 
-/** Ops that set the zone's router access and in-zone policy, nothing when unchanged. */
+/**
+ * Ops that set the zone's router access and in-zone policy, nothing when unchanged. A policy changed from
+ * what the zone shows is set on every member zone that differs (merged Internet zone, #293).
+ */
 export function policyOps(zone: Zone, next: { input: Policy; forward: Policy }): ChangeOp[] {
-  const values: Record<string, string> = {};
-  if (next.input !== zone.input) values.input = next.input;
-  if (next.forward !== zone.forward) values.forward = next.forward;
-  return Object.keys(values).length ? [{ op: 'set', config: 'firewall', section: zone.section, values }] : [];
+  return zone.members.flatMap((m): ChangeOp[] => {
+    const values: Record<string, string> = {};
+    if (next.input !== zone.input && next.input !== m.input) values.input = next.input;
+    if (next.forward !== zone.forward && next.forward !== m.forward) values.forward = next.forward;
+    return Object.keys(values).length ? [{ op: 'set', config: 'firewall', section: m.section, values }] : [];
+  });
 }
