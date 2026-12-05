@@ -1,0 +1,1 @@
+export{t as default}from"./insights-BllT_QbF.js";
