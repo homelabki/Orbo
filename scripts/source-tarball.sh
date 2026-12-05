@@ -31,7 +31,7 @@ mkdir -p "$stage/ui" "$stage/router" "$stage/scripts" "$stage/keys"
 cp "$root/LICENSE" "$root/README.md" "$stage/"
 [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/"
 cp -R "$root/ui/dist" "$stage/ui/dist"
-for d in acl apk config hotplug init.d keep.d lib libexec nftables.d uci-defaults ucode; do
+for d in acl apk config hotplug init.d keep.d lib libexec nftables.d uci-defaults ucode umdns; do
   cp -R "$root/router/$d" "$stage/router/$d"
 done
 cp "$root/router/README.md" "$stage/router/"

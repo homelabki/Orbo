@@ -381,6 +381,9 @@ vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines remov
 vm "[ ! -e /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft ]" && pass "parental fw4 include removed" || fail "parental fw4 include removed"
 vm "ls /etc/rc.d/*orbo-parental" >/dev/null 2>&1 && fail "parental boot link removed" || pass "parental boot link removed"
 vm "ls /etc/rc.d/*orbo-smb-users" >/dev/null 2>&1 && fail "SMB users boot link removed" || pass "SMB users boot link removed"
+# mdns (#317): the sync service's boot link and Orbo's umdns services go with the package.
+vm "ls /etc/rc.d/*orbo-mdns" >/dev/null 2>&1 && fail "mdns boot link removed" || pass "mdns boot link removed"
+vm "[ ! -e /etc/umdns/orbo.json ]" && pass "umdns services of Orbo removed" || fail "umdns services of Orbo removed"
 vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.

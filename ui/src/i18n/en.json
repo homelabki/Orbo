@@ -3013,6 +3013,7 @@
   "settings.hostname.label": "Hostname",
   "settings.hostname.text": "The router's name on your network.",
   "settings.hostname.hint": "Reachable as {name}",
+  "settings.hostname.hintCase": "Reachable as {name} (case does not matter; lowercase is suggested)",
   "settings.hostname.error.required": "Enter a name",
   "settings.hostname.error.bad-value": "Letters, digits and dashes only, up to 63",
   "settings.tz.label": "Time zone",
