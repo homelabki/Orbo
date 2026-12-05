@@ -76,7 +76,7 @@ If tailscaled does not start, `logread -e orbo-tailscale` says why. The usual ca
 
 Orbo's Terminal page runs [ttyd](https://github.com/tsl0922/ttyd) for one session at a time. OpenWrt's `ttyd` package uses the router's `libwebsockets`, and on OpenWrt snapshot (libwebsockets 5.1) ttyd 1.7.7 stops right after it starts (#271). The feed therefore has `orbo-ttyd`: the same ttyd release built by Orbo with its libraries (libwebsockets 4.3, libuv, json-c, Mbed TLS, zlib) linked in, so it needs no other package and works on 25.12 and on snapshot.
 
-- **Size.** One file, `/usr/bin/orbo-ttyd`, about 1 MB installed. The licenses and build details (sources and their checksums, toolchain) are in `/usr/share/licenses/orbo-ttyd/`.
+- **Size.** One file, `/usr/bin/orbo-ttyd`: about 1.1 MB installed, a 670 KB download. The licenses and build details (sources and their checksums, toolchain) are in `/usr/share/licenses/orbo-ttyd/`.
 - **No service.** It installs no init script and no configuration, and does not replace OpenWrt's `ttyd` (`/usr/bin/ttyd`): both can be installed.
 
 ```sh
