@@ -20,7 +20,7 @@
         "orbo.ports": ["getRoles", "list"],
         "orbo.wan": ["detect", "portalCheck", "quality", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
-        "orbo.dns": ["log", "status"],
+        "orbo.dns": ["log", "stats", "status"],
         "orbo.parental": ["status"],
         "orbo.vpn": ["status"],
         "orbo.speedtest": ["history", "settings", "status"],

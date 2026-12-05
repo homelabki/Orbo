@@ -297,6 +297,25 @@ function m_log(ctx, args) {
 	});
 }
 
+/** statistics (#294): 24 h or 7 days of the query log, and one device's figures. */
+function m_stats(ctx, args) {
+	const range = args.range == null || args.range == '' ? '24h' : args.range;
+	const client = args.client == null || args.client == '' ? null : args.client;
+
+	if (!(range in ['24h', '7d']))
+		return fail(ctx, 'invalid', 'range must be 24h or 7d', { range: 'bad-value' });
+
+	if (client != null && (type(client) != 'string' || !match(client, /^[0-9A-Fa-f.:?]{1,45}$/)))
+		return fail(ctx, 'invalid', 'bad client address', { client: 'bad-value' });
+
+	configs(ctx, ['dhcp'], (cfg) => {
+		const on = D.query_log_active(D.main_dnsmasq(cfg.dhcp));
+		const now = time();
+
+		respond(ctx, D.ins_view(on ? D.ins_prune(D.ins_state(load('insights')), now) : D.ins_state(null), range, client, now, on));
+	});
+}
+
 function m_set_upstream(ctx, args) {
 	stage(ctx, (cfg) => D.upstream_ops(cfg, args));
 }
@@ -351,6 +370,7 @@ return {
 	'orbo.dns': {
 		status: { args: {}, call: handler(m_status) },
 		log: { args: { limit: 0 }, call: handler(m_log) },
+		stats: { args: { range: '', client: '' }, call: handler(m_stats) },
 		setUpstream: { args: { mode: '', servers: [], doh: [] }, call: handler(m_set_upstream) },
 		setFiltering: {
 			args: { enabled: true, schedule: '', update_at: '', allow: [], query_log: true, rebind_protection: true },

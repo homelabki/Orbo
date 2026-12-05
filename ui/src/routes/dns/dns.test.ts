@@ -36,7 +36,8 @@ describe('DNS screen', () => {
     const lists = screen.getByRole('list', { name: 'Blocklists' });
     expect(within(lists).getByText('OISD basic')).toBeTruthy();
     expect(within(lists).getByText(/182,431 domains/)).toBeTruthy();
-    expect(await screen.findByText('ads.tracker-cdn.net', { selector: '.ink' })).toBeTruthy();
+    const blocked = await screen.findByRole('region', { name: 'Most blocked' });
+    expect(within(blocked).getByText('ads.tracker-cdn.net')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove cdn.shop-checkout.net' })).toBeTruthy();
     expect((screen.getByLabelText('Local domain') as HTMLInputElement).value).toBe('home.lan');
   });
@@ -121,5 +122,21 @@ describe('DNS screen', () => {
       );
       expect(c).toContainEqual(expect.objectContaining({ option: 'local', value: '/casa.lan/' }));
     });
+  });
+
+  it('statistics (#294): three top lists, 7 days, a device opens its own figures', async () => {
+    render(Page);
+    const card = await screen.findByRole('region', { name: 'Busiest devices' });
+    expect(await screen.findByRole('region', { name: 'Most looked-up' })).toBeTruthy();
+    expect(screen.getByText('Answered from cache')).toBeTruthy();
+    const first = (await within(card).findAllByRole('button', { name: /^Open / }))[0]!;
+    const name = first.getAttribute('aria-label')!.slice(5);
+    await fireEvent.click(first);
+    const dialog = await screen.findByRole('dialog', { name });
+    expect(await within(dialog).findByText('Last lookup')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Allow ads.tracker-cdn.net' })).toBeTruthy();
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await fireEvent.click(screen.getByRole('radio', { name: '7 days' }));
+    expect(await screen.findByText('Last 7 days')).toBeTruthy();
   });
 });

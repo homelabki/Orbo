@@ -1289,6 +1289,51 @@ export interface DnsLogEntry {
   result: 'blocked' | 'allowed' | 'cached' | 'local';
 }
 
+/* ── DNS statistics (#294) ─────────────────────────────────────────── */
+
+export type DnsRange = '24h' | '7d';
+
+export interface DnsBucket {
+  /** Start of the hour (24h) or of the local day (7d), Unix seconds. */
+  t: number;
+  allowed: number;
+  blocked: number;
+}
+
+export interface DnsCount {
+  domain: string;
+  count: number;
+}
+
+/** One device's figures (`orbo.dns stats` with `client`): today, chart over the last 24 h. */
+export interface DnsDeviceInsights {
+  client: string;
+  lookups: number;
+  blocked: number;
+  last?: { t: number; domain: string };
+  buckets: DnsBucket[];
+  top_domains: DnsCount[];
+  top_blocked: DnsCount[];
+}
+
+/** `orbo.dns stats`: what the query log adds up to, kept in RAM for 7 days while the log is on. */
+export interface DnsInsights {
+  enabled: boolean;
+  range: DnsRange;
+  /** 24 hourly buckets (24h) or 7 daily ones (7d), oldest first. */
+  buckets: DnsBucket[];
+  /** Over the chart's period. */
+  lookups: number;
+  blocked: number;
+  cached: number;
+  /** Over today (24h) or the 7 days (7d). */
+  devices: number;
+  top_domains: DnsCount[];
+  top_blocked: (DnsCount & { client?: string })[];
+  top_clients: { client: string; count: number; blocked: number }[];
+  device?: DnsDeviceInsights;
+}
+
 export interface DnsLog {
   /** The query log is on (entries stay until the router restarts or the log is turned off). */
   enabled: boolean;
