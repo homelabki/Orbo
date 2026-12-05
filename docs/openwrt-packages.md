@@ -17,7 +17,7 @@ Why a tarball with the built UI: openwrt/packages builds offline from `PKG_SOURC
 
 Before:
 
-- [ ] The release is out (`vX.Y.Z` tag, `release.yml` green) and its assets include `orbo-X.Y.Z.tar.xz`. The repository must be public so the tarball URL is downloadable.
+- [ ] The release is out (`vX.Y.Z` tag, `release.yml` green) and its assets include `orbo-X.Y.Z.tar.xz`.
 - [ ] The device report for the Netgear RBS350 is filed ([device-testing.md](device-testing.md), #69) and no blocking bug is open.
 - [ ] CI's "openwrt/packages feed Makefile" step was green on the release commit.
 
