@@ -1925,7 +1925,7 @@ export interface TerminalSession {
   path: string;
   /** ttyd speaks HTTPS (Orbo's certificate). */
   tls: boolean;
-  /** The LAN's IPv4 address ttyd listens on. */
+  /** The IPv4 address ttyd listens on: the LAN's, or in bridge mode the one the browser used (#284). */
   address: string;
   /** Unix time (s) by which the browser must connect, or ttyd stops. */
   expires: number;

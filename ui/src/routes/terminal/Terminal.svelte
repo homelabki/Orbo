@@ -41,7 +41,7 @@
     phase = 'opening';
     error = null;
     session = null;
-    const r = await api.terminal.open({ tls });
+    const r = await api.terminal.open({ tls, host: loc.hostname });
     if (my !== gen) return null;
     if (!r.ok) {
       error = r.error;

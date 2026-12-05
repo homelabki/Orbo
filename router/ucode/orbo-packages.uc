@@ -584,7 +584,7 @@ function key_fingerprint(pem) {
 
 function m_self(req) {
 	// #270: installed from a copied .apk, Orbo is pinned to that file and would always look up to date.
-	unpin(['orbo', 'orbo-tailscale']);
+	unpin(['orbo', 'orbo-tailscale', 'orbo-ttyd']);
 
 	// Not the cached upgradable list: right after "Check for updates" it must read the new index.
 	const r = run(`${APK} list --upgradable --manifest orbo 2>/dev/null`);

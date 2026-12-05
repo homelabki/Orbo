@@ -226,13 +226,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 266_240,
     version: '2.3.0-r1',
   },
-  // terminal (#202): not installed, so the Terminal screen shows its install card.
+  // terminal (#202): not installed, so the Terminal screen shows its install card. Orbo's build
+  // orbo-ttyd (#284): one static binary, no dependencies.
   {
     id: 'terminal',
     installed: false,
-    packages: ['ttyd'],
-    size: 1_210_000,
-    installed_size: 2_830_000,
+    packages: ['orbo-ttyd'],
+    variant: 'small',
+    size: 560_000,
+    installed_size: 1_200_000,
     version: '1.7.7-r1',
   },
   // notifications (#253): msmtp not installed, so the e-mail channel shows its install card.

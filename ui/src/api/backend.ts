@@ -367,7 +367,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
 
     /* terminal (#202) */
     terminal: {
-      open: (o) => call('orbo.terminal', 'open', { tls: o.tls }),
+      open: (o) => call('orbo.terminal', 'open', { tls: o.tls, host: o.host }),
       close: () => call('orbo.terminal', 'close'),
     },
 
