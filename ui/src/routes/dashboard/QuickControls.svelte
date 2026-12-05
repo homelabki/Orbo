@@ -137,7 +137,7 @@
     // more quick toggles (#307)
     if (id === 'main-wifi') {
       const title = t('dashboard.quick.main');
-      if (!main) return null;
+      if (!main) return wireless.status === 'loading' ? mk(id, title, 'wifi', 'info', '…') : null; // still loading: kept
       const on = staged[id] ?? main.on;
       return mk(
         id,
@@ -225,7 +225,7 @@
     if (id.startsWith('vpn-client:')) {
       const cid = id.slice(11);
       const c = vpn.data?.clients.find((x) => x.id === cid);
-      if (!c) return null;
+      if (!c) return vpn.status === 'loading' ? mk(id, '…', 'vpn', 'iot', '…') : null;
       const on = staged[id] ?? c.enabled;
       const n = c.devices.length;
       return mk(
@@ -241,7 +241,7 @@
     if (id === 'tailscale') {
       const d = tailscale.data;
       const title = t('feature.tailscale.name');
-      if (!d?.installed) return null; // offered once installed
+      if (!d?.installed) return d ? null : mk(id, title, 'mesh', 'info', '…'); // offered once installed
       const on = d.enabled; // acts at once, nothing staged
       return mk(id, title, 'mesh', 'info', on ? (d.tailnet ?? t('firewall.pf.on')) : off(), on, (v) =>
         backend.tailscale.setEnabled(v).then((r) => {
@@ -253,7 +253,7 @@
     // upnp
     const title = t('firewall.upnp.title');
     const sec = Object.values(upnpd.data ?? {}).find((x) => x['.type'] === 'upnpd');
-    if (!sec) return null; // miniupnpd not installed
+    if (!sec) return upnpd.status === 'loading' ? mk(id, title, 'lan', 'warning', '…') : null; // not installed
     const on = staged[id] ?? sec.enabled === '1';
     return mk(id, title, 'lan', 'warning', on ? t('firewall.pf.on') : off(), on, (v) =>
       apply.stage(

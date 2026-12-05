@@ -96,6 +96,11 @@ export class ApplyStore {
     this.#clock = opts.now ?? Date.now;
   }
 
+  /** Changes whenever a safe-apply step happens (staged, applied, kept, reverted): screens reload on it. */
+  get step(): string {
+    const s = this.status;
+    return `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+  }
   get state(): ApplyStatus['state'] {
     return this.status?.state ?? 'idle';
   }

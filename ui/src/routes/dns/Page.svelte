@@ -6,8 +6,9 @@
   browser. Every change is staged into safe apply (pending banner, apply with rollback, Keep / Revert).
 -->
 <script lang="ts">
+  import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, ok, type DnsLogEntry, type Result } from '$api';
+  import { backend, type DnsLogEntry, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -30,15 +31,7 @@
   /** Configs this screen reads; https-dns-proxy may be missing on a hand-made install. */
   const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy'];
 
-  async function loadConfigs(): Promise<Result<Configs>> {
-    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
-    const out: Configs = {};
-    for (const [i, r] of rs.entries()) {
-      if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'dhcp') return r;
-    }
-    return ok(out);
-  }
+  const loadConfigs = () => readConfigs(CONFIGS, 'dhcp') as Promise<Result<Configs>>;
 
   const LOOKUPS = 8;
   const dns = resource(() => backend.dns.status(), { poll: 15_000 });
@@ -50,8 +43,7 @@
   let seen: string | null = null;
   let applied = $state(0);
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void dns.reload();

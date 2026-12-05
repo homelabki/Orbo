@@ -1,6 +1,7 @@
 // Dashboard (#36): plain-language status, live WAN throughput, router health and the pieces of the
 // overview cards. Pure, no Svelte.
 import { clockTime } from '$lib/apply/format';
+import { dayMonth } from '$lib/dates';
 import type {
   Client,
   DeviceStatus,
@@ -384,7 +385,7 @@ export function when(ts: number, now: number): string {
   const y = new Date(today);
   y.setDate(y.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return t('dashboard.yesterday', { time });
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return dayMonth(ts);
 }
 
 /** "1,204" */

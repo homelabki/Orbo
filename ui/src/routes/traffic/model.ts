@@ -2,6 +2,7 @@
 // up: the networks plus "router itself" make the WAN total, devices belong to the network whose
 // subnet holds their address.
 import { clockTime } from '$lib/apply/format';
+import { dayMonth } from '$lib/dates';
 import type { HostHints, NetworkInterface, TrafficBytes, TrafficClient, TrafficSummary } from '$api';
 import { t } from '$i18n';
 
@@ -183,7 +184,7 @@ export function axisLabels(start: number, step: number, n: number, ticks = 7): s
       k === ticks - 1
         ? t(step >= 86400 ? 'traffic.axis.today' : 'traffic.axis.now')
         : step >= 86400
-          ? d.toLocaleDateString([], { day: 'numeric', month: 'short' })
+          ? dayMonth(d.getTime() / 1000)
           : clockTime(d.getTime() / 1000),
     );
   }

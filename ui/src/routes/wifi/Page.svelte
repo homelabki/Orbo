@@ -6,6 +6,7 @@
   band steering is not part of Orbo.
 -->
 <script lang="ts">
+  import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
   import { backend, ok, type Result } from '$api';
   import { t } from '$i18n';
@@ -40,15 +41,7 @@
 
   const CONFIGS = ['wireless', 'network'];
 
-  async function loadConfigs(): Promise<Result<Configs>> {
-    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
-    const out: Configs = {};
-    for (const [i, r] of rs.entries()) {
-      if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (r.error.kind !== 'not-found' || CONFIGS[i] === 'wireless') return r;
-    }
-    return ok(out);
-  }
+  const loadConfigs = () => readConfigs(CONFIGS, 'wireless') as Promise<Result<Configs>>;
 
   /** Associated stations per access point section and per radio. */
   async function loadStations(): Promise<
@@ -94,8 +87,7 @@
   let version = $state(0);
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void cfg.reload();

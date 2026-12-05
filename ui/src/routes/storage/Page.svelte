@@ -8,8 +8,9 @@
   the firewall.
 -->
 <script lang="ts">
+  import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, ok, type ChangeOp, type Result, type StorageDrive, type UciConfig } from '$api';
+  import { backend, type ChangeOp, type Result, type StorageDrive, type UciConfig } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -64,15 +65,7 @@
   const CONFIGS = ['ksmbd', 'minidlna', 'system', 'dhcp'];
   type Configs = Record<string, UciConfig>;
 
-  async function loadConfigs(): Promise<Result<Configs>> {
-    const rs = await Promise.all(CONFIGS.map((c) => backend.uci.get(c)));
-    const out: Configs = {};
-    for (const [i, r] of rs.entries()) {
-      if (r.ok) out[CONFIGS[i]!] = r.data;
-      else if (r.error.kind !== 'not-found') return r;
-    }
-    return ok(out);
-  }
+  const loadConfigs = () => readConfigs(CONFIGS) as Promise<Result<Configs>>;
 
   const status = resource(() => backend.storage.status(), { poll: 15_000 });
   const cfg = resource(loadConfigs);
@@ -80,9 +73,8 @@
   // Read again after each safe-apply step (ksmbd and minidlna reload on apply) and after an install.
   let seen: string | null = null;
   $effect(() => {
-    const s = apply.status;
     const i = features.installs;
-    const k = `${s?.state}:${s?.changes}:${s?.last?.outcome}@${s?.last?.at}:${i.storage?.phase}:${i.smb?.phase}:${i.dlna?.phase}`;
+    const k = `${apply.step}:${i.storage?.phase}:${i.smb?.phase}:${i.dlna?.phase}`;
     untrack(() => {
       if (seen !== null && k !== seen) {
         void cfg.reload();

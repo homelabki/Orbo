@@ -52,8 +52,7 @@
   // Read again after each safe-apply step (the firewall zone).
   let seen: string | null = null;
   $effect(() => {
-    const a = apply.status;
-    const k = `${a?.state}:${a?.changes}:${a?.last?.outcome}@${a?.last?.at}`;
+    const k = apply.step;
     untrack(() => {
       if (seen !== null && k !== seen) void status.reload();
       seen = k;
