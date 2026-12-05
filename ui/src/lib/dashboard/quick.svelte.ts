@@ -1,5 +1,5 @@
-// Quick toggles of the dashboard (#36): which four big switches it shows, in order. Chosen in Settings
-// or from the dashboard's "Customize" (the same component), kept on the router in `orbo.main.quick`
+// Quick toggles of the dashboard (#36): which four big switches it shows, in order. Chosen from the
+// dashboard's "Customize" side sheet only (#287), kept on the router in `orbo.main.quick`
 // (#204) so every browser shows the same ones. `pause:<group id>` pauses one parental group.
 import { backend, type Result, type UciValue } from '$api';
 

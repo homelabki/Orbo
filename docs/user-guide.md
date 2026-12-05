@@ -39,7 +39,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 
 | Screen | What it is for |
 | --- | --- |
-| **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN), the uplinks, the ports, the busiest devices, router health and alerts. |
+| **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN; "Customize" picks and orders them), the uplinks, the ports, the busiest devices, router health and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
@@ -52,7 +52,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Traffic** | Usage over the last 24 hours or 30 days, per network and per device. |
 | **QoS & speed test** | Smart queue management (SQM) against lag when the line is busy, the bufferbloat grade, and a speed test. |
 | **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
-| **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, quick toggles, setup wizard, About. |
+| **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, setup wizard, About. |
 | **Integrations** | Home Assistant: the router shows up in Home Assistant by itself through your MQTT broker (presence of your devices, Internet up or down, speeds, connected devices, latency), with optional switches for Wi-Fi, guest Wi-Fi and pausing devices, and a restart button. |
 | **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset. |
 | **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |

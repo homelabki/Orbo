@@ -1,7 +1,7 @@
 // Settings (#64): ops for safe apply (hostname/time zone, Force HTTPS on Orbo's instance only), the
-// sign-out preference, the admin mock, the page staging Force HTTPS, and its quick toggles reaching the
-// dashboard (#204).
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+// sign-out preference, the admin mock, the page staging Force HTTPS, and no quick toggles (they are
+// chosen on the dashboard only, #287).
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ok, unwrap } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
@@ -120,34 +120,11 @@ describe('Settings page', () => {
     });
   });
 
-  it('quick toggles are saved on the router, not staged, and the dashboard shows them (#204)', async () => {
+  it('has no quick toggles: they are chosen on the dashboard only (#287)', async () => {
     const { default: Page } = await import('./Page.svelte');
-    const { default: Dashboard } = await import('../dashboard/Page.svelte');
     render(Page);
-    const box = await screen.findByRole('checkbox', { name: 'VPN server' });
-    await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false));
-    await fireEvent.click(box);
-    await waitFor(async () =>
-      expect(unwrap(await backend.uci.get('orbo')).main?.quick).toEqual([
-        'guest-wifi',
-        'pause:kids',
-        'adblock',
-      ]),
-    );
-    expect(unwrap(await backend.apply.diff())).toEqual([]);
-    cleanup();
-
-    quick.forget(); // another browser: reads the router
-    render(Dashboard);
-    expect(await screen.findByRole('switch', { name: 'Ad blocking' })).toBeTruthy();
-    expect(screen.queryByRole('switch', { name: 'VPN server' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
-    const dialog = screen.getByRole('dialog', { name: 'Quick toggles' });
-    expect((within(dialog).getByRole('checkbox', { name: 'VPN server' }) as HTMLInputElement).checked).toBe(
-      false,
-    );
-    expect((within(dialog).getByRole('checkbox', { name: 'Ad blocking' }) as HTMLInputElement).checked).toBe(
-      true,
-    );
+    await screen.findByRole('radio', { name: 'Dark' });
+    expect(screen.queryByText('Quick toggles')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'VPN server' })).toBeNull();
   });
 });
