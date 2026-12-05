@@ -36,7 +36,9 @@ const FEATURES = [
 	// libwebsockets linked in; OpenWrt's ttyd exits at once on snapshot, #271) is what Orbo installs;
 	// OpenWrt's `ttyd` counts too when it is there. Installed without scripts, so the stock ttyd service
 	// (a login prompt on the LAN, port 7681) is neither enabled nor started (orbo-ttyd has none).
-	{ id: 'terminal', packages: ['orbo-ttyd'], stock: ['ttyd'], no_scripts: true },
+	// #310: `install` adds orbo-ttyd even when OpenWrt's ttyd is the one installed (`own`), and the
+	// list says when OpenWrt's ttyd cannot run here (`stock_broken`, see stock_broken()).
+	{ id: 'terminal', packages: ['orbo-ttyd'], stock: ['ttyd'], no_scripts: true, prefer_own: true },
 	// notifications (#253): optional, not a dependency of orbo. msmtp sends the e-mail channel.
 	{ id: 'email', packages: ['msmtp'] },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
@@ -462,6 +464,39 @@ function feature_packages(f, db) {
 }
 
 /**
+ * #310: what `install` adds: Orbo's build for a `prefer_own` feature whose stock package is the one
+ * installed (the Terminal: orbo-ttyd next to OpenWrt's ttyd, which the plugin then stops using),
+ * else what feature_packages says.
+ */
+function install_packages(f, db) {
+	const pk = feature_packages(f, db);
+
+	return f.prefer_own && pk.variant == 'stock' ? { packages: [...f.packages], variant: 'small' } : pk;
+}
+
+/** The major version of an apk version string ("5.1.0-r1" → 5), or null. */
+function major(v) {
+	const m = match(v ?? '', /^([0-9]+)/);
+
+	return m ? int(m[1]) : null;
+}
+
+/**
+ * #310: OpenWrt's package of feature `f` is known not to run on this router. The Terminal: OpenWrt's
+ * ttyd 1.7.7 stops right after it starts listening against libwebsockets 5 (snapshot, #271).
+ */
+function stock_broken(f, db) {
+	if (f.id != 'terminal')
+		return false;
+
+	for (let name, p in db ?? {})
+		if (match(name, /^libwebsockets(-|$)/) && (major(p?.version) ?? 0) >= 5)
+			return true;
+
+	return false;
+}
+
+/**
  * The feature list: installed or not, with packages and sizes when known. `unavailable`: ids whose
  * packages apk could not find in the configured feeds (simulated install refused): `available: false`.
  */
@@ -472,6 +507,22 @@ function features(db, sizes, unavailable) {
 
 		if (pk.variant)
 			out.variant = pk.variant;
+
+		// #310: the stock package is installed and `install` would add Orbo's build: say what and how big.
+		if (f.prefer_own && pk.variant == 'stock') {
+			const own = { packages: [...f.packages] };
+
+			if (sizes?.[f.id] != null)
+				own.installed_size = sizes[f.id];
+
+			if (unavailable?.[f.id])
+				own.available = false;
+
+			out.own = own;
+
+			if (stock_broken(f, db))
+				out.stock_broken = true;
+		}
 
 		if (out.installed) {
 			let total = 0;
@@ -631,7 +682,7 @@ export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
-	features, feature, feature_packages, tail, progress, job_view, sh_quote,
+	features, feature, feature_packages, install_packages, stock_broken, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,

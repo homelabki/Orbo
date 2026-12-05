@@ -8,7 +8,8 @@
 // Terminal (#202) against the real rpcd, ttyd and kernel:
 //   1. `apk add --no-scripts ttyd` (what the install card does); skipped with a note when the feed
 //      has no ttyd; the stock ttyd service is not running (nothing on 7681)
-//   2. orbo.terminal open: ttyd listens on the LAN address only (never 0.0.0.0), port 8890
+//   2. orbo.terminal open with the page's own arguments (tls and host, #310: rpcd refused host while
+//      the method did not declare it): ttyd listens on the LAN address only (never 0.0.0.0), port 8890
 //   3. auth is required: / and a wrong secret are 404; WebSocket upgrades without the secret path,
 //      without an Origin or from another origin are refused; the secret path serves ttyd's page
 //   4. one client: the first WebSocket gets 101 and a shell, a second one is refused; when the
@@ -143,7 +144,9 @@ if (!had)
 /* 2. open ───────────────────────────────────────────────────────────── */
 
 const lan = conn.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
-let s = term('open', { tls: false });
+let s = term('open', { tls: false, host: lan });
+
+check('open accepts the arguments the page sends (#310)', s != null, ubus.error());
 
 check('open returns port 8890 and a secret path', s?.port == 8890 && match(s?.path ?? '', /^\/[0-9a-f]{32}\/$/), s);
 check('open returns the LAN address', s?.address == lan, [s?.address, lan]);
@@ -198,7 +201,7 @@ else {
 
 /* 5. TLS, open again, close ─────────────────────────────────────────── */
 
-s = term('open', { tls: true });
+s = term('open', { tls: true, host: lan });
 check('open over TLS', s?.tls === true && length(listeners(8890)) == 1, s);
 
 if (access('/lib/libustream-ssl.so') || access('/usr/lib/libustream-ssl.so'))

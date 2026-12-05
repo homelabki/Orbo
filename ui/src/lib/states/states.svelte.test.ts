@@ -48,6 +48,16 @@ describe('describeError', () => {
     expect(d.reason).toBe('The router did not answer in time.');
   });
 
+  // #310: nothing to highlight when the router named no field.
+  it('asks to check the highlighted values only when there are some', () => {
+    expect(describeError({ kind: 'invalid', message: '', fields: { host: 'bad-value' } }).fix).toBe(
+      'Check the highlighted values and try again.',
+    );
+    expect(describeError({ kind: 'invalid', message: 'ubus status 2' }).fix).toMatch(
+      /did not say which value/,
+    );
+  });
+
   it('tells a lost connection from a slow ubus call', () => {
     expect(isConnectionError({ kind: 'network', message: '' })).toBe(true);
     expect(isConnectionError({ kind: 'timeout', message: '' })).toBe(true);

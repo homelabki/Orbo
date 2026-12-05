@@ -14,7 +14,9 @@
   import Button from '$lib/components/Button.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
+  import { features as globalFeatures, type FeatureStore } from '$lib/states/features.svelte';
   import { openError, terminalUrl } from './model';
+  import OwnTtyd from './OwnTtyd.svelte';
 
   interface Props {
     api?: Pick<Backend, 'terminal' | 'kind'>;
@@ -22,9 +24,16 @@
     live?: boolean;
     /** Window location to build the URL from (tests). */
     loc?: Pick<Location, 'hostname' | 'protocol'>;
+    /** #310: the feature list, for Install orbo-ttyd when OpenWrt's ttyd failed. */
+    store?: FeatureStore;
   }
 
-  let { api = defaultBackend, live = api.kind === 'router', loc = location }: Props = $props();
+  let {
+    api = defaultBackend,
+    live = api.kind === 'router',
+    loc = location,
+    store = globalFeatures,
+  }: Props = $props();
 
   type Phase = 'opening' | 'open' | 'tab' | 'closed' | 'failed';
   let phase = $state<Phase>('opening');
@@ -76,6 +85,15 @@
 
   onMount(() => {
     void open();
+  });
+
+  // #310: OpenWrt's ttyd is installed and Orbo's build can be added next to it.
+  const own = $derived(!!store.get('terminal')?.own);
+  let hadOwn = false;
+  $effect(() => {
+    // Once orbo-ttyd is installed (the offer goes), a failed terminal starts again on it.
+    if (hadOwn && !own && phase === 'failed') void open();
+    hadOwn = own;
   });
   onDestroy(() => {
     gen++;
@@ -129,6 +147,9 @@
       </Banner>
     {:else}
       <ErrorBanner {error} what={t('terminal.what')} onRetry={open} />
+    {/if}
+    {#if own}
+      <OwnTtyd {store} />
     {/if}
   {:else if phase === 'closed'}
     <EmptyState title={t('terminal.closedTitle')} body={t('terminal.closedBody')} icon="terminal">

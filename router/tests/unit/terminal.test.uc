@@ -279,7 +279,27 @@ const here = sourcepath(0, true);
 const runner = loadfile(here + '/../../libexec/orbo-terminal')();
 const api = loadfile(here + '/../../ucode/orbo-terminal.uc')()['orbo.terminal'];
 
+/**
+ * #310: what rpcd does before the plugin runs (rpcd ucode.c rpc_ucode_validate_call_args): an
+ * argument missing from the method's `args` or of another type is refused with
+ * UBUS_STATUS_INVALID_ARGUMENT and no body.
+ */
+function rpcd_check(method, args) {
+	const sig = api[method].args ?? {};
+
+	for (let k, v in args ?? {})
+		if (!exists(sig, k) || type(v) != type(sig[k]))
+			return { code: UBUS_STATUS_INVALID_ARGUMENT, data: null, rpcd: k };
+
+	return null;
+}
+
 function call(method, args) {
+	const refused = rpcd_check(method, args);
+
+	if (refused)
+		return refused;
+
 	const replies = [];
 	const req = {
 		args: { ...(args ?? {}) },
@@ -321,7 +341,9 @@ test('open: a LAN without an IPv4 address → not-found interface', () => {
 
 test('open: tls must be a boolean; TLS needs Orbo\'s certificate', () => {
 	reset();
-	eq(call('open', { tls: 'yes' }).data.error.fields, { tls: 'bad-value' });
+	eq(call('open', { tls: 'yes' }), { code: 2, data: null, rpcd: 'tls' }, 'rpcd refuses it first');
+	eq(api.open.call({ args: { tls: 'yes' }, reply: (d) => global.FAKE.reply = d }), null);
+	eq(global.FAKE.reply.error.fields, { tls: 'bad-value' }, 'and the plugin too');
 
 	delete global.FAKE.files['/etc/orbo/orbo.key'];
 	eq(call('open', { tls: true }).data.error.fields, { tls: 'not-found' });
@@ -448,7 +470,47 @@ test('open (#284): bridge mode listens on the wwan address the browser uses', ()
 	reset();
 	global.FAKE.lan = { ...LAN, up: false };
 	eq(call('open', { host: '192.168.178.40' }).data.error.fields, { interface: 'not-found' }, 'router mode: the LAN only');
-	eq(call('open', { host: 42 }).data.error.fields, { host: 'bad-value' });
+	eq(api.open.call({ args: { host: 42 }, reply: (d) => global.FAKE.reply = d }), null);
+	eq(global.FAKE.reply.error.fields, { host: 'bad-value' }, 'host is checked again past rpcd');
+});
+
+test('open (#310): rpcd accepts the arguments the page sends (tls and host)', () => {
+	eq(api.open.args, { tls: false, host: '' });
+	eq(rpcd_check('open', { tls: true, host: '192.168.1.1' }), null);
+	eq(rpcd_check('open', { tls: false, host: 'router.lan' }), null, 'a name');
+	eq(rpcd_check('open', { tls: false, host: '' }), null);
+	eq(rpcd_check('open', { tls: false, port: 1 })?.code, UBUS_STATUS_INVALID_ARGUMENT, 'an unknown one is refused');
+	eq(rpcd_check('close', {}), null);
+});
+
+test('open (#310): bridge mode with the page\'s own arguments, any host the browser used', () => {
+	const bridge = () => {
+		reset();
+
+		const F = global.FAKE;
+
+		F.uciconf.network = { relay: { '.type': 'interface', proto: 'relay', network: ['lan', 'wwan'] } };
+		F.lan = { ...LAN, l3_device: 'br-lan', up: false, 'ipv4-address': [{ address: '192.168.254.1', mask: 24 }] };
+		F.wwan = { up: true, l3_device: 'phy1-sta0', device: 'phy1-sta0', 'ipv4-address': [{ address: '192.168.178.40', mask: 24 }] };
+		F.tcp_up = BASE_TCP + tcp_line(3, '28B2A8C0', 8890, '0A');	// 192.168.178.40
+
+		return F;
+	};
+
+	// The address, a name (router.lan, a mDNS name), an IPv6 literal's hostname, an empty one.
+	for (let host in ['192.168.178.40', 'orbo.lan', '[fd00::1]', '']) {
+		const F = bridge();
+		const r = call('open', { tls: false, host });
+
+		eq([r.code, r.data?.address], [0, '192.168.178.40'], host);
+		eq(json(F.files[`${DIR}/session.json`]).device, 'phy1-sta0', host);
+	}
+
+	// HTTPS: the same, with Orbo's certificate.
+	const F = bridge();
+
+	eq(call('open', { tls: true, host: '192.168.178.40' }).code, 0, 'TLS');
+	eq(json(F.files[`${DIR}/session.json`]).tls, true);
 });
 
 test('open (#284): ttyd ended at once → fails without waiting, with its log and its syslog lines', () => {
@@ -468,13 +530,17 @@ test('open (#284): ttyd ended at once → fails without waiting, with its log an
 	eq(r.data.error.kind, 'unknown');
 	ok(index(r.data.error.message, 'ttyd did not start: stderr line N: Listening on port: 8890 N: lws_context_destroy: initiated') == 0, r.data.error.message);
 	ok(index(r.data.error.message, 'apk add orbo-ttyd') > 0, "OpenWrt's ttyd: the hint");
+	eq(r.data.error.fields, { ttyd: 'stock' }, '#310: the page offers orbo-ttyd');
 	ok(F.wall - T0 < 0.5, `did not wait (${F.wall - T0} s)`);
 	ok(F.files[`${DIR}/${ID}.log`] == null, 'kept log read and removed');
 
 	reset();
 	global.FAKE.starts = 'exits';
 	global.FAKE.exec['/usr/bin/orbo-ttyd'] = true;
-	ok(index(call('open').data.error.message, 'apk add') < 0, 'no hint with orbo-ttyd');
+	const own = call('open').data.error;
+
+	ok(index(own.message, 'apk add') < 0, 'no hint with orbo-ttyd');
+	eq(own.fields, null, 'no fields with orbo-ttyd');
 });
 
 test('watchdog (#284): ttyd ends at once → its log is kept for open', () => {

@@ -4,6 +4,7 @@ import {
   kindFromJsonRpc,
   kindFromUbusStatus,
   ok,
+  UBUS_STATUS,
   type ApiError,
   type ApiErrorKind,
   type Result,
@@ -122,7 +123,13 @@ export class Rpc {
           code: status,
           ...(body.fields ? { fields: body.fields } : {}),
         });
-      return err(kindFromUbusStatus(status), `ubus status ${status}`, { call, code: status });
+      // #310: no body. For status 2 that is usually rpcd itself refusing an argument the plugin
+      // method does not declare (it checks them against the method's signature first).
+      const why =
+        status === UBUS_STATUS.INVALID_ARGUMENT
+          ? ' (invalid argument, no details: rpcd refuses arguments the method does not declare)'
+          : '';
+      return err(kindFromUbusStatus(status), `ubus status ${status}${why}`, { call, code: status });
     }
     return ok((data ?? {}) as T);
   }

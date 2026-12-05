@@ -319,7 +319,9 @@ function m_open(req, args) {
 			const hint = ttyd == T.TTYD ? " (OpenWrt's ttyd; Orbo's build works where it does not: apk add orbo-ttyd)" : '';
 
 			close_current();
-			return fail(req, 'unknown', `ttyd did not start${why != '' ? `: ${why}` : ''}${hint}`);
+			// #310: fields.ttyd 'stock' lets the page offer to install orbo-ttyd.
+			return fail(req, 'unknown', `ttyd did not start${why != '' ? `: ${why}` : ''}${hint}`,
+				ttyd == T.TTYD ? { ttyd: 'stock' } : null);
 		}
 
 		sleep(100);
@@ -336,7 +338,9 @@ function m_close(req) {
 
 return {
 	'orbo.terminal': {
-		open: { args: { tls: false }, call: guard(m_open) },
+		// #310: rpcd refuses any argument missing here with UBUS_STATUS_INVALID_ARGUMENT before m_open
+		// runs (no error body): `host` (#284) must be declared.
+		open: { args: { tls: false, host: '' }, call: guard(m_open) },
 		close: { args: {}, call: guard(m_close) },
 	},
 };
