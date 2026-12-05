@@ -50,43 +50,33 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - id: detect
-        run: echo "ui=$([ -f ui/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.ui == 'false'
-        run: echo "::notice::ui/ has no package.json yet; skipping UI checks."
-      - if: steps.detect.outputs.ui == 'true'
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - if: steps.detect.outputs.ui == 'true'
-        name: Install, lint, typecheck, unit and component tests
+      - name: Install, lint, typecheck, unit and component tests
         working-directory: ui
         run: |
           npm ci
           npm run lint
           npm run typecheck
           npm run test -- --run
-      - if: steps.detect.outputs.ui == 'true'
-        name: Build (router and demo targets)
+      - name: Build (router and demo targets)
         working-directory: ui
         run: |
           npm run build
           npm run build:demo
-      - if: steps.detect.outputs.ui == 'true'
-        name: Assemble the demo site (landing page + demo, not deployed; pages.yml deploys it)
+      - name: Assemble the demo site (landing page + demo, not deployed; pages.yml deploys it)
         run: scripts/build-site.sh ui/dist-demo demo build/site
-      - if: steps.detect.outputs.ui == 'true'
-        name: UI size budget
+      - name: UI size budget
         run: scripts/check-size.sh ui "ui/dist" "$UI_BUDGET_GZIP_KB"
-      - if: steps.detect.outputs.ui == 'true'
-        name: Playwright against the mock backend
+      - name: Playwright against the mock backend
         working-directory: ui
         run: |
           npx playwright install --with-deps chromium webkit
           npm run e2e
-      - if: failure() && steps.detect.outputs.ui == 'true'
+      - if: failure()
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
@@ -118,29 +108,26 @@ jobs:
           path: .cache/ucode-host
           key: ucode-host-${{ runner.os }}-${{ runner.arch }}-hosted-${{ hashFiles('scripts/ucode-host.sh') }}
 
-  # The OpenWrt SDK only runs on x86_64 hosts: the package is built here, then booted on an
-  # arm64 runner by the `integration` job.
+  # The OpenWrt SDK only runs on x86_64 hosts: the package is built here, then booted in QEMU by
+  # the `integration` job.
   apk:
     name: Build .apk (OpenWrt 25.12 SDK, aarch64)
     needs: ui
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      ready: ${{ steps.detect.outputs.ready }}
-      integration: ${{ steps.detect.outputs.integration }}
+      integration: ${{ steps.scope.outputs.integration }}
     steps:
       - uses: actions/checkout@v7
       - name: Package must be architecture-independent
         run: grep -Eq '^[[:space:]]*PKGARCH:=all' package/orbo/Makefile
-      - id: detect
-        # The package needs the UI and the router files the Makefile installs (#12, #14, #15).
+      - id: scope
+        # A PR that changes nothing the router runs besides the UI bundle (ui/, docs, *.md) skips
+        # QEMU. The package is still built and size-checked, and every push to main runs the full
+        # suite.
         run: |
-          echo "ready=$([ -f ui/package.json ] && [ -f router/acl/orbo.json ] && [ -f router/uci-defaults/90-orbo ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          integration=$([ -x tests/integration/run.sh ] && echo true || echo false)
-          # A PR that changes nothing the router runs besides the UI bundle (ui/, docs, *.md)
-          # skips QEMU. The package is still built and size-checked, and every push to main runs
-          # the full suite.
-          if [ "$integration" = true ] && [ "${{ github.event_name }}" = pull_request ]; then
+          integration=true
+          if [ "${{ github.event_name }}" = pull_request ]; then
             git fetch -q --depth=200 origin "${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}" || true
             changed=$(git diff --name-only "origin/${{ github.base_ref }}...${{ github.event.pull_request.head.sha }}" 2>/dev/null || echo unknown)
             if [ "$changed" != unknown ] && [ -n "$changed" ] &&
@@ -150,64 +137,47 @@ jobs:
             fi
           fi
           echo "integration=$integration" >> "$GITHUB_OUTPUT"
-      - if: steps.detect.outputs.ready == 'false'
-        run: echo "::notice::Router files not in place yet; skipping the SDK build."
-      - if: steps.detect.outputs.ready == 'true'
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - if: steps.detect.outputs.ready == 'true'
-        name: Build UI
+      - name: Build UI
         working-directory: ui
         run: npm ci && npm run build
-      - if: steps.detect.outputs.ready == 'true'
-        id: cache2
+      - id: cache2
         uses: actions/cache/restore@v6
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
-      - if: steps.detect.outputs.ready == 'true'
-        name: Runner prerequisites (SDK)
+      - name: Runner prerequisites (SDK)
         run: scripts/runner-prereqs.sh install sdk
-      - if: steps.detect.outputs.ready == 'true'
-        name: Build orbo
+      - name: Build orbo
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
-      - if: steps.detect.outputs.ready == 'true'
-        name: Package size budget
+      - name: Package size budget
         run: scripts/check-size.sh apk "build/apk" "$PACKAGE_BUDGET_KB"
       # openwrt/packages (#76): the feed Makefile builds from the release source tarball (no npm,
       # nothing downloaded) and installs exactly what package/orbo/Makefile installs.
-      - if: steps.detect.outputs.ready == 'true'
-        name: openwrt/packages feed Makefile (source tarball, same installed tree)
+      - name: openwrt/packages feed Makefile (source tarball, same installed tree)
         run: contrib/openwrt-packages/test-sdk.sh
       # Same scripts as release.yml, on a copy of the package and with a throwaway key, so the
       # release path is exercised on every PR without the real secret.
-      - if: steps.detect.outputs.ready == 'true'
-        name: Release pipeline smoke test (throwaway key, sign, feed, notes)
-        env:
-          ORBO_KEY_PIN: ""
+      - name: Release pipeline smoke test (throwaway key, sign, feed, notes)
         run: |
           if git grep -lE -e '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' -- . ':!.github/workflows/ci.yml'; then
             echo "::error::a private key is committed"; exit 1
           fi
           rm -rf build/release-smoke && mkdir -p build/release-smoke
           cp build/apk/orbo*.apk build/release-smoke/
-          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
-          export APK_SIGNING_KEY
-          scripts/sign-apk.sh build/release-smoke
-          scripts/build-feed.sh build/release-smoke build/release-smoke/feed
-          scripts/check-feed.sh build/release-smoke/feed
+          scripts/feed-smoke.sh build/release-smoke build/release-smoke/feed
           scripts/release-notes.sh build/release-smoke build/release-smoke/feed | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: steps.detect.outputs.ready == 'true'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: build/apk/*.apk
           retention-days: 3
       # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
-      - if: steps.detect.outputs.ready == 'true' && github.event_name == 'push' && steps.cache2.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.cache2.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .cache/sdk
@@ -227,7 +197,7 @@ jobs:
         run: |
           package/orbo-tailscale/tests/run.sh
           # BusyBox ash is the router's shell.
-          command -v busybox >/dev/null 2>&1 || sudo apt-get install -y -qq busybox
+          scripts/runner-prereqs.sh install busybox
           ORBO_TEST_SH="busybox sh" busybox sh package/orbo-tailscale/tests/run.sh
       - id: pins
         run: |
@@ -255,14 +225,8 @@ jobs:
       - name: Build orbo-tailscale (checks metadata, files and the binary's checksum)
         run: scripts/build-tailscale.sh "$OPENWRT_VERSION" build/tailscale
       - name: Signed feed with orbo-tailscale (throwaway key)
-        env:
-          ORBO_KEY_PIN: ""
         run: |
-          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
-          export APK_SIGNING_KEY
-          scripts/sign-apk.sh build/tailscale
-          scripts/build-feed.sh build/tailscale build/tailscale-feed
-          scripts/check-feed.sh build/tailscale-feed
+          scripts/feed-smoke.sh build/tailscale build/tailscale-feed
           {
             echo "### orbo-tailscale"
             echo
@@ -305,29 +269,14 @@ jobs:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
       - name: Runner prerequisites (SDK, cmake, qemu-user)
-        run: |
-          scripts/runner-prereqs.sh install sdk
-          need=
-          command -v cmake >/dev/null 2>&1 || need="$need cmake"
-          command -v qemu-aarch64-static >/dev/null 2>&1 || command -v qemu-aarch64 >/dev/null 2>&1 || need="$need qemu-user-static"
-          if [ -n "$need" ]; then
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-            # shellcheck disable=SC2086
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $need
-          fi
+        run: scripts/runner-prereqs.sh install sdk ttyd qemu-user
       - name: Build orbo-ttyd (checks the static binary, metadata, files and checksum)
         run: scripts/build-ttyd.sh "$OPENWRT_VERSION" build/ttyd
       - name: Host tests (starts, listens, keeps running, base path, origin, WebSocket, --once, TLS)
         run: package/orbo-ttyd/tests/run.sh build/ttyd/bin/orbo-ttyd
       - name: Signed feed with orbo-ttyd (throwaway key)
-        env:
-          ORBO_KEY_PIN: ""
         run: |
-          APK_SIGNING_KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
-          export APK_SIGNING_KEY
-          scripts/sign-apk.sh build/ttyd
-          scripts/build-feed.sh build/ttyd build/ttyd-feed
-          scripts/check-feed.sh build/ttyd-feed
+          scripts/feed-smoke.sh build/ttyd build/ttyd-feed
           {
             echo "### orbo-ttyd"
             echo
@@ -354,7 +303,7 @@ jobs:
   integration:
     name: QEMU integration (OpenWrt x86/64, KVM)
     needs: apk
-    if: needs.apk.outputs.ready == 'true' && needs.apk.outputs.integration == 'true'
+    if: needs.apk.outputs.integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
