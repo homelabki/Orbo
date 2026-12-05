@@ -24,6 +24,10 @@ import { connect } from 'ubus';
 import * as T from 'orbo.tailscale';
 import { proc } from 'orbo.proc';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ popen });
+const run = F.run;
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -104,18 +108,6 @@ function configs(ctx, done, i, out) {
 
 /* ── the CLI ─────────────────────────────────────────────────────────── */
 
-/** [output, exit code] of a short command. */
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
-
 // orbo-tailscale (#230) links /usr/sbin/tailscale into /tmp at boot: a link counts before it is unpacked.
 const installed = () => !!access(`${ROOT}${CLI}`) || readlink(`${ROOT}${CLI}`) != null;
 
@@ -170,9 +162,9 @@ function start_job(action, args) {
 	f?.write(sprintf('%J', { action, started: time() }));
 	f?.close();
 
-	const cmd = join(' ', [CLI, ...map(args, T.sh_quote)]);
+	const cmd = join(' ', [CLI, ...map(args, sh_quote)]);
 
-	system(`sh -c ${T.sh_quote(`${cmd} </dev/null >"$0/job.log" 2>&1 & echo $! >"$0/job.pid"; wait $!; echo $? >"$0/job.rc"; rm -f "$0/authkey"`)} ${T.sh_quote(DIR)} </dev/null >/dev/null 2>&1 &`);
+	system(`sh -c ${sh_quote(`${cmd} </dev/null >"$0/job.log" 2>&1 & echo $! >"$0/job.pid"; wait $!; echo $? >"$0/job.rc"; rm -f "$0/authkey"`)} ${sh_quote(DIR)} </dev/null >/dev/null 2>&1 &`);
 }
 
 /** Where the last status came from: 'localapi' (the socket) or 'cli'. */
@@ -434,7 +426,7 @@ function m_set_options(ctx, args) {
 				return fail(ctx, 'invalid', `${clash.peer} shares ${clash.route}, which overlaps the home network ${clash.subnet}: using it would cut the router off from the LAN`, { accept_routes: 'overlaps-lan' });
 		}
 
-		const r = run(`${CLI} set ${join(' ', map(T.set_args(o, subnets), T.sh_quote))} 2>&1`);
+		const r = run(`${CLI} set ${join(' ', map(T.set_args(o, subnets), sh_quote))} 2>&1`);
 
 		if (r[1] != 0) {
 			const lines = filter(split(r[0] ?? '', '\n'), (l) => trim(l) != '');

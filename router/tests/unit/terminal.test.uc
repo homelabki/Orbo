@@ -10,6 +10,7 @@
 
 import { test, eq, ok, done } from 't';
 import * as T from 'orbo.terminal';
+import { sh_quote } from 'orbo.files';
 
 for (let k, v in {
 	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_ARGUMENT: 2, UBUS_STATUS_NOT_FOUND: 4,
@@ -37,9 +38,9 @@ const sess = (o) => ({
 });
 
 test('sh_quote: one word, single quotes escaped', () => {
-	eq(T.sh_quote('a b'), "'a b'");
-	eq(T.sh_quote("it's"), "'it'\\''s'");
-	eq(T.sh_quote('$(reboot);`x`'), "'$(reboot);`x`'");
+	eq(sh_quote('a b'), "'a b'");
+	eq(sh_quote("it's"), "'it'\\''s'");
+	eq(sh_quote('$(reboot);`x`'), "'$(reboot);`x`'");
 	eq(T.command(['/usr/bin/ttyd', 'titleFixed=Orbo terminal', "x'y"]), "'/usr/bin/ttyd' 'titleFixed=Orbo terminal' 'x'\\''y'");
 });
 

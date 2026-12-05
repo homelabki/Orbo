@@ -9,6 +9,7 @@
 
 import { test, eq, ok, done } from 't';
 import * as T from 'orbo.tailscale';
+import { sh_quote } from 'orbo.files';
 
 const STATUS = {
 	Version: '1.86.2-tb2a1e6f4e-gd3d0e3b9f',
@@ -140,7 +141,7 @@ test('options: LAN subnets, validation, set arguments', () => {
 	eq(o, { exit_node: true, lan_routes: true, accept_routes: false });
 	eq(T.set_args(o, ['192.168.1.0/24', '10.10.0.0/23']), ['--advertise-exit-node=true', '--advertise-routes=192.168.1.0/24,10.10.0.0/23', '--accept-routes=false']);
 	eq(T.set_args({ exit_node: false, lan_routes: false, accept_routes: true }, ['192.168.1.0/24']), ['--advertise-exit-node=false', '--advertise-routes=', '--accept-routes=true']);
-	eq(T.sh_quote("a'b"), "'a'\\''b'");
+	eq(sh_quote("a'b"), "'a'\\''b'");
 });
 
 test('accept routes: a peer route over the LAN is refused', () => {

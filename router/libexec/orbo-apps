@@ -17,48 +17,16 @@
 import { readfile, open, rename, mkdir, rmdir, stat, access, lsdir } from 'fs';
 import { cursor } from 'uci';
 import * as A from 'orbo.apps';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat });
+const load = F.load, save = F.save;
 
 const DIR = getenv('ORBO_APPS_DIR') ?? A.DIR;
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const LOCK_STALE = 300;
 
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
-
-function lock() {
-	const path = `${DIR}/lock`;
-
-	if (mkdir(path, 0700))
-		return true;
-
-	const s = stat(path);
-
-	if (s && time() - s.mtime > LOCK_STALE) {
-		rmdir(path);
-		return !!mkdir(path, 0700);
-	}
-
-	return false;
-}
+const lock = () => F.lock(`${DIR}/lock`, LOCK_STALE);
 
 function netifyd_on() {
 	if (!access(`${ROOT}/etc/init.d/netifyd`))

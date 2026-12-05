@@ -19,6 +19,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import { sh_quote } from 'orbo.files';
 
 const DEVICE = 'tailscale0';
 const ZONE = 'tailscale';
@@ -457,14 +458,8 @@ function http_body(raw) {
 	return { status: +m[1], body };
 }
 
-/** Shell-quotes a string. */
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
-}
-
 export {
 	DEVICE, ZONE, LABEL, DIR, MAX_PEERS, EXIT_ROUTES, SECTIONS, SOCKET, localapi_request, http_body,
 	is_auth_key, clean_url, url_in_log, iso_time, state_of, parse_status, parse_prefs, approved,
-	lan_subnets, merged_options, options_issues, lan_overlap, set_args, firewall_state, firewall_ops, stopped,
-	sh_quote
+	lan_subnets, merged_options, options_issues, lan_overlap, set_args, firewall_state, firewall_ops, stopped
 };

@@ -26,6 +26,7 @@ import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
+import { sh_quote } from 'orbo.files';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
@@ -605,10 +606,6 @@ function m_finish(ctx) {
 
 		finish();
 	});
-}
-
-function sh_quote(s) {
-	return "'" + replace(s, "'", "'\\''") + "'";
 }
 
 function run(cmd) {

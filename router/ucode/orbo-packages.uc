@@ -15,6 +15,10 @@ import { readfile, open, rename, mkdir, unlink, popen, stat, lsdir, readlink, re
 import * as P from 'orbo.packages';
 import { proc } from 'orbo.proc';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen });
+const load = F.load, save = F.save, run = F.run;
 
 const Proc = proc({ readlink, lsdir, realpath });
 
@@ -28,40 +32,6 @@ const SIZES_TTL = 600;
 
 const fail = R.fail;
 const guard = R.guard('orbo.packages');
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
-
-/** [output, exit code] of a command. */
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
 
 function db() {
 	return P.parse_installed(readfile(`${ROOT}/lib/apk/db/installed`));
@@ -197,7 +167,7 @@ function start_job(action, packages, args, after) {
 	const ids = job_dirs();
 
 	for (let i = 0; i < length(ids) - KEEP_JOBS + 1; i++)
-		system(`rm -rf ${P.sh_quote(`${JOBS}/${ids[i]}`)}`);
+		system(`rm -rf ${sh_quote(`${JOBS}/${ids[i]}`)}`);
 
 	let n = time();
 
@@ -214,13 +184,13 @@ function start_job(action, packages, args, after) {
 	// mesh (#250): `after` runs once apk succeeded (`wifi` after a wpad swap); the job's code stays apk's.
 	const cmd = `${APK} --progress-fd 3 ${args}${after ? ` && { ${after} >/dev/null 2>&1; true; }` : ''}`;
 
-	system(`sh -c ${P.sh_quote(`echo $$ >"$0/pid"; ${cmd} 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${P.sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
+	system(`sh -c ${sh_quote(`echo $$ >"$0/pid"; ${cmd} 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
 
 	return job_view(id);
 }
 
 function quote_all(names) {
-	return join(' ', map(names, P.sh_quote));
+	return join(' ', map(names, sh_quote));
 }
 
 /* install space (#210) */
@@ -392,7 +362,7 @@ function m_list(req, args) {
 		if (length(q) < 2)
 			return fail(req, 'invalid', 'search needs at least 2 characters', { query: 'required' });
 
-		const r = run(`${APK} list -v --available ${P.sh_quote(`*${q}*`)} 2>/dev/null`);
+		const r = run(`${APK} list -v --available ${sh_quote(`*${q}*`)} 2>/dev/null`);
 		const seen = {};
 
 		for (let p in P.parse_list(r[0])) {
@@ -552,7 +522,7 @@ function key_fingerprint(pem) {
 	f.write(der);
 	f.close();
 
-	const r = run(`sha256sum ${P.sh_quote(tmp)} 2>/dev/null`);
+	const r = run(`sha256sum ${sh_quote(tmp)} 2>/dev/null`);
 
 	unlink(tmp);
 

@@ -10,6 +10,8 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 /** Where the runner keeps its state, progress and the RAM history. */
 const DIR = '/tmp/orbo/speedtest';
 
@@ -110,10 +112,6 @@ function url_host(u) {
 /** Download URL for `bytes`: `{bytes}` in the template is replaced; without it the URL is used as is. */
 function download_url(tpl, bytes) {
 	return replace(tpl, '{bytes}', `${int(bytes)}`);
-}
-
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
 /* ── interfaces ──────────────────────────────────────────────────────── */
@@ -522,8 +520,7 @@ function event_failed(iface, error) {
 
 export {
 	DIR, DEFAULTS, LIMITS, MAX_HISTORY, CHUNK, IDLE_PINGS, START_GRACE, RUN_MAX, STATES, ERRORS,
-	settings, url_host, download_url, sh_quote,
-	wan_lines, pick_line, sqm_on,
+	settings, url_host, download_url, wan_lines, pick_line, sqm_on,
 	wrap, round_cmd, ping_cmd, round_ok,
 	parse_ping, median, latency, loaded_latency, throughput, next_chunk, upload_cap, grade, make_result,
 	check_history, history_add, snapshot,

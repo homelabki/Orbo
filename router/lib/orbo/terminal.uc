@@ -9,6 +9,8 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 const DIR = '/tmp/orbo/terminal';
 /** OpenWrt's ttyd package. */
 const TTYD = '/usr/bin/ttyd';
@@ -27,10 +29,6 @@ const IDLE_S = 1800;
 const TICK_MS = 2000;
 /** How long `open` waits for ttyd to listen, ms. */
 const START_MS = 3000;
-
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
-}
 
 function valid_hex(s, n) {
 	return type(s) == 'string' && length(s) == n && !!match(s, /^[0-9a-f]+$/);
@@ -301,7 +299,7 @@ function view(sess) {
 
 export {
 	DIR, TTYD, TTYDS, PORT, CONNECT_S, IDLE_S, TICK_MS, START_MS,
-	sh_quote, valid_hex, valid_device, valid_file, valid_ipv4, pick_ttyd, issues, argv, command, iface, lan, listen_on,
+	valid_hex, valid_device, valid_file, valid_ipv4, pick_ttyd, issues, argv, command, iface, lan, listen_on,
 	listening, syslog_tail, ppid, verdict, view,
 	is_pem, der_key_label, pem
 };

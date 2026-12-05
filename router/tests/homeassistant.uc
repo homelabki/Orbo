@@ -56,7 +56,6 @@ function wait_until(what, fn, seconds) {
 
 const ha = (method, args) => conn.call('orbo.homeassistant', method, args ?? {});
 const DIR = '/tmp/orbo-ha-test';
-const MAC = '02:00:00:00:00:58';
 
 function cleanup() {
 	sh(`[ -f ${DIR}/pid ] && kill $(cat ${DIR}/pid)`);

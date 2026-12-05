@@ -21,6 +21,10 @@ import { is_bridge } from 'orbo.wan';
 import * as T from 'orbo.terminal';
 import { proc } from 'orbo.proc';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename });
+const load = F.load, save = F.save;
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -33,28 +37,6 @@ let conn = null;
 function bus() {
 	conn ??= connect(null, 5);
 	return conn;
-}
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
 }
 
 const fail = R.fail;
@@ -103,7 +85,7 @@ function close_current() {
 	stop(pid);
 
 	if (pid > 0)
-		system(`logger -t orbo-terminal ${T.sh_quote('terminal closed')}`);
+		system(`logger -t orbo-terminal ${sh_quote('terminal closed')}`);
 
 	return true;
 }
@@ -302,7 +284,7 @@ function m_open(req, args) {
 		sleep(100);
 	}
 
-	system(`logger -t orbo-terminal ${T.sh_quote(`terminal opened on ${lan.address}:${T.PORT} (${lan.interface}, ${lan.device}, ${ttyd})`)}`);
+	system(`logger -t orbo-terminal ${sh_quote(`terminal opened on ${lan.address}:${T.PORT} (${lan.interface}, ${lan.device}, ${ttyd})`)}`);
 
 	return T.view(sess);
 }

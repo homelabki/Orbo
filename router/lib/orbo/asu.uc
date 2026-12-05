@@ -17,6 +17,8 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 /** RAM directory of the runner: state.json, lock, cancel, downloaded JSON. */
 const DIR = '/tmp/orbo/firmware';
 const SERVER = 'https://sysupgrade.openwrt.org';
@@ -274,11 +276,6 @@ function target_defaults(profiles, profile) {
 			push(out, p);
 
 	return out;
-}
-
-/** Shell-quotes a string for a POSIX shell. */
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
 /**
@@ -665,6 +662,6 @@ function view(st, alive, now) {
 export {
 	DIR, SERVER, UPSTREAM, ORBO_FEED, NO_INDEX, POLL_S, BUILD_MAX_S, MAX_PACKAGES, RUNNING,
 	valid_version, branch_of, version_cmp, versions, version_path, find_profile, pick_image, rev_num,
-	provider, plan_packages, target_defaults, sh_quote, reinstall_script, urls, index_packages,
+	provider, plan_packages, target_defaults, reinstall_script, urls, index_packages,
 	failure, server_message, prepare, check, build_request, build, view
 };
