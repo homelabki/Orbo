@@ -100,6 +100,16 @@ export class Resource<T> {
     };
   }
 
+  /** Change the polling interval (dashboard Live chart, #311); a wait under way restarts with it. */
+  setPoll(ms: number): void {
+    if (ms === this.#opts.poll) return;
+    this.#opts = { ...this.#opts, poll: ms };
+    if (this.#running && !this.refreshing && this.status !== 'loading') {
+      clearTimeout(this.#timer);
+      this.#schedule();
+    }
+  }
+
   #schedule() {
     const { poll } = this.#opts;
     if (this.#running && poll && poll > 0)
