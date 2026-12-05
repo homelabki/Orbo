@@ -288,13 +288,27 @@ const SPACE_WARN_PCT = 90;
  * a unit ("184 KiB").
  */
 function parse_info_sizes(text) {
-	let total = null;
+	let total = null, name = null;
+	const seen = {};
 
 	for (let l in split(text ?? '', '\n')) {
+		const h = match(trim(l), /^([^ ]+) installed size:$/);
+
+		if (h) {
+			name = split_namever(h[1])[0];
+			continue;
+		}
+
 		const m = match(trim(l), /^([0-9]+(\.[0-9]+)?)( (B|KiB|MiB|GiB))?$/);
 
-		if (m)
+		// #280: Orbo's feed has one index for every architecture, so `apk info -s orbo-tailscale`
+		// lists the four builds: count each package once.
+		if (m && !(name != null && seen[name])) {
 			total = (total ?? 0) + int(+m[1] * UNITS[m[4] ?? 'B']);
+
+			if (name != null)
+				seen[name] = true;
+		}
 	}
 
 	return total;

@@ -449,6 +449,8 @@ test('install space: pure estimate', () => {
 	eq(P.estimate(5000, ['a'], null), { install: ['a'], fits: true, needed: 5000 });
 	eq(P.parse_info_sizes('htop-3.4.1-r1 installed size:\n180 KiB\n\nnano-8 installed size:\n1024\n'), 180 * 1024 + 1024);
 	eq(P.parse_info_sizes('nothing here\n'), null);
+	// #280: one index for every architecture: apk info -s lists each build of orbo-tailscale.
+	eq(P.parse_info_sizes('kmod-tun-6.18.64-r1 installed size:\n24 KiB\n\n' + join('', map([1, 2, 3, 4], () => 'orbo-tailscale-1.106.3-r1 installed size:\n6077 KiB\n\n'))), (24 + 6077) * 1024);
 	eq(P.SPACE_WARN_PCT, 90);
 });
 
