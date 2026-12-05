@@ -1,1 +1,0 @@
-export{t as default}from"./insights-ipiUFL4U.js";
