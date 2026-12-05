@@ -198,15 +198,24 @@ function split_namever(s) {
 	return m ? [m[1], m[2]] : [s, ''];
 }
 
-/** `apk list --manifest` → { name: version }. */
-function parse_manifest(text) {
+/**
+ * `apk list --upgradable [names]` → { name: newer version } (#278). One line per package,
+ * `orbo-1.2.0-r1 noarch {feeds/base/orbo} (Apache-2.0) [upgradable from: orbo-1.1.1-r1]`.
+ * Not `--manifest`: apk 3.0.5 prints only installed packages there, so never the newer one.
+ */
+function parse_upgradable(text) {
 	const out = {};
 
 	for (let l in split(text ?? '', '\n')) {
-		const m = match(trim(l), /^([^ ]+) ([^ ]+)$/);
+		const m = match(l, /^([^ ]+) [^ ]+ \{[^}]*\} \([^)]*\) \[upgradable from: [^\]]*\]/);
 
-		if (m)
-			out[m[1]] = m[2];
+		if (!m)
+			continue;
+
+		const nv = split_namever(m[1]);
+
+		if (nv[1] != '')
+			out[nv[0]] = nv[1];
 	}
 
 	return out;
@@ -281,13 +290,27 @@ const SPACE_WARN_PCT = 90;
  * a unit ("184 KiB").
  */
 function parse_info_sizes(text) {
-	let total = null;
+	let total = null, name = null;
+	const seen = {};
 
 	for (let l in split(text ?? '', '\n')) {
+		const h = match(trim(l), /^([^ ]+) installed size:$/);
+
+		if (h) {
+			name = split_namever(h[1])[0];
+			continue;
+		}
+
 		const m = match(trim(l), /^([0-9]+(\.[0-9]+)?)( (B|KiB|MiB|GiB))?$/);
 
-		if (m)
+		// #280: Orbo's feed has one index for every architecture, so `apk info -s orbo-tailscale`
+		// lists the four builds: count each package once.
+		if (m && !(name != null && seen[name])) {
 			total = (total ?? 0) + int(+m[1] * UNITS[m[4] ?? 'B']);
+
+			if (name != null)
+				seen[name] = true;
+		}
 	}
 
 	return total;
@@ -577,7 +600,7 @@ function parse_sha256(text) {
 
 /**
  * The `self` view: installed Orbo version (apk database), the newer one apk would upgrade to
- * (`apk list --upgradable --manifest orbo`), whether the Orbo feed and key are there.
+ * (`apk list --upgradable orbo`), whether the Orbo feed and key are there.
  */
 function self_view(db, upgradable, feeds, key, fingerprint, lists_at, job) {
 	const inst = db.orbo?.version ?? '';
@@ -606,7 +629,7 @@ function sh_quote(s) {
 
 export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
-	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_manifest,
+	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
 	features, feature, feature_packages, tail, progress, job_view, sh_quote,
 	NO_SCRIPTS, apk_flags,

@@ -102,8 +102,8 @@ global.FAKE.popen = (cmd) => {
 	if (index(cmd, 'df -k /overlay') == 0)
 		return { out: `Filesystem 1K-blocks Used Available Use% Mounted on\noverlayfs:/overlay 32768 ${32768 - F.free_kb} ${F.free_kb} 69% /overlay\n`, rc: 0 };
 
-	if (index(cmd, '/usr/bin/apk list --upgradable --manifest') == 0)
-		return { out: 'mwan3 2.11.19-r1\nhtop 3.4.1-r1\n', rc: 0 };
+	if (index(cmd, '/usr/bin/apk list --upgradable') == 0)
+		return { out: 'mwan3-2.11.19-r1 noarch {feeds/base/mwan3} (GPL-2.0) [upgradable from: mwan3-2.11.18-r1]\nhtop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [upgradable from: htop-3.4.0-r1]\n', rc: 0 };
 
 	if (index(cmd, '/usr/bin/apk list -v --available') == 0)
 		return { out: "nlbwmon-2025.07.14-r1 aarch64_generic {nlbwmon} (ISC)\n  Lightweight NetLink bandwidth monitor\nhtop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\n", rc: 0 };
@@ -183,6 +183,11 @@ test('installed database, world, names', () => {
 test('apk list, simulate, df, feeds', () => {
 	eq(P.parse_list('htop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\n  Interactive process viewer\nnano-8.0-r1 aarch64_generic {nano} (GPL-3.0)\n'),
 		[{ name: 'htop', version: '3.4.1-r1', installed: true, description: 'Interactive process viewer' }, { name: 'nano', version: '8.0-r1', installed: false }]);
+	// #278: the line apk 3.0.5 printed on an RBR350 (`--manifest` printed nothing there).
+	eq(P.parse_upgradable('orbo-1.2.0-r1 noarch {feeds/base/orbo} (Apache-2.0) [upgradable from: orbo-1.1.1-r1]\n'), { orbo: '1.2.0-r1' });
+	eq(P.parse_upgradable('htop-3.4.1-r1 aarch64_generic {htop} (GPL-2.0) [installed]\nlibubox20260213-2026.02.13~abc-r1 aarch64_cortex-a53 {libubox} (ISC) [upgradable from: libubox20260213-2026.02.01~def-r1]\n'),
+		{ libubox20260213: '2026.02.13~abc-r1' }, 'installed lines skipped, versions with ~');
+	eq(P.parse_upgradable(''), {});
 	eq(P.parse_simulate(SIM_NLB), { delta: 184 * 1024, install: ['nlbwmon'], upgrade: [], remove: [] });
 	eq(P.parse_simulate('(1/1) Purging htop (3.4.1-r1)\nAfter this operation, 176 KiB of disk space will be freed.\n').remove, ['htop']);
 	eq(P.parse_simulate('OK\n').delta, null);
@@ -399,8 +404,8 @@ test('self: version from apk, key fingerprint, the last job; upgrade orbo runs a
 	let der = null;
 
 	global.FAKE.popen = (cmd) => {
-		if (cmd == "/usr/bin/apk list --upgradable --manifest orbo 2>/dev/null")
-			return { out: 'orbo 0.6.0-r1\n', rc: 0 };
+		if (cmd == "/usr/bin/apk list --upgradable orbo 2>/dev/null")
+			return { out: 'orbo-0.6.0-r1 noarch {feeds/base/orbo} (Apache-2.0) [upgradable from: orbo-0.5.0-r1]\n', rc: 0 };
 
 		if (index(cmd, "sha256sum '/tmp/orbo/packages/orbo-key.der'") == 0) {
 			der = global.FAKE.files['/tmp/orbo/packages/orbo-key.der'];
@@ -444,6 +449,8 @@ test('install space: pure estimate', () => {
 	eq(P.estimate(5000, ['a'], null), { install: ['a'], fits: true, needed: 5000 });
 	eq(P.parse_info_sizes('htop-3.4.1-r1 installed size:\n180 KiB\n\nnano-8 installed size:\n1024\n'), 180 * 1024 + 1024);
 	eq(P.parse_info_sizes('nothing here\n'), null);
+	// #280: one index for every architecture: apk info -s lists each build of orbo-tailscale.
+	eq(P.parse_info_sizes('kmod-tun-6.18.64-r1 installed size:\n24 KiB\n\n' + join('', map([1, 2, 3, 4], () => 'orbo-tailscale-1.106.3-r1 installed size:\n6077 KiB\n\n'))), (24 + 6077) * 1024);
 	eq(P.SPACE_WARN_PCT, 90);
 });
 

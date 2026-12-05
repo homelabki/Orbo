@@ -458,7 +458,7 @@ function seed_macs(fs, cur) {
 	return out;
 }
 
-/** `apk list --upgradable --manifest` (name → version, orbo.packages parse_manifest) → the update notice or null. */
+/** `apk list --upgradable` (name → version, orbo.packages parse_upgradable) → the update notice or null. */
 function update_item(upgradable, now) {
 	const names = sort(keys(upgradable ?? {}));
 
