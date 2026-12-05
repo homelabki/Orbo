@@ -1,1 +1,0 @@
-export{i as default}from"./insights-CGm5Mwna.js";
