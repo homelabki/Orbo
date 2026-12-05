@@ -766,7 +766,50 @@ export interface WwanScanResult {
   encryption: WifiEncryption | 'wpa2-eap' | 'wpa3-eap' | 'wep';
   /** Radio that heard it best: the value for `WizardWwan.radio`. */
   radio: string;
+  /** wwan band (#286): the strongest BSSID per band it was heard on (2.4, 5, 6 GHz order). */
+  seen?: WwanSeen[];
 }
+
+/* wwan band (#286) */
+/** One band an upstream SSID was heard on, with the radio that heard it. */
+export interface WwanSeen {
+  band: WifiBand;
+  /** Radio section, the value for `wireless.wwan.device`. */
+  radio: string;
+  bssid: string;
+  channel: number;
+  signal: number;
+  quality: number;
+}
+
+/** A radio as the Wi-Fi uplink sees it (`orbo.wan wwanInfo`). */
+export interface WwanRadio {
+  radio: string;
+  band: WifiBand;
+  /** Fixed channel; absent for auto. The Wi-Fi uplink overrides it on its radio. */
+  channel?: number;
+  /** SSIDs of the enabled access points on this radio: they follow the upstream channel. */
+  ap: string[];
+}
+
+/** The Wi-Fi uplink now (`orbo.wan wwanInfo`). Live fields only when `connected`. */
+export interface WwanLink {
+  connected: boolean;
+  /** `wireless.wwan.device`; absent without a Wi-Fi uplink. */
+  radio?: string;
+  band?: WifiBand;
+  ssid?: string;
+  bssid?: string;
+  channel?: number;
+  /** dBm. */
+  signal?: number;
+  /** 0–100. */
+  quality?: number;
+  /** MAC address of the station, e.g. "AA:BB:CC:DD:EE:01". */
+  macaddr?: string;
+  radios: WwanRadio[];
+}
+/* /wwan band (#286) */
 
 /** Is there a captive portal (sign-in page) on the Wi-Fi uplink? (`orbo.wan portalCheck`, #185). */
 export interface PortalCheck {

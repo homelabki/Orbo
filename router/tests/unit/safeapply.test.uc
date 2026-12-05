@@ -117,6 +117,30 @@ test('sections must exist, replaying the change set in order', () => {
 	});
 });
 
+test('wwan band (#286): a wireless device must exist', () => {
+	const existing = { wireless: ['radio0', 'radio1', 'default_radio0', 'wwan'] };
+
+	eq(L.validate_against([
+		{ op: 'set', config: 'wireless', section: 'wwan', values: { device: 'radio1' } },
+		{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'guest', values: { device: 'radio0', mode: 'ap' } },
+		{ op: 'set', config: 'wireless', section: 'guest', values: { device: '' } },
+	], existing), null);
+
+	eq(L.validate_against([
+		{ op: 'set', config: 'wireless', section: 'wwan', values: { device: 'radio9' } },
+		{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'guest', values: { device: 'radio7' } },
+		{ op: 'set', config: 'network', section: 'wan', values: { device: 'nope' } },
+	], { ...existing, network: ['wan'] }), {
+		'ops.0.values.device': 'not-found',
+		'ops.1.values.device': 'not-found',
+	});
+
+	// An empty wireless config (no radio, e.g. a VM): not checked.
+	eq(L.validate_against([
+		{ op: 'add', config: 'wireless', type: 'wifi-iface', name: 'wwan', values: { device: 'radio0', mode: 'sta' } },
+	], { wireless: [] }), null);
+});
+
 test('configs_of and first_op_with', () => {
 	const ops = [
 		{ op: 'set', config: 'wireless' },
