@@ -15,7 +15,10 @@ test('status, uplinks, ports and alerts', async ({ page }) => {
     page.getByText(/Fiber, and Cable is ready as a backup\. 24 devices are online\./),
   ).toBeVisible();
   await expect(page.getByText('Fiber · Port 1')).toBeVisible();
-  await expect(page.getByText('Fiber ONT')).toBeVisible();
+  // #312: what is plugged in shows under its port in the panel.
+  await expect(
+    page.getByRole('list', { name: 'Router ports' }).getByText('Fiber ONT', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText('Fiber went down. Switched to the backup connection.')).toBeVisible();
   await page.getByRole('link', { name: /24 devices/ }).click();
   await expect(page).toHaveURL(/#\/clients$/);

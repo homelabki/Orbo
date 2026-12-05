@@ -103,11 +103,10 @@ test('reorder the ports (#212): arrows and drag, saved through safe apply, same 
   await expect.poll(() => firstTwo(plugged)).toEqual(want);
 
   await page.goto('./#/');
-  const rows = page.locator('.port-rows');
-  await expect(rows).toBeVisible();
-  await expect
-    .poll(async () => (await rows.locator('.pnum').allInnerTexts()).slice(0, 2))
-    .toEqual(want.map((n) => `Port ${n}`));
+  // #312: one panel, what is plugged in under each port.
+  const panel = page.getByRole('list', { name: 'Router ports' });
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await panel.locator('.num').allInnerTexts()).slice(0, 2)).toEqual(want);
 });
 
 test('add a fixed address and a tagged VLAN', async ({ page }) => {
