@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.2 (2026-12-05)
+
+[Compare v1.2.1...v1.2.2](https://github.com/homelabki/Orbo/compare/v1.2.1...v1.2.2)
+
+The Terminal works on the OpenWrt snapshot: Orbo now uses its own `orbo-ttyd` (stock ttyd exits at once there, #271) and works in bridge mode. Also: a router mode selector on the Internet page, the Wi-Fi uplink's link rate, DNS statistics (most looked-up domains, per device), an iPad layout, editing the Wi-Fi uplink in place with a choice of band, one "Devices & ports" card, the sign-in page check only when the Wi-Fi stops working, and quick toggles customized in a side sheet on the dashboard. **On a router that already has stock ttyd:** `apk add orbo-ttyd`.
+
+### Features
+
+- **ui:** router mode selector on the Internet page ([#290](https://github.com/homelabki/Orbo/issues/290)) ([#302](https://github.com/homelabki/Orbo/pull/302))
+- **router:** Terminal uses orbo-ttyd, says why ttyd stopped, works in bridge mode ([#284](https://github.com/homelabki/Orbo/issues/284)) ([#295](https://github.com/homelabki/Orbo/pull/295))
+- **router:** Wi-Fi uplink link rate when no speed test measured it ([#292](https://github.com/homelabki/Orbo/issues/292)) ([#301](https://github.com/homelabki/Orbo/pull/301))
+- **ui:** customize quick toggles in a side sheet, not in Settings ([#287](https://github.com/homelabki/Orbo/issues/287)) ([#300](https://github.com/homelabki/Orbo/pull/300))
+- **router:** DNS statistics over 24 h and 7 days, per device ([#294](https://github.com/homelabki/Orbo/issues/294)) ([#304](https://github.com/homelabki/Orbo/pull/304))
+- **ui:** Wi-Fi uplink edit in place and band choice ([#286](https://github.com/homelabki/Orbo/issues/286)) ([#298](https://github.com/homelabki/Orbo/pull/298))
+- **ui:** one "Devices & ports" card on the dashboard ([#289](https://github.com/homelabki/Orbo/issues/289)) ([#306](https://github.com/homelabki/Orbo/pull/306))
+- **router:** sign-in check only when the Wi-Fi uplink fails ([#291](https://github.com/homelabki/Orbo/issues/291)) ([#303](https://github.com/homelabki/Orbo/pull/303))
+
+### Fixes
+
+- **ui:** iPad layout: tablet rail with menu, container-sized dashboard, no sideways scroll ([#288](https://github.com/homelabki/Orbo/issues/288)) ([#299](https://github.com/homelabki/Orbo/pull/299))
+
 ## 1.2.1 (2026-12-05)
 
 [Compare v1.2.0...v1.2.1](https://github.com/homelabki/Orbo/compare/v1.2.0...v1.2.1)
