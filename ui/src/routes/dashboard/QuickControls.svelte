@@ -7,6 +7,7 @@
   it does not touch the router's network config, like the Tailscale screen's own switch).
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
   import { backend, type Client, type Result } from '$api';
   import { t } from '$i18n';
@@ -57,8 +58,7 @@
 
   let busy = $state<string | null>(null);
 
-  const clock = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  const clock = clockTime;
 
   interface Tile {
     id: string;
@@ -137,7 +137,7 @@
     // more quick toggles (#307)
     if (id === 'main-wifi') {
       const title = t('dashboard.quick.main');
-      if (!main) return wireless.data ? null : mk(id, title, 'wifi', 'info', '…');
+      if (!main) return null;
       const on = staged[id] ?? main.on;
       return mk(
         id,
@@ -225,7 +225,7 @@
     if (id.startsWith('vpn-client:')) {
       const cid = id.slice(11);
       const c = vpn.data?.clients.find((x) => x.id === cid);
-      if (!c) return vpn.data || vpn.error?.kind === 'not-found' ? null : mk(id, '…', 'vpn', 'iot', '…');
+      if (!c) return null;
       const on = staged[id] ?? c.enabled;
       const n = c.devices.length;
       return mk(
@@ -241,17 +241,7 @@
     if (id === 'tailscale') {
       const d = tailscale.data;
       const title = t('feature.tailscale.name');
-      if (!d?.installed)
-        return mk(
-          id,
-          title,
-          'mesh',
-          'info',
-          d ? t('dashboard.quick.vpnNone') : '…',
-          false,
-          undefined,
-          d ? '/tailscale' : undefined,
-        );
+      if (!d?.installed) return null; // offered once installed
       const on = d.enabled; // acts at once, nothing staged
       return mk(id, title, 'mesh', 'info', on ? (d.tailnet ?? t('firewall.pf.on')) : off(), on, (v) =>
         backend.tailscale.setEnabled(v).then((r) => {
@@ -263,19 +253,7 @@
     // upnp
     const title = t('firewall.upnp.title');
     const sec = Object.values(upnpd.data ?? {}).find((x) => x['.type'] === 'upnpd');
-    if (!sec) {
-      const none = !!upnpd.data || upnpd.error?.kind === 'not-found';
-      return mk(
-        id,
-        title,
-        'lan',
-        'warning',
-        none ? t('dashboard.quick.vpnNone') : '…',
-        false,
-        undefined,
-        none ? '/firewall' : undefined,
-      );
-    }
+    if (!sec) return null; // miniupnpd not installed
     const on = staged[id] ?? sec.enabled === '1';
     return mk(id, title, 'lan', 'warning', on ? t('firewall.pf.on') : off(), on, (v) =>
       apply.stage(

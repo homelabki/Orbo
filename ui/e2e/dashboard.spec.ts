@@ -131,6 +131,10 @@ test('customize the quick toggles from the side sheet', async ({ page }) => {
   await expect(tiles.nth(1)).toHaveAccessibleName('VPN server');
 
   // drag and drop with the mouse: Guest Wi-Fi from the top to the bottom, a placeholder on the way
+  // measure only once the rows are where the keyboard moves put them
+  await expect(sheet.locator('li.slot[data-id]')).toHaveCount(4);
+  await expect(sheet.locator('li.slot[data-id]').first()).toHaveAttribute('data-id', 'guest-wifi');
+  await expect(sheet.locator('li.slot[data-id]').last()).toHaveAttribute('data-id', 'adblock');
   const from = (await handle('Guest Wi-Fi').boundingBox())!;
   const last = (await sheet.locator('li.slot[data-id="adblock"]').boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);

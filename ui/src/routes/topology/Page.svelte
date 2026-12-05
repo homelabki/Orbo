@@ -7,6 +7,7 @@
   buttons: Tab reaches the map, arrow keys, Home and End move between nodes.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { tick, untrack } from 'svelte';
   import { bits, RateMeter } from '../dashboard/model';
   import { backend, ok, type Result, type WirelessStatus } from '$api';
@@ -103,11 +104,7 @@
     mapEl?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus();
   }
 
-  const updated = $derived(
-    clients.data
-      ? new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-      : '',
-  );
+  const updated = $derived(clients.data ? clockTime(Date.now() / 1000) : '');
   const lanIp = $derived(lan.data?.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address);
 
   async function refresh() {

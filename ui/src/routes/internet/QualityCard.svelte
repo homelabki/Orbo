@@ -5,6 +5,7 @@
   Data: `orbo.wan quality`, sampled once a minute by the router and kept in its RAM.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import type { ConnectionQuality, WanOverview } from '$api';
   import { t } from '$i18n';
   import AreaChart, { type Mark } from '$lib/components/AreaChart.svelte';
@@ -38,8 +39,7 @@
   const outs = $derived(line ? outages({ id: line.id, samples }) : []);
   const moves = $derived(all.length > 1 ? failovers(quality).filter((f) => f.t >= from && f.t < to) : []);
 
-  const clock = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const clock = clockTime;
   const mins = (n: number) => t('internet.quality.minutes', { n: Math.max(1, n) });
 
   const marks = $derived<Mark[]>([

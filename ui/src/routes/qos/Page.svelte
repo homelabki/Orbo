@@ -6,6 +6,7 @@
   sqm-scripts the queue card is the install card; the speed test still works.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
   import { backend, ok, type SpeedtestResult, type UciConfig } from '$api';
   import { speedtestRun } from '$lib/speedtest/run.svelte';
@@ -132,7 +133,7 @@
   const when = (ts: number) => {
     const d = new Date(ts * 1000);
     const days = daysAgo(ts, Date.now());
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const time = clockTime(ts);
     if (days === 0) return t('qos.when.today', { time });
     if (days === 1) return t('qos.when.yesterday', { time });
     return t('qos.when.date', { date: d.toLocaleDateString([], { day: 'numeric', month: 'short' }), time });

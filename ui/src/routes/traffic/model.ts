@@ -1,6 +1,7 @@
 // Traffic screen (#59): pure helpers. Totals come from one `orbo.traffic summary`, so every view adds
 // up: the networks plus "router itself" make the WAN total, devices belong to the network whose
 // subnet holds their address.
+import { clockTime } from '$lib/apply/format';
 import type { HostHints, NetworkInterface, TrafficBytes, TrafficClient, TrafficSummary } from '$api';
 import { t } from '$i18n';
 
@@ -183,7 +184,7 @@ export function axisLabels(start: number, step: number, n: number, ticks = 7): s
         ? t(step >= 86400 ? 'traffic.axis.today' : 'traffic.axis.now')
         : step >= 86400
           ? d.toLocaleDateString([], { day: 'numeric', month: 'short' })
-          : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+          : clockTime(d.getTime() / 1000),
     );
   }
   return out;

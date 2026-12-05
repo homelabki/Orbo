@@ -6,6 +6,7 @@
   Port forwarding (#50) has its own card (ForwardsCard); UPnP and DMZ (#51) theirs (UpnpCard, DmzCard).
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
   import { backend, ok, type Result } from '$api';
   import { t } from '$i18n';
@@ -103,8 +104,7 @@
 
   const attempts = $derived(blocked.data?.events.reduce((n, e) => n + (e.count ?? 1), 0) ?? 0);
   const latest = $derived(blocked.data?.events[0]);
-  const time = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime;
 
   function uplinks(z: Zone, c: Configs): string {
     const names = z.networks

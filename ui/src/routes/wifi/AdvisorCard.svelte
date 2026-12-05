@@ -4,6 +4,7 @@
   channel or switch, with the number of nearby networks per channel. "Switch to channel N" stages it.
 -->
 <script lang="ts">
+  import { clockTime } from '$lib/apply/format';
   import type { WifiAdvice } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
@@ -34,7 +35,7 @@
   const scanned = $derived.by(() => {
     const at = Math.max(0, ...(advice ?? []).map((a) => a.scanned_at ?? 0));
     if (!at) return undefined;
-    return new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return clockTime(at);
   });
   let failure = $state<string | null>(null);
   let busy = $state(false);
