@@ -3680,8 +3680,6 @@
   "ts.space.smallRam": "It keeps the program compressed on the flash and unpacks it into memory at each start (about 16 MB of RAM).",
   "ts.space.noFitSmall": "Orbo's slim build needs about {need} of storage, and only {free} is free.",
   "ts.space.wireguard": "Use the WireGuard VPN instead",
-  "ts.card.stock": "OpenWrt package",
-  "ts.card.small": "Orbo's slim build",
   "ts.space.smallNoFree": "Orbo installs {pkg}: an unofficial, smaller build of the open-source Tailscale client, made for routers (about {need} on the flash). Same sign-in and options; it leaves out Tailscale SSH, Taildrop and Funnel.",
   "ts.feed.title": "{pkg} is not in your package feeds yet",
   "ts.feed.body": "Orbo publishes {pkg} in its own package feed, which Orbo adds to the router by itself. Once it is there, refresh the package lists (Packages › Check for updates) and come back here to install it.",

@@ -14,6 +14,7 @@ import type {
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import { shownUplinks } from '$lib/uplinks';
+import { bits } from '../dashboard/model';
 
 export type Net = 'lan' | 'guest' | 'iot' | 'other';
 export type LinkStyle = 'active' | 'standby' | 'down' | 'idle' | 'wired' | 'wifi';
@@ -276,6 +277,21 @@ export function linkSpeed(mbit: number | undefined): string {
   return mbit >= 1000
     ? t('topology.gbps', { n: +(mbit / 1000).toFixed(1) })
     : t('topology.mbps', { n: mbit });
+}
+
+/**
+ * The Download / Upload tiles of an uplink's panel (#316): the live rate, else the speed test, else the
+ * Wi-Fi link rate (labelled as not measured), else '—'.
+ */
+export function uplinkTiles(u: WanStatus, live: { down: number; up: number } | null | undefined) {
+  const side = (k: 'down' | 'up'): { value: string; sub?: string } => {
+    if (live) return { value: bits(live[k]) };
+    const v = u.speed?.[k] ?? (u.up ? u.link?.[k] : undefined);
+    if (!v) return { value: '—' };
+    const value = t('topology.mbps', { n: Math.round(v / 1e6) });
+    return u.speed ? { value } : { value, sub: t('internet.kv.linkRate') };
+  };
+  return { down: side('down'), up: side('up') };
 }
 
 export const devicesText = (n: number) => (n === 1 ? t('topology.devOne') : t('topology.devs', { n }));

@@ -261,7 +261,7 @@ function inventory(ctx, done) {
 
 		const meta = load_meta();
 		const hosts = C.static_hosts(dhcp);
-		const nets = C.client_networks(dump);
+		const nets = C.client_networks(dump, C.relayed_networks(c.get_all('network')));
 		const src = {
 			now: time(),
 			leases,
