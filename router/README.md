@@ -5,41 +5,43 @@ Everything installed on the router besides the static UI.
 ```
 router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
-  ucode/orbo-*.uc        rpcd ucode plugins (apply/rollback, wizard, ports, traffic, vpn, Wi-Fi scan, DNS, speed test, UPnP, system, packages, clients, health)
+  ucode/orbo-*.uc        rpcd ucode plugins, one ubus object each (orbo.apply, orbo.wizard, orbo.ports, ...; docs/api.md)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
   lib/orbo/rpc.uc        request plumbing every plugin shares: error replies ({error:{kind,message,fields}} + ubus status), method guards
-  libexec/orbo-traffic   traffic sampler run by busybox crond once a minute (#41, /usr/libexec/)
-  libexec/orbo-dhcp-probe  print-only udhcpc script for `orbo.wan detect` (#28, /usr/libexec/)
+  libexec/orbo-*         one-shot and cron scripts (/usr/libexec/), see below
+  init.d/orbo-*          procd services without a long-running instance, except orbo-homeassistant
+  hotplug/<sub>/*        iface, dhcp and net hotplug hooks
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
-  config/orbo            default /etc/config/orbo (kept across sysupgrade)
-  hotplug/<sub>/90-orbo-events   events (#63): iface, dhcp, net hotplug hooks → libexec/orbo-event
-  libexec/orbo-event     events (#63): one-shot ucode writer of the RAM event log (/usr/libexec/orbo-event)
-  libexec/orbo-dns       dns (#56): blocklist downloads, DNS counters and query log, run by busybox crond once a minute
-  libexec/orbo-parental  parental (#58): one-shot sync (nft set, cron lines, events) run by cron and procd
-  init.d/orbo-parental   parental (#58): procd service without instance: sync at boot and on config change
-  init.d/orbo-https      settings (#64): procd service without instance: orbo.main.force_https → uhttpd.orbo.redirect_https
-  init.d/orbo-mdns       mdns (#317): procd service without instance: umdns's networks (lan, + wwan in bridge mode) and hostname
-  umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
-  ucode/orbo-admin.uc    settings (#64): root password and SSH key-only (orbo.admin)
-  ucode/orbo-accounts.uc accounts (#257): rpcd login sections shared with LuCI (orbo.accounts)
-  ucode/orbo-mesh.uc     mesh (#250): fast roaming caps, mesh satellites and their peers (orbo.mesh)
-  nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
-  config/orbo_parental   parental (#58): default /etc/config/orbo_parental (groups, schedules, paused devices)
-  libexec/orbo-speedtest speed test (#61): one-shot runner started by `orbo.speedtest start` (/usr/libexec/)
-  ucode/orbo-firmware.uc firmware (#252): online upgrade keeping the installed packages (orbo.firmware, Attended Sysupgrade)
-  libexec/orbo-asu       firmware (#252): one-shot runner `orbo.firmware check/build` starts: talks to the ASU server, downloads and checks the image
+  config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify
+  apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
-  libexec/orbo-notify    notifications (#253): sender and periodic checks (busybox crond once a minute, started detached by hotplug and orbo.apply)
-  ucode/orbo-notify.uc   notifications (#253): settings in /etc/config/orbo_notify (0600, secrets never answered), Send a test
-  libexec/orbo-apps      apps (#78): per-app traffic collector (netifyd's export → /tmp/orbo/apps), run by busybox crond once a minute
-  libexec/orbo-quality   connection quality (#254): pings per uplink → /tmp/orbo/quality (24 h, RAM only), run by busybox crond once a minute
-  ucode/orbo-homeassistant.uc  home assistant (#258): broker settings and test (orbo.homeassistant)
-  libexec/orbo-homeassistant   home assistant (#258): MQTT discovery and state, run by busybox crond once a minute and by hotplug; `listen` for commands
-  init.d/orbo-homeassistant    home assistant (#258): procd listener for Home Assistant's commands, only while they are allowed
-  hotplug/{iface,dhcp}/95-orbo-homeassistant  home assistant (#258): publish at once on Internet up/down and new devices
-  tests/*.uc             plugin tests run inside the QEMU image (`ucode tests/<name>.uc`, exit 0 = pass)
+  nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
+  umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
+  tests/*.uc, tests/*.sh plugin tests run inside the QEMU image (exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
 ```
+
+Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin starts them, they exit):
+
+| Script | Started by | What |
+| --- | --- | --- |
+| `orbo-traffic` | cron, every minute | traffic sampler (#41) |
+| `orbo-dns` | cron, every minute | blocklist downloads, DNS counters and query log (#56) |
+| `orbo-apps` | cron, every minute | per-app traffic from netifyd's export → `/tmp/orbo/apps` (#78) |
+| `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
+| `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
+| `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
+| `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
+| `orbo-event` | hotplug | writer of the RAM event log (#63) |
+| `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |
+| `orbo-dhcp-probe` | `orbo.wan detect` | print-only udhcpc script (#28) |
+| `orbo-speedtest` | `orbo.speedtest start` | speed test runner (#61) |
+| `orbo-asu` | `orbo.firmware check/build` | talks to the ASU server, downloads and checks the image (#252) |
+| `orbo-backup` | cron, `orbo.apply`, `orbo.backup` | automatic configuration backups and their remote copy (#255) |
+| `orbo-space` | `orbo.storage useDrive/useFlash` | extroot on a drive or a UBI volume (#251) |
+| `orbo-terminal` | `orbo.terminal open` | watchdog of one ttyd session, exits with it (#202) |
+
+`init.d/orbo-https` maps `orbo.main.force_https` to `uhttpd.orbo.redirect_https` (#64); `init.d/orbo-mdns` keeps umdns's networks and hostname (#317, below).
 
 Plugins call rpcd's own objects (`uci`, `session`) only asynchronously (`conn.defer`): a blocking call from inside rpcd would wait on itself.
 

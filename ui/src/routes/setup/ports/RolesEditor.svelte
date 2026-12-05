@@ -16,6 +16,7 @@
   import Modal from '$lib/components/Modal.svelte';
   import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
+  import { linkSpeed } from '$lib/units';
   import { onMount } from 'svelte';
   import {
     ROLES,
@@ -27,7 +28,6 @@
     networks,
     portName,
     portSummary,
-    speedLabel,
   } from './roles';
 
   interface Props {
@@ -83,7 +83,7 @@
       label: p.label,
       role: roleOf(p),
       link: p.carrier ? 'up' : 'down',
-      speed: speedLabel(p.speed),
+      speed: linkSpeed(p.speed),
       here: p.is_request_port,
       selected: p.device === selected,
     })),
@@ -259,7 +259,7 @@
               </strong>
               <span class="m-sub">
                 {[
-                  p.carrier ? speedLabel(p.speed) || t('ports.linkUp') : t('ports.noLink'),
+                  p.carrier ? linkSpeed(p.speed) || t('ports.linkUp') : t('ports.noLink'),
                   p.devices > 0 && p.name
                     ? t(p.devices === 1 ? 'setup.ports.device' : 'setup.ports.devices', {
                         count: p.devices,

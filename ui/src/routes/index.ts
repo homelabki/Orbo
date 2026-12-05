@@ -2,7 +2,7 @@
 //   src/routes/<id>/Page.svelte    a screen inside the app shell, at #/<id> and #/<id>/<params…>
 //   src/routes/<id>/Screen.svelte  a full-screen view without the shell (setup wizard), at #/<id>/…
 // Both are lazy-loaded: each screen is its own chunk, fetched the first time it is opened.
-// A nav item (nav.ts) without a Page.svelte yet shows the "coming soon" placeholder; anything else is a 404.
+// Anything else is a 404. Every nav item (nav.ts) has its Page.svelte (src/routes/routes.test.ts).
 import type { Component } from 'svelte';
 import { HOME, navItem, type NavItem } from './nav';
 import type { Route } from '$lib/router.svelte';
@@ -26,17 +26,14 @@ const screens = byId(import.meta.glob<ScreenModule>('./*/Screen.svelte'));
 export type Resolved =
   | { kind: 'page'; id: string; nav?: NavItem; load: Loader; params: string[] }
   | { kind: 'screen'; id: string; load: Loader; params: string[] }
-  | { kind: 'soon'; id: string; nav: NavItem }
   | { kind: 'not-found'; id: string };
 
 export function resolve(route: Pick<Route, 'segments'>, files = { pages, screens }): Resolved {
   const [id = HOME, ...params] = route.segments;
-  const nav = navItem(id);
   const page = files.pages[id];
-  if (page) return { kind: 'page', id, nav, load: page, params };
+  if (page) return { kind: 'page', id, nav: navItem(id), load: page, params };
   const screen = files.screens[id];
   if (screen) return { kind: 'screen', id, load: screen, params };
-  if (nav && params.length === 0) return { kind: 'soon', id, nav };
   return { kind: 'not-found', id };
 }
 

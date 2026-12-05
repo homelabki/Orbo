@@ -254,10 +254,6 @@ export function iwinfo(ctx: RuntimeCtx, device: string): IwinfoInfo | null {
   };
 }
 
-export function scanBand(ctx: RuntimeCtx, device: string): Band | null {
-  return findIface(ctx, device)?.band ?? null;
-}
-
 /* ── network ──────────────────────────────────────────────────────────── */
 
 function parseIpv4(s: UciSection): { address: string; mask: number }[] {

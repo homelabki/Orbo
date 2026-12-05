@@ -5,7 +5,8 @@ import { ok } from '../../../api/errors';
 import { backend, resetDemo } from '../../../mock/backend';
 import { resetDraft } from '../draft.svelte';
 import Ports from '../steps/Ports.svelte';
-import { assignRole, cutsConnection, mapping, networks, portSummary, speedLabel } from './roles';
+import { linkSpeed } from '$lib/units';
+import { assignRole, cutsConnection, mapping, networks, portSummary } from './roles';
 
 const port = (p: Partial<PortInfo> & Pick<PortInfo, 'device' | 'label'>): PortInfo => ({
   index: 0,
@@ -41,7 +42,7 @@ describe('roles', () => {
   });
 
   it('words speeds, names and networks', () => {
-    expect([speedLabel(2500), speedLabel(1000), speedLabel(100)]).toEqual(['2.5 Gbps', '1 Gbps', '100 Mbps']);
+    expect([linkSpeed(2500), linkSpeed(1000), linkSpeed(100)]).toEqual(['2.5 Gbps', '1 Gbps', '100 Mbps']);
     expect(portSummary(port({ device: 'lan3', label: '4', name: 'Office switch', devices: 3 }))).toBe(
       'Office switch, 3 devices, 1 Gbps',
     );

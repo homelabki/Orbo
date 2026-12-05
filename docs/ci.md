@@ -9,7 +9,7 @@
 | `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
 
-Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) skip with a notice, so the skeleton is green from the first commit.
+A pull request that changes only `ui/`, `docs/` and top-level `*.md` files skips the `integration` job (the package is still built and size-checked); every push to `main` runs it.
 
 ## Fork safety
 
@@ -23,20 +23,21 @@ Jobs whose inputs do not exist yet (no `ui/package.json`, no integration suite) 
 | --- | --- |
 | `APK_SIGNING_KEY` | `release.yml`: signs `.apk` files and the feed index (ECDSA P-256 private key, PEM). Never committed. See [Signing key](#signing-key). |
 
-## While the repository is private
+## Private forks
 
-`pages.yml`, the feed publishing step of `release.yml` and `codeql.yml` skip themselves (`!github.event.repository.private`), and branch protection is not available on the free plan. Make the repository public to turn them on; no workflow change is needed.
+The repository is public. In a private fork, `pages.yml`, the feed publishing step of `release.yml` and `codeql.yml` skip themselves (`github.event.repository.private`): GitHub Pages and code scanning need a public repository on the free plan.
 
 ## Runners
 
 All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt SDK only runs on x86_64, so the `apk` job builds there and uploads the package as the artifact `apk` (3-day retention). The `integration` job boots the OpenWrt **x86/64** image with KVM on `ubuntu-24.04` (`ORBO_VM_ARCH=x86_64`). GitHub's arm64 runners have no `/dev/kvm`, and emulating `armsr/armv8` there took about 28 minutes. Orbo is `PKGARCH:=all` (ucode, shell and static files), so the same `.apk` is tested; `armsr/armv8` stays the default for local runs, and maintainers on Apple Silicon run it under QEMU with HVF (see `docs/testing.md`). The job's *KVM* step says whether KVM is available; without it QEMU falls back to TCG emulation.
 
-Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install sdk` and `install qemu` apt-get whatever the runner image lacks (hosted runners have passwordless sudo):
+Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install <group>...` apt-gets whatever the runner image lacks (hosted runners have passwordless sudo):
 
-- SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
-- QEMU suite: `qemu-system-arm e2fsprogs openssh-client openssl python3 curl`
+- `sdk`, the SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
+- `qemu`, the QEMU suite: `qemu-system-x86` (`qemu-system-arm` when `ORBO_VM_ARCH` is not `x86_64`), `e2fsprogs openssh-client openssl python3 curl`
+- `ttyd`: `cmake`; `qemu-user`: `qemu-user-static` (the `ttyd` job's host tests); `busybox`: BusyBox ash, the router's shell (the `tailscale` job's host tests)
 
-The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache/images`) are kept with `actions/cache`: every job restores (`actions/cache/restore`), and only pushes to `main` save (`actions/cache/save`), so a pull request can never write a cache that `main` or a release later restores (CodeQL `actions/cache-poisoning`). `release.yml` only restores. Building `orbo` takes about 20 s once the SDK is cached.
+The SDK (`.cache/sdk`, about 400 MB compressed, no feeds), the image (`.cache/images`), the host ucode (`.cache/ucode-host`) and the orbo-tailscale and orbo-ttyd builds are kept with `actions/cache`: every job restores (`actions/cache/restore`), and only pushes to `main` save (`actions/cache/save`), so a pull request can never write a cache that `main` or a release later restores (CodeQL `actions/cache-poisoning`). `release.yml` only restores. Building `orbo` takes about 20 s once the SDK is cached.
 
 ## Artifacts
 
@@ -44,7 +45,7 @@ The SDK (`.cache/sdk`, about 400 MB compressed, no feeds) and the image (`.cache
 
 ## Releases
 
-Releases are cut by hand from a tag. No workflow opens pull requests, so the repository setting *Allow GitHub Actions to create and approve pull requests* stays off.
+Releases are cut by hand from a tag.
 
 ### Cutting a release
 
@@ -76,9 +77,9 @@ Releases are cut by hand from a tag. No workflow opens pull requests, so the rep
 
 5. The tag starts `release.yml`, in one job on `ubuntu-24.04`:
    1. It fails before building anything if the tag is not `v` + `PKG_VERSION` from the Makefile, if `CHANGELOG.md` has no section for that version, or if `APK_SIGNING_KEY` is not set.
-   2. It builds the `.apk` exactly like CI (`scripts/build-apk.sh`, UI and package budgets with `scripts/check-size.sh`), signs it (`scripts/sign-apk.sh`), builds and checks the feed (`scripts/build-feed.sh`, `scripts/check-feed.sh`) and writes the installed size, checksums and key fingerprint (`scripts/release-notes.sh`).
-   3. It creates the GitHub Release `vX.Y.Z` (marked latest) whose notes are the `CHANGELOG.md` section (`scripts/changelog-section.sh`) followed by that assets section, with `orbo-X.Y.Z-r1.apk` and `SHA256SUMS` attached.
-   4. If the repository is public, it publishes the feed to `feed/` on the `gh-pages` branch (`scripts/publish-pages.sh --feed`), leaving the landing page and `/demo/` alone (and `pages.yml` leaves `feed/` alone). While the repository is private this step is skipped with a notice.
+   2. It builds the `.apk` exactly like CI (`scripts/build-apk.sh`, UI and package budgets with `scripts/check-size.sh`), builds [orbo-tailscale](#orbo-tailscale) and [orbo-ttyd](#orbo-ttyd), signs them (`scripts/sign-apk.sh`), builds and checks the feed (`scripts/build-feed.sh`, `scripts/check-feed.sh`) and writes the installed size, checksums and key fingerprint (`scripts/release-notes.sh`).
+   3. It creates the GitHub Release `vX.Y.Z` (marked latest) whose notes are the `CHANGELOG.md` section (`scripts/changelog-section.sh`) followed by that assets section, with `orbo-X.Y.Z-r1.apk`, the orbo-tailscale and orbo-ttyd packages, `SHA256SUMS` and the source tarball `orbo-X.Y.Z.tar.xz` ([openwrt-packages.md](openwrt-packages.md)) attached.
+   4. It publishes the feed to `feed/` on the `gh-pages` branch (`scripts/publish-pages.sh --feed`), leaving the landing page and `/demo/` alone (and `pages.yml` leaves `feed/` alone).
 
 Re-running the workflow on the same tag (Actions > the failed run > Re-run) is safe: if the release exists, its assets are replaced (`--clobber`) and its notes rewritten. A wrong tag that has not produced a release can be deleted (`git push origin :refs/tags/vX.Y.Z`) and pushed again.
 
@@ -90,7 +91,7 @@ Everything runs in one job; nothing goes through Actions artifacts.
 
 Actions > Release > Run workflow (or `gh workflow run release.yml --ref <branch>`) builds, checks both budgets, signs and builds the feed when `APK_SIGNING_KEY` is set (unsigned otherwise), and writes the release notes section to the job summary. It never creates a release or touches `gh-pages`. Use it after adding the secret to check the key before pushing a release tag.
 
-CI also runs the release scripts on every PR (step *Release pipeline smoke test* of the `apk` job) with a throwaway key generated in the job: sign, index, fetch through `packages.adb` with a fresh aarch64 apk root that trusts only that key, and check that the same root without the key refuses the index.
+CI also runs the release scripts on every PR (step *Release pipeline smoke test* of the `apk` job, and the feed steps of the `tailscale` and `ttyd` jobs) through `scripts/feed-smoke.sh`, with a throwaway key generated in the job: sign, index, fetch through `packages.adb` with a fresh aarch64 apk root that trusts only that key, and check that the same root without the key refuses the index.
 
 ### One-time setup (maintainer)
 
@@ -109,7 +110,7 @@ openssl pkey -pubin -in orbo.pem -outform DER | sha256sum
 gh secret set APK_SIGNING_KEY --repo homelabki/Orbo < orbo-private.pem
 ```
 
-Then commit the public key as `keys/orbo.pem` (`.gitignore` ignores every other `*.pem`) in a PR. From then on the release fails if the secret and `keys/orbo.pem` do not match. Until `keys/orbo.pem` exists, releases still sign but print a warning.
+Then commit the public key as `keys/orbo.pem` (`.gitignore` ignores every other `*.pem`) in a PR. The release fails if the secret and `keys/orbo.pem` do not match, or if `keys/orbo.pem` is missing.
 
 Rotating the key: generate a new pair, update the secret and `keys/orbo.pem` in the same PR, and announce it in the release notes: routers that trust only the old key refuse the new index until the new `orbo.pem` is installed.
 

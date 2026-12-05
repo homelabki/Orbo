@@ -15,7 +15,7 @@
   import { eventTime, uplinkName } from './format';
   import HealthModal from './HealthModal.svelte';
   import { build, dualOps, weightErrors, type Configs, type DualSettings, type Policy } from './ops';
-  import Segmented from './Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import { fieldError, stage } from './stage';
 
   interface Props {
@@ -117,6 +117,7 @@
         </span>
       </div>
       <Segmented
+        plain
         label={t('internet.policy.mode')}
         bind:value={policy}
         options={[

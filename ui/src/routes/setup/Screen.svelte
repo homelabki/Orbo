@@ -8,14 +8,15 @@
   import { backend } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
-  import { navigate, route } from '$lib/router.svelte';
+  import { route } from '$lib/router.svelte';
   import { shell } from '$lib/shell/state.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Logo from '$lib/components/Logo.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stepper from '$lib/components/Stepper.svelte';
-  import { goTo, move, resetDraft, setSection, steps, wizard } from './draft.svelte';
+  import { goTo, move, setSection, steps, wizard } from './draft.svelte';
+  import { toDashboard } from './leave';
   import { onSetupFinished, setupStatus } from './status';
   import { loadStep, type StepDef, type StepId, type StepView } from './steps';
   import { isRestoring } from './welcome/restore';
@@ -128,17 +129,11 @@
       if (nextHandler && !(await nextHandler())) return;
       if (!move(1)) {
         // The last step finished (the review step applied the setup): back to the dashboard.
-        resetDraft();
-        navigate('/');
+        toDashboard();
       }
     } finally {
       busy = false;
     }
-  }
-
-  function skip() {
-    resetDraft();
-    navigate('/');
   }
 
   const stepProps = (s: StepDef) => ({
@@ -165,11 +160,11 @@
       {#if configured}
         <span class="skip">
           {#if phone}
-            <Button variant="ghost" size="lg" aria-label={t('setup.skip')} onclick={skip}>
+            <Button variant="ghost" size="lg" aria-label={t('setup.skip')} onclick={toDashboard}>
               {t('setup.skip.short')}
             </Button>
           {:else}
-            <Button onclick={skip}>{t('setup.skip')}</Button>
+            <Button onclick={toDashboard}>{t('setup.skip')}</Button>
           {/if}
         </span>
       {/if}

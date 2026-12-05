@@ -4,7 +4,8 @@ import { backend } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
 import { backend as mock, resetDemo } from '../../../mock/backend';
 import Welcome from '../steps/Welcome.svelte';
-import { MAX_BASE64, MAX_BYTES, checkArchive, toBase64 } from './restore';
+import { toBase64 } from '../../maintenance/upload';
+import { MAX_BASE64, MAX_BYTES, checkArchive } from './restore';
 
 const gz = (n: number) => {
   const b = new Uint8Array(n);

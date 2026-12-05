@@ -30,8 +30,8 @@
   import RoleTag from '$lib/components/RoleTag.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import { describeError } from '$lib/states/describe';
-  import { navigate } from '$lib/router.svelte';
-  import { resetDraft, wizard } from '../draft.svelte';
+  import { wizard } from '../draft.svelte';
+  import { discardStaged, toDashboard } from '../leave';
   import { finishSetup } from '../status';
   import { STEPS, type StepId, type StepProps } from '../steps';
   import {
@@ -206,25 +206,12 @@
     release = null;
   }
 
-  async function discardStaged() {
-    apply.dismiss();
-    if (apply.state === 'staged') {
-      await backend.apply.discard();
-      await apply.refresh();
-    }
-  }
-
   async function finish() {
     phase = 'finishing';
     finishError = null;
     const r = await finishSetup();
     if (!r.ok) finishError = r.error;
     phase = 'done';
-  }
-
-  function toDashboard() {
-    resetDraft();
-    navigate('/');
   }
 
   /* ── summary ─────────────────────────────────────────────────────── */

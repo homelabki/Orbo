@@ -11,7 +11,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import TextField from '$lib/components/TextField.svelte';
-  import { encodeQr, qrPath } from '../wifi/qr';
+  import { encodeQr, qrPath } from '$lib/qr';
 
   interface Props {
     reconnect: NonNullable<WizardValidation['reconnect']>;
@@ -28,12 +28,8 @@
 
   const qr = $derived.by(() => {
     if (!reconnect.qr) return null;
-    try {
-      const code = encodeQr(reconnect.qr);
-      return { size: code.size + 8, path: qrPath(code) };
-    } catch {
-      return null;
-    }
+    const code = encodeQr(reconnect.qr);
+    return code && { size: code.size + 8, path: qrPath(code) };
   });
   const title = $derived(
     reconnect.ssid

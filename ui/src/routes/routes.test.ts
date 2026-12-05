@@ -11,7 +11,7 @@ const files = {
 
 describe('resolve', () => {
   it('opens the dashboard at #/', () => {
-    expect(resolve({ segments: [] }, files)).toMatchObject({ id: HOME, kind: 'soon' });
+    expect(resolve({ segments: [] })).toMatchObject({ id: HOME, kind: 'page' });
   });
 
   it('loads a Page.svelte with the remaining segments as params', () => {
@@ -24,9 +24,9 @@ describe('resolve', () => {
     expect(resolve({ segments: ['setup', '2'] }, files)).toMatchObject({ kind: 'screen', params: ['2'] });
   });
 
-  it('shows "coming soon" for nav items without a screen, 404 for anything else', () => {
-    expect(resolve({ segments: ['wifi'] }, files)).toMatchObject({ kind: 'soon', id: 'wifi' });
-    expect(resolve({ segments: ['wifi', 'extra'] }, files).kind).toBe('not-found');
+  it('has a screen for every nav item, 404 for anything else', () => {
+    for (const i of NAV_ITEMS) expect(resolve({ segments: [i.id] }).kind, i.id).toBe('page');
+    expect(resolve({ segments: ['wifi'] }, files).kind).toBe('not-found');
     expect(resolve({ segments: ['nope'] }, files).kind).toBe('not-found');
   });
 

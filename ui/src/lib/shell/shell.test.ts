@@ -4,7 +4,7 @@ import { createRawSnippet } from 'svelte';
 import { backend, ok, type LuciStatus, type SystemStatus } from '$api';
 import { resetLuci } from '$lib/luci-status.svelte';
 import AppShell from './AppShell.svelte';
-import Placeholder from './Placeholder.svelte';
+import NotFound from './NotFound.svelte';
 import { search } from './state.svelte';
 
 const content = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
@@ -115,24 +115,9 @@ describe('AppShell', () => {
   });
 });
 
-describe('Placeholder', () => {
-  it('says a screen is coming soon and offers LuCI', async () => {
-    render(Placeholder, { kind: 'soon', name: 'Firewall', icon: 'firewall' });
-    expect(screen.getByRole('heading', { name: 'Firewall is coming soon' })).toBeTruthy();
-    expect(await screen.findByRole('link', { name: /Do it in LuCI/ })).toBeTruthy();
-  });
-
-  it('does not offer LuCI when it is not installed (#222)', async () => {
-    const spy = luciIs(MISSING);
-    render(Placeholder, { kind: 'soon', name: 'Firewall', icon: 'firewall' });
-    await waitFor(() => expect(spy).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(screen.getByRole('heading', { name: 'Firewall is coming soon' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /Do it in LuCI/ })).toBeNull();
-  });
-
+describe('NotFound', () => {
   it('404 links back to the dashboard', () => {
-    render(Placeholder, { kind: 'not-found' });
+    render(NotFound);
     expect(screen.getByRole('link', { name: /Go to Dashboard/ }).getAttribute('href')).toBe('#/');
   });
 });

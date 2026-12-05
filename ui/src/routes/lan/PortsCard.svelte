@@ -18,7 +18,8 @@
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { describeError } from '$lib/states/describe';
   import RolesEditor from '../setup/ports/RolesEditor.svelte';
-  import { portName, speedLabel } from '../setup/ports/roles';
+  import { linkSpeed } from '$lib/units';
+  import { portName } from '../setup/ports/roles';
   import { moveTo, portOrderOps } from './order';
 
   interface Props {
@@ -60,7 +61,7 @@
     label: p.label,
     role: p.role,
     link: p.carrier ? 'up' : 'down',
-    speed: speedLabel(p.speed),
+    speed: linkSpeed(p.speed),
     here: p.is_request_port,
   });
 

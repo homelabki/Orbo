@@ -4,6 +4,7 @@ import type { Client, PortInfo, TrafficClient, TrafficSummary, WifiBand } from '
 import { t } from '$i18n';
 import type { Role } from '$lib/components/RoleTag.svelte';
 import type { IconName } from '$lib/icons';
+import { linkSpeed } from '$lib/units';
 
 export type ClientNetwork = 'lan' | 'guest' | 'iot' | 'other';
 export type Filter = 'all' | 'wifi' | 'wired' | 'lan' | 'guest' | 'iot' | 'blocked';
@@ -67,11 +68,6 @@ export const networkLabel = (r: Pick<Row, 'network' | 'networkName'>) =>
   r.network === 'other' ? (r.networkName ?? t('clients.network.other')) : t(`clients.network.${r.network}`);
 
 export const bandLabel = (b: WifiBand) => t(`clients.band.${b}`);
-
-/** "2.5 Gbps" / "1 Gbps" / "100 Mbps" from Mbit/s. */
-export function linkSpeed(mbps: number): string {
-  return mbps >= 1000 ? t('clients.gbps', { n: mbps / 1000 }) : t('clients.mbps', { n: mbps });
-}
 
 export function connectionLabel(c: Client, ports: PortInfo[] = []): string {
   if (!c.online) return c.blocked ? t('clients.conn.offlineBlocked') : t('clients.conn.offline');
@@ -212,7 +208,7 @@ export const firstDir = (k: SortKey): SortDir =>
 
 /** "18.4 GB", "980 MB", "12 KB", "0 B" (decimal units, like the Traffic screen). */
 export function formatBytes(n: number): string {
-  if (n < 1000) return t('clients.bytes.b', { n: Math.round(n) });
+  if (n < 1000) return t('unit.b', { n: Math.round(n) });
   const units = ['kb', 'mb', 'gb', 'tb'] as const;
   let v = n / 1000;
   let i = 0;
@@ -222,7 +218,7 @@ export function formatBytes(n: number): string {
   }
   // Gigabytes keep one decimal ("18.4 GB"), smaller units do not ("980 MB").
   const shown = i >= 2 && v < 100 ? v.toFixed(1) : String(Math.round(v));
-  return t(`clients.bytes.${units[i]}`, { n: shown });
+  return t(`unit.${units[i]}`, { n: shown });
 }
 
 /** "38.4" Mbit/s, one decimal. */

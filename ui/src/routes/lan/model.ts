@@ -21,8 +21,6 @@ export { uciText } from '../internet/ops';
 export type { Configs };
 
 export const BRIDGE = 'br-lan';
-/** VLAN ids the port roles use (Home, Smart home, Guests). */
-export const ROLE_VLAN: Record<string, number> = { lan: 1, iot: 30, guest: 40 };
 export const LEASES = ['1h', '2h', '12h', '24h', '7d'];
 export const MASKS = [24, 23, 22, 16];
 export const MIN_MASK = 16;

@@ -17,7 +17,7 @@ We aim to acknowledge within 3 days and to ship a fix or mitigation within 30 da
 
 ## Scope and design notes
 
-- Orbo authenticates through rpcd `session.login` as root and uses rpcd ACLs scoped to what the UI needs (`router/acl/`).
+- Orbo signs in through rpcd `session.login` (root, or an account from Settings › Accounts, admin or read-only, shared with LuCI) and uses rpcd ACLs scoped to what the UI needs (`router/acl/`).
 - The UI is served by a dedicated uhttpd instance on 8888 (HTTP) and 8889 (HTTPS, self-signed certificate generated at install). LuCI's instance is untouched.
-- Orbo makes no outbound network calls except the opt-in update check to downloads.openwrt.org.
-- Release `.apk` files and the apk repository index are signed; the signing key lives only in GitHub Actions secrets.
+- No telemetry. The router reaches the Internet for Orbo only for what the user starts or turns on (packages, firmware upgrade, blocklists, notifications, remote backups, Home Assistant, Tailscale, the speed test and the captive portal check); see the end of the [README](README.md).
+- Release `.apk` files and the apk repository index are signed; the private key lives only in GitHub Actions secrets, the public key is `keys/orbo.pem`.

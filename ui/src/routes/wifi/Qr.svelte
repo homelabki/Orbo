@@ -1,10 +1,11 @@
 <!--
   @component
-  A QR code to join a Wi-Fi network, drawn locally (setup/wifi/qr.ts, no network). Dark modules on a white
+  A QR code to join a Wi-Fi network, drawn locally ($lib/qr, no network). Dark modules on a white
   plate in both themes so every phone camera reads it.
 -->
 <script lang="ts">
-  import { encodeQr, qrPath, wifiPayload } from '../setup/wifi/qr';
+  import { encodeQr, qrPath } from '$lib/qr';
+  import { wifiPayload } from '../setup/wifi/qr';
 
   interface Props {
     ssid: string;
@@ -21,7 +22,7 @@
   const code = $derived.by(() => {
     let p = wifiPayload(ssid, encryption, password);
     if (hidden) p = p.replace(/;;$/, ';H:true;;');
-    return encodeQr(p);
+    return encodeQr(p)!;
   });
   const box = $derived(code.size + 8);
 </script>

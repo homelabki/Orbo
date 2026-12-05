@@ -20,11 +20,11 @@ export function bytes(n: number): string {
   const v = Math.max(0, n);
   // Three significant digits without trailing zeros: 58.2, 6.1, 1.41, 300.
   const fmt = (x: number) => String(x >= 100 ? Math.round(x) : Number(x.toPrecision(3)));
-  if (v >= TB) return t('traffic.unit.tb', { n: fmt(v / TB) });
-  if (v >= GB) return t('traffic.unit.gb', { n: fmt(v / GB) });
-  if (v >= MB) return t('traffic.unit.mb', { n: String(Math.round(v / MB)) });
-  if (v >= KB) return t('traffic.unit.kb', { n: String(Math.round(v / KB)) });
-  return t('traffic.unit.b', { n: String(Math.round(v)) });
+  if (v >= TB) return t('unit.tb', { n: fmt(v / TB) });
+  if (v >= GB) return t('unit.gb', { n: fmt(v / GB) });
+  if (v >= MB) return t('unit.mb', { n: String(Math.round(v / MB)) });
+  if (v >= KB) return t('unit.kb', { n: String(Math.round(v / KB)) });
+  return t('unit.b', { n: String(Math.round(v)) });
 }
 
 export const sum = (b: TrafficBytes) => b.down + b.up;
