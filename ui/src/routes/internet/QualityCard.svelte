@@ -1,11 +1,13 @@
 <!--
   @component
   Connection quality over time (#254): latency, jitter and loss of the Internet (each uplink with dual WAN)
-  over the last hour or 24 hours, outages shaded on the graph and failovers marked, the latest ones listed.
-  Data: `orbo.wan quality`, sampled once a minute by the router and kept in its RAM.
+  over the last 5 or 15 minutes, hour or 24 hours, outages shaded on the graph and failovers marked, the latest
+  ones listed. Data: `orbo.wan quality`, sampled once a minute by the router and kept in its RAM.
+  Live (#308): the last 60 s, `orbo.wan qualityLive` every 2 s while Live is chosen and the page is visible;
+  the points stay in this component's memory.
 -->
 <script lang="ts">
-  import type { ConnectionQuality, WanOverview } from '$api';
+  import { backend, type ConnectionQuality, type QualityLive, type WanOverview } from '$api';
   import { t } from '$i18n';
   import AreaChart, { type Mark } from '$lib/components/AreaChart.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -13,6 +15,7 @@
   import Stat from '$lib/components/Stat.svelte';
   import { ifaceName } from '$lib/uplinks';
   import { at, buckets, failovers, lines, outages, stats, within, type LineId } from './quality';
+  import { liveAdd, liveQuality, period, RANGES, series, type Range } from './quality'; // live view (#308)
 
   interface Props {
     quality: ConnectionQuality;
@@ -21,26 +24,80 @@
 
   let { quality, overview }: Props = $props();
 
-  type Range = '1h' | '24h';
   let range = $state<Range>('24h');
   let picked = $state<LineId | null>(null);
 
-  const all = $derived(lines(quality, overview));
+  // live view (#308): rounds polled while Live is chosen, dropped when another period is.
+  const live = $derived(range === 'live');
+  const enabled = $derived(quality.enabled);
+  let rounds = $state<QualityLive[]>([]);
+
+  $effect(() => {
+    if (!live || !enabled) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      let wait = 2000;
+      if (!document.hidden) {
+        const r = await backend.wan.qualityLive();
+        if (stop) return;
+        if (r.ok) {
+          rounds = liveAdd(rounds, r.data);
+          // The first call only starts a round (about 1 s): ask again soon.
+          wait = rounds.length ? r.data.interval * 1000 : 1200;
+        }
+      }
+      if (!stop) timer = setTimeout(tick, wait);
+    };
+    void tick();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      rounds = [];
+    };
+  });
+
+  const p = $derived(period(range));
+  const source0 = $derived(live ? liveQuality(rounds) : quality);
+  const all = $derived(lines(source0, overview));
   const line = $derived(all.find((l) => l.id === picked) ?? all[0]);
   const name = (id: LineId) => (id === 'internet' ? t('internet.quality.internet') : ifaceName(id, overview));
 
-  const to = $derived((quality.updated ?? Math.floor(Date.now() / 60_000) * 60) + 60);
-  const from = $derived(to - (range === '1h' ? 3600 : 86400));
+  const to = $derived((source0.updated ?? Math.floor(Date.now() / 60_000) * 60) + p.step);
+  const from = $derived(to - p.seconds);
   const samples = $derived(line ? within(line.samples, from, to) : []);
-  const s = $derived(stats(samples, line?.id));
-  const points = $derived(buckets(samples, from, to, range === '1h' ? 60 : 288));
+  const s = $derived(stats(samples, line?.id, p.step));
+  const points = $derived(live ? series(samples, p.points) : buckets(samples, from, to, p.points));
 
-  const outs = $derived(line ? outages({ id: line.id, samples }) : []);
-  const moves = $derived(all.length > 1 ? failovers(quality).filter((f) => f.t >= from && f.t < to) : []);
+  const outs = $derived(line ? outages({ id: line.id, samples }, p.step) : []);
+  const moves = $derived(all.length > 1 ? failovers(source0).filter((f) => f.t >= from && f.t < to) : []);
 
   const clock = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const mins = (n: number) => t('internet.quality.minutes', { n: Math.max(1, n) });
+    new Date(ts * 1000).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(live ? { second: '2-digit' as const } : {}),
+      hourCycle: 'h23',
+    });
+  /** An outage's length: seconds under a minute (#308), else minutes. */
+  const duration = (sec: number) =>
+    sec < 60
+      ? t('internet.quality.seconds', { n: Math.max(1, Math.round(sec)) })
+      : t('internet.quality.minutes', { n: Math.round(sec / 60) });
+  const META: Record<Range, () => string> = {
+    live: () => t('internet.quality.lastLive'),
+    '5m': () => t('internet.quality.last5m'),
+    '15m': () => t('internet.quality.last15m'),
+    '1h': () => t('internet.quality.lastHour'),
+    '24h': () => t('internet.quality.lastDay'),
+  };
+  const LABEL: Record<Range, () => string> = {
+    live: () => t('internet.quality.live'),
+    '5m': () => t('internet.quality.5m'),
+    '15m': () => t('internet.quality.15m'),
+    '1h': () => t('internet.quality.1h'),
+    '24h': () => t('internet.quality.24h'),
+  };
 
   const marks = $derived<Mark[]>([
     ...outs.map((o) => ({
@@ -69,7 +126,7 @@
           : t('internet.quality.outageRow', {
               from: clock(o.from),
               to: clock(o.to),
-              duration: mins((o.to - o.from) / 60),
+              duration: duration(o.to - o.from),
             }),
       })),
       ...moves.map((f) => ({
@@ -83,23 +140,35 @@
   );
 
   const ms = (v: number | undefined) => (v === undefined ? '—' : t('internet.quality.ms', { n: v }));
+
+  /** Tooltip of chart point `i` (#308): its time, then latency, jitter and lost pings. */
+  const fig = (v: number | undefined, f: (n: number) => string) =>
+    v === undefined || Number.isNaN(v) ? '—' : f(v);
+  const tip = (i: number) => {
+    const ts = points.t[i];
+    if (ts === undefined || Number.isNaN(ts)) return [];
+    const head = range === '24h' ? `${clock(ts)}–${clock(ts + 300)}` : clock(ts);
+    if ([points.ms[i], points.jitter[i], points.loss[i]].every((v) => v === undefined || Number.isNaN(v)))
+      return [head, t('internet.quality.nothing')];
+    return [
+      head,
+      `${t('internet.quality.latency')}: ${fig(points.ms[i], (n) => t('internet.quality.ms', { n }))}`,
+      `${t('internet.quality.jitter')}: ${fig(points.jitter[i], (n) => t('internet.quality.ms', { n }))}`,
+      `${t('internet.quality.loss')}: ${fig(points.loss[i], (n) => t('internet.quality.pct', { n }))}`,
+    ];
+  };
   const source = $derived(
-    quality.uplinks.find((x) => line && (x.interface === line.id || line.id === 'internet')),
+    source0.uplinks.find((x) => line && (x.interface === line.id || line.id === 'internet')) ??
+      quality.uplinks.find((x) => line && (x.interface === line.id || line.id === 'internet')),
   );
 </script>
 
-<Card
-  title={t('internet.quality.title')}
-  meta={t(range === '1h' ? 'internet.quality.lastHour' : 'internet.quality.lastDay')}
->
+<Card title={t('internet.quality.title')} meta={META[range]()}>
   {#snippet action()}
     <Segmented
       size="sm"
       label={t('internet.quality.range')}
-      options={[
-        { value: '1h', label: t('internet.quality.1h') },
-        { value: '24h', label: t('internet.quality.24h') },
-      ]}
+      options={RANGES.map((r) => ({ value: r, label: LABEL[r]() }))}
       bind:value={range}
     />
   {/snippet}
@@ -107,7 +176,7 @@
   {#if !quality.enabled}
     <p class="muted small m0">{t('internet.quality.off')}</p>
   {:else if !line || !samples.length}
-    <p class="muted small m0">{t('internet.quality.empty')}</p>
+    <p class="muted small m0">{t(live ? 'internet.quality.liveEmpty' : 'internet.quality.empty')}</p>
   {:else}
     {#if all.length > 1}
       <Segmented
@@ -129,7 +198,7 @@
       <Stat
         label={t('internet.quality.outages')}
         value={String(s.outages)}
-        sub={s.outages ? mins(s.outageMinutes) : undefined}
+        sub={s.outages ? duration(s.outageSeconds) : undefined}
         tone={s.outages ? 'danger' : undefined}
       />
     </div>
@@ -143,12 +212,14 @@
       ]}
       {marks}
       {xLabels}
+      {tip}
     />
     <AreaChart
       label={t('internet.quality.lossAria', { name: name(line.id) })}
       height={56}
       series={[{ name: t('internet.quality.loss'), values: points.loss }]}
       {marks}
+      {tip}
     />
     {#if incidents.length}
       <ul class="incidents">
@@ -158,10 +229,17 @@
       </ul>
     {/if}
     <p class="muted tiny m0">
-      {t(source?.gateway ? 'internet.quality.howGateway' : 'internet.quality.how', {
-        targets: source?.targets.join(', ') ?? '',
-        count: quality.count,
-      })}
+      {t(
+        live
+          ? 'internet.quality.howLive'
+          : source?.gateway
+            ? 'internet.quality.howGateway'
+            : 'internet.quality.how',
+        {
+          targets: source?.targets.join(', ') ?? '',
+          count: quality.count,
+        },
+      )}
     </p>
   {/if}
 </Card>

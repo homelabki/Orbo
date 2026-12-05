@@ -18,6 +18,8 @@
 //             through `orbo.apply stage` (never writes UCI itself)
 //   quality   latency, jitter and loss of each uplink over 24 h (#254): what the cron sampler
 //             /usr/libexec/orbo-quality keeps in RAM ('orbo.quality')
+//   qualityLive the live view (#308): the last round of one ping per target, and the next round
+//             started in the background (never waited on)
 //
 // netifd is a separate daemon, so its calls are synchronous. `iwinfo`, `uci` and `orbo.apply` are served
 // by rpcd itself: a blocking call from here would wait on itself, so those calls are deferred.
@@ -262,6 +264,59 @@ function m_quality(ctx) {
 	}
 
 	respond(ctx, Q.view(Q.settings(cursor().get_all('orbo', 'quality')), ring, time()));
+}
+
+/* ── live view (#308) ────────────────────────────────────────────────── */
+
+/**
+ * Starts one live round in the background unless one is running (a lock directory, ignored after
+ * LIVE_STALE s): one ping per target of each uplink measured, like the sampler's plan. → started.
+ */
+function live_start(cur, cfg, now) {
+	const lock = `${QUALITY}/live.lock`;
+
+	fs.mkdir('/tmp/orbo', 0700);
+	fs.mkdir(QUALITY, 0700);
+
+	if (!fs.mkdir(lock, 0700)) {
+		const st = fs.stat(lock);
+
+		if (st && now - st.mtime <= Q.LIVE_STALE)
+			return false;
+
+		fs.rmdir(lock);
+
+		if (!fs.mkdir(lock, 0700))
+			return false;
+	}
+
+	const dump = call_or_null('network.interface', 'dump');
+	const ov = dump ? W.live_overview(fs, cur, dump) : null;
+	const script = ov ? Q.live_script(Q.plan(ov, Q.devices(dump), cfg, cur.get_all('mwan3')), now, `${QUALITY}/live`) : null;
+
+	if (!script) {
+		fs.rmdir(lock);
+		return false;
+	}
+
+	// Detached: the shell returns at once, the round goes on without rpcd.
+	run(`( ${script}; rmdir ${lock} ) </dev/null >/dev/null 2>&1 &`);
+
+	return true;
+}
+
+function m_quality_live(ctx) {
+	const cur = cursor();
+	const cfg = Q.settings(cur.get_all('orbo', 'quality'));
+	const now = time();
+
+	if (!cfg.enabled)
+		return respond(ctx, Q.live_view(cfg, null));
+
+	const last = Q.live_parse(fs.readfile(`${QUALITY}/live`), now);
+
+	live_start(cur, cfg, now);
+	respond(ctx, Q.live_view(cfg, last));
 }
 
 /* ── detect ──────────────────────────────────────────────────────────── */
@@ -707,5 +762,6 @@ return {
 		portalClose: { args: {}, call: handler(m_portal_close) },
 		setBridge: { args: { enabled: false, fallback: {} }, call: handler(m_set_bridge) },
 		quality: { args: {}, call: handler(m_quality) },
+		qualityLive: { args: {}, call: handler(m_quality_live) }, // live view (#308)
 	},
 };

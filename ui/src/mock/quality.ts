@@ -8,6 +8,8 @@
 // uplink in use is listed, like the router measures it.
 import type {
   ConnectionQuality,
+  QualityLive,
+  QualityLivePoint,
   QualitySample,
   QualityState,
   UplinkId,
@@ -114,4 +116,27 @@ export function quality(ov: WanOverview, startMs: number, nowMs: number): Connec
     });
   }
   return { enabled: true, interval: 60, count: 5, uplinks: out, ...(out.length ? { updated: now } : {}) };
+}
+
+// live view (#308): like `orbo.wan qualityLive`, one ping per target (two targets) per round, a round
+// every 2 s, a pure function of the clock. Same uplinks and roles as `quality`; a down uplink is
+// listed without pings.
+export function live(ov: WanOverview, nowMs: number): QualityLive {
+  const t = Math.floor(nowMs / 2000) * 2;
+  const dual = isDual(ov);
+  const shown = dual ? ov.uplinks.filter((u) => u.mwan3 !== 'disabled') : shownUplinks(ov);
+  const targets = ['1.1.1.1', '9.9.9.9'];
+  const uplinks = shown.map((u): QualityLivePoint => {
+    const id = u.interface;
+    const state: QualityState = !u.up ? 'down' : u.mwan3 === 'standby' ? 'standby' : 'up';
+    if (!u.up) return { interface: id, state, targets: [] };
+    const l = LINES[id];
+    const n = (k: string) => noise(`${id}:live:${k}`, SEED, t);
+    // Now and then one of the two pings is lost.
+    const lost = n('loss') < l.loss * 4 ? 1 : 0;
+    const spike = n('spike') < 0.03 ? 5 + n('spikeMs') * 15 : 0;
+    const ms = l.base + evening(t) * l.evening + (n('ms') - 0.5) * l.jitter * 3 + spike;
+    return { interface: id, state, targets, ms: round1(Math.max(1, ms)), loss: lost * 50 };
+  });
+  return { enabled: true, interval: 2, t, uplinks };
 }

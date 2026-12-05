@@ -281,6 +281,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       portalOpen: () => call('orbo.wan', 'portalOpen'),
       portalClose: () => call('orbo.wan', 'portalClose'),
       quality: () => call('orbo.wan', 'quality'), // connection quality (#254)
+      qualityLive: () => call('orbo.wan', 'qualityLive'), // live view (#308)
       setBridge: (enabled, fallback) =>
         call('orbo.wan', 'setBridge', fallback ? { enabled, fallback } : { enabled }),
     },
