@@ -343,3 +343,19 @@ test('make this router a satellite: opens the wizard on the satellite choice (#2
   );
   await expect(page.getByLabel('Pairing code of the main router')).toBeVisible();
 });
+
+// speed test (#309): the QoS speed test, per line, next to the uplinks.
+test('runs a speed test on a line from the Internet page', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Speed test' });
+  await expect(card).toContainText('Fiber');
+  await expect(card).toContainText('932 Mbps down · 318 Mbps up');
+  await expect(card).toContainText('Grade A under load');
+  await card.getByRole('button', { name: 'Run speed test on Cable' }).click();
+  await expect(card.getByRole('button', { name: 'Stop test' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Run speed test on Fiber' })).toBeDisabled();
+  await card.getByRole('button', { name: 'Stop test' }).click();
+  await expect(card.getByRole('button', { name: 'Run speed test on Cable' })).toBeEnabled();
+  await card.getByRole('link', { name: 'History and smart queue' }).click();
+  await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('QoS / SQM');
+});

@@ -40,6 +40,7 @@
   import UplinkCard from './UplinkCard.svelte';
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
+  import SpeedtestCard from './SpeedtestCard.svelte'; // speed test (#309)
   import WwanModal from './WwanModal.svelte';
   import WwanEdit from './WwanEdit.svelte'; // wwan band (#286)
   import { setupSatellite } from '../setup/status'; // mesh (#250)
@@ -250,6 +251,11 @@
       </div>
     {/each}
 
+    <!-- speed test (#309): per line, next to the uplinks -->
+    <div id="speedtest">
+      <SpeedtestCard cfg={c} overview={ov} order={uplinks.map((u) => u.interface)} />
+    </div>
+
     {#if quality.data}
       <div id="quality">
         <QualityCard quality={quality.data} overview={ov} />
@@ -404,6 +410,10 @@
   }
   .grid > * > :global(*) {
     flex: 1;
+  }
+  /* speed test (#309): no gap while its card is not shown */
+  .grid > :empty {
+    display: none;
   }
   @container page (min-width: 1000px) {
     .grid {
