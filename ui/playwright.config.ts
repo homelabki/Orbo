@@ -14,8 +14,10 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL, trace: 'retain-on-failure' },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /tablet\.spec/ },
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /tablet\.spec/ },
+    // iPad sizes in Safari's engine (#288): touch, coarse pointer; each test sets its own viewport.
+    { name: 'ipad', use: { ...devices['iPad (gen 7)'] }, testMatch: /tablet\.spec/ },
   ],
   webServer: {
     command: `npm run build:demo && npx vite preview --mode demo --outDir dist-demo --port ${port} --strictPort`,

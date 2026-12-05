@@ -372,6 +372,8 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-1);
+    /* positioned: keeps the sr-only header text inside the scroller, not widening the page */
+    position: relative;
     overflow-x: auto;
   }
   table {
@@ -486,7 +488,7 @@
     gap: 16px;
     scroll-margin-top: 80px;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .wide {
       grid-column: span 7;
     }

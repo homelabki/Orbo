@@ -478,6 +478,8 @@
     background: var(--surface-sunken);
   }
   .table-wrap {
+    /* positioned: keeps the sr-only header text inside the scroller, not widening the page */
+    position: relative;
     overflow-x: auto;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -664,6 +666,17 @@
     color: var(--role-iot);
   }
 
+  /* Touch (phones, tablets): finger-sized chips and sortable headers. */
+  @media (max-width: 639.98px), (pointer: coarse) {
+    .chip {
+      height: var(--touch-target, 44px);
+      padding: 0 14px;
+      font-size: 14px;
+    }
+    .sort {
+      min-height: var(--touch-target, 44px);
+    }
+  }
   @media (max-width: 639.98px) {
     .toolbar :global(.filter) {
       width: 100%;
@@ -673,11 +686,6 @@
       overflow-x: auto;
       margin: 0 -16px;
       padding: 0 16px 4px;
-    }
-    .chip {
-      height: var(--touch-target, 44px);
-      padding: 0 14px;
-      font-size: 14px;
     }
     .live,
     .legend {

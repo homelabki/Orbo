@@ -322,7 +322,7 @@
     grid-column: span 12;
     min-width: 0;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .w8 {
       grid-column: span 8;
     }

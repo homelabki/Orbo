@@ -322,7 +322,7 @@
   .grid > * > :global(*) {
     flex: 1;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .grid {
       align-items: stretch;
     }
