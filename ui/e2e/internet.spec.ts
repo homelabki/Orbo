@@ -187,6 +187,35 @@ test('captive portal: checked after joining, signed in, online again (#185)', as
   await expect(page.getByText('CafeLibre gives internet access')).toBeVisible();
 });
 
+// sign-in check (#291): nothing at home; on a hotspot that fails the checks, the sign-in page the router
+// found by itself, without a click; the advanced details say what the check sends.
+test('sign-in check: nothing while online, the page found by itself on a hotspot (#291)', async ({
+  page,
+}) => {
+  await start(page);
+  await expect(page.getByText(/need a sign-in|needs you to sign in/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add an uplink' }).first().click();
+  await page.getByRole('button', { name: /Join a Wi-Fi network/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a Wi-Fi network' });
+  await dialog.getByText('CafeLibre').click();
+  await dialog.getByRole('radio', { name: /Repeater: Wi-Fi only/ }).check();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+
+  // A new visit: the check after joining is done; the router's own check found the page.
+  await page.reload();
+  await expect(page.getByText('CafeLibre needs you to sign in')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Orbo found a sign-in page on this network at/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open the sign-in page' })).toBeVisible();
+  await page.getByText('Advanced details').click();
+  await expect(
+    page.getByText(/sends one HTTP request to http:\/\/cp.cloudflare.com\/generate_204/),
+  ).toBeVisible();
+});
+
 // connection quality (#254): 24 h of latency, jitter and loss per uplink, the Fiber outage and its failovers.
 test('connection quality: graph per uplink, outage and failovers marked', async ({ page }) => {
   await start(page);

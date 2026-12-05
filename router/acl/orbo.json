@@ -18,7 +18,7 @@
         "orbo.events": ["list", "summary"],
         "orbo.wizard": ["defaults", "status", "timezones", "validate"],
         "orbo.ports": ["getRoles", "list"],
-        "orbo.wan": ["detect", "portalCheck", "quality", "status", "wwanScan"],
+        "orbo.wan": ["detect", "portalCheck", "portalWatch", "quality", "status", "wwanScan"],
         "orbo.traffic": ["series", "settings", "summary"],
         "orbo.dns": ["log", "status"],
         "orbo.parental": ["status"],

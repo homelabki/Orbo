@@ -65,6 +65,13 @@
   const events = resource(() => backend.events.list({ type: 'wan-failover', limit: 20 }), { poll: 60_000 });
   // connection quality (#254): one sample a minute on the router.
   const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null });
+  // sign-in check (#291): the router's watch of the Wi-Fi uplink, refreshed with its once-a-minute sampler.
+  const portalWatch = resource(() => backend.wan.portalWatch(), { poll: 60_000, connection: null });
+  const PORTAL_URL = 'http://cp.cloudflare.com/generate_204';
+  const portalUrl = (c: Configs) => {
+    const u = opt(c.orbo?.portal, 'url');
+    return u && /^http:\/\/[A-Za-z0-9.-]+(:\d+)?(\/\S*)?$/.test(u) ? u : PORTAL_URL;
+  };
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let version = $state(0);
@@ -207,7 +214,7 @@
     {@const wwan = ov.uplinks.find((u) => u.interface === 'wwan')}
     {@const ssid = opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? ''}
     {#if wwan?.up}
-      {#key ssid}<PortalCard {ssid} settled={apply.state === 'idle'} />{/key}
+      {#key ssid}<PortalCard {ssid} settled={apply.state === 'idle'} watch={portalWatch.data} />{/key}
     {/if}
   {/if}
 
@@ -296,6 +303,18 @@
           </div>
         {/if}
       </div>
+      {#if c.wireless?.wwan}
+        <!-- sign-in check (#291): what the automatic check sends -->
+        <div class="portal-note">
+          <strong>{t('internet.portal.advanced.title')}</strong>
+          <p class="muted small">
+            {t('internet.portal.advanced.text', {
+              url: portalUrl(c),
+              host: new URL(portalUrl(c)).hostname,
+            })}
+          </p>
+        </div>
+      {/if}
     </details>
   {/if}
 
@@ -405,6 +424,13 @@
     flex-wrap: wrap;
     gap: 4px 10px;
     min-height: 24px;
+  }
+  .portal-note {
+    margin-top: 14px;
+    overflow-wrap: anywhere;
+  }
+  .portal-note p {
+    margin: 4px 0 0;
   }
   .files {
     display: grid;

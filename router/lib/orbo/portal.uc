@@ -333,11 +333,128 @@ function close_command() {
 	return `nft delete table inet orbo_portal 2>/dev/null; ${unroute_command()}; true`;
 }
 
+/* ── automatic check (#291) ─────────────────────────────────────────── */
+
+/*
+ * Nothing shows while the internet works. The connection quality sampler (cron, once a minute) asks
+ * `auto_step` whether the Wi-Fi uplink fails its health checks and whether to run the check by itself;
+ * the state lives in RAM (/tmp/orbo/portal-watch.json), `orbo.wan portalWatch` reads it back.
+ */
+
+/** A failure that starts is checked at once, unless the last check of this network is this recent. */
+const AUTO_GAP = 300;
+
+/** While it keeps failing, the check runs again at most this often. */
+const AUTO_RECHECK = 1800;
+
+/** The sampler writes the state every minute: older, it says nothing about now. */
+const AUTO_STALE = 180;
+
+/**
+ * The Wi-Fi uplink fails its health checks: mwan3track says it is offline, or the last two quality
+ * samples of the last 3 minutes lost every ping.
+ */
+function failing(samples, mwan3, now) {
+	if (mwan3 == 'offline')
+		return true;
+
+	const recent = filter(type(samples) == 'array' ? samples : [], (x) => type(x) == 'object' && x.t > now - AUTO_STALE);
+
+	if (length(recent) < 2)
+		return false;
+
+	for (let x in slice(recent, -2))
+		if (x.loss != 100)
+			return false;
+
+	return true;
+}
+
+const KEEP = ['at', 'state', 'url', 'reason'];
+
+/**
+ * One sampler run. `prev`: the saved state, `facts`: { ssid (null without a Wi-Fi uplink), up (netifd),
+ * failing }. Returns { next (the state to save), check (run the sign-in check now) }.
+ */
+function auto_step(prev, facts, now) {
+	const p = type(prev) == 'object' ? prev : {};
+	const ssid = type(facts?.ssid) == 'string' && length(facts.ssid) ? facts.ssid : null;
+	const next = { t: now, failing: !!(ssid && facts?.up && facts?.failing) };
+
+	if (ssid == null)
+		return { next, check: false };
+
+	next.ssid = ssid;
+
+	const same = p.ssid == ssid;
+
+	if (same)
+		for (let k in KEEP)
+			if (p[k] != null)
+				next[k] = p[k];
+
+	if (!next.failing)
+		return { next, check: false };
+
+	const was = same && p.failing === true;
+
+	next.since = was && type(p.since) == 'int' ? p.since : now;
+
+	const age = type(next.at) == 'int' ? now - next.at : null;
+
+	return { next, check: age == null || age >= (was ? AUTO_RECHECK : AUTO_GAP) };
+}
+
+/**
+ * The state after a check (`PortalCheck` from `orbo.wan portalCheck`). `found` is true when a sign-in
+ * page shows up that the previous check of this network did not see: worth an event.
+ */
+function auto_record(next, result, now) {
+	const out = { ...next, at: now, state: result?.state in ['online', 'portal', 'offline', 'not-connected'] ? result.state : 'offline' };
+
+	delete out.url;
+	delete out.reason;
+
+	if (out.state == 'portal' && type(result?.url) == 'string')
+		out.url = result.url;
+
+	if (out.state == 'offline' && type(result?.reason) == 'string')
+		out.reason = result.reason;
+
+	return { next: out, found: out.state == 'portal' && next?.state != 'portal' };
+}
+
+/** `PortalWatch` for the UI from the saved state: stale facts read as not failing. */
+function auto_view(st, now) {
+	const s = type(st) == 'object' ? st : {};
+	const fresh = type(s.t) == 'int' && now - s.t <= AUTO_STALE && s.t <= now + 60;
+	const out = { failing: fresh && s.failing === true };
+
+	if (type(s.ssid) == 'string')
+		out.ssid = s.ssid;
+
+	if (out.failing && type(s.since) == 'int')
+		out.since = s.since;
+
+	if (out.ssid && type(s.at) == 'int' && type(s.state) == 'string') {
+		out.check = { at: s.at, state: s.state };
+
+		if (s.url)
+			out.check.url = s.url;
+
+		if (s.reason)
+			out.check.reason = s.reason;
+	}
+
+	return out;
+}
+
 export {
 	DEFAULT_URL, OPEN_SECONDS, MARK, TABLE,
 	parse_url, check_url, resolve_location,
 	is_ipv4, dns_query, dns_answer,
 	http_request, classify,
 	uplink, lan_address, neigh6, caller,
-	nft_ruleset, client_command, route_command, close_command
+	nft_ruleset, client_command, route_command, close_command,
+	AUTO_GAP, AUTO_RECHECK, AUTO_STALE, failing, auto_step, auto_record, auto_view
 };

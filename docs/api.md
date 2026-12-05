@@ -367,6 +367,7 @@ The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplin
 | `portalCheck` | | `PortalCheck`: `state` `online`, `portal` (with `url`), `offline` (with `reason`: `dns`, `no-answer`, `server-error`) or `not-connected`. See [Captive portal sign-in](#captive-portal-sign-in-185). |
 | `portalOpen` | | `PortalAccess` `{ client, seconds, router? }`. Runtime only. `conflict` with `fields: { wwan: "not-found" }` when the Wi-Fi uplink is down, `not-found` with `fields: { client: "not-found" }` when the calling device has no MAC on the local network. |
 | `portalClose` | | `{ closed: true }`. Ends the access of every device; does nothing when there is none. |
+| `portalWatch` | | `PortalWatch` (#291) `{ failing, ssid?, since?, check?: { at, state, url?, reason? } }`: whether the Wi-Fi uplink fails its health checks now and the last automatic sign-in check of that network, as the cron sampler saved it. See [Automatic sign-in check](#automatic-sign-in-check-291). |
 | `setBridge` | `enabled: boolean`, `fallback?: { address, mask }` | `BridgeChange` `{ status: ApplyStatus, hostname, port, fallback, address? }`. Bridge mode (#232) on or off, staged through `orbo.apply stage` as one change set labelled `Bridge mode` / `Router mode` (nothing staged when nothing changes: `status` is `orbo.apply status`). See [Bridge mode](#bridge-mode-232). `invalid` with `fields`: `ubus_rpc_session` `required`; `enabled` `bad-value`; on: `relayd` `not-found` (relayd not installed), `wwan` `not-found` (no Wi-Fi uplink, committed or staged in the caller's session), `wan` `not-allowed` (a wired or 4G uplink is left), `fallback.address` `bad-value` / `overlap` (in the Wi-Fi uplink's current subnet), `fallback.mask` `out-of-range` (16–30). Other errors (`conflict` while confirming) come from `orbo.apply stage`. |
 | `quality` | | `ConnectionQuality` (#254) `{ enabled, interval: 60, count, uplinks: UplinkQuality[], updated? }`: each uplink's minute samples of the last 24 hours (`{ t, state, ms?, jitter?, loss?, gw?, gw_loss? }`, oldest first), read from RAM. See [Connection quality](#connection-quality-254). |
 
@@ -441,6 +442,27 @@ Pure logic in `router/lib/orbo/portal.uc` (`orbo.portal`), UI in `ui/src/routes/
 - The hotspot's DNS does not know the router's local name, so `router` gives the LAN address to use meanwhile.
 
 Not covered: portals that need a certificate or app, networks that tie the sign-in to a specific device's MAC, and devices that force their own encrypted DNS.
+
+<!-- sign-in check (#291) -->
+### Automatic sign-in check (#291)
+
+Nothing shows on the Internet screen while the internet works. The check runs by itself in two cases:
+
+- In the UI, once, right after a change that joins a Wi-Fi network is kept (as in #185). An `online` answer there shows nothing.
+- On the router, when the Wi-Fi uplink is connected but its health checks start failing. There is no daemon: the connection quality sampler (`/usr/libexec/orbo-quality sample`, busybox cron, once a minute, #254) does it after its pings, with the pure logic in `orbo.portal` (`failing`, `auto_step`, `auto_record`, `auto_view`).
+  - The uplink is *failing* when netifd has `wwan` up and either mwan3track's `wwan` STATUS is `offline`, or the last two quality samples of the last 3 minutes lost every ping (`loss` 100). With connection quality off and mwan3 not tracking `wwan` (bridge mode), only the check after joining and the manual one remain.
+  - When a failure starts, the sampler calls `orbo.wan portalCheck` (the same request as by hand, see above), unless this network was checked less than 5 minutes ago. While it keeps failing, it checks at most every 30 minutes.
+  - The state lives in RAM in `/tmp/orbo/portal-watch.json`: `{ t, failing, ssid?, since?, at?, state?, url?, reason? }`. It is never written to flash, and it is per network (another SSID starts afresh).
+  - A sign-in page that the previous check of this network did not see is recorded as an event (`type: interface`, `severity: warning`, `key: events.portal.found`, `params.ssid`, `iface: wwan`). The event shows in the dashboard's alerts and the event log.
+
+`portalWatch` returns that state: `failing` is false when the sampler has not written for 3 minutes. The UI polls it every minute while the Wi-Fi uplink is up:
+
+- a sign-in page found while failing → "<network> needs you to sign in" with **Open the sign-in page**;
+- failing without one → a warning ("<network> may need a sign-in", plus when the last automatic check found nothing) with **Check for a sign-in page**;
+- otherwise nothing.
+
+The Internet screen's Advanced details say what the automatic check sends (the DNS query for the check host and one HTTP request to the check URL).
+<!-- /sign-in check (#291) -->
 
 ## `orbo.traffic` (traffic counters, #41)
 

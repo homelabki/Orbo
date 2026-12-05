@@ -1237,8 +1237,8 @@
   "internet.repeater.title": "Mode répéteur : Internet depuis {ssid}",
   "internet.repeater.body": "Le routeur partage ce Wi-Fi sur tous les ports Ethernet et sur votre propre Wi-Fi. Pour revenir à un câble, choisissez un port Internet dans l'écran LAN, puis supprimez la liaison Wi-Fi si vous n'en avez plus besoin.",
   "internet.repeater.ports": "Choisir un port Internet",
-  "internet.portal.title": "{ssid} demande-t-il une connexion ?",
-  "internet.portal.lead": "Les hôtels, les trains et les cafés affichent souvent une page de connexion avant de donner accès à Internet. La vérification envoie une petite requête par ce Wi-Fi.",
+  "internet.portal.title": "{ssid} demande peut-être une connexion",
+  "internet.portal.lead": "Le routeur est connecté à {ssid}, mais les tests de connexion ne reçoivent pas de réponse. Les hôtels, trains et cafés affichent souvent d'abord une page de connexion. Le test envoie une petite requête par ce Wi-Fi.",
   "internet.portal.check": "Chercher une page de connexion",
   "internet.portal.recheck": "Vérifier à nouveau",
   "internet.portal.checking": "Vérification…",
@@ -4064,5 +4064,10 @@
   "integrations.ubus.step1": "Créez un compte en lecture seule, par exemple homeassistant, dans",
   "integrations.ubus.accounts": "Réglages › Comptes",
   "integrations.ubus.step2": "Ajoutez les lignes ci-dessous au configuration.yaml de Home Assistant, avec le mot de passe de ce compte dans secrets.yaml.",
-  "integrations.ubus.step3": "Redémarrez Home Assistant. Supprimer le compte ici coupe son accès aussitôt."
+  "integrations.ubus.step3": "Redémarrez Home Assistant. Supprimer le compte ici coupe son accès aussitôt.",
+  "internet.portal.autoNone": "Orbo a vérifié de lui-même à {time} : aucune page de connexion trouvée.",
+  "internet.portal.autoFound": "Orbo a trouvé une page de connexion sur ce réseau à {time}.",
+  "internet.portal.advanced.title": "Vérification de page de connexion",
+  "internet.portal.advanced.text": "Orbo cherche de lui-même une page de connexion juste après avoir rejoint un réseau Wi-Fi, et quand la liaison Wi-Fi est connectée mais que les tests de connexion commencent à échouer (puis au plus toutes les 30 minutes). Chaque vérification demande au serveur DNS de ce réseau l'adresse de {host} et envoie une requête HTTP à {url} par ce Wi-Fi. Rien n'est envoyé tant qu'internet fonctionne.",
+  "events.portal.found": "{ssid} demande une connexion. Ouvrez Internet pour vous connecter."
 }

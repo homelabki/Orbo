@@ -30,6 +30,7 @@ import type {
   PendingChange,
   PortalAccess,
   PortalCheck,
+  PortalWatch, // sign-in check (#291)
   PortInfo,
   PortRoles,
   Session,
@@ -354,6 +355,8 @@ export interface Backend {
      * the check URL: call it only when the user asked for it or just joined a network.
      */
     portalCheck(): R<PortalCheck>;
+    /** sign-in check (#291): is the Wi-Fi uplink failing its health checks, and the last automatic check. */
+    portalWatch(): R<PortalWatch>;
     /**
      * Give the device using Orbo direct access through the Wi-Fi uplink, with the hotspot's DNS, for a few
      * minutes. Runtime only. `conflict`: no Wi-Fi uplink; `not-found`: the device is not on the local network.
