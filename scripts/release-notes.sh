@@ -5,8 +5,6 @@
 # Markdown appended to the GitHub Release notes: installed sizes, checksums,
 # signing key fingerprint. Writes <apk-dir>/SHA256SUMS as well.
 #   release-notes.sh <apk-dir> [<feed-dir>]
-#
-# Everything after the marker line is replaced on a re-run (see release.yml).
 set -eu
 
 [ $# -ge 1 ] || { echo "usage: $0 <apk-dir> [<feed-dir>]" >&2; exit 2; }
@@ -15,7 +13,6 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 
 (cd "$dir" && sha256sum -- orbo*.apk > SHA256SUMS)
 
-echo "<!-- orbo-release-assets -->"
 "$scripts/check-size.sh" report "$dir"
 echo
 echo "### Checksums (SHA256SUMS)"
