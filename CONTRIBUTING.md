@@ -7,8 +7,9 @@ Thanks for helping. Orbo is a static web UI for OpenWrt plus a few rpcd ucode pl
 - **English** in code, docs, issues and commits. UI strings live in `ui/src/i18n/en.json` (and its translations, such as `fr.json`); never hard-code text in components.
 - **Never lock anyone out.** Every change that affects networking goes through the safe-apply engine (stage, apply with rollback, health check, confirm).
 - **Never touch LuCI.** Do not modify its uhttpd instance, files or ACLs.
-- **No telemetry, no runtime network calls, no CDN.** Every asset ships in the package. The two exceptions are the captive portal check (one request after the user joins a Wi-Fi or presses Check, [docs/api.md](docs/api.md#captive-portal-sign-in-185)) and the speed test server, contacted only during a test the user started ([docs/api.md](docs/api.md#orbospeedtest-speed-test-61)).
-- **Stay small.** CI fails if the UI exceeds 450 KB gzipped or the package exceeds 1 MB.
+- **No telemetry, no CDN, no web fonts.** Every asset ships in the package and the browser only talks to the router. The router contacts other hosts only for features the user starts or turns on (the list is at the end of the [README](README.md)); a new one is documented in [docs/api.md](docs/api.md) like the [captive portal check](docs/api.md#captive-portal-sign-in-185) and the [speed test](docs/api.md#orbospeedtest-speed-test-61).
+- **Stay small.** CI fails if the UI exceeds 450 KB gzipped or the `orbo` package exceeds 1 MB. The UI budget is not raised: make room by trimming ([docs/performance.md](docs/performance.md)).
+- **One package.** Features are dependencies of `orbo` or optional features it installs on demand (e.g. the mesh Wi-Fi package). The only extra packages are `orbo-tailscale` and `orbo-ttyd` ([docs/ci.md](docs/ci.md#orbo-tailscale)).
 
 ## Workflow
 
@@ -38,7 +39,7 @@ npm run e2e          # Playwright on the demo build, includes the axe accessibil
 cd .. && router/tests/unit/run.sh /path/to/ucode   # router logic on a host ucode (scripts/ucode-host.sh builds one)
 ```
 
-Router-side work (ucode plugins, ACLs, uci-defaults) is also tested in an OpenWrt 25.12 arm64 image under QEMU: see [docs/testing.md](docs/testing.md).
+Router-side work (ucode plugins, ACLs, uci-defaults) is also tested in an OpenWrt 25.12 image under QEMU: see [docs/testing.md](docs/testing.md).
 
 ## Where things go
 
@@ -51,7 +52,7 @@ See [docs/architecture.md](docs/architecture.md) for how the pieces fit, [docs/a
 
 ## Definition of done
 
-An issue is done when it matches the design (desktop and mobile), has tests, passes CI including the size budget, works on the mock backend and in the QEMU OpenWrt 25.12 arm64 image, and has been reviewed.
+An issue is done when it matches the design (desktop and mobile), has tests, passes CI including the size budget, works on the mock backend and in the QEMU OpenWrt 25.12 image, and has been reviewed.
 
 ## Pull requests from forks
 

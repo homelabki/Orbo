@@ -1,6 +1,6 @@
 # Real-device testing (Netgear RBS350)
 
-Issue #69. A checklist to run on a real router before v1.0 is announced, written for the Netgear RBS350 (Orbi satellite, IPQ6018, arm64, 2 Ethernet ports, no labelled WAN) but usable on any arm64 OpenWrt 25.12 router. The QEMU suite (`tests/integration/`) already covers install, ports, sign-in, LuCI and removal on every change; this pass covers what QEMU cannot: real switch ports, radios, flash, a real uplink, and the speed of a small CPU.
+Issue #69. A checklist to run on a real router before a release is announced, written for the Netgear RBS350 (Orbi satellite, IPQ6018, arm64, 2 Ethernet ports, no labelled WAN) but usable on any arm64 OpenWrt 25.12 router. The QEMU suite (`tests/integration/`) already covers install, ports, sign-in, LuCI and removal on every change; this pass covers what QEMU cannot: real switch ports, radios, flash, a real uplink, and the speed of a small CPU.
 
 Fill in the [results table](#results) as you go, then file a **Device report** issue (`.github/ISSUE_TEMPLATE/device-report.yml`) with the table pasted in its Notes, and one bug per blocking problem (link them from #69). #69 is closed when the report is filed and every blocking bug is fixed or filed.
 
@@ -17,7 +17,7 @@ Conventions: `R` is the router's LAN address (default `192.168.1.1`). Commands r
 
 ## 1. Install
 
-- [ ] Add the feed and install (README / [install.md](install.md)); while the repository is private, copy the release `.apk` and run `apk add --allow-untrusted ./orbo-X.Y.Z-r1.apk` instead.
+- [ ] Add the feed and install (README / [install.md](install.md)).
   ```sh
   apk update && apk add orbo
   ```

@@ -22,10 +22,6 @@ npx --prefix ui vite preview --outDir ../build/site  # or any static server, the
 
 `scripts/check-site.sh` fails when the landing page references a missing file or when any HTML, CSS or JS file loads something from another host. CI assembles and checks the site on every PR (UI job); only `pages.yml` deploys it.
 
-## Going live (maintainer)
+## Publishing (maintainer)
 
-Publishing is skipped while the repository is private (`if: github.event.repository.private == false`). After making it public:
-
-1. Settings › Pages: deploy from the `gh-pages` branch, `/` (root).
-2. Actions › Demo site › Run workflow (or push to `main`). The site appears at `https://homelabki.github.io/Orbo/`, the demo at `/Orbo/demo/`.
-3. Regenerate the screenshots first if the UI changed (`docs/screenshots.md`): the landing page uses `docs/assets/screenshots/`.
+Settings › Pages deploys from the `gh-pages` branch, `/` (root). Every push to `main` republishes the site (or Actions › Demo site › Run workflow): `https://homelabki.github.io/Orbo/`, the demo at `/Orbo/demo/`. The landing page uses `docs/assets/screenshots/`, regenerated with every release (`docs/screenshots.md`). A private fork skips the job (`if: github.event.repository.private == false`).

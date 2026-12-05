@@ -21,7 +21,7 @@ New package `orbo`: a friendly web interface for OpenWrt that runs next to LuCI,
 
 - `PKGARCH:=all`, nothing is compiled. The release tarball (`orbo-<version>.tar.xz`, attached to the upstream GitHub Release) carries the built UI, so the build needs no Node.js/npm and no network beyond `PKG_SOURCE`.
 - OpenWrt integration files (rpcd ACL, UCI defaults, init scripts, uci-defaults, hotplug, fw4 include, sysupgrade keep.d) are in `files/` as the guidelines ask.
-- Depends on packages from core and this feed only: uhttpd, uhttpd-mod-ubus, rpcd and modules, px5g-mbedtls, ucode modules, uclient-fetch, mwan3, sqm-scripts, wireguard-tools, https-dns-proxy, pppoe-discovery. Works with the image's existing wpad variant.
+- Depends on packages from core and this feed only: uhttpd, uhttpd-mod-ubus, rpcd and modules, px5g-mbedtls, ucode modules, uclient-fetch, mwan3, sqm-scripts, wireguard-tools, https-dns-proxy, pppoe-discovery, umdns. Works with the image's existing wpad variant.
 - `.apk` around <size> KB, about <installed> KB installed.
 - `test.sh` checks the installed files and that every rpcd plugin compiles; `test-version.sh` exits 0 (no binary reports a version).
 - License Apache-2.0. Upstream: https://github.com/homelabki/Orbo
