@@ -12,6 +12,8 @@
 //   wwanInfo  the Wi-Fi uplink now (#286): its radio and band, `iwinfo info` of the station, the radios
 //   portalCheck, portalOpen, portalClose  captive portal sign-in on the Wi-Fi uplink (#185),
 //             runtime state only ('orbo.portal')
+//   portalWatch whether the Wi-Fi uplink fails its health checks and the last automatic sign-in check
+//             (#291), as the cron sampler /usr/libexec/orbo-quality saved it in RAM
 //   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
 //             through `orbo.apply stage` (never writes UCI itself)
 //   quality   latency, jitter and loss of each uplink over 24 h (#254): what the cron sampler
@@ -548,6 +550,11 @@ function m_portal_check(ctx) {
 	respond(ctx, P.classify(portal_fetch(S, up, address, u), url));
 }
 
+/** sign-in check (#291): what the sampler saved. */
+function m_portal_watch(ctx) {
+	respond(ctx, P.auto_view(load_json(getenv('ORBO_PORTAL_WATCH') ?? '/tmp/orbo/portal-watch.json'), time()));
+}
+
 /** Orbo's uhttpd ports, to find the connection of the device that is calling. */
 function ui_ports() {
 	const c = cursor();
@@ -695,6 +702,7 @@ return {
 		wwanScan: { args: { radio: '' }, call: handler(m_wwan_scan) },
 		wwanInfo: { args: {}, call: handler(m_wwan_info) },
 		portalCheck: { args: {}, call: handler(m_portal_check) },
+		portalWatch: { args: {}, call: handler(m_portal_watch) }, // sign-in check (#291)
 		portalOpen: { args: {}, call: handler(m_portal_open) },
 		portalClose: { args: {}, call: handler(m_portal_close) },
 		setBridge: { args: { enabled: false, fallback: {} }, call: handler(m_set_bridge) },

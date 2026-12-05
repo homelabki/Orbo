@@ -68,6 +68,12 @@ function router(opts) {
 				...(opts.wwan ? [iface('wwan', true, 'phy0-sta0', '192.168.43.1')] : []),
 			] };
 
+		// sign-in check (#291)
+		if (object == 'orbo.wan' && method == 'portalCheck') {
+			push(F.log, 'portalCheck');
+			return opts.portal ?? { state: 'online' };
+		}
+
 		die(`fake ubus: unexpected ${object}.${method}`);
 	};
 
@@ -79,7 +85,7 @@ function router(opts) {
 			if (!m)
 				continue;
 
-			const ms = { '1.1.1.1': 10, '9.9.9.9': 20, '10.9.0.1': 1 }[m[1]];
+			const ms = opts.lose ? null : { '1.1.1.1': 10, '9.9.9.9': 20, '10.9.0.1': 1 }[m[1]];
 
 			F.files[m[2]] = ms == null ? `PING ${m[1]}\n\n--- ping statistics ---\n2 packets transmitted, 0 packets received, 100% packet loss\n` : REPLY(m[1], ms);
 		}
@@ -176,6 +182,57 @@ test('a run still holding the lock is skipped', () => {
 	sampler.sample();
 
 	ok(!global.FAKE.files[RING], 'skipped');
+});
+
+/* ── sign-in check (#291) ─────────────────────────────────────────────── */
+
+const WATCH = '/tmp/orbo/portal-watch.json';
+
+function hotel(opts) {
+	const F = router({ wwan: true, wan_up: false, lose: true, ...opts });
+
+	F.uciconf.wireless = { wwan: { '.type': 'wifi-iface', mode: 'sta', device: 'radio0', ssid: 'Hotel-Guest' } };
+	return F;
+}
+
+test('sign-in check: nothing while the Wi-Fi uplink answers', () => {
+	global.FAKE = hotel({ lose: false });
+	sampler.sample();
+	global.FAKE.wall += 60;
+	sampler.sample();
+	eq(json(global.FAKE.files[WATCH]), { t: T0 + 65, failing: false, ssid: 'Hotel-Guest' });
+	ok(!('portalCheck' in global.FAKE.log), 'no check');
+});
+
+test('sign-in check: two lost minutes run the check once, a portal is an event', () => {
+	global.FAKE = hotel({ portal: { state: 'portal', url: 'http://login.hotel.example/' } });
+	sampler.sample();
+	ok(!('portalCheck' in global.FAKE.log), 'one bad minute is not enough');
+	global.FAKE.wall += 60;
+	sampler.sample();
+	eq(length(filter(global.FAKE.log, (l) => l == 'portalCheck')), 1, 'checked');
+
+	const w = json(global.FAKE.files[WATCH]);
+
+	eq([w.failing, w.since, w.state, w.url], [true, T0 + 65, 'portal', 'http://login.hotel.example/']);
+	ok(index(join('', values(global.FAKE.files)), 'events.portal.found') >= 0, 'event recorded');
+
+	// Still failing a minute later: no new check before 30 minutes.
+	global.FAKE.wall += 60;
+	sampler.sample();
+	eq(length(filter(global.FAKE.log, (l) => l == 'portalCheck')), 1, 'not again');
+	global.FAKE.wall += 1800;
+	sampler.sample();
+	global.FAKE.wall += 60;
+	sampler.sample();
+	eq(length(filter(global.FAKE.log, (l) => l == 'portalCheck')), 2, 'rechecked after 30 min');
+
+	// orbo.wan portalWatch reads it back.
+	let out = null;
+
+	api.portalWatch.call({ args: {}, reply: (d) => { out = d; }, defer: () => 'deferred' });
+	eq(out.failing, true);
+	eq(out.check.state, 'portal');
 });
 
 done();

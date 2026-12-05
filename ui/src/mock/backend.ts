@@ -32,6 +32,7 @@ import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
+import type { PortalWatch } from '../api/types'; // sign-in check (#291)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
 import type { MeshPeer, SatelliteChange } from '../api/types'; // mesh (#250)
 import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
@@ -1446,6 +1447,26 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (!cfg.network?.wwan || !cfg.wireless?.wwan) return ok({ state: 'not-connected' });
           if (cfg.wireless.wwan.encryption !== 'none' || portalSignedIn) return ok({ state: 'online' });
           return ok({ state: 'portal', url: 'http://login.cafelibre.example/welcome' });
+        }),
+      // sign-in check (#291): the open network fails the health checks until signed in, when it is the
+      // only uplink (a repeater); the router then found its sign-in page by itself.
+      portalWatch: () =>
+        call('orbo.wan.portalWatch', (t): Result<PortalWatch> => {
+          const cfg = running();
+          const w = cfg.wireless?.wwan;
+          const ssid = typeof w?.ssid === 'string' ? w.ssid : undefined;
+          if (!cfg.network?.wwan || !w || !ssid) return ok({ failing: false });
+          const wired = (['wan', 'wan2'] as const).some(
+            (id) => cfg.network?.[id] && cfg.network[id]!.disabled !== '1',
+          );
+          if (w.encryption !== 'none' || portalSignedIn || wired) return ok({ failing: false, ssid });
+          const at = Math.floor(t / 1000) - 60;
+          return ok({
+            failing: true,
+            ssid,
+            since: at - 60,
+            check: { at, state: 'portal', url: 'http://login.cafelibre.example/welcome' },
+          });
         }),
       portalOpen: () =>
         call('orbo.wan.portalOpen', () => {

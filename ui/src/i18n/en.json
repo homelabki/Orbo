@@ -1241,8 +1241,8 @@
   "internet.repeater.title": "Repeater mode: internet from {ssid}",
   "internet.repeater.body": "The router shares this Wi-Fi on every Ethernet port and on your own Wi-Fi. To use a cable again, set a port to Internet on the LAN screen, then remove the Wi-Fi uplink if you no longer need it.",
   "internet.repeater.ports": "Set an Internet port",
-  "internet.portal.title": "Does {ssid} need a sign-in?",
-  "internet.portal.lead": "Hotels, trains and cafés often show a sign-in page before giving internet access. The check sends one small request through this Wi-Fi.",
+  "internet.portal.title": "{ssid} may need a sign-in",
+  "internet.portal.lead": "The router is connected to {ssid}, but the health checks get no reply. Hotels, trains and cafés often show a sign-in page first. The check sends one small request through this Wi-Fi.",
   "internet.portal.check": "Check for a sign-in page",
   "internet.portal.recheck": "Check again",
   "internet.portal.checking": "Checking…",
@@ -4166,5 +4166,10 @@
   "lan.mode": "Router mode: {mode}",
   "lan.mode.change": "Change the mode",
   "search.setting.mode": "Router mode",
-  "search.kw.mode": "router mode bridge repeater satellite relay extender"
+  "search.kw.mode": "router mode bridge repeater satellite relay extender",
+  "internet.portal.autoNone": "Orbo checked by itself at {time}: no sign-in page found.",
+  "internet.portal.autoFound": "Orbo found a sign-in page on this network at {time}.",
+  "internet.portal.advanced.title": "Sign-in check",
+  "internet.portal.advanced.text": "Orbo checks for a sign-in page by itself right after joining a Wi-Fi network, and when the Wi-Fi uplink is connected but the health checks start failing (then at most every 30 minutes). Each check asks that network's DNS server for the address of {host} and sends one HTTP request to {url} through this Wi-Fi. Nothing is sent while the internet works.",
+  "events.portal.found": "{ssid} needs a sign-in. Open Internet to sign in."
 }

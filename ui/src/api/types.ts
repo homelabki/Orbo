@@ -820,6 +820,23 @@ export interface PortalCheck {
   reason?: 'dns' | 'no-answer' | 'server-error';
 }
 
+/* sign-in check (#291) */
+/**
+ * `orbo.wan portalWatch`: whether the Wi-Fi uplink fails its health checks now, and the last check for a
+ * sign-in page the router ran by itself (when the failure started, then at most every 30 minutes).
+ */
+export interface PortalWatch {
+  /** Connected, but the health checks get no reply (mwan3, or two minutes of lost pings). */
+  failing: boolean;
+  /** Network of the Wi-Fi uplink. */
+  ssid?: string;
+  /** Unix seconds the failure started. */
+  since?: number;
+  /** The last automatic check of this network. */
+  check?: PortalCheck & { at: number };
+}
+/* /sign-in check (#291) */
+
 /** Direct access through the Wi-Fi uplink for the device using Orbo (`orbo.wan portalOpen`). */
 export interface PortalAccess {
   /** Address of the device that got access. */
