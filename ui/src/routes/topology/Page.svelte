@@ -28,6 +28,7 @@
     build,
     byNet,
     devicesText,
+    uplinkTiles,
     headline,
     linkSpeed,
     netLabel,
@@ -674,19 +675,10 @@
               {t(`topology.state.${sel.state}`)}
             </Badge>
           {/snippet}
+          {@const tiles = uplinkTiles(sel.uplink, sel.state === 'online' ? rates[sel.id] : undefined)}
           <div class="tiles">
-            <Stat
-              label={t('topology.d.down')}
-              value={sel.uplink.speed
-                ? t('topology.mbps', { n: Math.round(sel.uplink.speed.down / 1e6) })
-                : '—'}
-            />
-            <Stat
-              label={t('topology.d.up')}
-              value={sel.uplink.speed
-                ? t('topology.mbps', { n: Math.round(sel.uplink.speed.up / 1e6) })
-                : '—'}
-            />
+            <Stat label={t('topology.d.down')} value={tiles.down.value} sub={tiles.down.sub} />
+            <Stat label={t('topology.d.up')} value={tiles.up.value} sub={tiles.up.sub} />
           </div>
           <dl class="dl">
             <dt>{t('topology.d.ip')}</dt>
