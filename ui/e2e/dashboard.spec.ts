@@ -43,6 +43,27 @@ test('live values refresh without moving the layout', async ({ page }) => {
   expect(await quick.boundingBox()).toEqual(before);
 });
 
+// #311: the Throughput chart moves every second in Live, with 1 h and 24 h next to it.
+test('throughput: live chart every second, then 1 h and 24 h', async ({ page }) => {
+  await start(page);
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Throughput' }) });
+  await expect(card.getByRole('radio')).toHaveText(['Live', '1 h', '24 h']);
+  await expect(card.getByRole('radio', { name: 'Live' })).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByText('Last 3 minutes')).toBeVisible();
+  const line = card.locator('path.line').first();
+  await expect(line).toHaveAttribute('d', /L/, { timeout: 8000 });
+  const first = await line.getAttribute('d');
+  await expect.poll(async () => line.getAttribute('d'), { timeout: 3000 }).not.toBe(first);
+
+  await card.getByRole('radio', { name: '1 h' }).click();
+  await expect(card.getByText('Last hour')).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last hour/ })).toBeVisible();
+
+  await card.getByRole('radio', { name: '24 h' }).click();
+  await expect(card.getByText('Last 24 hours')).toBeVisible();
+  await expect(card.getByRole('img', { name: /in Mbps, last 24 hours/ })).toBeVisible();
+});
+
 test('turn off guest Wi-Fi → review → apply → keep', async ({ page }) => {
   await start(page);
   const sw = page.getByRole('switch', { name: 'Guest Wi-Fi' });
