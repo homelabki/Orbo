@@ -2623,6 +2623,7 @@
   "dashboard.wan.readyFor": "Ready for",
   "dashboard.wan.none": "No internet connection is set up.",
   "dashboard.wan.health": "Health checks ping {ips} every {s} seconds.",
+  "dashboard.devices.title": "Devices & ports",
   "dashboard.ports.title": "Ports",
   "dashboard.ports.meta": "{n} of {total} in use",
   "dashboard.ports.edit": "Edit roles",
