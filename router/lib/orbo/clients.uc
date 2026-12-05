@@ -225,17 +225,57 @@ function parse_fdb(bytes) {
 	return out;
 }
 
-/** Client-side networks from `network.interface dump`: static IPv4 interfaces except loopback. */
-function client_networks(dump) {
+/**
+ * Interfaces joined by an enabled relayd pseudo-bridge (`proto relay`, bridge mode #232), from the
+ * `network` UCI config: [names], e.g. ['lan', 'wwan'].
+ */
+function relayed_networks(network) {
 	const out = [];
 
-	for (let i in dump?.interface ?? []) {
-		if (i.proto != 'static' || i.interface == 'loopback' || !i.up)
+	for (let name, s in network ?? {}) {
+		if (s?.['.type'] != 'interface' || s.proto != 'relay' || s.disabled == '1')
 			continue;
 
-		for (let a in i['ipv4-address'] ?? [])
-			push(out, { name: i.interface, device: i.l3_device ?? i.device, address: a.address, mask: a.mask });
+		for (let n in (type(s.network) == 'array' ? s.network : split(s.network ?? '', /[ \t]+/)))
+			if (n && index(out, n) < 0)
+				push(out, n);
 	}
+
+	return out;
+}
+
+/**
+ * Client-side networks from `network.interface dump`: static IPv4 interfaces except loopback. In
+ * bridge mode (`relayed`, see relayed_networks) the devices on the LAN ports get addresses from the
+ * upstream box, on the network of the relayed uplink (a DHCP client): that one counts too, marked
+ * `relayed` and named after the static network it is relayed to (#316).
+ */
+function client_networks(dump, relayed) {
+	const out = [], up = [];
+	const joined = (n) => index(relayed ?? [], n) >= 0;
+	let home = null;
+
+	for (let i in dump?.interface ?? []) {
+		if (i.interface == 'loopback' || !i.up)
+			continue;
+
+		if (i.proto == 'static') {
+			if (joined(i.interface))
+				home ??= i.interface;
+
+			for (let a in i['ipv4-address'] ?? [])
+				push(out, { name: i.interface, device: i.l3_device ?? i.device, address: a.address, mask: a.mask });
+		}
+		else if (joined(i.interface) && i.proto != 'relay')
+			push(up, i);
+	}
+
+	for (let i in up)
+		for (let a in i['ipv4-address'] ?? [])
+			push(out, {
+				name: home ?? i.interface, device: i.l3_device ?? i.device, address: a.address, mask: a.mask,
+				relayed: true,
+			});
 
 	return out;
 }
@@ -424,7 +464,10 @@ function merge(src) {
 	const bridged = (dev) => dev in keys(src.fdb ?? {});
 
 	for (let a in src.arp ?? []) {
-		if (!a.complete || !network_of(nets, a.ip))
+		const n = a.complete ? network_of(nets, a.ip) : null;
+
+		// Bridge mode: hosts seen on the relayed uplink itself (the box, its other devices) are not ours.
+		if (!n || (n.relayed && a.device == n.device))
 			continue;
 
 		const c = get(a.mac, 'neigh');
@@ -634,6 +677,9 @@ function dns_name(name) {
  * client: merged client (may be null for an unknown MAC); hosts: static_hosts(); leases as for merge().
  */
 function fixed_ip_ops(mac, ip, client, hosts, nets, leases) {
+	// Bridge mode: the box hands out the addresses on its network, not this router (#316).
+	nets = filter(nets ?? [], (x) => !x.relayed);
+
 	const own = filter(hosts, (h) => mac in h.macs);
 	const who = client?.name ?? mac;
 
@@ -837,7 +883,7 @@ function magic_packet(mac) {
 export {
 	norm_mac, mac12, is_random, ip4, ip4_str, in_subnet, broadcast,
 	oui_decode, vendor,
-	parse_arp, parse_leases, parse_fdb, client_networks, network_of, radios, static_hosts,
+	parse_arp, parse_leases, parse_fdb, relayed_networks, client_networks, network_of, radios, static_hosts,
 	block_rules, is_block_rule, limit_includes, parse_limit_path, 
 	merge, update_meta, check_name, dns_name,
 	fixed_ip_ops, wan_zone, block_ops, unblock_ops, limit_ops, limit_rules, kbit, magic_packet,

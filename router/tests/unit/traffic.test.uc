@@ -337,6 +337,36 @@ test('client deltas per raw counter, summed per client', () => {
 	eq(st.src, 'nlbwmon');
 });
 
+test('speed now per client: the last sample, not the sliding 24-hour sum (#316)', () => {
+	const ids = { '192.168.1.42': 'AA:BB:CC:00:00:01', '192.168.1.43': 'AA:BB:CC:00:00:02' };
+	const meta = { 'AA:BB:CC:00:00:01': { mac: 'AA:BB:CC:00:00:01' }, 'AA:BB:CC:00:00:02': { mac: 'AA:BB:CC:00:00:02' } };
+	const R = (a, b) => ({ '192.168.1.42': { d: a, u: a / 10 }, '192.168.1.43': { d: b, u: 0 } });
+	let st = T.ingest(null, { raw: R(0, 0), ids, meta, src: 'nft' }, 6000);
+
+	eq(st.last, null, 'first sample: no rate yet');
+	st = T.ingest(st, { raw: R(600000, 6000), ids, meta, src: 'nft' }, 6060);
+	st = T.ingest(st, { raw: R(1200000, 6000), ids, meta, src: 'nft' }, 6120);
+	eq(st.last, { t0: 6060, c: { 'AA:BB:CC:00:00:01': [600000, 60000] } });
+
+	const by = (s) => {
+		const o = {};
+		for (let c in s.clients)
+			o[c.id] = c.rate;
+		return o;
+	};
+	const s = T.summary(st, {}, 6130, { limit: 0 }, UTC);
+
+	eq(by(s), { 'AA:BB:CC:00:00:01': { down: 10000, up: 1000 }, 'AA:BB:CC:00:00:02': { down: 0, up: 0 } },
+		'bytes/s over the last minute; idle in it: 0');
+	eq(by(T.summary(st, {}, 6120 + 151, { limit: 0 }, UTC)), { 'AA:BB:CC:00:00:01': null, 'AA:BB:CC:00:00:02': null },
+		'stale sample: no rate');
+
+	// A re-based sample (source changed) has no rate; a broken saved field is dropped.
+	st = T.ingest(st, { raw: { 'nlbw:AA:BB:CC:00:00:01': { d: 1, u: 1 } }, ids: {}, src: 'nlbwmon' }, 6180);
+	eq(st.last, null);
+	eq(T.check_state({ v: 1, last: { t0: 'x', c: {} } }).last, null);
+});
+
 test('at most MAX_CLIENTS client series', () => {
 	let st = T.empty_state();
 

@@ -284,6 +284,48 @@ test('rules: blocks, schedules are not blocks, limits', () => {
 
 /* ── merge ───────────────────────────────────────────────────────────── */
 
+test('bridge mode: wired devices take their address from the box network (#316)', () => {
+	const network = {
+		lan: { '.type': 'interface', proto: 'static' },
+		wwan: { '.type': 'interface', proto: 'dhcp' },
+		relay: { '.type': 'interface', proto: 'relay', network: ['lan', 'wwan'] },
+		old: { '.type': 'interface', proto: 'relay', network: 'guest', disabled: '1' },
+	};
+
+	eq(C.relayed_networks(network), ['lan', 'wwan']);
+	eq(C.relayed_networks({ relay: { '.type': 'interface', proto: 'relay', network: 'lan wwan' } }), ['lan', 'wwan']);
+	eq(C.relayed_networks(null), []);
+
+	const dump = { interface: [
+		{ interface: 'lan', proto: 'static', up: true, l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.254.1', mask: 24 }] },
+		{ interface: 'wwan', proto: 'dhcp', up: true, l3_device: 'phy0-sta0', 'ipv4-address': [{ address: '192.168.1.20', mask: 24 }] },
+		{ interface: 'relay', proto: 'relay', up: true },
+		{ interface: 'loopback', proto: 'static', up: true, 'ipv4-address': [{ address: '127.0.0.1', mask: 8 }] },
+	] };
+	const nets = C.client_networks(dump, C.relayed_networks(network));
+
+	eq(nets, [
+		{ name: 'lan', device: 'br-lan', address: '192.168.254.1', mask: 24 },
+		{ name: 'lan', device: 'phy0-sta0', address: '192.168.1.20', mask: 24, relayed: true },
+	]);
+	eq(length(C.client_networks(dump)), 1, 'router mode: a DHCP uplink is not a client network');
+
+	const DECK = '10:82:86:00:3D:EC', BOX = '00:37:B7:00:00:01';
+	const L = C.merge({
+		now: 1795350000, nets,
+		arp: [
+			{ ip: '192.168.1.42', mac: DECK, device: 'br-lan', complete: true },
+			{ ip: '192.168.1.1', mac: BOX, device: 'phy0-sta0', complete: true },
+		],
+		fdb: { 'br-lan': { fdb: { [DECK]: { port: 3, local: false } }, ports: { '3': 'lan3' } } },
+	});
+
+	eq(map(L, (c) => [c.mac, c.ipv4, c.network, c.online, c.connection]),
+		[[DECK, '192.168.1.42', 'lan', true, { type: 'wired', device: 'lan3' }]], 'the box itself is not a client');
+	eq(C.fixed_ip_ops(DECK, '192.168.1.50', L[0], [], nets, []).fields, { ip: 'out-of-range' },
+		'no fixed address on the box network: its DHCP server hands them out');
+});
+
 test('list: one merged inventory', () => {
 	reset();
 

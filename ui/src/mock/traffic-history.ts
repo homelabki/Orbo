@@ -292,6 +292,13 @@ export function series(
 const monthOf = (base: TrafficBytes, now: number) =>
   windowSum(base, floorTo(now, HOUR) - (H1_LEN - 1) * HOUR, now);
 
+/** Speed now of one client (#316): bytes/s over the last closed 5-minute bucket, as the router's last sample. */
+function clientRate(base: TrafficBytes, now: number): TrafficBytes {
+  const b = floorTo(now, 300) - 300;
+  const [d, u] = bucket(base, b, 300, now);
+  return { down: Math.round(d / 300), up: Math.round(u / 300) };
+}
+
 /** `orbo.traffic summary`. */
 export function summary(
   ctx: rt.RuntimeCtx,
@@ -343,6 +350,7 @@ export function summary(
       ip: c.ip,
       day: windowSum(clientDay(c), now - DAY, now),
       month: monthOf(clientDay(c), now),
+      rate: clientRate(clientDay(c), now),
     }))
     .sort((x, y) => y.day.down + y.day.up - x.day.down - x.day.up || (x.id < y.id ? -1 : 1));
 

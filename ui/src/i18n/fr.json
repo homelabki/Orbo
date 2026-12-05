@@ -3680,8 +3680,6 @@
   "ts.space.smallRam": "Elle garde le programme compressé sur la flash et le décompresse en mémoire à chaque démarrage (environ 16 Mo de RAM).",
   "ts.space.noFitSmall": "La version allégée d'Orbo demande environ {need} de stockage, et seulement {free} est libre.",
   "ts.space.wireguard": "Utiliser plutôt le VPN WireGuard",
-  "ts.card.stock": "Paquet OpenWrt",
-  "ts.card.small": "Version allégée d'Orbo",
   "ts.space.smallNoFree": "Orbo installe {pkg} : une version allégée et non officielle du client libre Tailscale, faite pour les routeurs (environ {need} sur la flash). Même connexion et mêmes options ; elle laisse de côté Tailscale SSH, Taildrop et Funnel.",
   "ts.feed.title": "{pkg} n'est pas encore dans vos sources de paquets",
   "ts.feed.body": "Orbo publie {pkg} dans sa propre source de paquets, qu'Orbo ajoute lui-même au routeur. Une fois qu'elle y est, actualisez les listes de paquets (Paquets › Rechercher des mises à jour) puis revenez ici pour l'installer.",
