@@ -251,29 +251,17 @@ const livebox = up({
 });
 
 describe('uplink panel tiles (#316)', () => {
-  it('shows the live rate first, the speed test or Wi-Fi link rate under it', () => {
+  it('live rate, else the speed test, else the Wi-Fi link rate, else a dash', () => {
     expect(uplinkTiles(livebox, { down: 42_000_000, up: 3_100_000 })).toEqual({
-      down: { value: '42 Mbps', sub: 'Wi-Fi link: 867 Mbps' },
-      up: { value: '3.1 Mbps', sub: 'Wi-Fi link: 780 Mbps' },
+      down: { value: '42 Mbps' },
+      up: { value: '3.1 Mbps' },
     });
-    const tested = { ...livebox, speed: { down: 300e6, up: 50e6 } };
-    expect(uplinkTiles(tested, { down: 1e6, up: 2e5 }).down).toEqual({
-      value: '1.0 Mbps',
-      sub: 'Speed test: 300 Mbps',
-    });
-    expect(uplinkTiles({ ...livebox, link: undefined }, { down: 5e6, up: 1e6 }).up).toEqual({
-      value: '1.0 Mbps',
-      sub: undefined,
-    });
-  });
-
-  it('without a live rate: the speed test, then the link rate, else a dash', () => {
     expect(uplinkTiles({ ...livebox, speed: { down: 300e6, up: 50e6 } }, null).up).toEqual({
       value: '50 Mbps',
     });
     expect(uplinkTiles(livebox, undefined).down).toEqual({
       value: '867 Mbps',
-      sub: 'Wi-Fi link rate, not measured',
+      sub: 'Wi-Fi link rate',
     });
     expect(uplinkTiles({ ...livebox, link: undefined }, null).down).toEqual({ value: '—' });
     expect(uplinkTiles({ ...livebox, up: false }, null).down).toEqual({ value: '—' });
@@ -303,6 +291,5 @@ describe('uplink panel tiles (#316)', () => {
     expect(await screen.findByRole('heading', { name: 'Livebox' })).toBeTruthy();
     expect(await screen.findByText('20 Mbps')).toBeTruthy();
     expect(screen.getByText('1.0 Mbps')).toBeTruthy();
-    expect(screen.getByText('Wi-Fi link: 867 Mbps')).toBeTruthy();
   });
 });

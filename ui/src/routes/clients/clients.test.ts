@@ -171,14 +171,6 @@ describe('speed meter', () => {
     blocked: false,
     sources: ['neigh'],
   };
-  // Older routers: no `rate`, the 30-day sum moves with each sample.
-  const tr = (now: number, down: number, up: number) =>
-    ({
-      now,
-      source: 'nft',
-      clients: [{ id: wired.mac, mac: wired.mac, day: { down: 0, up: 0 }, month: { down, up } }],
-    }) as unknown as TrafficSummary;
-
   it('uses Wi-Fi counters between polls (AP tx is the download)', () => {
     const m = new SpeedMeter();
     expect(m.update([wifi(0, 0)], undefined, 100).size).toBe(0);
@@ -189,46 +181,22 @@ describe('speed meter', () => {
     expect(m.update([wifi(10, 10)], undefined, 110).has('AA:AA:AA:AA:AA:AA')).toBe(false);
   });
 
-  it('averages the per-minute traffic counters for other devices', () => {
-    const m = new SpeedMeter();
-    m.update([wired], tr(1000, 0, 0), 1000);
-    expect(m.update([wired], tr(1005, 0, 0), 1005).size).toBe(0);
-    const s = m.update([wired], tr(1060, 7_500_000, 750_000), 1060).get(wired.mac)!;
-    expect(s.down).toBeCloseTo(1_000_000);
-    // Between samples the last minute's speed holds.
-    expect(m.update([wired], tr(1065, 7_500_000, 750_000), 1065).get(wired.mac)!.down).toBeCloseTo(1_000_000);
-    // Two minutes without a change: idle.
-    expect(m.update([wired], tr(1200, 7_500_000, 750_000), 1200).get(wired.mac)).toEqual({ down: 0, up: 0 });
-  });
-
   it("takes the router's per-client rate, never the sliding 24-hour sum (#316)", () => {
-    // A wired Steam Deck on a bridge-mode router: 104 GB in 24 h, busier yesterday than now, so the
-    // 24-hour sum shrinks between polls while the device downloads.
-    const deck: Client = { ...wired, mac: '10:82:86:00:3D:EC', name: 'SteamDeck', ipv4: undefined };
-    const sum = (now: number, day: number, rate?: { down: number; up: number }) =>
+    // A wired Steam Deck on a bridge-mode router: 104 GB in 24 h, busier yesterday than now.
+    const deck: Client = { ...wired, mac: '10:82:86:00:3D:EC', name: 'SteamDeck' };
+    const sum = (day: number, rate?: { down: number; up: number }) =>
       ({
-        now,
+        now: 1000,
         source: 'nft',
-        clients: [
-          {
-            id: deck.mac,
-            mac: deck.mac,
-            day: { down: day, up: day / 20 },
-            month: { down: 400e9 + (now - 1000) * 2.5e6, up: 1e9 },
-            ...(rate ? { rate } : {}),
-          },
-        ],
+        clients: [{ id: deck.mac, mac: deck.mac, day: { down: day, up: 0 }, ...(rate ? { rate } : {}) }],
       }) as unknown as TrafficSummary;
     const m = new SpeedMeter();
-    expect(m.update([deck], sum(1000, 104e9, { down: 2_500_000, up: 50_000 }), 1000).get(deck.mac)).toEqual({
+    expect(m.update([deck], sum(104e9, { down: 2_500_000, up: 50_000 }), 1000).get(deck.mac)).toEqual({
       down: 20_000_000,
       up: 400_000,
     });
-    // Without `rate`: the 30-day counter, which grows, even though the 24-hour sum went down.
-    const old = new SpeedMeter();
-    old.update([deck], sum(1000, 104e9), 1000);
-    old.update([deck], sum(1060, 103e9), 1060);
-    expect(old.update([deck], sum(1120, 102e9), 1120).get(deck.mac)!.down).toBeCloseTo(20_000_000);
+    // Stale sample (no `rate`): no speed rather than one from the shrinking 24-hour sum.
+    expect(m.update([deck], sum(103e9), 1060).has(deck.mac)).toBe(false);
   });
 });
 

@@ -238,15 +238,13 @@ interface Sample {
 }
 
 /**
- * Speed now, from two counter readings. Wi-Fi devices use the station's byte counters (rx at the access
- * point is the device's upload); others use the router's per-client `rate` (its last once-a-minute
- * sample), else the per-client traffic counters, so their speed is the average over the last minute
- * that moved. A counter that went
- * backwards (station reconnected, 24-hour window moved on) starts over.
+ * Speed now. Wi-Fi devices: two readings of the station's byte counters (rx at the access point is the
+ * device's upload; a counter that went backwards, the station reconnected, starts over). Others: the
+ * router's per-client `rate` (#316). Not the 24-hour sums: a sliding window shrinks as old traffic
+ * leaves it, so a busy device never had a speed.
  */
 export class SpeedMeter {
   #wifi = new Map<string, Sample>();
-  #traffic = new Map<string, { last: Sample; prev?: Sample }>();
   #out = new Map<string, Speed>();
   #list: Client[] | undefined;
 
@@ -254,7 +252,6 @@ export class SpeedMeter {
   update(clients: Client[], traffic: TrafficSummary | undefined, now: number): Map<string, Speed> {
     const tclients = new Map<string, TrafficClient>();
     for (const x of traffic?.clients ?? []) tclients.set((x.mac ?? x.id).toUpperCase(), x);
-    const tnow = traffic?.now ?? now;
     const out = new Map<string, Speed>();
     const same = clients === this.#list;
     this.#list = clients;
@@ -274,32 +271,9 @@ export class SpeedMeter {
         }
         continue;
       }
-      const x = tclients.get(c.mac) ?? (c.ipv4 ? tclients.get(c.ipv4) : undefined);
-      if (!x) continue;
-      // The router's speed over its last sample (#316).
-      if (x.rate) {
-        out.set(c.mac, { down: x.rate.down * 8, up: x.rate.up * 8 });
-        continue;
-      }
-      // Older routers: the 30-day sum, which only drops once an hour. Not the 24-hour one: a sliding
-      // window loses old traffic as new comes in, so it went "backwards" all the time and a busy
-      // device never had a speed (#316).
-      const d = x.month;
-      const s = { at: tnow, down: d.down, up: d.up };
-      const h = this.#traffic.get(c.mac);
-      if (!h) {
-        this.#traffic.set(c.mac, { last: s });
-        continue;
-      }
-      if (s.down !== h.last.down || s.up !== h.last.up) {
-        if (s.down < h.last.down || s.up < h.last.up) this.#traffic.set(c.mac, { last: s });
-        else this.#traffic.set(c.mac, { last: s, prev: h.last });
-      }
-      const cur = this.#traffic.get(c.mac)!;
-      // Nothing moved for two minutes: idle.
-      if (cur.prev && tnow - cur.last.at <= 120 && cur.last.at > cur.prev.at)
-        out.set(c.mac, rate(cur.prev, cur.last));
-      else if (cur.prev || tnow - cur.last.at > 120) out.set(c.mac, { down: 0, up: 0 });
+      // The router's speed over its last once-a-minute sample (#316); none while that sample is stale.
+      const r = (tclients.get(c.mac) ?? (c.ipv4 ? tclients.get(c.ipv4) : undefined))?.rate;
+      if (r) out.set(c.mac, { down: r.down * 8, up: r.up * 8 });
     }
     this.#out = out;
     return out;

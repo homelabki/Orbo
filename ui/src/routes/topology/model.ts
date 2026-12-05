@@ -280,29 +280,16 @@ export function linkSpeed(mbit: number | undefined): string {
 }
 
 /**
- * The Download / Upload tiles of an uplink's panel (#316): the live rate from its byte counters first
- * (the speed test, or else the Wi-Fi link rate, under it), then the speed test, then the Wi-Fi link
- * rate, labelled as such; '—' when nothing is known.
+ * The Download / Upload tiles of an uplink's panel (#316): the live rate, else the speed test, else the
+ * Wi-Fi link rate (labelled as not measured), else '—'.
  */
-export function uplinkTiles(
-  u: WanStatus,
-  live: { down: number; up: number } | null | undefined,
-): { down: { value: string; sub?: string }; up: { value: string; sub?: string } } {
-  const mb = (b: number) => Math.round(b / 1e6);
-  const side = (k: 'down' | 'up') => {
-    const test = u.speed?.[k];
-    const link = u.up ? u.link?.[k] : undefined;
-    if (live) {
-      const sub = test
-        ? t('topology.d.tested', { n: mb(test) })
-        : link
-          ? t('topology.d.wifiLink', { n: mb(link) })
-          : undefined;
-      return { value: bits(live[k]), sub };
-    }
-    if (test) return { value: t('topology.mbps', { n: mb(test) }) };
-    if (link) return { value: t('topology.mbps', { n: mb(link) }), sub: t('topology.d.linkRate') };
-    return { value: '—' };
+export function uplinkTiles(u: WanStatus, live: { down: number; up: number } | null | undefined) {
+  const side = (k: 'down' | 'up'): { value: string; sub?: string } => {
+    if (live) return { value: bits(live[k]) };
+    const v = u.speed?.[k] ?? (u.up ? u.link?.[k] : undefined);
+    if (!v) return { value: '—' };
+    const value = t('topology.mbps', { n: Math.round(v / 1e6) });
+    return u.speed ? { value } : { value, sub: t('topology.d.linkRate') };
   };
   return { down: side('down'), up: side('up') };
 }
