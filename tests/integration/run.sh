@@ -81,11 +81,14 @@ truncate -s 128M "$work/extra.img"
 
 p_ssh=$(free_port); p_http=$(free_port); p_https=$(free_port); p_luci=$(free_port)
 log "ports: ssh $p_ssh, 8888 -> $p_http, 8889 -> $p_https, 80 -> $p_luci"
+# mdns (#317): UDP 5353 for the mDNS check (free_port finds a free TCP port; the UDP one is free too
+# in practice, and a clash only fails that check).
+p_mdns=$(free_port)
 
 # --- boot -----------------------------------------------------------------------
 
 args=$(qemu_args "$work/rootfs.img" "$p_ssh-192.168.1.1:22" "$p_http-192.168.1.1:8888" \
-  "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80")
+  "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80" "udp:$p_mdns-192.168.1.1:5353")
 log "$QEMU $args"
 eval "set -- $args"
 "$QEMU" "$@" -drive "file=$work/extra.img,if=none,format=raw,id=hd1" -device virtio-blk-pci,drive=hd1 -serial "file:$logs/console.log" -monitor none -display none \
@@ -309,6 +312,16 @@ if [ -n "$sid" ]; then
   fi
 fi
 
+# --- mdns (#317): <hostname>.local from the host ---------------------------------
+# umdns answers a query that reaches the LAN port (QEMU forwards UDP to 192.168.1.1:5353).
+mdns_host=$(vm 'cat /proc/sys/kernel/hostname' 2>/dev/null | tr -d '\r')
+if python3 "$root/tests/integration/mdns-query.py" "$p_mdns" "$mdns_host" >"$logs/mdns.log" 2>&1; then
+  pass "mdns: $mdns_host.local and Orbo's _http._tcp/_https._tcp answered on the LAN"
+else
+  fail "mdns: $mdns_host.local or Orbo's services not answered on the LAN (see mdns.log)"
+  vm 'uci show umdns; ubus call umdns hosts; logread | grep -i umdns | tail -n 10' 2>&1 | sed 's/^/    /' || true
+fi
+
 # --- router tests inside the VM -------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'rm -rf /tmp/orbo-src && mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
@@ -381,6 +394,9 @@ vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines remov
 vm "[ ! -e /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft ]" && pass "parental fw4 include removed" || fail "parental fw4 include removed"
 vm "ls /etc/rc.d/*orbo-parental" >/dev/null 2>&1 && fail "parental boot link removed" || pass "parental boot link removed"
 vm "ls /etc/rc.d/*orbo-smb-users" >/dev/null 2>&1 && fail "SMB users boot link removed" || pass "SMB users boot link removed"
+# mdns (#317): the sync service's boot link and Orbo's umdns services go with the package.
+vm "ls /etc/rc.d/*orbo-mdns" >/dev/null 2>&1 && fail "mdns boot link removed" || pass "mdns boot link removed"
+vm "[ ! -e /etc/umdns/orbo.json ]" && pass "umdns services of Orbo removed" || fail "umdns services of Orbo removed"
 vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.

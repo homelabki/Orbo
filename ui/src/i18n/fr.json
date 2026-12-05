@@ -3011,6 +3011,7 @@
   "settings.hostname.label": "Nom d'hôte",
   "settings.hostname.text": "Le nom du routeur sur votre réseau.",
   "settings.hostname.hint": "Accessible sous le nom {name}",
+  "settings.hostname.hintCase": "Accessible sous le nom {name} (la casse ne compte pas ; les minuscules sont conseillées)",
   "settings.hostname.error.required": "Saisissez un nom",
   "settings.hostname.error.bad-value": "Lettres, chiffres et tirets uniquement, 63 maximum",
   "settings.tz.label": "Fuseau horaire",

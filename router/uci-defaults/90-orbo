@@ -299,6 +299,15 @@ orbo_homeassistant() {
 	fi
 }
 
+# mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
+# (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
+# Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
+# install and upgrade (it only writes the config when the networks differ).
+orbo_mdns() {
+	[ -x /etc/init.d/orbo-mdns ] && /etc/init.d/orbo-mdns update
+	return 0
+}
+
 orbo_cert
 orbo_uhttpd
 orbo_traffic
@@ -309,5 +318,6 @@ orbo_notify
 orbo_backup
 orbo_quality
 orbo_homeassistant
+orbo_mdns
 
 exit 0
