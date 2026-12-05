@@ -1,5 +1,5 @@
 // Plain-language text for the Internet screen: uplink names, durations, speeds, the headline. Pure.
-import type { PortInfo, UplinkId, UplinkProto, WanOverview, WanStatus } from '$api';
+import type { PortInfo, UplinkId, UplinkProto, WanLink, WanOverview, WanStatus } from '$api';
 import { t } from '$i18n';
 import type { Configs, DualSettings } from './ops';
 import { opt } from './ops';
@@ -35,6 +35,13 @@ const mbps = (bits: number) => (bits >= 1e7 ? Math.round(bits / 1e6) : Math.roun
 /** "940 / 320 Mbps" from bit/s. */
 export const speed = (s: { down: number; up: number }) =>
   t('internet.speedValue', { down: mbps(s.down), up: mbps(s.up) });
+
+/** Wi-Fi uplink link rate (#292): "867 / 780 Mbps", "780 Mbps" with the sent rate only; '' when none. */
+export function linkRate(l: WanLink | undefined): string {
+  if (!l?.up && !l?.down) return '';
+  if (l.down && l.up) return t('internet.linkRateValue', { down: mbps(l.down), up: mbps(l.up) });
+  return t('internet.linkRateUp', { up: mbps((l.up ?? l.down)!) });
+}
 
 /** Mbit/s from bytes per `step` seconds. */
 export const bucketMbps = (bytes: number, step: number) => (bytes * 8) / step / 1e6;

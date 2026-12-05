@@ -678,4 +678,45 @@ test('bridge checks and fallback address', () => {
 	eq(W.bridge_fallback({ address: '192.168.254.20', mask: 24 }), { address: '10.254.254.1', mask: 24 });
 });
 
+/* ── Wi-Fi uplink link rate (#292) ───────────────────────────────────── */
+
+// rpcd-mod-iwinfo on an RBR350 (OpenWrt SNAPSHOT), phy1-sta0 associated to a Livebox on 5 GHz.
+const STA_ASSOC = { results: [{
+	mac: 'E4:5D:51:12:34:56', signal: -58, signal_avg: -57, noise: -92, inactive: 10, connected_time: 3612,
+	thr: 0, authorized: true, authenticated: true, preamble: 'long', wme: true, mfp: false, tdls: false,
+	'mesh llid': 0, 'mesh plid': 0, 'mesh plink': '', 'mesh local PS': '', 'mesh peer PS': '', 'mesh non-peer PS': '',
+	rx: { drop_misc: 0, packets: 1834521, bytes: 2210984512, ht: false, vht: true, he: false, eht: false, mhz: 80, rate: 866700, mcs: 9, '40mhz': false, short_gi: true, nss: 2 },
+	tx: { failed: 12, retries: 2311, packets: 912345, bytes: 98765432, ht: false, vht: true, he: false, eht: false, mhz: 80, rate: 780000, mcs: 8, '40mhz': false, short_gi: true, nss: 2 },
+}] };
+const STA_INFO = {
+	phy: 'phy1', ssid: 'Livebox-1234', bssid: 'E4:5D:51:12:34:56', country: 'FR', mode: 'Client', channel: 36,
+	center_chan1: 42, frequency: 5180, frequency_offset: 0, txpower: 20, quality: 52, quality_max: 70,
+	signal: -58, noise: -92, bitrate: 780000,
+	encryption: { enabled: true, wpa: [2], authentication: ['psk'], ciphers: ['ccmp'] },
+	htmodes: ['HT20', 'HT40', 'VHT20', 'VHT40', 'VHT80'], hwmodes: ['n', 'ac'], hwmode: 'ac', htmode: 'VHT80',
+};
+
+test('link_of: the access point entry gives rx (down) and tx (up) rates, signal and band', () => {
+	eq(W.link_of(STA_ASSOC, STA_INFO), { down: 866700000, up: 780000000, signal: -58, band: '5g' });
+});
+
+test('link_of: the entry of info.bssid when the list has several, else the first', () => {
+	const other = { ...STA_ASSOC.results[0], mac: '02:00:00:00:00:01', rx: { rate: 1000 }, tx: { rate: 1000 } };
+
+	eq(W.link_of({ results: [other, STA_ASSOC.results[0]] }, { ...STA_INFO, bssid: 'e4:5d:51:12:34:56' }).down, 866700000);
+	eq(W.link_of({ results: [other] }, null), { down: 1000000, up: 1000000, signal: -58 });
+});
+
+test('link_of: info.bitrate alone gives the up rate (no assoclist), 2.4 GHz band', () => {
+	eq(W.link_of(null, { ...STA_INFO, frequency: 2437, signal: -71, bitrate: 72200 }), { up: 72200000, signal: -71, band: '2g' });
+	eq(W.link_of({ results: [] }, { ...STA_INFO, frequency: 5955 }).band, '6g');
+});
+
+test('link_of: not associated (no rates) or garbage is null', () => {
+	eq(W.link_of(null, null), null);
+	eq(W.link_of({ results: [] }, { ...STA_INFO, bitrate: 0 }), null);
+	eq(W.link_of({ results: 'x' }, { bitrate: 'x' }), null);
+	eq(W.link_of({ results: [{ mac: 'x', rx: { rate: -1 } }, null] }, {}), null);
+});
+
 done();

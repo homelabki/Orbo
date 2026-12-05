@@ -656,6 +656,21 @@ export interface WanStatus {
   mwan3?: 'online' | 'offline' | 'standby' | 'disabled';
   /** Last measured throughput, bit/s, when known (W4b "940 / 320 Mbps"). */
   speed?: { down: number; up: number };
+  /** Wi-Fi uplink link rate (#292). */
+  link?: WanLink;
+}
+
+/**
+ * Wi-Fi uplink (#292): the station's link to the access point (`iwinfo assoclist` / `info`), absent when
+ * not associated. Rates in bit/s: `down` the rate the access point sends at (rx), `up` the router's (tx).
+ * A link rate, not a measured speed.
+ */
+export interface WanLink {
+  down?: number;
+  up?: number;
+  /** dBm. */
+  signal?: number;
+  band?: WifiBand;
 }
 
 /** A cellular modem the router can drive. The 4G option is offered only when one is detected. */

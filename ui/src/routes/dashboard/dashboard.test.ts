@@ -18,6 +18,7 @@ import {
   bits,
   guestWifi,
   health,
+  linkLine,
   mbpsPair,
   seriesMbps,
   shownUplinks,
@@ -130,6 +131,18 @@ describe('live values', () => {
     expect(m.update({}, ['phy0-sta0'], 1000)).toBeNull();
     expect(m.update({}, ['phy0-sta0'], 3000)).toBeNull();
     expect(mbpsPair({ down: 54e6, up: 3.4e6 })).toBe('54 / 3.4');
+    // Wi-Fi uplink (#292): the link rate under the facts, unless a speed test measured it.
+    const w = {
+      interface: 'wwan' as const,
+      proto: 'dhcp' as const,
+      up: true,
+      dns: [],
+      link: { down: 866_700_000, up: 780_000_000, signal: -58 },
+    };
+    expect(linkLine(w)).toBe('Wi-Fi link 867 / 780 Mbps · -58 dBm');
+    expect(linkLine({ ...w, link: { up: 72_200_000 } })).toBe('Wi-Fi link 72 Mbps');
+    expect(linkLine({ ...w, speed: { down: 1, up: 1 } })).toBe('');
+    expect(linkLine({ ...w, up: false })).toBe('');
   });
   it('stay sane through restarts, device changes, re-polls and glitches (#214)', () => {
     const st = (rx: number, tx: number, speed?: string) =>

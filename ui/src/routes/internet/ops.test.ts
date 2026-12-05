@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ddnsConfig, initialConfigs } from '../../mock/fixtures';
 import { replay } from '../../mock/uci';
-import { headline, duration, joinNames } from './format';
+import { headline, duration, joinNames, linkRate } from './format';
 import {
   build,
   ddnsErrors,
@@ -328,6 +328,14 @@ describe('Dynamic DNS', () => {
 });
 
 describe('format', () => {
+  it('link rate of the Wi-Fi uplink (#292): received / sent, or the sent rate alone', () => {
+    expect(linkRate({ down: 866_700_000, up: 780_000_000, signal: -58 })).toBe('867 / 780 Mbps');
+    expect(linkRate({ up: 72_200_000 })).toBe('72 Mbps');
+    expect(linkRate({ up: 6_500_000 })).toBe('6.5 Mbps');
+    expect(linkRate({ signal: -80 })).toBe('');
+    expect(linkRate(undefined)).toBe('');
+  });
+
   it('says what is online in plain words', () => {
     const c = cfg();
     const ov = {
