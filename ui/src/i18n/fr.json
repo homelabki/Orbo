@@ -2668,6 +2668,7 @@
   "dashboard.wan.readyFor": "Prête depuis",
   "dashboard.wan.none": "Aucune connexion Internet n'est configurée.",
   "dashboard.wan.health": "Les tests de connexion pinguent {ips} toutes les {s} secondes.",
+  "dashboard.devices.title": "Appareils et ports",
   "dashboard.ports.title": "Ports",
   "dashboard.ports.meta": "{n} sur {total} utilisés",
   "dashboard.ports.edit": "Modifier les rôles",

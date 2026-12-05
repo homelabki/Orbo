@@ -1,7 +1,8 @@
 <!--
   @component
   Dashboard (#36): status sentence with live download and upload, quick toggles, the network map strip,
-  throughput over the last hour, each uplink, the ports, the busiest devices today, router health and alerts.
+  throughput over the last hour, each uplink, the ports and the busiest devices today (one card, #289),
+  router health and alerts.
   Live values refresh every 2 s; tiles keep their size while loading so nothing shifts.
 -->
 <script lang="ts">
@@ -428,57 +429,68 @@
     </Card>
   </div>
 
-  <div class="ports">
-    <Card
-      title={t('dashboard.ports.title')}
-      meta={ports.data ? t('dashboard.ports.meta', { n: inUse, total: ports.data.length }) : undefined}
-    >
-      {#snippet action()}
-        <Button variant="ghost" size="sm" href={href('/lan')}>{t('dashboard.ports.edit')}</Button>
-      {/snippet}
-      {#if ports.data}
-        <PortPanel size="sm" ports={panel} label={t('dashboard.ports.label')} />
-        <ul class="port-rows">
-          {#each ports.data as p (p.device)}
-            <li>
-              <strong class="pnum">{t('dashboard.ports.port', { label: p.label })}</strong>
-              <span class="ellipsis grow">{portUse(p)}</span>
-              <span class="muted num">{p.carrier ? linkSpeed(p.speed) || '—' : '—'}</span>
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <Skeleton height="200px" />
-      {/if}
-    </Card>
-  </div>
-
-  <div class="busiest">
-    <Card title={t('dashboard.top.title')}>
-      {#snippet action()}
-        <Button variant="ghost" size="sm" href={href('/clients')}>
-          {t('dashboard.top.all', { n: clients.data?.length ?? 0 })}
-        </Button>
-      {/snippet}
-      {#if traffic.data && traffic.data.source === 'none'}
-        <p class="muted small m0">{t('dashboard.top.none')}</p>
-      {:else if top.length}
-        {#each top as c (c.id)}
-          <div class="top">
-            <div class="row small">
-              {#if c.mac}<a class="strong plain" href={href(`/clients/${c.mac}`)}>{c.name}</a>
-              {:else}<strong>{c.name}</strong>{/if}
-              <span class="muted num">{c.ip}</span>
-              <strong class="num push">{gb(c.bytes)}</strong>
-            </div>
-            <Meter value={c.pct} label={t('dashboard.top.share', { name: c.name })} />
+  <!-- Devices & ports (#289): one card, the ports and the busiest devices side by side when it is wide. -->
+  <div class="devices">
+    <Card title={t('dashboard.devices.title')}>
+      <div class="dp">
+        <section class="dp-part" aria-labelledby="dp-ports">
+          <div class="dp-head">
+            <h3 class="h3 m0" id="dp-ports">{t('dashboard.ports.title')}</h3>
+            {#if ports.data}
+              <span class="muted small">
+                {t('dashboard.ports.meta', { n: inUse, total: ports.data.length })}
+              </span>
+            {/if}
+            <span class="push">
+              <Button variant="ghost" size="sm" href={href('/lan')}>{t('dashboard.ports.edit')}</Button>
+            </span>
           </div>
-        {/each}
-      {:else if traffic.data}
-        <p class="muted small m0">{t('dashboard.top.empty')}</p>
-      {:else}
-        <Skeleton height="200px" />
-      {/if}
+          {#if ports.data}
+            <PortPanel size="sm" ports={panel} label={t('dashboard.ports.label')} />
+            <ul class="port-rows">
+              {#each ports.data as p (p.device)}
+                <li>
+                  <strong class="pnum">{t('dashboard.ports.port', { label: p.label })}</strong>
+                  <span class="ellipsis grow">{portUse(p)}</span>
+                  <span class="muted num">{p.carrier ? linkSpeed(p.speed) || '—' : '—'}</span>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <Skeleton height="200px" />
+          {/if}
+        </section>
+
+        <section class="dp-part" aria-labelledby="dp-top">
+          <div class="dp-head">
+            <h3 class="h3 m0" id="dp-top">{t('dashboard.top.title')}</h3>
+            <span class="push">
+              <Button variant="ghost" size="sm" href={href('/clients')}>
+                {t('dashboard.top.all', { n: clients.data?.length ?? 0 })}
+              </Button>
+            </span>
+          </div>
+          {#if traffic.data && traffic.data.source === 'none'}
+            <p class="muted small m0">{t('dashboard.top.none')}</p>
+          {:else if top.length}
+            {#each top as c (c.id)}
+              <div class="top">
+                <div class="row small">
+                  {#if c.mac}<a class="strong plain" href={href(`/clients/${c.mac}`)}>{c.name}</a>
+                  {:else}<strong>{c.name}</strong>{/if}
+                  <span class="muted num">{c.ip}</span>
+                  <strong class="num push">{gb(c.bytes)}</strong>
+                </div>
+                <Meter value={c.pct} label={t('dashboard.top.share', { name: c.name })} />
+              </div>
+            {/each}
+          {:else if traffic.data}
+            <p class="muted small m0">{t('dashboard.top.empty')}</p>
+          {:else}
+            <Skeleton height="200px" />
+          {/if}
+        </section>
+      </div>
     </Card>
   </div>
 
@@ -743,30 +755,21 @@
   /* Sized by the content area (the `page` container in AppShell), not the window, so the sidebar counts:
      an iPad in landscape with the full sidebar gets the two-column layout, not a squeezed three-column one. */
   @container page (min-width: 1000px) {
-    .wide {
+    .wide,
+    .devices {
       grid-column: span 8;
     }
-    .narrow {
-      grid-column: span 4;
-    }
-    .ports,
-    .busiest,
-    .router {
-      grid-column: span 4;
-    }
-  }
-  @container page (min-width: 1240px) {
-    .ports {
-      grid-column: span 5;
-    }
-    .router {
-      grid-column: span 3;
-    }
-  }
-  @container page (min-width: 640px) and (max-width: 999.98px) {
     .narrow,
-    .ports,
-    .busiest,
+    .router {
+      grid-column: span 4;
+    }
+  }
+  /* Tablets: Internet and Router side by side (dense fills the gap after Internet), Devices & ports full width. */
+  @container page (min-width: 640px) and (max-width: 999.98px) {
+    .grid {
+      grid-auto-flow: row dense;
+    }
+    .narrow,
     .router {
       grid-column: span 6;
     }
@@ -844,6 +847,41 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
+  }
+  /* Devices & ports: stacked, side by side once the card has room for both. */
+  .dp {
+    container-type: inline-size;
+    display: grid;
+    gap: 16px 28px;
+  }
+  .dp-part {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dp-part + .dp-part {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .dp-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-height: 32px;
+  }
+  @container (min-width: 600px) {
+    .dp {
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+    .dp-part + .dp-part {
+      padding-top: 0;
+      border-top: 0;
+      padding-left: 14px;
+      margin-left: -14px;
+      border-left: 1px solid var(--border);
+    }
   }
   .top .row {
     align-items: baseline;

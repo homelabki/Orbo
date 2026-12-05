@@ -287,6 +287,17 @@ describe('Dashboard screen', () => {
     expect(await screen.findByText('84.12.53.201')).toBeTruthy();
     const top = (await screen.findByRole('heading', { name: 'Busiest devices today' })).closest('section')!;
     expect(await within(top).findByText('Living-room TV')).toBeTruthy();
+    // Ports and busiest devices share one card (#289), each part keeps its action.
+    const card = screen.getByRole('region', { name: 'Devices & ports' });
+    expect(within(card).getByRole('heading', { name: 'Ports' })).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: 'Busiest devices today' })).toBeTruthy();
+    expect(within(card).getByRole('link', { name: 'Edit roles' }).getAttribute('href')).toBe('#/lan');
+    expect(
+      within(card)
+        .getByRole('link', { name: /^All \d+$/ })
+        .getAttribute('href'),
+    ).toBe('#/clients');
+    expect(screen.getAllByRole('region', { name: 'Ports' })).toHaveLength(1);
     expect(await screen.findByText('Fiber went down. Switched to the backup connection.')).toBeTruthy();
   });
 
