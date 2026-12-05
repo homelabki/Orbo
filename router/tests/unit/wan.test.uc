@@ -531,14 +531,72 @@ test('scan merge: one row per SSID, all bands, strongest first, hidden per BSSID
 			{ ssid: 'Office', bssid: '02:dd:00:00:00:01', channel: 37, mhz: 6135, signal: -65, quality: 45, quality_max: 70, encryption: { enabled: true, wpa: [3], authentication: ['802.1x'] } },
 		] },
 	]), [
-		{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1' },
-		{ ssid: 'Office', bssid: '02:DD:00:00:00:01', bands: ['6g'], channel: 37, signal: -65, quality: 64, encryption: 'wpa3-eap', radio: 'radio1' },
-		{ bssid: '02:CC:00:00:00:01', bands: ['2g'], channel: 1, signal: -70, quality: 57, encryption: 'sae-mixed', radio: 'radio0' },
-		{ bssid: '02:CC:00:00:00:02', bands: ['2g'], channel: 1, signal: -75, quality: 50, encryption: 'sae-mixed', radio: 'radio0' },
-		{ ssid: 'Neighbour', bssid: '02:BB:00:00:00:01', bands: ['2g'], channel: 11, signal: -80, quality: 43, encryption: 'none', radio: 'radio0' },
+		{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1', seen: [
+			{ band: '2g', radio: 'radio0', bssid: '02:AA:00:00:00:01', channel: 6, signal: -60, quality: 71 },
+			{ band: '5g', radio: 'radio1', bssid: '02:AA:00:00:00:02', channel: 36, signal: -55, quality: 79 },
+		] },
+		{ ssid: 'Office', bssid: '02:DD:00:00:00:01', bands: ['6g'], channel: 37, signal: -65, quality: 64, encryption: 'wpa3-eap', radio: 'radio1', seen: [
+			{ band: '6g', radio: 'radio1', bssid: '02:DD:00:00:00:01', channel: 37, signal: -65, quality: 64 },
+		] },
+		{ bssid: '02:CC:00:00:00:01', bands: ['2g'], channel: 1, signal: -70, quality: 57, encryption: 'sae-mixed', radio: 'radio0', seen: [
+			{ band: '2g', radio: 'radio0', bssid: '02:CC:00:00:00:01', channel: 1, signal: -70, quality: 57 },
+		] },
+		{ bssid: '02:CC:00:00:00:02', bands: ['2g'], channel: 1, signal: -75, quality: 50, encryption: 'sae-mixed', radio: 'radio0', seen: [
+			{ band: '2g', radio: 'radio0', bssid: '02:CC:00:00:00:02', channel: 1, signal: -75, quality: 50 },
+		] },
+		{ ssid: 'Neighbour', bssid: '02:BB:00:00:00:01', bands: ['2g'], channel: 11, signal: -80, quality: 43, encryption: 'none', radio: 'radio0', seen: [
+			{ band: '2g', radio: 'radio0', bssid: '02:BB:00:00:00:01', channel: 11, signal: -80, quality: 43 },
+		] },
 	]);
 	eq(W.merge_scan([]), []);
 	eq(W.merge_scan(null), []);
+});
+
+/* ── wwan band (#286) ───────────────────────────────────────────────── */
+
+function wireless_rbr350(wwan_radio) {
+	return {
+		radio0: { '.type': 'wifi-device', '.name': 'radio0', '.index': 0, band: '2g', channel: '1' },
+		radio1: { '.type': 'wifi-device', '.name': 'radio1', '.index': 1, band: '5g', channel: 'auto' },
+		default_radio0: { '.type': 'wifi-iface', '.name': 'default_radio0', '.index': 2, device: 'radio0', mode: 'ap', ssid: 'Orbo' },
+		default_radio1: { '.type': 'wifi-iface', '.name': 'default_radio1', '.index': 3, device: 'radio1', mode: 'ap', ssid: 'Orbo-5G' },
+		guest: { '.type': 'wifi-iface', '.name': 'guest', '.index': 4, device: 'radio1', mode: 'ap', ssid: 'Guest', disabled: '1' },
+		wwan: { '.type': 'wifi-iface', '.name': 'wwan', '.index': 5, device: wwan_radio, mode: 'sta', network: 'wwan', ssid: 'Livebox-26E0', encryption: 'sae-mixed', key: 'secret-key' },
+	};
+}
+
+const WSTATUS = {
+	radio0: { up: true, config: { band: '2g' }, interfaces: [{ section: 'default_radio0', ifname: 'phy0-ap0' }] },
+	radio1: { up: true, config: { band: '5g' }, interfaces: [{ section: 'default_radio1', ifname: 'phy1-ap0' }, { section: 'wwan', ifname: 'phy1-sta0' }] },
+};
+
+test('wwan band: the station, its radio and the radios', () => {
+	eq(W.wwan_iface(WSTATUS), { radio: 'radio1', ifname: 'phy1-sta0' });
+	eq(W.wwan_iface({}), null);
+	eq(W.wwan_iface(null), null);
+
+	const radios = [
+		{ radio: 'radio0', band: '2g', ap: ['Orbo'], channel: 1 },
+		{ radio: 'radio1', band: '5g', ap: ['Orbo-5G'] },
+	];
+	const info = { ssid: 'Livebox-26E0', bssid: 'a4:3e:51:00:26:e1', channel: 44, signal: -58, quality: 52, quality_max: 70 };
+
+	eq(W.wwan_link(wireless_rbr350('radio1'), WSTATUS, info, 'aa:bb:cc:dd:ee:01\n'), {
+		connected: true, radios, radio: 'radio1', band: '5g', bssid: 'A4:3E:51:00:26:E1', ssid: 'Livebox-26E0',
+		channel: 44, signal: -58, quality: 74, macaddr: 'AA:BB:CC:DD:EE:01',
+	});
+	// Not associated: no live link.
+	eq(W.wwan_link(wireless_rbr350('radio1'), WSTATUS, { bssid: '00:00:00:00:00:00', signal: 0 }, null), {
+		connected: false, radios, radio: 'radio1', band: '5g',
+	});
+	// Staged on the other radio, netifd still has it on radio1: not this link.
+	eq(W.wwan_link(wireless_rbr350('radio0'), WSTATUS, info, null).connected, false);
+	// No Wi-Fi uplink: only the radios.
+	const w = wireless_rbr350('radio0');
+
+	delete w.wwan;
+	eq(W.wwan_link(w, WSTATUS, null, null), { connected: false, radios });
+	eq(W.wwan_link(null, null, null, null), { connected: false, radios: [] });
 });
 
 test('scan encryption and bands', () => {

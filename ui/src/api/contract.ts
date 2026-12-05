@@ -50,6 +50,7 @@ import type {
   WizardStatus,
   WizardValidation,
   WwanScanResult,
+  WwanLink, // wwan band (#286)
 } from './types';
 // traffic (#41)
 // connection quality (#254)
@@ -349,6 +350,8 @@ export interface Backend {
     detect(device: string): R<WanDetect>;
     /** Scan for upstream Wi-Fi networks to join as an uplink (takes a few seconds). `radio` defaults to all. */
     wwanScan(radio?: string): R<WwanScanResult[]>;
+    /** wwan band (#286): the Wi-Fi uplink now (radio, band, live signal) and the radios with their access points. */
+    wwanInfo(): R<WwanLink>;
     /**
      * Look for a captive portal on the Wi-Fi uplink (takes up to 15 s). The router sends one request to
      * the check URL: call it only when the user asked for it or just joined a network.

@@ -204,6 +204,11 @@ function validate_against(ops, existing) {
 	for (let i = 0; i < length(ops); i++) {
 		const op = ops[i], p = `ops.${i}.`, sections = have[op.config] ??= {};
 
+		// wwan band (#286): a wireless `device` must name a radio section that exists.
+		if (op.config == 'wireless' && op.op in ['set', 'add'] && type(op.values?.device) == 'string' &&
+		    length(op.values.device) && !sections[op.values.device])
+			f[p + 'values.device'] = 'not-found';
+
 		switch (op.op) {
 		case 'set':
 			if (!sections[op.section])

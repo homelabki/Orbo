@@ -22,6 +22,11 @@ export const WWAN_SCAN: WwanScanResult[] = [
     quality: 72,
     encryption: 'psk2',
     radio: 'radio0',
+    // wwan band (#286): heard on both bands, weaker on 5 GHz.
+    seen: [
+      { band: '2g', radio: 'radio0', bssid: '5C:7D:7D:2A:91:E4', channel: 6, signal: -61, quality: 72 },
+      { band: '5g', radio: 'radio1', bssid: '5C:7D:7D:2A:91:E5', channel: 44, signal: -69, quality: 58 },
+    ],
   },
   {
     ssid: 'CafeLibre',
@@ -32,6 +37,7 @@ export const WWAN_SCAN: WwanScanResult[] = [
     quality: 45,
     encryption: 'none',
     radio: 'radio0',
+    seen: [{ band: '2g', radio: 'radio0', bssid: '0E:18:D6:44:0B:71', channel: 1, signal: -72, quality: 45 }],
   },
   {
     ssid: 'FreeWifi_secure',
@@ -42,6 +48,9 @@ export const WWAN_SCAN: WwanScanResult[] = [
     quality: 22,
     encryption: 'wpa2-eap',
     radio: 'radio0',
+    seen: [
+      { band: '2g', radio: 'radio0', bssid: '00:24:D4:9E:3C:02', channel: 11, signal: -80, quality: 22 },
+    ],
   },
 ];
 

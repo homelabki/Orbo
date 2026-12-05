@@ -28,13 +28,19 @@ function router() {
 		push(F.log, `${object}.${method}`);
 
 		if (object == 'network.wireless' && method == 'status')
-			return { radio0: { up: true, config: { band: '2g' } }, radio1: { up: true, config: { band: '5g' } } };
+			return { radio0: { up: true, config: { band: '2g' } }, radio1: { up: true, config: { band: '5g' }, interfaces: F.sta ? [{ section: 'wwan', ifname: 'phy1-sta0' }] : [] } };
 
 		die(`fake ubus: synchronous call to ${object}.${method}`);
 	};
 
 	F.defer = (object, method, args, cb) => {
 		push(F.log, `${object}.${method}:${args.device}`);
+
+		// wwan band (#286): `iwinfo info` of the station.
+		if (object == 'iwinfo' && method == 'info') {
+			push(F.queue, () => cb(UBUS_STATUS_OK, { ssid: 'Livebox-26E0', bssid: 'a4:3e:51:00:26:e1', channel: 44, signal: -58, quality: 52, quality_max: 70 }));
+			return 'deferred';
+		}
 
 		if (object != 'iwinfo' || method != 'scan')
 			die(`fake ubus: unexpected defer ${object}.${method}`);
@@ -80,7 +86,10 @@ test('wwanScan scans every radio through deferred iwinfo calls and merges by SSI
 	const r = call('wwanScan', {});
 
 	eq(r[0], 0);
-	eq(r[1], { results: [{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1' }] });
+	eq(r[1], { results: [{ ssid: 'Cafe', bssid: '02:AA:00:00:00:02', bands: ['2g', '5g'], channel: 36, signal: -55, quality: 79, encryption: 'psk2', radio: 'radio1', seen: [
+		{ band: '2g', radio: 'radio0', bssid: '02:AA:00:00:00:01', channel: 6, signal: -60, quality: 71 },
+		{ band: '5g', radio: 'radio1', bssid: '02:AA:00:00:00:02', channel: 36, signal: -55, quality: 79 },
+	] }] });
 	eq(filter(global.FAKE.log, (l) => match(l, /^iwinfo/)), ['iwinfo.scan:radio0', 'iwinfo.scan:radio1']);
 });
 
@@ -93,6 +102,32 @@ test('wwanScan on one radio; unknown radio; a radio that fails to scan', () => {
 	global.FAKE = router();
 	global.FAKE.inject.scan = 'radio1';
 	eq(call('wwanScan', {})[1].results[0].radio, 'radio0', 'radio1 skipped');
+});
+
+test('wwan band (#286): wwanInfo reads the station through a deferred iwinfo info', () => {
+	const wireless = {
+		radio0: { '.type': 'wifi-device', '.name': 'radio0', '.index': 0, band: '2g' },
+		radio1: { '.type': 'wifi-device', '.name': 'radio1', '.index': 1, band: '5g' },
+		default_radio1: { '.type': 'wifi-iface', '.name': 'default_radio1', '.index': 2, device: 'radio1', mode: 'ap', ssid: 'Orbo' },
+		wwan: { '.type': 'wifi-iface', '.name': 'wwan', '.index': 3, device: 'radio1', mode: 'sta', ssid: 'Livebox-26E0' },
+	};
+	const radios = [{ radio: 'radio0', band: '2g', ap: [] }, { radio: 'radio1', band: '5g', ap: ['Orbo'] }];
+
+	global.FAKE = router();
+	global.FAKE.sta = true;
+	global.FAKE.uciconf = { wireless };
+	global.FAKE.files['/sys/class/net/phy1-sta0/address'] = 'aa:bb:cc:dd:ee:01\n';
+	eq(call('wwanInfo', {}), [0, {
+		connected: true, radios, radio: 'radio1', band: '5g', bssid: 'A4:3E:51:00:26:E1', ssid: 'Livebox-26E0',
+		channel: 44, signal: -58, quality: 74, macaddr: 'AA:BB:CC:DD:EE:01',
+	}]);
+	ok('iwinfo.info:phy1-sta0' in global.FAKE.log, 'asked iwinfo about the station');
+
+	// The station is not up: no iwinfo call.
+	global.FAKE = router();
+	global.FAKE.uciconf = { wireless };
+	eq(call('wwanInfo', {}), [0, { connected: false, radios, radio: 'radio1', band: '5g' }]);
+	ok(!length(filter(global.FAKE.log, (l) => match(l, /^iwinfo/))), 'no iwinfo call');
 });
 
 test('detect validates the device name first', () => {
