@@ -443,7 +443,7 @@ option db '{settings.data.db}'
     flex-direction: column;
     gap: 16px;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .w8 {
       grid-column: span 8;
     }

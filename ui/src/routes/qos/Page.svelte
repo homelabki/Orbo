@@ -513,7 +513,7 @@
     flex-direction: column;
     gap: 16px;
   }
-  @media (min-width: 1180px) {
+  @container page (min-width: 1000px) {
     .w7 {
       grid-column: span 7;
     }

@@ -269,7 +269,8 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
   }
-  @media (max-width: 1099.98px) {
+  /* Four across only when each tile gets ~240 px (the content area, so the sidebar counts). */
+  @container page (max-width: 1019.98px) {
     .tiles {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

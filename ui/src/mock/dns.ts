@@ -7,8 +7,10 @@ import type {
   BlocklistSet,
   ChangeOp,
   DnsFilteringSet,
+  DnsInsights,
   DnsLog,
   DnsLogEntry,
+  DnsRange,
   DnsSchedule,
   DnsStatus,
   DnsUpstreamSet,
@@ -352,6 +354,127 @@ export function dnsLog(c: DnsMockCtx, limit: number): DnsLog {
         }))
       : [],
   };
+}
+
+/* ── statistics (#294) ───────────────────────────────────────────────── */
+
+/** A day's lookups by hour (evening peak), the shape of the board's chart. */
+const HOURLY = [
+  320, 210, 140, 90, 70, 60, 80, 180, 520, 640, 610, 580, 700, 690, 620, 650, 760, 900, 1100, 1320, 1480,
+  1350, 980, 620,
+];
+const LOOKED_UP: [string, number][] = [
+  ['connectivity-check.example.net', 1204],
+  ['www.wikipedia.org', 988],
+  ['api.climate-cloud.example', 742],
+  ['mail.office-suite.example', 610],
+  ['cdn.shop-checkout.net', 455],
+  ['updates.example-os.com', 391],
+  ['pool.ntp.org', 288],
+  ['video.streaming-cdn.example', 240],
+  ['photos.cloud-backup.example', 166],
+  ['news.daily-paper.example', 98],
+];
+/** Busiest devices: share of the lookups, and of their own lookups blocked. */
+const BUSY: [name: string, share: number, blocked: number][] = [
+  ['Living-room TV', 0.2, 0.3],
+  ['Kids iPad', 0.15, 0.21],
+  ['Work laptop', 0.13, 0.08],
+  ['Pixel 8', 0.1, 0.12],
+  ['Kitchen tablet', 0.06, 0.1],
+  ['Sonos kitchen', 0.045, 0.05],
+];
+
+export function dnsStats(c: DnsMockCtx, range: DnsRange, client?: string): DnsInsights {
+  const sec = mainDnsmasq(c.running);
+  const enabled = queryLogActive(sec);
+  const share = filteringActive(sec) ? 0.154 : 0;
+  const empty: DnsInsights = {
+    enabled,
+    range,
+    buckets: [],
+    lookups: 0,
+    blocked: 0,
+    cached: 0,
+    devices: 0,
+    top_domains: [],
+    top_blocked: [],
+    top_clients: [],
+  };
+  const hour0 = c.now - (c.now % 3600);
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const t = hour0 - (23 - i) * 3600;
+    const q = HOURLY[new Date(t * 1000).getHours()]!;
+    const b = Math.round(q * share);
+    return { t, allowed: q - b, blocked: b };
+  });
+  if (!enabled) return { ...empty, buckets: hours.map((b) => ({ ...b, allowed: 0, blocked: 0 })) };
+  const day = HOURLY.reduce((a, b) => a + b, 0);
+  const buckets =
+    range === '7d'
+      ? Array.from({ length: 7 }, (_, i) => {
+          const t = midnight(c.now) - (6 - i) * 86400;
+          const q = Math.round(
+            day * (i === 6 ? (c.now - midnight(c.now)) / 86400 : 0.9 + (hash(`d${t}`) % 20) / 100),
+          );
+          const b = Math.round(q * share);
+          return { t, allowed: q - b, blocked: b };
+        })
+      : hours;
+  const lookups = buckets.reduce((n, b) => n + b.allowed + b.blocked, 0);
+  const blocked = buckets.reduce((n, b) => n + b.blocked, 0);
+  const scale = range === '7d' ? 6 : (c.now - midnight(c.now)) / (14 * 3600);
+  const n = (x: number) => Math.max(1, Math.round(x * scale));
+  const online = CLIENTS.filter((x) => x.link.kind !== 'offline');
+  const ipOf = (name: string) => CLIENTS.find((x) => x.name === name)?.ip ?? online[0]!.ip;
+  const total = range === '7d' ? lookups : Math.round(day * ((c.now - midnight(c.now)) / 86400));
+  const out: DnsInsights = {
+    enabled,
+    range,
+    buckets,
+    lookups,
+    blocked,
+    cached: Math.round(lookups * 0.41),
+    devices: Math.max(1, online.length - 2),
+    top_domains: LOOKED_UP.map(([domain, count]) => ({ domain, count: n(count) })),
+    top_blocked: share
+      ? TOP.map(([domain, count, who]) => ({ domain, count: n(count), client: ipOf(who) }))
+      : [],
+    top_clients: BUSY.map(([name, s, k], i) => ({
+      client: CLIENTS.find((x) => x.name === name)?.ip ?? online[i % online.length]!.ip,
+      count: Math.max(1, Math.round(total * s)),
+      blocked: share ? Math.round(total * s * k) : 0,
+    })),
+  };
+  if (client !== undefined) {
+    const row = out.top_clients.find((x) => x.client === client);
+    const k = row && row.count ? row.blocked / row.count : 0;
+    const weight = row ? row.count / Math.max(1, total) : 0;
+    out.device = {
+      client,
+      lookups: row?.count ?? 0,
+      blocked: row?.blocked ?? 0,
+      ...(row ? { last: { t: c.now - 40, domain: LOOKED_UP[hash(client) % LOOKED_UP.length]![0] } } : {}),
+      buckets: hours.map((b) => {
+        const q = Math.round((b.allowed + b.blocked) * weight);
+        return { t: b.t, allowed: q - Math.round(q * k), blocked: Math.round(q * k) };
+      }),
+      top_domains: row
+        ? LOOKED_UP.slice(hash(client) % 4, (hash(client) % 4) + 5).map(([domain, cnt]) => ({
+            domain,
+            count: Math.max(1, Math.round(cnt * weight * 2)),
+          }))
+        : [],
+      top_blocked:
+        row && share
+          ? TOP.slice(0, 4).map(([domain, cnt]) => ({
+              domain,
+              count: Math.max(1, Math.round(cnt * weight * 2)),
+            }))
+          : [],
+    };
+  }
+  return out;
 }
 
 /* ── writes ──────────────────────────────────────────────────────────── */

@@ -740,24 +740,30 @@
   .grid > * > :global(*) {
     flex: 1;
   }
-  @media (min-width: 1180px) {
+  /* Sized by the content area (the `page` container in AppShell), not the window, so the sidebar counts:
+     an iPad in landscape with the full sidebar gets the two-column layout, not a squeezed three-column one. */
+  @container page (min-width: 1000px) {
     .wide {
       grid-column: span 8;
     }
     .narrow {
       grid-column: span 4;
     }
+    .ports,
+    .busiest,
+    .router {
+      grid-column: span 4;
+    }
+  }
+  @container page (min-width: 1240px) {
     .ports {
       grid-column: span 5;
-    }
-    .busiest {
-      grid-column: span 4;
     }
     .router {
       grid-column: span 3;
     }
   }
-  @media (min-width: 700px) and (max-width: 1179.98px) {
+  @container page (min-width: 640px) and (max-width: 999.98px) {
     .narrow,
     .ports,
     .busiest,
@@ -801,10 +807,15 @@
   .q-row .danger {
     color: var(--danger);
   }
+  /* Each fact keeps its label on one line; in a narrow card the last one moves to a second row. */
   .facts {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .facts > span {
+    white-space: nowrap;
   }
   .facts strong {
     color: var(--ink);
@@ -814,7 +825,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
     gap: 0 20px;
     font-size: 13px;
   }
@@ -851,6 +862,10 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+  .use .row {
+    flex-wrap: wrap;
+    column-gap: 12px;
   }
   .use .push {
     white-space: nowrap;
@@ -905,8 +920,23 @@
     .links.short {
       display: none;
     }
-    .port-rows {
-      grid-template-columns: 1fr;
+  }
+  /* Tablets (under 1000 px of content): Internet, uplinks and router on one line; devices on their own row. */
+  @media (min-width: 640px) {
+    @container page (max-width: 999.98px) {
+      .map {
+        flex-wrap: wrap;
+        overflow-x: visible;
+      }
+      .links.short {
+        display: none;
+      }
+      .map > a.node {
+        flex: 1 0 100%;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+      }
     }
   }
 </style>

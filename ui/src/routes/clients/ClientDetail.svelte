@@ -1083,6 +1083,11 @@
     color: var(--ink-muted);
     cursor: pointer;
   }
+  @media (pointer: coarse) {
+    .seg button {
+      height: 40px;
+    }
+  }
   .seg button[aria-pressed='true'] {
     background: var(--surface);
     color: var(--ink);
