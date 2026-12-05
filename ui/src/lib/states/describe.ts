@@ -42,8 +42,8 @@ export function errorDetails(error: ApiError, at?: Date): string {
 
 /** Bytes as "63 KB" / "1.4 MB" (binary units, like apk and `df -h`). */
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return t('size.b', { n: bytes });
-  if (bytes < 1024 * 1024) return t('size.kb', { n: Math.round(bytes / 1024) });
+  if (bytes < 1024) return t('unit.b', { n: bytes });
+  if (bytes < 1024 * 1024) return t('unit.kb', { n: Math.round(bytes / 1024) });
   const mb = bytes / (1024 * 1024);
-  return t('size.mb', { n: mb < 10 ? mb.toFixed(1) : Math.round(mb) });
+  return t('unit.mb', { n: mb < 10 ? mb.toFixed(1) : Math.round(mb) });
 }

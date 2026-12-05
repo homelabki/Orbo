@@ -2,17 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { unwrap, type TrafficSeries } from '$api';
 import { apply } from '$lib/apply/apply.svelte';
+import { uciText } from '$lib/uci-text';
 import { backend, resetDemo } from '../../mock/backend';
-import {
-  ordinal,
-  parseMac,
-  pendingParts,
-  sparseLabels,
-  uciText,
-  usageDays,
-  weekBlocks,
-  when,
-} from './detail';
+import { ordinal, parseMac, pendingParts, sparseLabels, usageDays, weekBlocks, when } from './detail';
 import Page from './Page.svelte';
 
 const IPAD = '3C:22:FB:90:11:AE';
@@ -100,7 +92,9 @@ describe('detail helpers', () => {
     expect(when(now - 86400, now)).toBe('Yesterday');
     expect([1, 2, 3, 4, 11, 22].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '22nd']);
     expect(
-      uciText({ '.type': 'host', '.name': 'kids_ipad', '.anonymous': false, mac: IPAD, ip: '192.168.1.57' }),
+      uciText([
+        { '.type': 'host', '.name': 'kids_ipad', '.anonymous': false, mac: IPAD, ip: '192.168.1.57' },
+      ]),
     ).toBe(`config host 'kids_ipad'\n\toption mac '${IPAD}'\n\toption ip '192.168.1.57'`);
   });
 });

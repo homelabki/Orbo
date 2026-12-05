@@ -11,10 +11,10 @@ import {
   readRules,
   readZones,
   subnetOf,
-  uciText,
   type Configs,
 } from './model';
 import { forwardingOps, matrixOps, pairKey, policyOps } from './ops';
+import { uciText } from '$lib/uci-text';
 
 const demo = (): Configs => initialConfigs();
 

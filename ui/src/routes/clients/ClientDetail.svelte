@@ -29,6 +29,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import { activeUplinks } from '$lib/uplinks';
   import { toast } from '$lib/toast.svelte';
+  import { uciText } from '$lib/uci-text';
   import {
     WEEK,
     eventText,
@@ -39,7 +40,6 @@
     pendingParts,
     sparseLabels,
     stageError,
-    uciText,
     usageDays,
     weekBlocks,
     when,
@@ -446,8 +446,8 @@
       <div class="stats">
         <Stat
           label={t('clients.detail.speed')}
-          value={speed ? t('clients.mbpsValue', { n: mbps(speed.down) }) : '—'}
-          sub={speed ? `↑ ${t('clients.mbpsValue', { n: mbps(speed.up) })}` : undefined}
+          value={speed ? t('unit.mbps', { n: mbps(speed.down) }) : '—'}
+          sub={speed ? `↑ ${t('unit.mbps', { n: mbps(speed.up) })}` : undefined}
         />
         <Stat
           label={t('clients.col.usage')}
@@ -541,7 +541,7 @@
             <details>
               <summary>{t('clients.detail.advanced')}</summary>
               <pre>/etc/config/dhcp
-{uciText(hostSection)}</pre>
+{uciText([hostSection])}</pre>
             </details>
           {/if}
         </form>

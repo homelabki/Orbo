@@ -20,7 +20,8 @@
   import { modeOf } from '../internet/mode'; // router mode (#290)
   import { href } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
-  import { howText, netTitle, tn } from './format';
+  import { howText, netTitle } from './format';
+  import { tn } from '../wifi/format';
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
   import {

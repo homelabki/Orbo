@@ -29,7 +29,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import { getThemePreference, setThemePreference, type ThemePreference } from '$lib/theme';
   import { toast } from '$lib/toast.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
   import AccountsCard from './AccountsCard.svelte'; // accounts (#257)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
@@ -365,6 +365,7 @@
             <span class="muted small">{t('settings.theme.text')}</span>
           </div>
           <Segmented
+            plain
             label={t('settings.theme.label')}
             options={[
               { value: 'system', label: t('settings.theme.system') },

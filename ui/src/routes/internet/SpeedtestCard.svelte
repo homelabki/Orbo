@@ -34,7 +34,7 @@
   const rows = $derived(speedRows(settings.data, history.data ?? [], order));
   const several = $derived(rows.length > 1);
   const name = (iface: string) => uplinkName(iface, cfg, overview);
-  const speed = (bps: number) => t('qos.mbps', { n: mbit(bps) });
+  const speed = (bps: number) => t('unit.mbps', { n: mbit(bps) });
   const when = (ts: number) => {
     const d = new Date(ts * 1000);
     const days = daysAgo(ts, Date.now());

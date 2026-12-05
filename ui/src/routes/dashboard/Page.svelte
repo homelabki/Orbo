@@ -24,6 +24,7 @@
   import { href } from '$lib/router.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import { Resource, resource } from '$lib/states/resource.svelte';
+  import { linkSpeed } from '$lib/units';
   import {
     LiveWindow,
     RateMeter,
@@ -36,7 +37,6 @@
     health as readHealth,
     hourLabels,
     linkLine,
-    linkSpeed,
     mbpsPair,
     mib,
     portUse,
@@ -212,7 +212,7 @@
       const samples = within(l.samples, to - 86400, to);
       if (!samples.length) return [];
       const s = qualityStats(samples, l.id);
-      const ms = (v?: number) => (v === undefined ? '—' : t('internet.quality.ms', { n: v }));
+      const ms = (v?: number) => (v === undefined ? '—' : t('unit.ms', { n: v }));
       return [
         {
           id: l.id,
@@ -220,7 +220,7 @@
           figures: t('dashboard.quality.figures', {
             ms: ms(s.ms),
             jitter: ms(s.jitter),
-            loss: s.loss === undefined ? '—' : t('internet.quality.pct', { n: s.loss }),
+            loss: s.loss === undefined ? '—' : t('unit.pct', { n: s.loss }),
           }),
           outages: s.outages
             ? t(s.outages === 1 ? 'dashboard.quality.outage' : 'dashboard.quality.outages', {
@@ -266,9 +266,7 @@
     });
   });
   const gb = (b: number) =>
-    b >= 1e9
-      ? t('dashboard.gb', { n: (b / 1e9).toFixed(1) })
-      : t('dashboard.mbBytes', { n: Math.round(b / 1e6) });
+    b >= 1e9 ? t('unit.gb', { n: (b / 1e9).toFixed(1) }) : t('unit.mb', { n: Math.round(b / 1e6) });
 
   // ── health ──
   const h = $derived(system.data ? readHealth(system.data) : null);

@@ -60,4 +60,4 @@ export function speedtestRun(opts: { onend?: () => void } = {}): SpeedtestRun {
 
 /** The data a test uses, as "1.2 GB" or "850 MB". */
 export const dataSize = (b: number) =>
-  b >= 1e9 ? t('qos.gb', { n: Math.round(b / 1e8) / 10 }) : formatSize(b);
+  b >= 1e9 ? t('unit.gb', { n: Math.round(b / 1e8) / 10 }) : formatSize(b);

@@ -1,5 +1,6 @@
 // Plain-language labels of the LAN & VLANs screen.
 import { t } from '$i18n';
+import { tn } from '../wifi/format';
 import type { Network } from './model';
 
 /** "Home", "Guests", "Smart home", or the VLAN's own name ("Cameras"), else "VLAN 50". */
@@ -34,10 +35,4 @@ export function howText(n: Network): string {
     );
   } else parts.push(t('lan.how.noDhcp'));
   return parts.join(' · ');
-}
-
-/** `key` with `{count}`, or `key.one` when the count is 1 and that key exists. */
-export function tn(key: string, count: number, params: Record<string, string | number> = {}): string {
-  const one = `${key}.one`;
-  return count === 1 && t(one) !== one ? t(one, { count, ...params }) : t(key, { count, ...params });
 }

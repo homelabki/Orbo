@@ -26,14 +26,13 @@
   import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import { describeError, formatSize } from '$lib/states/describe';
-  import { navigate } from '$lib/router.svelte';
-  import { resetDraft } from '../draft.svelte';
+  import { discardStaged, toDashboard } from '../leave';
   import type { StepProps } from '../steps';
+  import { toBase64 } from '../../maintenance/upload';
   import {
     MAX_BYTES,
     checkArchive,
     isRestoring,
-    toBase64,
     type ArchiveError,
     type WelcomeDraft,
   } from '../welcome/restore';
@@ -196,23 +195,10 @@
     phase = 'idle';
   }
 
-  async function discardStaged() {
-    apply.dismiss();
-    if (apply.state === 'staged') {
-      await backend.apply.discard();
-      await apply.refresh();
-    }
-  }
-
   function onDrop(e: DragEvent) {
     e.preventDefault();
     dragging = false;
     void pick(e.dataTransfer?.files[0]);
-  }
-
-  function toDashboard() {
-    resetDraft();
-    navigate('/');
   }
 </script>
 
