@@ -29,19 +29,6 @@ describe('Rpc', () => {
     if (!r.ok) expect(r.error).toMatchObject({ kind: 'permission-denied', call: 'uci.get', code: 6 });
   });
 
-  // #310: uhttpd-mod-ubus forwards a plugin's body with a non-zero status (the legacy `call` result
-  // array); a status 2 without one is rpcd refusing an undeclared argument before the plugin ran.
-  it('says why a status 2 has no body', async () => {
-    const { f } = fakeFetch([{ jsonrpc: '2.0', id: 1, result: [2] }]);
-    const r = await new Rpc({ fetch: f }).call('orbo.terminal', 'open', { tls: false, host: 'x' });
-    expect(!r.ok && r.error).toEqual({
-      kind: 'invalid',
-      message: 'ubus status 2 (undeclared argument?)',
-      call: 'orbo.terminal.open',
-      code: 2,
-    });
-  });
-
   it('uses the structured error body of Orbo plugins', async () => {
     const { f } = fakeFetch([
       {

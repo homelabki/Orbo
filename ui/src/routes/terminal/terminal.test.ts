@@ -106,19 +106,12 @@ describe("terminal page with OpenWrt's ttyd (#310)", () => {
     features.list = [{ ...STOCK, stock_broken: true }];
     const { default: Page } = await import('./Page.svelte');
     render(Page);
-    expect(await screen.findByText("OpenWrt's ttyd does not run here")).toBeTruthy();
+    expect(await screen.findByText('Terminal needs orbo-ttyd')).toBeTruthy();
+    expect(screen.getByText(/OpenWrt's ttyd stops at once/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Install orbo-ttyd \(1\.0 MB\)/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Router terminal' })).toBeNull();
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
-  });
-
-  it('says when orbo-ttyd is not in the feeds', async () => {
-    features.list = [{ ...STOCK, stock_broken: true, own: { packages: ['orbo-ttyd'], available: false } }];
-    const { default: Page } = await import('./Page.svelte');
-    render(Page);
-    expect(await screen.findByText(/orbo-ttyd is not in the router's package feeds/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
   });
 });
 
@@ -193,15 +186,14 @@ describe('Terminal', () => {
     );
     store.list = [STOCK];
     render(Terminal, { api, store, loc: { hostname: '192.168.178.40', protocol: 'http:' } });
-    expect(await screen.findByText("Try Orbo's build of ttyd")).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
     expect(api.terminal.open).toHaveBeenCalledWith({ tls: false, host: '192.168.178.40' });
 
     // The install finished: the list now says orbo-ttyd (no more offer), and the terminal opens on it.
     store.list = [{ id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }];
     expect(await screen.findByTitle('Root shell on the router')).toBeTruthy();
     expect(api.terminal.open).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText("Try Orbo's build of ttyd")).toBeNull();
+    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
   });
 
   it('no orbo-ttyd offer when the router has no stock ttyd to replace', async () => {

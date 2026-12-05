@@ -16,7 +16,7 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import { features as globalFeatures, type FeatureStore } from '$lib/states/features.svelte';
   import { openError, terminalUrl } from './model';
-  import OwnTtyd from './OwnTtyd.svelte';
+  import InstallCard from '$lib/states/InstallCard.svelte';
 
   interface Props {
     api?: Pick<Backend, 'terminal' | 'kind'>;
@@ -149,7 +149,7 @@
       <ErrorBanner {error} what={t('terminal.what')} onRetry={open} />
     {/if}
     {#if own}
-      <OwnTtyd {store} />
+      <InstallCard feature="terminal" {store} learnMore={null} />
     {/if}
   {:else if phase === 'closed'}
     <EmptyState title={t('terminal.closedTitle')} body={t('terminal.closedBody')} icon="terminal">

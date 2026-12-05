@@ -16,11 +16,7 @@ export function describeError(error: ApiError, what?: string): ErrorText {
   return {
     title: what ? t('error.title', { what }) : t('error.titleGeneric'),
     reason: t(`error.${error.kind}`),
-    // #310: "Check the highlighted values" only when the router named some.
-    fix:
-      error.kind === 'invalid' && !Object.keys(error.fields ?? {}).length
-        ? t('error.invalid.fixNoFields')
-        : t(`error.${error.kind}.fix`),
+    fix: t(`error.${error.kind}.fix`),
   };
 }
 

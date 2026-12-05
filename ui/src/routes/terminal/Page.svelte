@@ -10,7 +10,7 @@
   import Banner from '$lib/components/Banner.svelte';
   import FeatureGate from '$lib/states/FeatureGate.svelte';
   import { features } from '$lib/states/features.svelte';
-  import OwnTtyd from './OwnTtyd.svelte';
+  import InstallCard from '$lib/states/InstallCard.svelte';
   import Terminal from './Terminal.svelte';
 
   const info = $derived(features.get('terminal'));
@@ -20,7 +20,7 @@
 
 <FeatureGate feature="terminal" learnMore="https://github.com/tsl0922/ttyd">
   {#if info?.stock_broken && info.own}
-    <OwnTtyd broken />
+    <InstallCard feature="terminal" learnMore={null} />
   {:else}
     <Terminal />
   {/if}

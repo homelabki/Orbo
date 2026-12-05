@@ -4,7 +4,6 @@ import {
   kindFromJsonRpc,
   kindFromUbusStatus,
   ok,
-  UBUS_STATUS,
   type ApiError,
   type ApiErrorKind,
   type Result,
@@ -123,9 +122,7 @@ export class Rpc {
           code: status,
           ...(body.fields ? { fields: body.fields } : {}),
         });
-      // #310: a status 2 without body is rpcd refusing an argument the method does not declare.
-      const why = status === UBUS_STATUS.INVALID_ARGUMENT ? ' (undeclared argument?)' : '';
-      return err(kindFromUbusStatus(status), `ubus status ${status}${why}`, { call, code: status });
+      return err(kindFromUbusStatus(status), `ubus status ${status}`, { call, code: status });
     }
     return ok((data ?? {}) as T);
   }
