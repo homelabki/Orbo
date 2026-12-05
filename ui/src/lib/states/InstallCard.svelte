@@ -35,10 +35,8 @@
 
   const info = $derived(store.get(feature));
   // #310: the stock package is installed; install adds Orbo's own build (`own`).
-  const own = $derived(info?.own);
-  const pkgs = $derived(
-    own?.packages.length ? own.packages : info?.packages.length ? info.packages : [feature],
-  );
+  const pk = $derived(info?.own ?? info);
+  const pkgs = $derived(pk?.packages.length ? pk.packages : [feature]);
   const pkg = $derived(pkgs[0]!);
   const name = $derived(t(`feature.${feature}.name`));
   // tailscale (#209): a feature may say more than "a small package" (`feature.<id>.note`).
@@ -47,7 +45,7 @@
       ? t('install.note')
       : t(`feature.${feature}.note`),
   );
-  const bytes = $derived(own ? own.installed_size : (info?.installed_size ?? info?.size));
+  const bytes = $derived(pk?.installed_size ?? info?.size);
   const size = $derived(bytes ? formatSize(bytes) : null);
   const job = $derived(store.installs[feature]);
   const pct = $derived(job?.phase === 'running' ? Math.round((job.job.progress ?? 0) * 100) : 0);

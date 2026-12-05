@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { err, ok, unwrap, type Backend, type TerminalSession } from '$api';
-import { createFeatureStore, features } from '$lib/states/features.svelte';
+import { features } from '$lib/states/features.svelte';
 import { backend, INSTALL_MS, resetDemo } from '../../mock/backend';
 import { openError, terminalUrl } from './model';
 import Terminal from './Terminal.svelte';
@@ -107,11 +107,28 @@ describe("terminal page with OpenWrt's ttyd (#310)", () => {
     const { default: Page } = await import('./Page.svelte');
     render(Page);
     expect(await screen.findByText('Terminal needs orbo-ttyd')).toBeTruthy();
-    expect(screen.getByText(/OpenWrt's ttyd stops at once/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Install orbo-ttyd \(1\.0 MB\)/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Router terminal' })).toBeNull();
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
+  });
+
+  it('elsewhere: the terminal opens, with Install orbo-ttyd above it', async () => {
+    resetDemo();
+    unwrap(await backend.session.login('root', 'demo'));
+    features.list = [STOCK];
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Router terminal' })).toBeTruthy();
+  });
+
+  it('nothing to offer once orbo-ttyd is installed', async () => {
+    features.list = [{ id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }];
+    const { default: Page } = await import('./Page.svelte');
+    render(Page);
+    expect(await screen.findByRole('heading', { name: 'Router terminal' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
   });
 });
 
@@ -169,42 +186,6 @@ describe('Terminal', () => {
     expect(screen.getByText(/no IPv4 address/)).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(api.terminal.open).toHaveBeenCalledTimes(2);
-  });
-
-  it("#310: OpenWrt's ttyd failed: offers orbo-ttyd, and opens again once it is installed", async () => {
-    let n = 0;
-    const { api } = fakeApi(async () =>
-      ++n === 1
-        ? err('unknown', "ttyd did not start: lws_context_destroy: initiated (OpenWrt's ttyd)", {
-            fields: { ttyd: 'stock' },
-          })
-        : ok(S),
-    );
-    const store = createFeatureStore(
-      { features: { list: async () => ok([STOCK]), install: vi.fn(), job: vi.fn() } } as never,
-      { connection: null },
-    );
-    store.list = [STOCK];
-    render(Terminal, { api, store, loc: { hostname: '192.168.178.40', protocol: 'http:' } });
-    expect(await screen.findByRole('button', { name: /Install orbo-ttyd/ })).toBeTruthy();
-    expect(api.terminal.open).toHaveBeenCalledWith({ tls: false, host: '192.168.178.40' });
-
-    // The install finished: the list now says orbo-ttyd (no more offer), and the terminal opens on it.
-    store.list = [{ id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }];
-    expect(await screen.findByTitle('Root shell on the router')).toBeTruthy();
-    expect(api.terminal.open).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
-  });
-
-  it('no orbo-ttyd offer when the router has no stock ttyd to replace', async () => {
-    const { api } = fakeApi(async () => err('unknown', 'ttyd did not start'));
-    const store = createFeatureStore({ features: { list: async () => ok([]) } } as never, {
-      connection: null,
-    });
-    store.list = [{ id: 'terminal', installed: true, packages: ['orbo-ttyd'], variant: 'small' }];
-    render(Terminal, { api, store, loc: { hostname: 'orbo.lan', protocol: 'http:' } });
-    expect(await screen.findByText(/Orbo could not/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Install orbo-ttyd/ })).toBeNull();
   });
 
   it('the demo shows what would open instead of an iframe', async () => {

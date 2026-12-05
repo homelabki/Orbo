@@ -3550,7 +3550,6 @@
   "search.kw.page.terminal": "shell, ssh, ligne de commande, console, root, ttyd",
   "feature.terminal.name": "Terminal",
   "feature.terminal.about": "ttyd ouvre une ligne de commande sur le routeur directement dans cette page, sans passer par SSH.",
-  "feature.terminal.note": "La version d'Orbo, depuis le dépôt d'Orbo : le ttyd d'OpenWrt s'arrête aussitôt sur certaines versions d'OpenWrt (libwebsockets 5).",
   "pkg.feature.terminal": "Taper des commandes sur le routeur depuis le navigateur",
   "terminal.what": "le terminal",
   "terminal.title": "Terminal du routeur",
