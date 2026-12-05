@@ -1,1 +1,0 @@
-export{r as default}from"./insights-BjDGvM7G.js";
