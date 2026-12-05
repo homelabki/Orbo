@@ -1,4 +1,14 @@
 @import 'tailwindcss';
+/* Utilities come from the UI's own markup only: words in the demo data, tests and scripts made
+   unused ones (`static`, `filter`, `table`…, #308). */
+@source not './mock';
+@source not '../e2e';
+@source not '../scripts';
+@source not './**/*.test.ts';
+@source not './i18n';
+@source not './**/*.md';
+/* Words in comments and CSS values that no markup uses as a class. */
+@source not inline('collapse sticky top-10 container contents h-1 shrink flex-shrink border-collapse transform resize rounded-lg bg-surface text-overline text-figure text-body text-mono text-ink lowercase accent-ink shadow-1 shadow-overlay ring outline transition ease-in-out');
 /* Design tokens (light + dark) and their Tailwind mapping, generated from tokens.json (#9). */
 @import './lib/tokens/tokens.css';
 

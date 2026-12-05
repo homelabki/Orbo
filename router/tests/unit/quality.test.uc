@@ -203,4 +203,76 @@ test('view: nothing measured yet, or off', () => {
 	eq(Q.view(Q.settings({ enabled: '0' }), null, T0).enabled, false);
 });
 
+/* ── live view (#308) ────────────────────────────────────────────────── */
+
+test('devices: layer-3 device of each uplink that is up', () => {
+	eq(Q.devices({ interface: [
+		{ interface: 'wan', up: true, l3_device: 'pppoe-wan', device: 'wan' },
+		{ interface: 'wan2', up: false, device: 'lan1' },
+		{ interface: 'wwan', up: true, device: 'phy0-sta0' },
+	] }), { wan: 'pppoe-wan', wwan: 'phy0-sta0' });
+	eq(Q.devices(null), {});
+});
+
+test('ping_cmd live: one ping, 1 s for the reply, 2 s at most', () => {
+	eq(Q.ping_cmd({ id: 'wan', dev: 'wan', wrap: false }, '1.1.1.1', 5, true), 'ping -c 1 -W 1 -w 2 -I wan 1.1.1.1');
+	eq(Q.ping_cmd({ id: 'wan2', dev: 'lan1', wrap: true }, '1.1.1.1', 5, true), '/usr/sbin/mwan3 use wan2 ping -c 1 -W 1 -w 2 -I lan1 1.1.1.1');
+});
+
+test('live_script: every ping at once, tagged, into a file renamed when whole', () => {
+	const jobs = [
+		{ id: 'wan', state: 'up', dev: 'wan', wrap: false, targets: ['1.1.1.1', '9.9.9.9; reboot'] },
+		{ id: 'wwan', state: 'down', targets: ['1.1.1.1'] },
+		{ id: 'evil', state: 'up', dev: 'wan', targets: ['1.1.1.1'] },
+	];
+
+	eq(Q.live_script(jobs, T0, '/tmp/orbo/quality/live'),
+		"{ echo 't " + T0 + "'\n" +
+		"echo 'wan up 1.1.1.1 start'\nping -c 1 -W 1 -w 2 -I wan 1.1.1.1 2>&1 </dev/null | sed 's/^/wan up 1.1.1.1 /' &\n" +
+		"echo 'wwan down - start'\n" +
+		"wait; } >/tmp/orbo/quality/live.tmp 2>/dev/null; mv -f /tmp/orbo/quality/live.tmp /tmp/orbo/quality/live");
+	eq(Q.live_script(jobs, T0, '/tmp/x; reboot'), null);
+	eq(Q.live_script(jobs, 'now', '/tmp/x'), null);
+});
+
+const LIVE = `t ${T0}
+wan up 1.1.1.1 start
+wan up 9.9.9.9 start
+wan2 standby 1.1.1.1 start
+wwan down - start
+wan up 1.1.1.1 PING 1.1.1.1 (1.1.1.1): 56 data bytes
+wan up 9.9.9.9 PING 9.9.9.9 (9.9.9.9): 56 data bytes
+wan up 1.1.1.1 64 bytes from 1.1.1.1: seq=0 ttl=57 time=12.400 ms
+wan up 1.1.1.1 
+wan up 1.1.1.1 --- 1.1.1.1 ping statistics ---
+wan up 1.1.1.1 1 packets transmitted, 1 packets received, 0% packet loss
+wan up 9.9.9.9 64 bytes from 9.9.9.9: seq=0 ttl=57 time=15.000 ms
+wan up 9.9.9.9 1 packets transmitted, 1 packets received, 0% packet loss
+wan2 standby 1.1.1.1 1 packets transmitted, 0 packets received, 100% packet loss
+`;
+
+test('live_parse: median of the replies and loss per uplink, in uplink order', () => {
+	eq(Q.live_parse(LIVE, T0 + 2), { t: T0, uplinks: [
+		{ interface: 'wan', state: 'up', targets: ['1.1.1.1', '9.9.9.9'], loss: 0, ms: 13.7 },
+		{ interface: 'wan2', state: 'standby', targets: ['1.1.1.1'], loss: 100 },
+		{ interface: 'wwan', state: 'down', targets: [] },
+	] });
+});
+
+test('live_parse: a ping that printed nothing is lost; old or missing rounds are null', () => {
+	eq(Q.live_parse(`t ${T0}\nwan up 1.1.1.1 start\n`, T0 + 1).uplinks, [{ interface: 'wan', state: 'up', targets: ['1.1.1.1'], loss: 100 }]);
+	eq(Q.live_parse(LIVE, T0 + Q.LIVE_FRESH + 1), null);
+	eq(Q.live_parse(LIVE, T0 - 60), null);
+	eq(Q.live_parse(null, T0), null);
+	eq(Q.live_parse('garbage', T0), null);
+});
+
+test('live_view: the last round, nothing while off', () => {
+	const last = Q.live_parse(LIVE, T0);
+
+	eq(Q.live_view(Q.settings(null), null), { enabled: true, interval: 2, uplinks: [] });
+	eq(Q.live_view(Q.settings(null), last), { enabled: true, interval: 2, uplinks: last.uplinks, t: T0 });
+	eq(Q.live_view(Q.settings({ enabled: '0' }), last), { enabled: false, interval: 2, uplinks: [] });
+});
+
 done();

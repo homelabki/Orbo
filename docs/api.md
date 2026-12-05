@@ -371,6 +371,7 @@ The Internet screen (`#/internet`, #42) edits uplinks, dual WAN, the Wi-Fi uplin
 | `portalWatch` | | `PortalWatch` (#291) `{ failing, ssid?, since?, check?: { at, state, url?, reason? } }`: whether the Wi-Fi uplink fails its health checks now and the last automatic sign-in check of that network, as the cron sampler saved it. See [Automatic sign-in check](#automatic-sign-in-check-291). |
 | `setBridge` | `enabled: boolean`, `fallback?: { address, mask }` | `BridgeChange` `{ status: ApplyStatus, hostname, port, fallback, address? }`. Bridge mode (#232) on or off, staged through `orbo.apply stage` as one change set labelled `Bridge mode` / `Router mode` (nothing staged when nothing changes: `status` is `orbo.apply status`). See [Bridge mode](#bridge-mode-232). `invalid` with `fields`: `ubus_rpc_session` `required`; `enabled` `bad-value`; on: `relayd` `not-found` (relayd not installed), `wwan` `not-found` (no Wi-Fi uplink, committed or staged in the caller's session), `wan` `not-allowed` (a wired or 4G uplink is left), `fallback.address` `bad-value` / `overlap` (in the Wi-Fi uplink's current subnet), `fallback.mask` `out-of-range` (16–30). Other errors (`conflict` while confirming) come from `orbo.apply stage`. |
 | `quality` | | `ConnectionQuality` (#254) `{ enabled, interval: 60, count, uplinks: UplinkQuality[], updated? }`: each uplink's minute samples of the last 24 hours (`{ t, state, ms?, jitter?, loss?, gw?, gw_loss? }`, oldest first), read from RAM. See [Connection quality](#connection-quality-254). |
+| `qualityLive` | | `QualityLive` (live view #308) `{ enabled, interval: 2, t?, uplinks: [{ interface, state, targets, ms?, loss? }] }`: the last round of one ping per target (`t` when it started; none yet, older than 10 s or off: no `t`, `uplinks` empty), and starts the next round in the background. See [Live view](#live-view-308). |
 
 <!-- bridge mode (#232) -->
 ### Bridge mode (#232)
@@ -441,6 +442,16 @@ Pure logic in `router/lib/orbo/quality.uc` (`orbo.quality`), the sampler `/usr/l
 - **Reading** (`quality`): every uplink that has samples, in `wan`, `wan2`, `wwan` order. The UI merges them into one "Internet" line outside dual WAN; an outage is a run of minutes `down` or with every ping lost (a gap of more than 2 minutes ends it), a failover a minute where the first uplink `up` (in that order) changes.
 - **Not reused from mwan3.** mwan3track keeps only its last check (whole milliseconds, and only with `check_quality 1`, which Orbo does not set), so it gives no jitter and no per-minute loss; its STATUS files only give each uplink's role (`state`).
 <!-- /connection quality (#254) -->
+
+<!-- live view (#308) -->
+#### Live view (#308)
+
+The Connection quality card's periods: Live (the last 60 s), 5 min, 15 min, 1 h, 24 h. 5 min to 24 h are drawn from the minute samples (one point per sample up to 1 h, 5-minute points over 24 h); outages under a minute show in seconds. Live is measured while the card shows it, without a daemon and without making rpcd wait:
+
+- The UI calls `orbo.wan qualityLive` every 2 s while Live is chosen and the page is visible; it stops when another period is chosen, the page is left or hidden. Points are kept in the browser's memory only (the last 60 s); jitter is the change between consecutive points.
+- Each call returns the last round from `/tmp/orbo/quality/live` (RAM) and, unless a round is running (lock directory `/tmp/orbo/quality/live.lock`, ignored after 10 s), starts the next one detached: one shell, `ping -c 1 -W 1 -w 2` to each target of each uplink measured (the same plan as the sampler: one Internet unless dual WAN, the backup through `mwan3 use`; no gateway ping), every ping at once, each output line tagged with its uplink, role and target, written to `.tmp` and renamed. A round lasts about 1 s (2 s at most) and is one ICMP echo per target: with the defaults, two pings every 2 s per uplink. Several open pages share the same rounds.
+- So a point is about one call (2 s) old. `orbo.quality.enabled 0` turns the live view off too (nothing pinged).
+<!-- /live view (#308) -->
 
 ### Captive portal sign-in (#185)
 
