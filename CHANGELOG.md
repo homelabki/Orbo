@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.0 (2026-12-06)
+
+[Compare v1.3.0...v1.4.0](https://github.com/homelabki/Orbo/compare/v1.3.0...v1.4.0)
+
+New: a **Family** account role (Settings › Accounts) that can only pause and resume parental-control groups, from a small phone-friendly view, and nothing else in Orbo or LuCI. Fixes: background jobs just started (apk installs, Tailscale login, Terminal stop) are no longer taken for dead. Also a cleanup of the whole repository (shared request and file helpers in the router plugins, dead code and duplicates removed in the UI, docs brought up to date); no behavior change. **To get it:** Settings › About › Check for updates, then Update Orbo.
+
+### Features
+
+- **router:** family account role, pause/resume parental groups only ([#338](https://github.com/homelabki/Orbo/pull/338))
+
+### Fixes
+
+- **router:** one young-job grace for detached jobs (orbo.proc alive) ([#340](https://github.com/homelabki/Orbo/pull/340))
+
+### Other
+
+- **router:** tailscale login state without a race ([#335](https://github.com/homelabki/Orbo/pull/335)) ([#337](https://github.com/homelabki/Orbo/pull/337))
+- **ui:** demo's "today" events at any hour of the day ([#333](https://github.com/homelabki/Orbo/pull/333)) ([#336](https://github.com/homelabki/Orbo/pull/336))
+- **router:** shared file helpers and ubus caller, cron helpers, dead code ([#334](https://github.com/homelabki/Orbo/pull/334))
+- **router:** shared request plumbing for the rpcd plugins (orbo.rpc) ([#329](https://github.com/homelabki/Orbo/pull/329))
+- **ui:** split ClientDetail's schedule and usage cards, type readConfigs ([#331](https://github.com/homelabki/Orbo/pull/331))
+- date when the repository went public ([#325](https://github.com/homelabki/Orbo/pull/325)) ([#332](https://github.com/homelabki/Orbo/pull/332))
+- drop bootstrap checks, share the feed smoke test and runner prerequisites ([#327](https://github.com/homelabki/Orbo/pull/327))
+- **ui:** remove dead code and merge duplicated helpers ([#330](https://github.com/homelabki/Orbo/pull/330))
+- bring README, CONTRIBUTING, SECURITY and docs in line with 1.3 ([#328](https://github.com/homelabki/Orbo/pull/328))
+
 ## 1.3.0 (2026-12-05)
 
 [Compare v1.2.2...v1.3.0](https://github.com/homelabki/Orbo/compare/v1.2.2...v1.3.0)
