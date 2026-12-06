@@ -135,8 +135,18 @@ else {
 			check('setOptions needs an option', ts('setOptions', {}) == null);
 
 			if (s.state == 'needs-login') {
+				// Waits on the state (#335): the job is detached, the reply may come before it runs.
+				const started = (x) => x?.pending == 'login' || x?.auth_url != null;
 				const l = ts('login');
-				check('login started in the background', l?.pending == 'login' || l?.auth_url != null, l);
+				let seen = started(l) ? l : null;
+
+				for (let i = 0; i < 10 && !seen; i++) {
+					sleep(500);
+					const x = ts('status');
+					seen = started(x) ? x : null;
+				}
+
+				check('login started in the background', seen != null, l);
 
 				// The URL itself comes from Tailscale's servers: only noted when the VM cannot reach them.
 				let url = null;
