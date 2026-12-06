@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ChangeOp, UciConfig } from '$api';
 import { initialConfigs } from '../../mock/fixtures';
 import { freshAnonName, replay, stageOps } from '../../mock/uci';
-import { encodeQr, wifiPayload } from '../setup/wifi/qr';
+import { encodeQr } from '$lib/qr';
+import { wifiPayload } from '../setup/wifi/qr';
 import {
   htmodeFor,
   netErrors,
@@ -141,7 +142,7 @@ it('checks names, passwords and bands', () => {
 it('builds the QR payload locally', () => {
   const p = wifiPayload('Orbo-Home', 'sae-mixed', 'maple-harbor-7319');
   expect(p).toBe('WIFI:T:WPA;S:Orbo-Home;P:maple-harbor-7319;;');
-  expect(encodeQr(p).size).toBeGreaterThan(20);
+  expect(encodeQr(p)!.size).toBeGreaterThan(20);
 });
 
 // mesh (#250)

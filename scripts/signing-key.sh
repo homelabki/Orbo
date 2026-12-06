@@ -12,8 +12,8 @@
 #   SIGN_KEYS  directory holding only the matching public key (--keys-dir)
 #   SIGN_PUB   that public key, $SIGN_KEYS/orbo.pem
 #   SIGN_FPR   SHA-256 fingerprint of the public key (DER)
-# If keys/orbo.pem is committed, the private key must match it, so a wrong or
-# rotated secret fails the release instead of publishing an untrusted feed.
+# The private key must match the committed keys/orbo.pem, so a wrong or rotated
+# secret fails the release instead of publishing an untrusted feed.
 
 signing_root=$(cd "$(dirname "$0")/.." && pwd)
 APK_TOOL="$signing_root/.cache/sdk/sdk/staging_dir/host/bin/apk"
@@ -52,15 +52,12 @@ signing_key_load() {
   # ORBO_KEY_PIN overrides the pinned public key; an empty value disables the
   # check (CI's smoke test signs with a throwaway key).
   committed=${ORBO_KEY_PIN-"$signing_root/keys/orbo.pem"}
-  if [ -z "$committed" ]; then
-    :
-  elif [ -f "$committed" ]; then
+  if [ -n "$committed" ]; then
+    [ -f "$committed" ] || signing_fail "$committed is missing. See $SIGNING_DOCS."
     want=$(pubkey_fpr "$committed")
     [ -n "$want" ] || signing_fail "keys/orbo.pem is not a PEM public key"
     [ "$want" = "$SIGN_FPR" ] ||
       signing_fail "APK_SIGNING_KEY does not match keys/orbo.pem (key $SIGN_FPR, committed $want). See $SIGNING_DOCS."
-  else
-    echo "::warning::keys/orbo.pem is not committed yet; users cannot check the feed key against the repository. See $SIGNING_DOCS." >&2
   fi
   echo "signing key: ECDSA P-256, public key sha256 $SIGN_FPR"
 }

@@ -2,8 +2,7 @@
   @component
   A two-to-four option switch (radio group): arrow keys move the choice, Tab leaves the group.
   `size="sm"` is the compact one of the VPN board's peer rows (44 px on touch screens either way).
-  `plain`: one line, the choice in ink rather than accent (the screens' period and view switches;
-  src/routes/internet/Segmented.svelte passes it).
+  `plain`: one line, the choice in ink rather than accent (the screens' period and view switches).
 
     <Segmented label="Allowed access for Sam's phone" options={[…]} value="full" onchange={…} />
 -->

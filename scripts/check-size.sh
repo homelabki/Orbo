@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
 # Size budgets enforced in CI.
 #   check-size.sh ui  <dist-dir> <max-gzip-kb>   total gzipped size of the UI bundle
 #   check-size.sh apk <apk-dir>  <max-kb>        size of the orbo*.apk file (what users download)

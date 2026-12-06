@@ -8,7 +8,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, type DnsLogEntry, type Result } from '$api';
+  import { backend, type DnsLogEntry } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -31,7 +31,7 @@
   /** Configs this screen reads; https-dns-proxy may be missing on a hand-made install. */
   const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy'];
 
-  const loadConfigs = () => readConfigs(CONFIGS, 'dhcp') as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'dhcp');
 
   const LOOKUPS = 8;
   const dns = resource(() => backend.dns.status(), { poll: 15_000 });

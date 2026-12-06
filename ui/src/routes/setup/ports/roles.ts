@@ -11,6 +11,7 @@ import {
 } from '$api';
 import { t } from '$i18n';
 import type { IconName } from '$lib/icons';
+import { linkSpeed } from '$lib/units';
 
 /** Roles in the order of the choices (W3) and of the network summary. */
 export const ROLES: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
@@ -29,14 +30,6 @@ export const VLAN: Partial<Record<PortRole, number>> = { lan: 1, iot: 30, guest:
 
 const UNIQUE: PortRole[] = ['wan', 'wan2'];
 
-/** "1 Gbps", "2.5 Gbps", "100 Mbps". */
-export function speedLabel(mbit: number | undefined): string {
-  if (!mbit) return '';
-  return mbit >= 1000
-    ? t('setup.ports.speed.gbps', { n: +(mbit / 1000).toFixed(1) })
-    : t('setup.ports.speed.mbps', { n: mbit });
-}
-
 /** What is plugged in, by use: "Fiber ONT", else "3 devices", "Plugged in" or "Not in use". */
 export function portName(p: PortInfo): string {
   if (p.name) return p.name;
@@ -49,7 +42,7 @@ export function portSummary(p: PortInfo): string {
   const parts = [portName(p)];
   if (p.name && p.devices > 0)
     parts.push(t(p.devices === 1 ? 'setup.ports.device' : 'setup.ports.devices', { count: p.devices }));
-  parts.push(p.carrier ? speedLabel(p.speed) || t('ports.linkUp') : t('ports.noLink'));
+  parts.push(p.carrier ? linkSpeed(p.speed) || t('ports.linkUp') : t('ports.noLink'));
   return parts.join(', ');
 }
 

@@ -11,7 +11,6 @@
   import { backend, ok, type ApplyStatus, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
-  import AreaChart from '$lib/components/AreaChart.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -29,19 +28,15 @@
   import { resource } from '$lib/states/resource.svelte';
   import { activeUplinks } from '$lib/uplinks';
   import { toast } from '$lib/toast.svelte';
+  import { uciText } from '$lib/uci-text';
   import {
-    WEEK,
     eventText,
     fieldText,
     fieldsOf,
     ordinal,
     parseMac,
     pendingParts,
-    sparseLabels,
     stageError,
-    uciText,
-    usageDays,
-    weekBlocks,
     when,
   } from './detail';
   import {
@@ -55,6 +50,8 @@
     signalLevel,
     type Speed,
   } from './model';
+  import ScheduleCard from './ScheduleCard.svelte';
+  import UsageCard from './UsageCard.svelte';
 
   let { mac: raw }: { mac: string } = $props();
   const mac = $derived(parseMac(raw));
@@ -72,7 +69,6 @@
   const parental = resource(() => backend.parental.status(), { poll: 30_000, connection: null });
   const wan = resource(() => backend.wan.status(), { poll: 60_000, connection: null });
   const dhcp = resource(() => backend.uci.get('dhcp'), { connection: null });
-  let range = $state<7 | 30>(7);
   const history = resource(
     async () =>
       mac ? backend.traffic.series({ scope: 'client', id: mac, range: '30d', step: 86400 }) : ok(null),
@@ -304,7 +300,6 @@
       : [],
   );
   const pausedNow = $derived(!!c && !!parental.data?.blocked.includes(c.mac));
-  const blocks = $derived(group ? weekBlocks(group) : null);
   const clock = clockTime;
   const accessLine = $derived.by(() => {
     if (!c) return '';
@@ -318,38 +313,6 @@
 
   // The uplink carrying the traffic (one Internet outside dual WAN, #217), with a measured speed.
   const uplink = $derived(wan.data ? activeUplinks(wan.data).find((u) => u.speed) : undefined);
-  const usage = $derived(history.data ? usageDays(history.data, range) : null);
-  const usageLine = $derived(
-    usage
-      ? [
-          t('clients.detail.usage.total', {
-            days: range,
-            down: formatBytes(usage.totalDown),
-            up: formatBytes(usage.totalUp),
-          }),
-          usage.busiest ? t('clients.detail.usage.busiest', { day: usage.busiest }) : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : '',
-  );
-  const scheduleText = $derived.by(() => {
-    if (!group) return '';
-    const on = group.schedules.filter((s) => s.enabled);
-    if (!on.length) return t('clients.detail.schedule.none');
-    return on
-      .map((s) =>
-        t('clients.detail.schedule.line', {
-          name: s.name,
-          start: s.start,
-          stop: s.stop,
-          days: s.days.map((d) => t(`clients.day.${d}`)).join(', '),
-        }),
-      )
-      .join(' ');
-  });
-  const pct = (a: number, b: number) =>
-    `left: ${((a / 24) * 100).toFixed(2)}%; width: ${(((b - a) / 24) * 100).toFixed(2)}%;`;
   const hostSection = $derived(
     c && dhcp.data
       ? Object.values(dhcp.data).find(
@@ -446,8 +409,8 @@
       <div class="stats">
         <Stat
           label={t('clients.detail.speed')}
-          value={speed ? t('clients.mbpsValue', { n: mbps(speed.down) }) : '—'}
-          sub={speed ? `↑ ${t('clients.mbpsValue', { n: mbps(speed.up) })}` : undefined}
+          value={speed ? t('unit.mbps', { n: mbps(speed.down) }) : '—'}
+          sub={speed ? `↑ ${t('unit.mbps', { n: mbps(speed.up) })}` : undefined}
         />
         <Stat
           label={t('clients.col.usage')}
@@ -541,7 +504,7 @@
             <details>
               <summary>{t('clients.detail.advanced')}</summary>
               <pre>/etc/config/dhcp
-{uciText(hostSection)}</pre>
+{uciText([hostSection])}</pre>
             </details>
           {/if}
         </form>
@@ -659,81 +622,12 @@
 
     <!-- Schedule -->
     <div class="half">
-      <Card
-        title={t('clients.detail.schedule.title')}
-        meta={group ? t('clients.detail.schedule.from', { group: group.name }) : undefined}
-      >
-        {#if group && blocks}
-          <p class="small m0">{scheduleText}</p>
-          <div class="week" role="img" aria-label={t('clients.detail.schedule.aria', { text: scheduleText })}>
-            {#each WEEK as d (d)}
-              <div class="day">
-                <span class="dname">{t(`clients.day.${d}`)}</span>
-                <span class="track">
-                  {#each blocks[d] as b, i (i)}<span class="off" style={pct(b[0], b[1])}></span>{/each}
-                </span>
-              </div>
-            {/each}
-            <div class="day">
-              <span class="dname"></span>
-              <span class="ticks num muted">
-                <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
-              </span>
-            </div>
-          </div>
-          <div class="row tiny">
-            <span class="sw offsw"></span><span>{t('clients.detail.schedule.offline')}</span>
-            <span class="sw onsw"></span><span>{t('clients.detail.schedule.online')}</span>
-            <a href={href('/parental')} class="push">{t('clients.detail.schedule.edit')}</a>
-          </div>
-        {:else}
-          <p class="muted small m0">{t('clients.detail.schedule.noGroup')}</p>
-          <div><Button href={href('/parental')}>{t('clients.detail.parental')}</Button></div>
-        {/if}
-      </Card>
+      <ScheduleCard {group} />
     </div>
 
     <!-- Usage history -->
     <div class="half">
-      <Card title={t('clients.detail.usage.title')}>
-        <div class="row between">
-          <span class="muted small">{t('clients.detail.usage.sub')}</span>
-          <div class="seg" role="group" aria-label={t('clients.detail.usage.range')}>
-            <button type="button" aria-pressed={range === 7} onclick={() => (range = 7)}>
-              {t('clients.detail.usage.d7')}
-            </button>
-            <button type="button" aria-pressed={range === 30} onclick={() => (range = 30)}>
-              {t('clients.detail.usage.d30')}
-            </button>
-          </div>
-        </div>
-        {#if usage}
-          <AreaChart
-            label={t('clients.detail.usage.aria', { name: c.name, days: range })}
-            height={170}
-            series={[
-              {
-                name: t('clients.detail.usage.down'),
-                values: usage.down,
-                current: t('clients.detail.usage.today', { v: formatBytes(history.data!.down.at(-1) ?? 0) }),
-              },
-              {
-                name: t('clients.detail.usage.up'),
-                values: usage.up,
-                current: t('clients.detail.usage.today', { v: formatBytes(history.data!.up.at(-1) ?? 0) }),
-              },
-            ]}
-            xLabels={sparseLabels(usage.labels)}
-          />
-          <span class="muted tiny">
-            {usageLine}
-          </span>
-        {:else if history.error}
-          <p class="muted small m0">{t('clients.detail.usage.none')}</p>
-        {:else}
-          <LoadingSkeleton shape="card" what={t('clients.detail.usage.title')} />
-        {/if}
-      </Card>
+      <UsageCard name={c.name} series={history.data} failed={!!history.error} />
     </div>
 
     <!-- Wake-on-LAN -->
@@ -1011,88 +905,6 @@
     font-size: 12px;
     white-space: pre-wrap;
   }
-  .week {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .day {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .dname {
-    width: 32px;
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .track {
-    position: relative;
-    flex: 1;
-    height: 18px;
-    background: var(--surface-sunken);
-    border-radius: 5px;
-  }
-  .off {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    background: var(--accent);
-    border-radius: 4px;
-  }
-  .ticks {
-    flex: 1;
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-  }
-  .sw {
-    width: 14px;
-    height: 10px;
-    border-radius: 3px;
-  }
-  .offsw {
-    background: var(--accent);
-  }
-  .onsw {
-    background: var(--surface-sunken);
-    border: 1px solid var(--border);
-    margin-left: 8px;
-  }
-  .push {
-    margin-left: auto;
-    font-weight: 500;
-  }
-  .seg {
-    display: inline-flex;
-    padding: 3px;
-    gap: 2px;
-    background: var(--surface-sunken);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-  .seg button {
-    height: 28px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    font: inherit;
-    font-weight: 600;
-    font-size: 12px;
-    color: var(--ink-muted);
-    cursor: pointer;
-  }
-  @media (pointer: coarse) {
-    .seg button {
-      height: 40px;
-    }
-  }
-  .seg button[aria-pressed='true'] {
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: var(--shadow-1);
-  }
   .acts {
     list-style: none;
     margin: 0;
@@ -1146,9 +958,6 @@
     .rename :global(.name-field) {
       flex: 1;
       width: auto;
-    }
-    .seg button {
-      height: var(--touch-target);
     }
     .crumbs a {
       display: inline-flex;

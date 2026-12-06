@@ -11,7 +11,6 @@ import type {
   Result,
   RouterEvent,
   TrafficSeries,
-  UciSection,
 } from '$api';
 import { t } from '$i18n';
 import { describeError } from '$lib/states/describe';
@@ -153,19 +152,6 @@ export function when(ts: number, now: number): string {
 }
 
 export const eventText = (e: RouterEvent) => t(e.key, e.params);
-
-/** UCI text of one section, as in /etc/config (Advanced details). */
-export function uciText(s: UciSection | undefined): string {
-  if (!s) return '';
-  const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
-  const head = `config ${s['.type']}${s['.anonymous'] ? '' : ` ${q(s['.name'])}`}`;
-  const lines = Object.entries(s)
-    .filter(([k]) => !k.startsWith('.'))
-    .flatMap(([k, v]) =>
-      Array.isArray(v) ? v.map((x) => `\tlist ${k} ${q(String(x))}`) : [`\toption ${k} ${q(String(v))}`],
-    );
-  return [head, ...lines].join('\n');
-}
 
 /** "1st", "2nd", "3rd", "4th" … for "3rd busiest today". */
 export function ordinal(n: number): string {

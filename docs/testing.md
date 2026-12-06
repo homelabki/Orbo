@@ -8,7 +8,7 @@
 | Router plugins | ucode test harness in the QEMU image | `router/tests/` |
 | Router plugin logic | host ucode (`scripts/ucode-host.sh`), fake fs/ubus/uci and fake rpcd | `router/tests/unit/` |
 
-## OpenWrt 25.12 arm64 in QEMU
+## OpenWrt 25.12 in QEMU
 
 Maintainers' Apple Silicon Macs boot the official `armsr/armv8` image with HVF. CI boots the official `x86/64` image with KVM on an x86_64 runner (`ORBO_VM_ARCH=x86_64`, same `.apk`, see [docs/ci.md](ci.md#runners)); set it locally on an x86_64 Linux host with KVM.
 
@@ -31,7 +31,7 @@ The scripts download the kernel, the ext4 root filesystem and `sha256sums` from 
 
 Networking: `eth0` is LAN (192.168.1.1) on a QEMU user network whose host ports (random, on 127.0.0.1) forward to 22, 80, 8888 and 8889; `eth1` is WAN on a second user network with internet access, so dependencies come from the official feeds; `eth2` is a second uplink on a third user network (10.0.3.0/24, unconfigured at boot) for the dual-WAN test (`router/tests/wan.uc`: failover by cutting wan's upstream with nftables while its link stays up, then 3:1 load balancing). Nothing is opened on WAN. QEMU's LAN network has its own DHCP server, so the suite sets `dhcp.lan.force=1`; otherwise dnsmasq refuses to restart and the VM loses DNS.
 
-Logs go to `build/integration-logs/` (`run.log`, serial `console.log`, every `apk` transaction, `router-test-*.log`, the served certificate, `logread`, final `/etc/apk/world` and `uhttpd` config). CI uploads them with the `.apk`.
+Logs go to `build/integration-logs/` (`run.log`, serial `console.log`, every `apk` transaction, `router-test-*.log`, the served certificate, `logread`, final `/etc/apk/world` and `uhttpd` config). CI uploads them as the artifact `integration-logs`.
 
 ### Prerequisites
 
@@ -39,8 +39,8 @@ Linux x86_64 (CI runners, Debian/Ubuntu package names): `scripts/runner-prereqs.
 
 | For | Packages |
 | --- | --- |
-| SDK build | `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils` |
-| QEMU suite | `qemu-system-arm e2fsprogs openssh-client openssl python3 curl` |
+| SDK build (`sdk`) | `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot` |
+| QEMU suite (`qemu`) | `qemu-system-arm` (`qemu-system-x86` with `ORBO_VM_ARCH=x86_64`) `e2fsprogs openssh-client openssl python3 curl` |
 
 macOS (Apple Silicon): `brew install qemu e2fsprogs coreutils`, with `$(brew --prefix e2fsprogs)/sbin` on `PATH` (for `e2fsck`, `resize2fs`, `debugfs`).
 

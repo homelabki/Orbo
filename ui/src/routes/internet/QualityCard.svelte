@@ -133,15 +133,13 @@
       .slice(0, 5),
   );
 
-  const ms = (v: number | undefined) => (v === undefined ? '—' : t('internet.quality.ms', { n: v }));
+  const ms = (v: number | undefined) => (v === undefined ? '—' : t('unit.ms', { n: v }));
 
   /** Tooltip of chart point `i` (#308): its time, then latency, jitter and lost pings. */
   const tip = (i: number) => {
     const ts = points.t[i]!;
     const f = (v: number | undefined, k: 'ms' | 'pct') =>
-      v === undefined || isNaN(v)
-        ? '—'
-        : t(k === 'ms' ? 'internet.quality.ms' : 'internet.quality.pct', { n: v });
+      v === undefined || isNaN(v) ? '—' : t(k === 'ms' ? 'unit.ms' : 'unit.pct', { n: v });
     return isNaN(ts)
       ? []
       : [
@@ -187,7 +185,7 @@
       <Stat label={t('internet.quality.jitter')} value={ms(s.jitter)} />
       <Stat
         label={t('internet.quality.loss')}
-        value={s.loss === undefined ? '—' : t('internet.quality.pct', { n: s.loss })}
+        value={s.loss === undefined ? '—' : t('unit.pct', { n: s.loss })}
         tone={(s.loss ?? 0) >= 5 ? 'danger' : (s.loss ?? 0) >= 1 ? 'warning' : undefined}
       />
       <Stat

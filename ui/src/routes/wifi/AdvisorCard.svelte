@@ -11,7 +11,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import { stage } from '../internet/stage';
   import { bandLabel, tn } from './format';
   import { radioOps, type Configs, type Radio } from './model';
@@ -88,6 +88,7 @@
   {:else}
     {#if bands.length > 1}
       <Segmented
+        plain
         label={t('wifi.advice.band')}
         options={bands.map((a) => ({ value: a.radio, label: bandLabel(a.band ?? '') }))}
         value={shown.radio}

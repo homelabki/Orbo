@@ -2,11 +2,17 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Host packages the CI runners (Ubuntu; x86_64 for the SDK, arm64 for QEMU) need for the
-# OpenWrt SDK build and the QEMU integration suite.
-#   runner-prereqs.sh check   [sdk|qemu|all]   list what is missing, exit 1 if anything is
-#   runner-prereqs.sh install [sdk|qemu|all]   apt-get install the missing packages
-#                                              (needs root or passwordless sudo)
+# Host packages the CI runners (Ubuntu x86_64, GitHub-hosted) need, by group:
+#   sdk        the OpenWrt SDK build (orbo, orbo-tailscale, orbo-ttyd)
+#   qemu       the QEMU integration suite (ORBO_VM_ARCH picks qemu-system-x86 or -arm)
+#   ttyd       cmake, for scripts/build-ttyd.sh
+#   qemu-user  qemu-aarch64-static, for package/orbo-ttyd/tests/run.sh
+#   busybox    BusyBox ash, the router's shell, for package/orbo-tailscale/tests/run.sh
+#   all        sdk and qemu (the default)
+#
+#   runner-prereqs.sh check   [<group>...]   list what is missing, exit 1 if anything is
+#   runner-prereqs.sh install [<group>...]   apt-get install the missing packages
+#                                            (needs root or passwordless sudo)
 set -eu
 
 # command:package pairs
@@ -21,12 +27,22 @@ qemu_tools="$qemu_bin e2fsck:e2fsprogs resize2fs:e2fsprogs
 debugfs:e2fsprogs ssh:openssh-client ssh-keygen:openssh-client openssl:openssl
 python3:python3 curl:curl"
 
-case "${2:-all}" in
-  sdk) tools=$sdk_tools; headers=$sdk_headers ;;
-  qemu) tools=$qemu_tools; headers= ;;
-  all) tools="$sdk_tools $qemu_tools"; headers=$sdk_headers ;;
-  *) echo "usage: $0 check|install [sdk|qemu|all]" >&2; exit 2 ;;
-esac
+usage() { echo "usage: $0 check|install [sdk|qemu|ttyd|qemu-user|busybox|all]..." >&2; exit 2; }
+action=${1:-check}
+[ $# -gt 0 ] && shift
+[ $# -gt 0 ] || set -- all
+tools=; headers=
+for group in "$@"; do
+  case $group in
+    sdk) tools="$tools $sdk_tools"; headers="$headers $sdk_headers" ;;
+    qemu) tools="$tools $qemu_tools" ;;
+    ttyd) tools="$tools cmake:cmake" ;;
+    qemu-user) tools="$tools qemu-aarch64-static:qemu-user-static" ;;
+    busybox) tools="$tools busybox:busybox" ;;
+    all) tools="$tools $sdk_tools $qemu_tools"; headers="$headers $sdk_headers" ;;
+    *) usage ;;
+  esac
+done
 
 PATH="$PATH:/sbin:/usr/sbin"
 missing=
@@ -39,7 +55,7 @@ done
 # shellcheck disable=SC2086
 missing=$(printf '%s\n' $missing | sort -u | tr '\n' ' ')
 
-case "${1:-check}" in
+case $action in
   check)
     [ -z "${missing% }" ] && { echo "runner prerequisites: all present"; exit 0; }
     echo "runner prerequisites missing: $missing"
@@ -57,5 +73,5 @@ case "${1:-check}" in
     # shellcheck disable=SC2086
     $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing
     ;;
-  *) echo "usage: $0 check|install" >&2; exit 2 ;;
+  *) usage ;;
 esac

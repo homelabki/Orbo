@@ -8,7 +8,8 @@ import Wifi from '../steps/Wifi.svelte';
 import { issueMessage, keyError, ssidError, wifiErrors } from './check';
 import { countries } from './countries';
 import { WORDS, generatePassword, strength } from './password';
-import { encodeQr, qrPath, wifiPayload } from './qr';
+import { encodeQr, qrPath } from '$lib/qr';
+import { wifiPayload } from './qr';
 
 describe('qr', () => {
   it('encodes "hi" like the reference (version 1-M, mask 3)', () => {
@@ -36,15 +37,15 @@ describe('qr', () => {
       '100000100011101011001',
       '111111101101100101000',
     ];
-    const q = encodeQr('hi', 3);
+    const q = encodeQr('hi', 'M', 3)!;
     expect(q.modules.map((r) => r.map((c) => (c ? 1 : 0)).join(''))).toEqual(rows);
   });
 
   it('grows with the payload and draws a path', () => {
-    expect(encodeQr(wifiPayload('Orbo-Home', 'sae-mixed', 'maple-harbor-7319')).size).toBe(33);
-    expect(encodeQr('x'.repeat(150)).size).toBe(49);
-    expect(encodeQr('a'.repeat(600)).size).toBe(93);
-    expect(qrPath(encodeQr('hi'))).toMatch(/^M4 4h1v1h-1z/);
+    expect(encodeQr(wifiPayload('Orbo-Home', 'sae-mixed', 'maple-harbor-7319'))!.size).toBe(33);
+    expect(encodeQr('x'.repeat(150))!.size).toBe(49);
+    expect(encodeQr('a'.repeat(600))!.size).toBe(93);
+    expect(qrPath(encodeQr('hi')!)).toMatch(/^M4 4h1v1h-1z/);
   });
 
   it('builds WIFI: payloads with escaping', () => {

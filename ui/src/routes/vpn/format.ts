@@ -32,7 +32,7 @@ export function ago(ts: number | undefined, now: number): string {
 /** "120 MB" (decimal units, as the design); "—" for nothing yet. */
 export function bytes(n: number): string {
   if (!n) return '—';
-  const units = ['vpn.bytes.b', 'vpn.bytes.kb', 'vpn.bytes.mb', 'vpn.bytes.gb', 'vpn.bytes.tb'] as const;
+  const units = ['unit.b', 'unit.kb', 'unit.mb', 'unit.gb', 'unit.tb'] as const;
   let i = 0;
   let v = n;
   while (v >= 1000 && i < units.length - 1) {

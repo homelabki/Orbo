@@ -1,6 +1,6 @@
 // The demo router: "Orbo Demo AX3000" (hostname orbo-home), OpenWrt 25.12.0, dual WAN on ports 1
 // and 2. Runtime facts that are not in UCI (DHCP results, link speeds) live here.
-import type { BoardInfo, Feature, FeatureId } from '../../api/types';
+import type { BoardInfo, Feature } from '../../api/types';
 
 export const BOARD: Omit<BoardInfo, 'hostname'> = {
   kernel: '6.12.58',
@@ -327,8 +327,6 @@ export const UPNP_MAPPINGS = [
   { proto: 'UDP' as const, ext_port: 3074, ip: '192.168.1.38', port: 3074, description: 'Xbox' },
   { proto: 'TCP' as const, ext_port: 3075, ip: '192.168.1.38', port: 3075, description: 'Xbox' },
 ];
-
-export const FEATURE_IDS: FeatureId[] = FEATURES.map((f) => f.id);
 
 /** Kids group for parental controls: "Pause kids: 2 devices · next pause 21:00". */
 export const PARENTAL = {

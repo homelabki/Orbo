@@ -7,7 +7,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, type PortInfo, type Result } from '$api';
+  import { backend, type PortInfo } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -20,7 +20,8 @@
   import { modeOf } from '../internet/mode'; // router mode (#290)
   import { href } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
-  import { howText, netTitle, tn } from './format';
+  import { howText, netTitle } from './format';
+  import { tn } from '../wifi/format';
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
   import {
@@ -45,7 +46,7 @@
 
   const CONFIGS = ['network', 'dhcp', 'wireless', 'firewall', 'orbo'];
 
-  const loadConfigs = () => readConfigs(CONFIGS, 'network') as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'network');
 
   const cfg = resource(loadConfigs);
   const ports = resource(() => backend.ports.list(), { poll: 5_000 });

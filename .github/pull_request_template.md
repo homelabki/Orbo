@@ -11,10 +11,10 @@ Closes #
 ## Checklist
 
 - [ ] Matches the validated design on desktop and at 360 px, light and dark
-- [ ] Strings are in `ui/src/i18n/en.json`, none hard-coded
+- [ ] Strings are in `ui/src/i18n/en.json` and `fr.json`, none hard-coded
 - [ ] Tests added or updated (unit, component, e2e where relevant)
 - [ ] Network-affecting changes go through safe apply (rollback tested)
 - [ ] Works on the mock backend
-- [ ] Works in the QEMU OpenWrt 25.12 arm64 image (or not router-related)
+- [ ] Works in the QEMU OpenWrt 25.12 image (or not router-related)
 - [ ] Size budget passes (UI < 450 KB gzipped, package < 1 MB)
 - [ ] No LuCI files, instance or ACLs touched

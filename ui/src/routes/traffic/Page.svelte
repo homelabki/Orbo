@@ -26,7 +26,7 @@
   import InstallCard from '$lib/states/InstallCard.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import {
     axisLabels,
     byNetwork,
@@ -188,6 +188,7 @@
   <div class="head">
     <h2 class="title">{headline(s, range, rows)}</h2>
     <Segmented
+      plain
       label={t('traffic.range')}
       options={[
         { value: 'day', label: t('traffic.range.day') },

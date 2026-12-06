@@ -33,7 +33,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
 
   const FEATURE_UI: Record<FeatureId, { icon: IconName; route: string }> = {
     mwan3: { icon: 'internet', route: '/internet' },
@@ -326,6 +326,7 @@
   <Card title={t('pkg.all.title')}>
     <div class="tools">
       <Segmented
+        plain
         label={t('pkg.all.view')}
         options={[
           { value: 'installed', label: t('pkg.tab.installed') },

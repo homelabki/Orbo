@@ -25,7 +25,8 @@
     type Errors,
     type Network,
   } from './model';
-  import { leaseLabel, netTitle, tn } from './format';
+  import { leaseLabel, netTitle } from './format';
+  import { tn } from '../wifi/format';
 
   interface Props {
     network: Network;

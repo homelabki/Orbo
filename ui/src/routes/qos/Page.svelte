@@ -137,8 +137,8 @@
     if (days === 1) return t('qos.when.yesterday', { time });
     return t('qos.when.date', { date: dayMonth(ts), time });
   };
-  const ms = (v: number | undefined) => (v === undefined ? '–' : t('qos.ms', { n: Math.round(v) }));
-  const speed = (bps: number) => t('qos.mbps', { n: mbit(bps) });
+  const ms = (v: number | undefined) => (v === undefined ? '–' : t('unit.ms', { n: Math.round(v) }));
+  const speed = (bps: number) => t('unit.mbps', { n: mbit(bps) });
 
   // Gauge: a 270° arc, full at 1000 Mbit/s (or the line's speed when faster).
   const gauge = $derived.by(() => {

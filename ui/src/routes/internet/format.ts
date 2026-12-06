@@ -4,13 +4,7 @@ import type { PortInfo, UplinkId, UplinkProto, WanLink, WanOverview, WanStatus }
 import { t } from '$i18n';
 import type { Configs, DualSettings } from './ops';
 import { opt } from './ops';
-import {
-  isDual,
-  isOnline as online,
-  shownUplinks,
-  uplinkState as sharedState,
-  type UplinkTone,
-} from '$lib/uplinks';
+import { isDual, isOnline as online, shownUplinks, uplinkState as sharedState } from '$lib/uplinks';
 
 /** Name by use ("Fiber"), else "Internet", "Internet 2" or "Wi-Fi uplink". */
 export function uplinkName(id: string, cfg?: Configs, status?: WanOverview): string {
@@ -52,8 +46,6 @@ export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return t('internet.list', { list: names.slice(0, -1).join(', '), last: names.at(-1)! });
 }
-
-export type StatusTone = UplinkTone;
 
 /**
  * Badge for an uplink: online, standby (failover backup), offline, or "Not in use" / "No cable" for

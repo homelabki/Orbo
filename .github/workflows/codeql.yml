@@ -1,7 +1,7 @@
 name: CodeQL
 
-# Code scanning is free for public repositories. On a private repository it needs
-# GitHub Advanced Security, so the job is skipped while the repository is private.
+# Code scanning is free for public repositories. A private fork would need GitHub Advanced
+# Security, so the job skips itself there.
 
 on:
   push:

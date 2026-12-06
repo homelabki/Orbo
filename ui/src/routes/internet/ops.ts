@@ -11,6 +11,7 @@
 // - IPv6: `network.wan6` (`disabled`, `reqprefix`), `network.lan.ip6assign` and `dhcp.lan.ra`/`dhcpv6`;
 // - DDNS: one `ddns` `service` section (`orbo`, or the first enabled one).
 import type { ChangeOp, PortRoles, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
+import { uciText as sectionsText } from '$lib/uci-text';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 type Values = Record<string, UciValue>;
@@ -692,25 +693,10 @@ export function ddnsOps(o: Ops, d: DdnsSettings) {
 /* ── advanced details ────────────────────────────────────────────────── */
 
 const SECRET = new Set(['password', 'key', 'pincode']);
-const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
 
 /** `/etc/config`-style text for some sections, secrets masked. */
-export function uciText(sections: (UciSection | undefined)[]): string {
-  return sections
-    .filter((s): s is UciSection => !!s)
-    .map((s) => {
-      const head = s['.anonymous'] ? `config ${s['.type']}` : `config ${s['.type']} ${q(s['.name'])}`;
-      const lines = Object.entries(s)
-        .filter(([k]) => !k.startsWith('.'))
-        .flatMap(([k, v]) =>
-          Array.isArray(v)
-            ? v.map((x) => `    list ${k} ${q(String(x))}`)
-            : [`    option ${k} ${q(SECRET.has(k) ? '••••••••' : String(v))}`],
-        );
-      return [head, ...lines].join('\n');
-    })
-    .join('\n\n');
-}
+export const uciText = (sections: (UciSection | undefined)[]): string =>
+  sectionsText(sections, { indent: '    ', secret: SECRET });
 
 export const build = (cfg: Configs, f: (o: Ops) => void): ChangeOp[] => {
   const o = new Ops(cfg);

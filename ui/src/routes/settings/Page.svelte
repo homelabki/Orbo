@@ -9,7 +9,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, isDemo, type ChangeOp, type Result } from '$api';
+  import { backend, isDemo, type ChangeOp } from '$api';
   import { LANGUAGE_NAMES, lang, languages, setLanguagePreference, t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -29,14 +29,14 @@
   import { resource } from '$lib/states/resource.svelte';
   import { getThemePreference, setThemePreference, type ThemePreference } from '$lib/theme';
   import { toast } from '$lib/toast.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
   import AccountsCard from './AccountsCard.svelte'; // accounts (#257)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
   import { forceHttps, hostnameError, httpsOps, routerOps, systemSection, type Configs } from './model';
 
   const CONFIGS = ['system', 'orbo', 'dhcp'] as const;
-  const loadConfigs = () => readConfigs(CONFIGS) as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS);
 
   const cfg = resource(loadConfigs);
   const admin = resource(() => backend.admin.status());
@@ -365,6 +365,7 @@
             <span class="muted small">{t('settings.theme.text')}</span>
           </div>
           <Segmented
+            plain
             label={t('settings.theme.label')}
             options={[
               { value: 'system', label: t('settings.theme.system') },

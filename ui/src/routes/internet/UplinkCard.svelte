@@ -68,7 +68,7 @@
     if (!s || traffic.status !== 'ok' || !s.down.length) return null;
     const down = s.down.map((b) => bucketMbps(b, s.step));
     const up = s.up.map((b) => bucketMbps(b, s.step));
-    const fmt = (v: number) => t('internet.mbps', { n: v >= 10 ? Math.round(v) : Math.round(v * 10) / 10 });
+    const fmt = (v: number) => t('unit.mbps', { n: v >= 10 ? Math.round(v) : Math.round(v * 10) / 10 });
     return [
       { name: t('internet.traffic.down'), values: down, current: fmt(down.at(-2) ?? down.at(-1) ?? 0) },
       { name: t('internet.traffic.up'), values: up, current: fmt(up.at(-2) ?? up.at(-1) ?? 0) },

@@ -5,15 +5,14 @@ name: Release
 #   section for it and that APK_SIGNING_KEY is set (nothing is built or created otherwise),
 #   then builds the .apk the same way CI does (same scripts, same size budgets), signs it,
 #   creates the GitHub Release with the CHANGELOG section, the installed size, checksums and
-#   key fingerprint, attaches the .apk files (orbo, and orbo-tailscale (#230) and orbo-ttyd (#284) per architecture)
-#   and SHA256SUMS, and publishes the signed apk index to
-#   gh-pages/feed (public repositories only: Pages needs a public repo on the free plan).
+#   key fingerprint, attaches the .apk files (orbo, and orbo-tailscale (#230) and orbo-ttyd (#284)
+#   per architecture), SHA256SUMS and the source tarball (#76), and publishes the signed apk index
+#   to gh-pages/feed (skipped in a private fork: Pages needs a public repository on the free plan).
 #   Re-running on the same tag updates the release in place.
 # workflow_dispatch: dry run. Builds, checks budgets, signs and indexes if the key is set,
 #   and writes the release notes to the job summary. Creates no release, publishes nothing.
 #
-# No workflow here opens pull requests. Everything happens in one job, so the signed files
-# never go through Actions artifacts.
+# Everything happens in one job, so the signed files never go through Actions artifacts.
 
 on:
   push:
@@ -81,8 +80,8 @@ jobs:
         with:
           path: .cache/sdk
           key: openwrt-sdk-${{ env.OPENWRT_VERSION }}-armsr-armv8-hosted-v4
-      - name: Runner prerequisites (SDK)
-        run: scripts/runner-prereqs.sh install sdk
+      - name: Runner prerequisites (SDK, cmake for orbo-ttyd)
+        run: scripts/runner-prereqs.sh install sdk ttyd
       - name: Build orbo
         run: scripts/build-apk.sh "$OPENWRT_VERSION"
       - name: Package size budget
@@ -105,7 +104,6 @@ jobs:
       # Terminal page. Also not counted in the orbo budget.
       - name: Build orbo-ttyd
         run: |
-          command -v cmake >/dev/null 2>&1 || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends cmake
           scripts/build-ttyd.sh "$OPENWRT_VERSION" build/ttyd
           cp build/ttyd/orbo-ttyd-*.apk build/apk/
       - id: sign
@@ -128,11 +126,11 @@ jobs:
           SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
           feed=; [ "$SIGNED" = true ] && feed=build/feed
-          scripts/release-notes.sh build/apk $feed > build/release-assets.md
+          scripts/release-notes.sh build/apk ${feed:+"$feed"} > build/release-assets.md
           # openwrt/packages (#76): the source tarball the feed Makefile downloads (PKG_SOURCE).
           version=$(sed -n 's/^PKG_VERSION:=//p' package/orbo/Makefile)
           scripts/source-tarball.sh "$version" build/source
-          { echo; echo "Source tarball for the OpenWrt feed Makefile: \`orbo-$version.tar.xz\`, sha256 \`$(cut -d' ' -f1 build/source/orbo-$version.tar.xz.sha256)\` (PKG_HASH)."; } >> build/release-assets.md
+          { echo; echo "Source tarball for the OpenWrt feed Makefile: \`orbo-$version.tar.xz\`, sha256 \`$(cut -d' ' -f1 "build/source/orbo-$version.tar.xz.sha256")\` (PKG_HASH)."; } >> build/release-assets.md
           cat build/release-assets.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create or update the GitHub Release
         if: env.DRY_RUN == 'false'

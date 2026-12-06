@@ -7,7 +7,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, type Result, type UplinkId } from '$api';
+  import { backend, type UplinkId } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -55,8 +55,7 @@
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
   const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
 
-  const loadConfigs = () =>
-    readConfigs(CONFIGS, 'network', ['not-found', 'permission-denied']) as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'network', ['not-found', 'permission-denied']);
 
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
   const cfg = resource(loadConfigs);

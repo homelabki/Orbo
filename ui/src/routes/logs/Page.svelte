@@ -20,7 +20,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { eventText, ifaceName, quietEvent } from '$lib/uplinks';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import {
     asText,
     badgeOf,
@@ -160,6 +160,7 @@
 <div class="head">
   <h2 class="title">{events.data ? headline : t('logs.title')}</h2>
   <Segmented
+    plain
     label={t('logs.view')}
     options={[
       { value: 'events', label: t('logs.view.events') },

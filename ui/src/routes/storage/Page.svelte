@@ -10,7 +10,7 @@
 <script lang="ts">
   import { readConfigs } from '$lib/states/configs';
   import { untrack } from 'svelte';
-  import { backend, type ChangeOp, type Result, type StorageDrive, type UciConfig } from '$api';
+  import { backend, type ChangeOp, type StorageDrive, type UciConfig } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -65,7 +65,7 @@
   const CONFIGS = ['ksmbd', 'minidlna', 'system', 'dhcp'];
   type Configs = Record<string, UciConfig>;
 
-  const loadConfigs = () => readConfigs(CONFIGS) as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS);
 
   const status = resource(() => backend.storage.status(), { poll: 15_000 });
   const cfg = resource(loadConfigs);

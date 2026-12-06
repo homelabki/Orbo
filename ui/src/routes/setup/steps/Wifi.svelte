@@ -43,7 +43,8 @@
   } from '../wifi/check';
   import { countries } from '../wifi/countries';
   import { generatePassword, strength } from '../wifi/password';
-  import { encodeQr, qrPath, wifiPayload } from '../wifi/qr';
+  import { encodeQr, qrPath } from '$lib/qr';
+  import { wifiPayload } from '../wifi/qr';
 
   let { draft, onChange, onValid, registerNext }: StepProps<WizardWifi> = $props();
 
@@ -132,7 +133,7 @@
     return { network, enabled: true, ssid, key: generatePassword(), encryption, bands } as WizardWifiNetwork;
   }
   function qrPathOf(payload: string): { size: number; path: string } {
-    const code = encodeQr(payload);
+    const code = encodeQr(payload)!;
     return { size: code.size + 8, path: qrPath(code) };
   }
 

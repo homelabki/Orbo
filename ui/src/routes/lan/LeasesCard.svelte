@@ -10,7 +10,8 @@
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { toast } from '$lib/toast.svelte';
   import { stage } from '../internet/stage';
-  import { netTitle, tn } from './format';
+  import { netTitle } from './format';
+  import { tn } from '../wifi/format';
   import { networkOfIp, removeLeaseOps, type Configs, type Lease, type Network } from './model';
 
   interface Props {

@@ -1,7 +1,7 @@
-// QR codes in the browser, no library and no request (vpn screen, #52): byte mode, error correction
-// L or M, versions 1–40, the mask with the lowest penalty, as ISO/IEC 18004 describes it (tables
-// from the standard). A WireGuard config is ~300 bytes: version 13 at level M. Rendered as SVG by
-// $lib/components/QrCode.svelte.
+// QR codes in the browser, no library and no request (VPN configs #52, Wi-Fi join codes #32): byte
+// mode, error correction L or M, versions 1–40, the mask with the lowest penalty, as ISO/IEC 18004
+// describes it (tables from the standard). A WireGuard config is ~300 bytes: version 13 at level M.
+// Rendered as SVG by $lib/components/QrCode.svelte and src/routes/wifi/Qr.svelte.
 
 export type Ecc = 'L' | 'M';
 
@@ -294,8 +294,11 @@ export function penalty(m: boolean[][]): number {
   return score;
 }
 
-/** Encode `text` (UTF-8) in the smallest version that fits; null when it is too long (> ~2.3 kB). */
-export function encodeQr(text: string, ecc: Ecc = 'M'): QrCode | null {
+/**
+ * Encode `text` (UTF-8) in the smallest version that fits; null when it is too long (> ~2.3 kB). `mask`
+ * forces a mask pattern 0–7 (tests); otherwise the lowest penalty wins.
+ */
+export function encodeQr(text: string, ecc: Ecc = 'M', mask?: number): QrCode | null {
   const bytes = new TextEncoder().encode(text);
   let ver = 1;
   while (ver <= 40 && capacity(ver, ecc) < bytes.length) ver++;
@@ -305,14 +308,14 @@ export function encodeQr(text: string, ecc: Ecc = 'M'): QrCode | null {
   functionPatterns(base, ver);
   place(base, codewords(bytes, ver, ecc));
   let best: { mask: number; m: boolean[][]; score: number } | null = null;
-  for (let mask = 0; mask < 8; mask++) {
+  for (let k = mask ?? 0; k < (mask ?? 7) + 1; k++) {
     const q = new Matrix(size);
     q.m = base.m.map((r) => [...r]);
     q.fn = base.fn;
-    applyMask(q, mask);
-    format(q, ecc, mask);
+    applyMask(q, k);
+    format(q, ecc, k);
     const score = penalty(q.m);
-    if (!best || score < best.score) best = { mask, m: q.m, score };
+    if (!best || score < best.score) best = { mask: k, m: q.m, score };
   }
   return { version: ver, size, ecc, mask: best!.mask, modules: best!.m };
 }

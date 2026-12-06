@@ -205,10 +205,10 @@ export class LiveWindow {
 
 /** "312 Mbps", "4.2 Mbps", "850 kbps" from bit/s. */
 export function bits(bps: number): string {
-  if (bps >= 1e9) return t('dashboard.gbps', { n: +(bps / 1e9).toFixed(bps >= 1e10 ? 0 : 1) });
-  if (bps >= 1e7) return t('dashboard.mbps', { n: Math.round(bps / 1e6) });
-  if (bps >= 1e6) return t('dashboard.mbps', { n: (bps / 1e6).toFixed(1) });
-  return t('dashboard.kbps', { n: Math.round(bps / 1e3) });
+  if (bps >= 1e9) return t('unit.gbps', { n: +(bps / 1e9).toFixed(bps >= 1e10 ? 0 : 1) });
+  if (bps >= 1e7) return t('unit.mbps', { n: Math.round(bps / 1e6) });
+  if (bps >= 1e6) return t('unit.mbps', { n: (bps / 1e6).toFixed(1) });
+  return t('unit.kbps', { n: Math.round(bps / 1e3) });
 }
 
 /**
@@ -236,14 +236,6 @@ export function hourLabels(s: TrafficSeries): string[] {
 
 /** "12 d 4 h", "3 h 5 min", "4 min": the Internet screen's (one copy in the bundle). */
 export { duration } from '../internet/format';
-
-/** "1 Gbps", "2.5 Gbps", "100 Mbps". */
-export function linkSpeed(mbit: number | undefined): string {
-  if (!mbit) return '';
-  return mbit >= 1000
-    ? t('dashboard.gbps', { n: +(mbit / 1000).toFixed(1) })
-    : t('dashboard.mbps', { n: mbit });
-}
 
 /** What is plugged in, by use. */
 export function portUse(p: PortInfo): string {
@@ -332,7 +324,7 @@ export function health(i: SystemInfo): Health {
 }
 
 /** "210 MB" (binary megabytes, like `free`). */
-export const mib = (bytes: number) => t('dashboard.mb', { n: Math.round(bytes / 1048576) });
+export const mib = (bytes: number) => t('unit.mb', { n: Math.round(bytes / 1048576) });
 
 // ── Wi-Fi, events ─────────────────────────────────────────────────────────
 

@@ -11,7 +11,7 @@
   import Button from '$lib/components/Button.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import TextField from '$lib/components/TextField.svelte';
-  import Segmented from '../internet/Segmented.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import { dohArg, fieldError, PROVIDER_IDS, PROVIDERS, splitList } from './model';
   import type { Failure } from './stage';
 
@@ -63,7 +63,7 @@
   width={520}
 >
   <form id="dns-provider" class="fields" onsubmit={save}>
-    <Segmented label={t('dns.up.provider')} {options} bind:value={pick} />
+    <Segmented plain label={t('dns.up.provider')} {options} bind:value={pick} />
     {#if pick === 'custom'}
       <TextField
         label={t('dns.up.url')}
