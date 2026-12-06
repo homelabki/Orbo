@@ -1,0 +1,1 @@
+export{i as default}from"./system-BMdA0exu.js";
