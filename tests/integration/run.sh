@@ -308,10 +308,14 @@ if [ -n "$fam" ]; then
     got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" "${c% *}" "${c#* }")
     [ "$got" = 0 ] && pass "family: may call $c" || fail "family: may call $c (got $got)"
   done
-  got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" orbo.parental pauseGroup '{"group":"fam_http","minutes":30}')
-  [ "$got" = 0 ] && pass "family: pauseGroup over HTTP" || fail "family: pauseGroup over HTTP (got $got)"
-  [ "$(vm 'uci -q get orbo_parental.fam_http.paused' 2>/dev/null | tr -d '\r')" = 1 ] &&
-    pass "family: the group is paused at once (committed)" || fail "family: the group is paused at once (committed)"
+  reply=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc "$fam" orbo.parental pauseGroup '{"group":"fam_http","minutes":30}')")
+  got=$(printf '%s' "$reply" | json "d['error']['code'] if 'error' in d else d['result'][0]" 2>/dev/null || echo none)
+  [ "$got" = 0 ] && pass "family: pauseGroup over HTTP" || fail "family: pauseGroup over HTTP (got $got: $reply)"
+  got=$(printf '%s' "$reply" | json "[g['paused'] for g in d['result'][1]['groups'] if g['id']=='fam_http']" 2>/dev/null || true)
+  [ "$got" = "[True]" ] && pass "family: pauseGroup answers the group paused" || fail "family: pauseGroup answers the group paused (got $got: $reply)"
+  got=$(vm 'uci -q get orbo_parental.fam_http.paused' 2>&1 | tr -d '\r')
+  [ "$got" = 1 ] && pass "family: the group is paused at once (committed)" ||
+    fail "family: the group is paused at once (committed): '$got'; $(vm 'cat /etc/config/orbo_parental; ls -la /tmp/.uci /var/run/orbo 2>&1' 2>&1 | tr '\n' ' ')"
   got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" orbo.parental resumeGroup '{"group":"fam_http"}')
   [ "$got" = 0 ] && pass "family: resumeGroup over HTTP" || fail "family: resumeGroup over HTTP (got $got)"
   for c in "uci set" "uci get" "uci apply" "orbo.apply stage" "orbo.apply apply" "orbo.apply keep" "orbo.apply status" \
