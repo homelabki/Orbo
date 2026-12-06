@@ -295,6 +295,54 @@ root_again=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc 00000000000000000000000
   json "d['result'][0]" 2>/dev/null || true)
 [ "$root_again" = 0 ] && pass "accounts: root still signs in" || fail "accounts: root still signs in"
 
+# --- family accounts (#263): pause / resume a parental group, nothing else, over HTTP -----
+fam_pass="fam-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+vm "uci -q delete orbo_parental.fam_http; uci set orbo_parental.fam_http=group && uci set orbo_parental.fam_http.name='Family HTTP' && uci add_list orbo_parental.fam_http.mac=02:0f:a0:00:02:64 && uci commit orbo_parental" >/dev/null 2>&1
+vm "ubus call orbo.accounts add '{\"username\":\"orbo-fam\",\"password\":\"$fam_pass\",\"role\":\"family\"}'" >/dev/null 2>&1 &&
+  pass "family: orbo.accounts add (family)" || fail "family: orbo.accounts add (family)"
+fam=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc 00000000000000000000000000000000 session login "{\"username\":\"orbo-fam\",\"password\":\"$fam_pass\"}")" |
+  json "d['result'][1]['ubus_rpc_session'] if d.get('result',[1])[0]==0 else ''" 2>/dev/null || true)
+if [ -n "$fam" ]; then
+  pass "family: the family account signs in to Orbo (8888)"
+  for c in "orbo.parental status" "system board" "session access"; do
+    got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" "${c% *}" "${c#* }")
+    [ "$got" = 0 ] && pass "family: may call $c" || fail "family: may call $c (got $got)"
+  done
+  reply=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc "$fam" orbo.parental pauseGroup '{"group":"fam_http","minutes":30}')")
+  got=$(printf '%s' "$reply" | json "d['error']['code'] if 'error' in d else d['result'][0]" 2>/dev/null || echo none)
+  [ "$got" = 0 ] && pass "family: pauseGroup over HTTP" || fail "family: pauseGroup over HTTP (got $got: $reply)"
+  got=$(printf '%s' "$reply" | json "[g['paused'] for g in d['result'][1]['groups'] if g['id']=='fam_http']" 2>/dev/null || true)
+  [ "$got" = "[True]" ] && pass "family: pauseGroup answers the group paused" || fail "family: pauseGroup answers the group paused (got $got: $reply)"
+  got=$(vm 'uci -q get orbo_parental.fam_http.paused' 2>&1 | tr -d '\r')
+  [ "$got" = 1 ] && pass "family: the group is paused at once (committed)" ||
+    fail "family: the group is paused at once (committed): '$got'; $(vm 'cat /etc/config/orbo_parental; ls -la /tmp/.uci /var/run/orbo 2>&1' 2>&1 | tr '\n' ' ')"
+  got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" orbo.parental resumeGroup '{"group":"fam_http"}')
+  [ "$got" = 0 ] && pass "family: resumeGroup over HTTP" || fail "family: resumeGroup over HTTP (got $got)"
+  for c in "uci set" "uci get" "uci apply" "orbo.apply stage" "orbo.apply apply" "orbo.apply keep" "orbo.apply status" \
+    "orbo.parental pause" "orbo.parental setGroup" "orbo.accounts list" "orbo.clients list" "system reboot" "file exec"; do
+    got=$(rpc_code "http://127.0.0.1:$p_http" "$fam" "${c% *}" "${c#* }" '{"config":"orbo_parental","section":"fam_http","values":{"paused":"1"},"group":"fam_http"}')
+    [ "$got" = -32002 ] && pass "family: access denied on $c" || fail "family: access denied on $c (got $got)"
+  done
+else
+  fail "family: the family account signs in to Orbo (8888)"
+fi
+# LuCI: the same rpcd login. Whether LuCI lets it in or not, its session can do nothing there.
+fam_luci=$(curl -s -o /dev/null -D - --max-time 20 --data-urlencode "luci_username=orbo-fam" --data-urlencode "luci_password=$fam_pass" \
+  "http://127.0.0.1:$p_luci/cgi-bin/luci/" | sed -n 's/^[Ss]et-[Cc]ookie: sysauth[a-z_]*=\([0-9a-f]\{32\}\).*/\1/p' | head -n1)
+if [ -n "$fam_luci" ]; then
+  pass "family: signs in to LuCI (80)"
+  for c in "uci get" "uci set" "file read" "luci-rpc getHostHints"; do
+    got=$(rpc_code "http://127.0.0.1:$p_luci" "$fam_luci" "${c% *}" "${c#* }" '{"config":"network","section":"lan","values":{"ipaddr":"192.168.9.1"},"path":"/etc/passwd"}')
+    [ "$got" = -32002 ] && pass "family: LuCI session gets access denied on $c" || fail "family: LuCI session gets access denied on $c (got $got)"
+  done
+  got=$(ubus_call "http://127.0.0.1:$p_luci" "$(rpc "$fam_luci" session access '{"scope":"access-group","object":"luci-base","function":"read"}')" | json "d['result'][1]['access']" 2>/dev/null || true)
+  [ "$got" = False ] && pass "family: no LuCI group (luci-base read)" || fail "family: LuCI luci-base read is $got"
+else
+  pass "family: LuCI gives the family account no session"
+fi
+vm "ubus call orbo.accounts remove '{\"username\":\"orbo-fam\"}'; uci -q delete orbo_parental.fam_http; uci commit orbo_parental; /usr/libexec/orbo-parental sync" >/dev/null 2>&1 &&
+  pass "family: removed" || fail "family: removed"
+
 # --- ports (#25): "You are here" from the host -----------------------------------
 # curl reaches eth0 through QEMU's port forward: the plugin must find this very connection
 # (peer 192.168.1.2 → neighbour MAC → br-lan FDB → eth0).

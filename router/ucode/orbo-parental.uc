@@ -7,17 +7,29 @@
 // change (groups, schedules, pause, resume) is staged through `orbo.apply stage` with the caller's
 // session, then applied with rollback like any other change set; /etc/init.d/orbo-parental's
 // reload trigger runs the sync when the config is committed or rolled back. Pure logic is in
-// router/lib/orbo/parental.uc. No daemon, no process started here.
+// router/lib/orbo/parental.uc. No daemon.
+//
+// family accounts (#263): `pauseGroup` / `resumeGroup` are the only changes an account with the
+// `orbo-family` ACL group may make. They do not go through safe apply (that needs `orbo.apply
+// apply/keep`, which are not limited to one config): the plugin itself writes `paused` /
+// `pause_until` of one group in /etc/config/orbo_parental, commits that config alone and runs the
+// sync. Pausing a group only takes the internet from that group's devices (never the router, the
+// LAN, Wi-Fi or this UI), so no rollback is needed to keep anyone from being locked out.
 
 'use strict';
 
-import { readfile } from 'fs';
+import { readfile, mkdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.parental';
 import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_PARENTAL_DIR') ?? P.STATE_DIR;
+/** family (#263): a delta directory of our own, so a direct commit never takes anyone's uncommitted `uci set`. */
+const DELTA_PARENT = getenv('ORBO_PARENTAL_DELTA_PARENT') ?? '/var/run/orbo';
+const DELTA = `${DELTA_PARENT}/parental-direct`;
+/** Never a real session id: `uci confirm` with it answers NO_DATA when no change set waits for Keep. */
+const PROBE_SID = 'orbo-parental-probe';
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 
 const respond = R.respond, fail = R.fail;
@@ -66,7 +78,8 @@ function cron_lines() {
 	return n;
 }
 
-function m_status(ctx) {
+/** The `status` reply. */
+function status_out() {
 	const c = cursor();
 	let zone = null;
 
@@ -95,7 +108,11 @@ function m_status(ctx) {
 	if (type(st?.error) == 'string')
 		out.error = st.error;
 
-	respond(ctx, out);
+	return out;
+}
+
+function m_status(ctx) {
+	respond(ctx, status_out());
 }
 
 function m_set_group(ctx, args) {
@@ -167,6 +184,59 @@ function pauser(pause) {
 	};
 }
 
+/* ── family accounts (#263): pause / resume one group at once ─────────── */
+
+/** Applies set / delete-option ops (P.pause_ops of a group) to cursor `c`. */
+function write_ops(c, ops) {
+	for (let o in ops) {
+		if (o.op == 'set')
+			for (let k, v in o.values)
+				c.set(P.TABLE, o.section, k, v);
+		else if (o.op == 'delete')
+			for (let k in o.options ?? [])
+				c.delete(P.TABLE, o.section, k);
+	}
+}
+
+function direct(pause) {
+	return (ctx, args) => {
+		const t = { group: given(args.group) };
+
+		if (pause && args.minutes != null && args.minutes !== 0)
+			t.minutes = args.minutes;
+
+		const bad = P.check_target(t, pause);
+
+		if (bad)
+			return fail(ctx, 'invalid', `invalid ${pause ? 'pause' : 'resume'} target, nothing changed`, bad);
+
+		// A change set waiting for Keep (Orbo's or LuCI's) may roll orbo_parental back: wait for it.
+		acall(ctx, 'uci', 'confirm', { ubus_rpc_session: PROBE_SID }, (rc) => {
+			if (rc != UBUS_STATUS_NO_DATA)
+				return fail(ctx, 'conflict', 'another change is waiting for confirmation, nothing changed');
+
+			// libuci's commit fails without its delta directory.
+			mkdir(DELTA_PARENT, 0o700);
+			mkdir(DELTA, 0o700);
+
+			const c = cursor(null, DELTA);
+			const r = P.pause_ops(c.get_all(P.TABLE) ?? {}, t, pause, time());
+
+			if (!r[0])
+				return fail(ctx, 'invalid', `invalid ${pause ? 'pause' : 'resume'} target, nothing changed`, r[1]);
+
+			write_ops(c, r[0]);
+
+			if (!c.commit(P.TABLE))
+				return fail(ctx, 'unknown', `cannot commit ${P.TABLE}: ${c.error() ?? 'uci error'}`);
+
+			// What procd's reload trigger runs after a safe apply (a direct commit does not fire it).
+			system(`${P.SYNC_CMD} </dev/null >/dev/null 2>&1`, 20000);
+			respond(ctx, status_out());
+		});
+	};
+}
+
 return {
 	'orbo.parental': {
 		status: { args: {}, call: handler(m_status) },
@@ -176,5 +246,8 @@ return {
 		deleteSchedule: { args: { id: '' }, call: handler(m_delete_schedule) },
 		pause: { args: { group: '', mac: '', minutes: 0, label: '' }, call: handler(pauser(true)) },
 		resume: { args: { group: '', mac: '', label: '' }, call: handler(pauser(false)) },
+		// family accounts (#263)
+		pauseGroup: { args: { group: '', minutes: 0 }, call: handler(direct(true)) },
+		resumeGroup: { args: { group: '' }, call: handler(direct(false)) },
 	},
 };

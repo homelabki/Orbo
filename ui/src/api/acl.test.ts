@@ -18,6 +18,8 @@ const acl = JSON.parse(repo('router/acl/orbo.json')) as Acl;
 const group = acl.orbo!;
 /** reconnect token (#237): what rpcd gives every session, the null one included. */
 const anon = acl.unauthenticated!;
+/** family accounts (#263): pause / resume a parental group, nothing else. */
+const family = acl['orbo-family']!;
 
 /** "object method" for every ubus grant in a scope. */
 function grants(scope: Scope | undefined): string[] {
@@ -59,7 +61,7 @@ function usedByBackend(): Set<string> {
 
 describe('rpcd ACL router/acl/orbo.json', () => {
   it('defines the "orbo" group with read and write scopes, and one unauthenticated call (#237)', () => {
-    expect(Object.keys(acl)).toEqual(['orbo', 'unauthenticated']);
+    expect(Object.keys(acl)).toEqual(['orbo', 'orbo-family', 'unauthenticated']);
     expect(Object.keys(anon).sort()).toEqual(['description', 'read']);
     expect(anon.read).toEqual({ ubus: { 'orbo.apply': ['reconnect'] } });
     expect(typeof group.description).toBe('string');
@@ -80,11 +82,35 @@ describe('rpcd ACL router/acl/orbo.json', () => {
   it('grants exactly the documented ubus calls', () => {
     const granted = [...grants(group.read), ...grants(group.write), ...grants(anon.read)];
     expect(new Set(granted).size).toBe(granted.length); // no call in both read and write
-    expect(new Set(granted)).toEqual(documented());
+    const famWrite = grants(family.write);
+    expect(new Set([...granted, ...famWrite])).toEqual(documented());
+  });
+
+  it('gives the family group (#263) the Parental status and pause / resume of a group, nothing else', () => {
+    expect(Object.keys(family).sort()).toEqual(['description', 'read', 'write']);
+    expect(grants(family.read).sort()).toEqual([
+      'orbo.parental status',
+      'session access',
+      'session destroy',
+      'system board',
+    ]);
+    expect(grants(family.write)).toEqual(['orbo.parental pauseGroup', 'orbo.parental resumeGroup']);
+    // No UCI, no safe apply: orbo.apply apply/keep act on every staged config.
+    expect(family.read?.uci).toBeUndefined();
+    expect(family.write?.uci).toBeUndefined();
+    // Its reads are reads of the orbo group too; its writes are its own.
+    const orbo = new Set([...grants(group.read), ...grants(group.write)]);
+    for (const c of grants(family.read)) expect(orbo, c).toContain(c);
+    for (const c of grants(family.write)) expect(orbo, c).not.toContain(c);
   });
 
   it('covers every call the router backend makes', () => {
-    const granted = new Set([...grants(group.read), ...grants(group.write), ...grants(anon.read)]);
+    const granted = new Set([
+      ...grants(group.read),
+      ...grants(group.write),
+      ...grants(anon.read),
+      ...grants(family.write),
+    ]);
     for (const c of usedByBackend()) expect(granted, c).toContain(c);
   });
 

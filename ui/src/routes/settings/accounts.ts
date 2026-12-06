@@ -3,7 +3,7 @@
 // would let an admin remove their own account; the screen does not, so nobody signs themselves out).
 import type { Account } from '$api';
 
-export type EditableRole = 'admin' | 'readonly';
+export type EditableRole = 'admin' | 'readonly' | 'family'; // family (#263)
 
 /** Same rule as the plugin (rpcd takes any name; this keeps it simple to type in LuCI and Orbo). */
 const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
@@ -42,8 +42,10 @@ export function roleBlock(
   return null;
 }
 
-/** Root first, then admins, read-only and custom accounts, by name. */
+const RANK = ['admin', 'readonly', 'family'];
+
+/** Root first, then admins, read-only, family and custom accounts, by name. */
 export function sorted(list: Account[]): Account[] {
-  const rank = (a: Account) => (a.root ? 0 : a.role === 'admin' ? 1 : a.role === 'readonly' ? 2 : 3);
+  const rank = (a: Account) => (a.root ? 0 : RANK.includes(a.role) ? RANK.indexOf(a.role) + 1 : 4);
   return [...list].sort((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username));
 }

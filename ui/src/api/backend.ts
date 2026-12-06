@@ -97,10 +97,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       },
       async resume() {
         if (rpc.session === NULL_SESSION) return ok(false);
+        // Granted to every Orbo account, family (#263) included.
         const r = await call<{ access: boolean }>('session', 'access', {
           scope: 'ubus',
-          object: 'orbo.apply',
-          function: 'status',
+          object: 'session',
+          function: 'access',
         });
         if (!r.ok) return r.error.kind === 'session-expired' ? ok(false) : r;
         return ok(r.data.access === true);
@@ -316,6 +317,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       deleteSchedule: (id) => call('orbo.parental', 'deleteSchedule', { id }),
       pause: (t) => call('orbo.parental', 'pause', { ...t }),
       resume: (t) => call('orbo.parental', 'resume', { ...t }),
+      // family (#263)
+      pauseGroup: (group, minutes) =>
+        call('orbo.parental', 'pauseGroup', { group, ...(minutes ? { minutes } : {}) }),
+      resumeGroup: (group) => call('orbo.parental', 'resumeGroup', { group }),
     },
 
     /* vpn (#54) */

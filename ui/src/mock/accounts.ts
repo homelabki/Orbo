@@ -5,7 +5,7 @@ import acl from '../../../router/acl/orbo.json';
 import { err, ok, type Result } from '../api/errors';
 import type { Account, SessionAcl } from '../api/types';
 
-export type Role = 'admin' | 'readonly';
+export type Role = 'admin' | 'readonly' | 'family'; // family (#263)
 
 /** An account besides root. The demo keeps the password itself (in this browser's sessionStorage only). */
 export interface MockAccount {
@@ -17,6 +17,8 @@ export interface MockAccount {
 /** The demo home's read-only account (made in LuCI, say). */
 export const DEMO_ACCOUNTS: MockAccount[] = [
   { username: 'viewer', password: 'harbor-view-7319', role: 'readonly' },
+  // family (#263): pause / resume the parental groups, nothing else.
+  { username: 'family', password: 'harbor-kids-7319', role: 'family' },
 ];
 
 const scopes = acl.orbo as {
@@ -25,10 +27,18 @@ const scopes = acl.orbo as {
 };
 const names = (u: Record<string, string[]>) =>
   Object.entries(u).flatMap(([o, fns]) => fns.map((f) => `${o}.${f}`));
-const WRITES = new Set(names(scopes.write.ubus));
+/** family (#263): the `orbo-family` group. */
+const fam = acl['orbo-family'] as typeof scopes;
+const WRITES = new Set([...names(scopes.write.ubus), ...names(fam.write.ubus)]);
+/** What a family session may call: its group, plus the mock's own names for `session access`. */
+const FAMILY = new Set([...names(fam.read.ubus), ...names(fam.write.ubus), 'session.resume', 'session.acl']);
 
 /** Is this mock call name (`object.method`) a write in the ACL? */
 export const isWrite = (call: string): boolean => WRITES.has(call);
+
+/** Would rpcd refuse `call` (mock name `object.method`) to a session with `role`? */
+export const denied = (role: Role | undefined, call: string): boolean =>
+  role === 'family' ? !FAMILY.has(call) : role === 'readonly' && WRITES.has(call);
 
 /** What `session access` answers for a role (the `orbo` group only, like an Orbo-only router). */
 export function aclFor(role: Role): SessionAcl {
@@ -36,6 +46,11 @@ export function aclFor(role: Role): SessionAcl {
   const add = (u: Record<string, string[]>) => {
     for (const [o, fns] of Object.entries(u)) ubus[o] = [...(ubus[o] ?? []), ...fns];
   };
+  if (role === 'family') {
+    add(fam.read.ubus);
+    add(fam.write.ubus);
+    return { 'access-group': { 'orbo-family': ['read', 'write'], unauthenticated: ['read'] }, ubus };
+  }
   add(scopes.read.ubus);
   if (role === 'admin') add(scopes.write.ubus);
   return {
@@ -61,8 +76,8 @@ export function list(extra: MockAccount[]): Account[] {
       role: a.role,
       root: false,
       password: 'hash',
-      read: ['*'],
-      write: a.role === 'admin' ? ['*'] : [],
+      read: a.role === 'family' ? ['orbo-family'] : ['*'],
+      write: a.role === 'admin' ? ['*'] : a.role === 'family' ? ['orbo-family'] : [],
     })),
   ];
 }
@@ -79,7 +94,7 @@ function passwordIssue(pw: unknown): string | null {
 const invalid = (call: string, fields: Record<string, string>) =>
   err('invalid', 'invalid account', { call, code: 2, fields });
 
-const isRole = (r: unknown): r is Role => r === 'admin' || r === 'readonly';
+const isRole = (r: unknown): r is Role => r === 'admin' || r === 'readonly' || r === 'family';
 
 /** Mutates `extra`. */
 export function add(

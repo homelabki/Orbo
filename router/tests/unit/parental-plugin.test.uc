@@ -20,6 +20,8 @@ for (let k, v in {
 	global[k] = v;
 
 global.clock = (monotonic) => [global.FAKE.now, 0];
+// family (#263): pauseGroup / resumeGroup run the sync themselves.
+global.system = (cmd) => { push(global.FAKE.system ??= [], cmd); return 0; };
 global.time = () => global.FAKE.wall;
 
 const A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -129,7 +131,9 @@ function commit() {
 }
 
 test('signature', () => {
-	eq(sort(keys(api)), ['deleteGroup', 'deleteSchedule', 'pause', 'resume', 'setGroup', 'setSchedule', 'status']);
+	eq(sort(keys(api)), ['deleteGroup', 'deleteSchedule', 'pause', 'pauseGroup', 'resume', 'resumeGroup', 'setGroup', 'setSchedule', 'status']);
+	eq(api.pauseGroup.args, { group: '', minutes: 0 });
+	eq(api.resumeGroup.args, { group: '' });
 	eq(api.pause.args, { group: '', mac: '', minutes: 0, label: '' });
 	eq(api.resume.args, { group: '', mac: '', label: '' });
 });
@@ -270,6 +274,70 @@ test('sync: pause, schedule and expiry produce nft sets and events', () => {
 	syncer.sync();
 	eq(events(), [['events.parental.schedule-start', 'Kids']]);
 	eq(global.FAKE.nft[-1], 'add element inet orbo_parental blocked { 3c:22:fb:90:11:ae, 54:e1:ad:6f:03:77 }\n');
+});
+
+/* ── family accounts (#263) ─────────────────────────────────────────── */
+
+test('pauseGroup: written and committed at once (orbo_parental only), synced, no session needed', () => {
+	reset();
+
+	const r = call('pauseGroup', { group: 'kids', minutes: 60 });
+
+	eq(r.code, 0);
+	eq(r.data.groups[0].paused, true, 'the reply is the new status');
+	eq(r.data.groups[0].pause_until, SUN + 3600);
+	eq(r.data.groups[0].state.blocked, true);
+	eq(global.FAKE.uciconf.orbo_parental.kids.paused, '1');
+	eq(global.FAKE.uciconf.orbo_parental.kids.pause_until, `${SUN + 3600}`);
+	eq(global.FAKE.commits, ['orbo_parental']);
+	eq(global.FAKE.system, ['/usr/libexec/orbo-parental sync </dev/null >/dev/null 2>&1']);
+	eq(global.FAKE.delta, {}, 'nothing staged');
+	ok(!('orbo.apply.stage' in global.FAKE.log), 'not through safe apply');
+
+	// Until resumed: the end time goes away.
+	eq(call('pauseGroup', { group: 'kids' }).data.groups[0].paused, true);
+	eq(global.FAKE.uciconf.orbo_parental.kids.pause_until, null);
+});
+
+test('resumeGroup: unpaused at once', () => {
+	reset();
+	global.FAKE.uciconf.orbo_parental.kids.paused = '1';
+	global.FAKE.uciconf.orbo_parental.kids.pause_until = `${SUN + 600}`;
+
+	const r = call('resumeGroup', { group: 'kids' });
+
+	eq(r.code, 0);
+	eq(r.data.groups[0].paused, false);
+	eq(global.FAKE.uciconf.orbo_parental.kids.paused, '0');
+	eq(global.FAKE.uciconf.orbo_parental.kids.pause_until, null);
+	eq(global.FAKE.commits, ['orbo_parental']);
+});
+
+test('pauseGroup / resumeGroup: groups only, validated, nothing written on error', () => {
+	reset();
+
+	eq(call('pauseGroup', {}).data.error.fields, { group: 'required' });
+	eq(call('pauseGroup', { group: '' }).data.error.fields, { group: 'required' });
+	eq(call('pauseGroup', { group: 'Kids!' }).data.error.fields, { group: 'bad-name' });
+	eq(call('pauseGroup', { group: 'ghosts' }).data.error.fields, { group: 'not-found' });
+	eq(call('pauseGroup', { group: 'kids', minutes: 99999 }).data.error.fields, { minutes: 'out-of-range' });
+	eq(call('pauseGroup', { group: 'kids', minutes: -5 }).data.error.fields, { minutes: 'out-of-range' });
+	eq(call('resumeGroup', { group: 'kids_school' }).data.error.fields, { group: 'not-found' }, 'a schedule is not a group');
+	eq(call('pauseGroup', { mac: '3C:22:FB:90:11:AE' }).data.error.fields, { group: 'required' }, 'no single devices');
+	eq(global.FAKE.commits, null);
+	eq(global.FAKE.system, null);
+});
+
+test('pauseGroup: refused while a change set waits for Keep (its rollback would undo it)', () => {
+	reset();
+	global.FAKE.apply_sid = A;
+
+	const r = call('pauseGroup', { group: 'kids' });
+
+	eq(r.code, 9);
+	eq(r.data.error.kind, 'conflict');
+	eq(global.FAKE.uciconf.orbo_parental.kids.paused, null);
+	eq(global.FAKE.commits, null);
 });
 
 test('sync: a failing nft load is reported in status', () => {

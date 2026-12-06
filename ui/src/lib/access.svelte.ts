@@ -38,9 +38,15 @@ export function readOnly(): boolean {
   return !canWrite();
 }
 
-/** May this session use Orbo at all (the `orbo` group's read part)? */
+/** family (#263): may only pause / resume parental groups (the `orbo-family` group, not `orbo`). */
+export function family(acl = access.acl): boolean {
+  const g = acl?.['access-group'];
+  return !!g && !granted(g, 'orbo', 'read') && granted(g, 'orbo-family', 'write');
+}
+
+/** May this session use Orbo at all (the `orbo` group's read part, or a family account)? */
 export function canUseOrbo(acl: SessionAcl | null): boolean {
-  return acl === null || granted(acl['access-group'], 'orbo', 'read');
+  return acl === null || granted(acl['access-group'], 'orbo', 'read') || family(acl);
 }
 
 const USER_KEY = 'orbo.user';
