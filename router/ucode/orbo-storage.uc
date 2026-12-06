@@ -27,6 +27,7 @@ import { cursor } from 'uci';
 import * as S from 'orbo.storage';
 import * as X from 'orbo.space'; // install space (#251)
 import { proc } from 'orbo.proc';
+import * as R from 'orbo.rpc';
 
 const P = proc(fs);
 
@@ -34,29 +35,8 @@ const BLOCK = '/sbin/block';
 const KSMBD_INIT = '/etc/init.d/ksmbd';
 const DLNA_INIT = '/etc/init.d/minidlna';
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	const code = { 'not-found': UBUS_STATUS_NOT_FOUND, invalid: UBUS_STATUS_INVALID_ARGUMENT }[kind] ?? UBUS_STATUS_UNKNOWN_ERROR;
-
-	req.reply({ error }, code);
-	return null;
-}
-
-function guarded(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.storage: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.storage');
 
 function run(cmd) {
 	const p = fs.popen(cmd, 'r');
@@ -462,15 +442,15 @@ function m_remove_volume(req) {
 
 return {
 	'orbo.storage': {
-		status: { args: {}, call: guarded(m_status) },
-		mount: { args: {}, call: guarded(m_mount) },
-		eject: { args: { device: '' }, call: guarded(m_eject) },
-		folders: { args: { path: '' }, call: guarded(m_folders) },
+		status: { args: {}, call: guard(m_status) },
+		mount: { args: {}, call: guard(m_mount) },
+		eject: { args: { device: '' }, call: guard(m_eject) },
+		folders: { args: { path: '' }, call: guard(m_folders) },
 		// install space (#251)
-		space: { args: {}, call: guarded(m_space) },
-		useDrive: { args: { device: '', confirm: '' }, call: guarded(m_use_drive) },
-		useFlash: { args: { size: 0 }, call: guarded(m_use_flash) },
-		stopExtra: { args: {}, call: guarded(m_stop_extra) },
-		removeVolume: { args: {}, call: guarded(m_remove_volume) },
+		space: { args: {}, call: guard(m_space) },
+		useDrive: { args: { device: '', confirm: '' }, call: guard(m_use_drive) },
+		useFlash: { args: { size: 0 }, call: guard(m_use_flash) },
+		stopExtra: { args: {}, call: guard(m_stop_extra) },
+		removeVolume: { args: {}, call: guard(m_remove_volume) },
 	},
 };

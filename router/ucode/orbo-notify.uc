@@ -15,33 +15,13 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as N from 'orbo.notify';
 import * as NQ from 'orbo.notifyq';
+import * as R from 'orbo.rpc';
 
 const CONFIG = 'orbo_notify';
 const FILE = `${getenv('ORBO_ROOT') ?? ''}/etc/config/${CONFIG}`;
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	const code = { invalid: UBUS_STATUS_INVALID_ARGUMENT, 'not-found': UBUS_STATUS_NOT_FOUND }[kind] ?? UBUS_STATUS_UNKNOWN_ERROR;
-
-	req.reply({ error }, code);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.notify: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.notify');
 
 function queue() {
 	return NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR });

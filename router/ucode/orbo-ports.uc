@@ -21,18 +21,13 @@ import { cursor } from 'uci';
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
+import * as R from 'orbo.rpc';
 
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
 const SYS = '/sys/class/net';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail;
+const guard = R.attempt('orbo.ports'), handler = R.deferred('orbo.ports');
 
 let conn = null;
 
@@ -41,40 +36,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (same shape as orbo-apply.uc) ───────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		warn(`orbo.ports: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-		fail(ctx, 'unknown', `${e}`);
-	}
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 /** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
 function acall(ctx, object, method, args, cb) {
@@ -124,16 +86,6 @@ function configs(ctx, names, done, i, out) {
 		out[names[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : null;
 		configs(ctx, names, done, i + 1, out);
 	});
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		guard(ctx, () => fn(ctx, req.args ?? {}));
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /* ── observations (files only, synchronous and cheap) ─────────────────── */

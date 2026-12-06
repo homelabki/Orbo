@@ -13,16 +13,12 @@
 import { readfile, open, rename, mkdir, unlink, stat, access } from 'fs';
 import { cursor } from 'uci';
 import * as T from 'orbo.traffic';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_TRAFFIC_DIR') ?? '/tmp/orbo/traffic';
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 const SAMPLER = '/usr/libexec/orbo-traffic';
 const NLBW = '/usr/sbin/nlbw';
-
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
 
 function load(name) {
 	try {
@@ -42,27 +38,8 @@ function rings(names) {
 	return out;
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, STATUS[kind]);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.traffic: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.traffic');
 
 function config() {
 	return T.settings(cursor().get_all('orbo', 'traffic'));

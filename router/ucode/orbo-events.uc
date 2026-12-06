@@ -18,6 +18,7 @@ import { cursor } from 'uci';
 import * as E from 'orbo.events';
 import * as EL from 'orbo.eventlog';
 import * as W from 'orbo.wan';
+import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_EVENTS_DIR') ?? EL.DIR;
 
@@ -35,15 +36,8 @@ function store() {
 	return EL.create(fs, DIR);
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, kind == 'invalid' ? UBUS_STATUS_INVALID_ARGUMENT : UBUS_STATUS_UNKNOWN_ERROR);
-	return null;
-}
+const fail = R.fail;
+const guard = R.guard('orbo.events');
 
 /** The uplinks right now (orbo.wan `overview` without modems), or null. */
 function uplinks() {
@@ -82,18 +76,6 @@ function all_events() {
 	return [...store().read(), ...log_events()];
 }
 
-function guarded(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.events: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
-
 function m_list(req, args) {
 	const q = E.query(args);
 
@@ -117,7 +99,7 @@ function m_summary(req, args) {
 
 return {
 	'orbo.events': {
-		list: { args: { type: [], client: '', since: 0, limit: 0 }, call: guarded(m_list) },
-		summary: { args: { since: 0 }, call: guarded(m_summary) },
+		list: { args: { type: [], client: '', since: 0, limit: 0 }, call: guard(m_list) },
+		summary: { args: { since: 0 }, call: guard(m_summary) },
 	},
 };

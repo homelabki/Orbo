@@ -13,6 +13,7 @@ import { readfile } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as A from 'orbo.accounts';
+import * as R from 'orbo.rpc';
 
 let conn = null;
 
@@ -44,27 +45,8 @@ function sign_out(username) {
 	}
 }
 
-function fail(req, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields)
-		error.fields = fields;
-
-	req.reply({ error }, kind == 'invalid' ? UBUS_STATUS_INVALID_ARGUMENT : UBUS_STATUS_UNKNOWN_ERROR);
-	return null;
-}
-
-function guard(fn) {
-	return (req) => {
-		try {
-			return fn(req, req.args ?? {});
-		}
-		catch (e) {
-			warn(`orbo.accounts: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-			return fail(req, 'unknown', `${e}`);
-		}
-	};
-}
+const fail = R.fail;
+const guard = R.guard('orbo.accounts');
 
 /** { c: cursor, list: accounts with their section names, taken: section names in use }. */
 function load() {

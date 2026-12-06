@@ -25,6 +25,7 @@ import * as P from 'orbo.ports';
 import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
+import * as R from 'orbo.rpc';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
@@ -36,14 +37,8 @@ const RESTORE_MAX = 512 * 1024;
 // system (#66): chunked uploads (router/ucode/orbo-system.uc)
 const UPLOAD_DIR = getenv('ORBO_SYSTEM_DIR') ?? '/tmp/orbo/system';
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail, need_session = R.need_session;
+const guard = R.attempt('orbo.wizard'), handler = R.deferred('orbo.wizard');
 
 let conn = null;
 
@@ -55,47 +50,7 @@ function bus() {
 	return conn;
 }
 
-/* ── request plumbing (as in orbo-apply.uc) ──────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	if (ctx.owns_busy)
-		busy = null;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields) {
-	const error = { kind, message };
-
-	if (fields && length(fields))
-		error.fields = fields;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function report(ctx, e) {
-	warn(`orbo.wizard: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	fail(ctx, 'unknown', `${e}`);
-}
-
-function guard(ctx, fn) {
-	try {
-		fn();
-	}
-	catch (e) {
-		report(ctx, e);
-	}
-}
+/* ── request plumbing ────────────────────────────────────────────────── */
 
 /** Asynchronous call to an rpcd object (`orbo.apply`); cb(rc, data) runs exactly once. */
 function ocall(ctx, object, method, args, cb) {
@@ -128,33 +83,10 @@ function apply(ctx, method, args, cb) {
 	ocall(ctx, 'orbo.apply', method, { ...(args ?? {}), ubus_rpc_session: ctx.sid }, cb);
 }
 
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		try {
-			fn(ctx, req.args ?? {});
-		}
-		catch (e) {
-			report(ctx, e);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
-}
-
 /** Marks this request as the one in flight; its reply (success or error) ends it. */
 function claim(ctx, what) {
 	busy = what;
-	ctx.owns_busy = true;
-}
-
-function need_session(ctx) {
-	if (ctx.sid)
-		return true;
-
-	fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
-	return false;
+	ctx.on_done = () => { busy = null; };
 }
 
 /** Error from `orbo.apply` passed on: its kind and message, fields mapped by `map_fields`. */
@@ -164,14 +96,7 @@ function fail_apply(ctx, method, rc, data, map_fields) {
 	if (type(e) == 'object' && e.kind)
 		return fail(ctx, e.kind, e.message ?? `orbo.apply ${method} failed`, map_fields ? map_fields(e.fields) : e.fields);
 
-	const kind = {
-		[UBUS_STATUS_INVALID_ARGUMENT]: 'invalid',
-		[UBUS_STATUS_NOT_FOUND]: 'not-found',
-		[UBUS_STATUS_PERMISSION_DENIED]: 'permission-denied',
-		[UBUS_STATUS_TIMEOUT]: 'timeout',
-	}[rc] ?? 'unknown';
-
-	fail(ctx, kind, `orbo.apply ${method} failed (ubus status ${rc})`);
+	fail(ctx, R.kind_of(rc), `orbo.apply ${method} failed (ubus status ${rc})`);
 }
 
 /* ── files ───────────────────────────────────────────────────────────── */

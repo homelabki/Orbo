@@ -7,6 +7,7 @@ router/
   acl/orbo.json          rpcd ACL scoped to what the UI needs
   ucode/orbo-*.uc        rpcd ucode plugins, one ubus object each (orbo.apply, orbo.wizard, orbo.ports, ...; docs/api.md)
   lib/orbo/*.uc          pure ucode modules the plugins import (installed to /usr/share/ucode/orbo/)
+  lib/orbo/rpc.uc        request plumbing every plugin shares: error replies ({error:{kind,message,fields}} + ubus status), method guards
   libexec/orbo-*         one-shot and cron scripts (/usr/libexec/), see below
   init.d/orbo-*          procd services without a long-running instance, except orbo-homeassistant
   hotplug/<sub>/*        iface, dhcp and net hotplug hooks

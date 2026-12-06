@@ -21,6 +21,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as B from 'orbo.backup';
 import * as S from 'orbo.system';
+import * as R from 'orbo.rpc';
 
 const FLASH = getenv('ORBO_BACKUP_DIR') ?? B.FLASH_DIR;
 const TMP = getenv('ORBO_BACKUP_TMP') ?? B.TMP;
@@ -30,68 +31,13 @@ const SECRETS = getenv('ORBO_BACKUP_SECRETS') ?? B.SECRETS;
 /** Same limit as an uploaded backup (orbo.wizard restore). */
 const RESTORE_MAX = 512 * 1024;
 
-const STATUS = {
-	'invalid': UBUS_STATUS_INVALID_ARGUMENT,
-	'not-found': UBUS_STATUS_NOT_FOUND,
-	'permission-denied': UBUS_STATUS_PERMISSION_DENIED,
-	'timeout': UBUS_STATUS_TIMEOUT,
-	'conflict': UBUS_STATUS_UNKNOWN_ERROR,
-	'unknown': UBUS_STATUS_UNKNOWN_ERROR,
-};
+const respond = R.respond, fail = R.fail, handler = R.deferred('orbo.backup');
 
 let conn = null;
 
 function bus() {
 	conn ??= connect(null, 10);
 	return conn;
-}
-
-/* ── request plumbing (as in orbo-wizard.uc) ─────────────────────────── */
-
-function respond(ctx, data, code) {
-	if (ctx.done)
-		return;
-
-	ctx.done = true;
-
-	try {
-		ctx.req.reply(data, code ?? UBUS_STATUS_OK);
-	}
-	catch (e) {
-		// rpcd already answered (request timeout).
-	}
-}
-
-function fail(ctx, kind, message, fields, params) {
-	const error = { kind, message };
-
-	if (fields && length(fields))
-		error.fields = fields;
-
-	if (params)
-		error.params = params;
-
-	respond(ctx, { error }, STATUS[kind] ?? UBUS_STATUS_UNKNOWN_ERROR);
-}
-
-function report(ctx, e) {
-	warn(`orbo.backup: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
-	fail(ctx, 'unknown', `${e}`);
-}
-
-function handler(fn) {
-	return (req) => {
-		const ctx = { req, done: false, sid: req.args?.ubus_rpc_session };
-
-		try {
-			fn(ctx, req.args ?? {});
-		}
-		catch (e) {
-			report(ctx, e);
-		}
-
-		return ctx.done ? null : req.defer();
-	};
 }
 
 /* ── files and commands ──────────────────────────────────────────────── */
