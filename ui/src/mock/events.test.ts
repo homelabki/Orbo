@@ -155,6 +155,28 @@ describe('event keys', () => {
     for (const k of keys) expect(dict[k], k).toBeTypeOf('string');
   });
 
+  it("keeps the board's today on the start's day at any hour (#333)", () => {
+    for (const [h, m] of [
+      [0, 0],
+      [0, 2],
+      [3, 30],
+      [10, 31],
+      [14, 2],
+      [23, 59],
+    ] as const) {
+      const start = new Date(2026, 11, 6, h, m, 0).getTime();
+      const midnight = new Date(2026, 11, 6).getTime() / 1000;
+      const evs = seededEvents(start);
+      const today = evs.filter((e) => e.ts >= midnight);
+      expect(today, `${h}:${m}`).toHaveLength(9);
+      for (const e of today) expect(e.ts).toBeLessThanOrEqual(start / 1000);
+      expect(evs[0]!.ts, `${h}:${m}`).toBeLessThan(midnight);
+      expect(evs[0]!.ts).toBeGreaterThanOrEqual(midnight - 86400);
+      const ts = evs.map((e) => e.ts);
+      expect(ts).toEqual([...ts].sort((a, b) => a - b));
+    }
+  });
+
   it('every mock event renders without leftover placeholders', () => {
     for (const e of seededEvents(Date.now())) expect(t(e.key, e.params)).not.toMatch(/\{\w+\}/);
   });

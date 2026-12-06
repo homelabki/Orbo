@@ -64,14 +64,26 @@ const SEEDS: Seed[] = [
   { ago: 4, type: 'dhcp', severity: 'info', key: 'events.dhcp.lease', params: { mac: pixel.mac.toLowerCase(), ip: pixel.ip, name: pixel.hostname, device: 'br-lan.1' }, mac: pixel.mac.toLowerCase() },
 ];
 
-/** The seeded events for a demo that started at `startMs`, oldest first. */
+/** The board's "now": 14:02, in minutes after midnight. Seeds with a smaller `ago` happened today. */
+const BOARD_NOW = 14 * 60 + 2;
+
+/**
+ * The seeded events for a demo that started at `startMs`, oldest first: `ago` minutes before the start,
+ * but today's seeds never before the start's local midnight and yesterday's never after it (#333), so a
+ * demo started just after midnight still has the board's today. Seeds clamped to the same second keep
+ * their order through their ids.
+ */
 export function seededEvents(startMs: number): RouterEvent[] {
   const start = Math.floor(startMs / 1000);
+  const midnight = Math.floor(new Date(startMs).setHours(0, 0, 0, 0) / 1000);
   return SEEDS.map(({ ago, ...e }, i) => ({
     ...e,
     params: { ...e.params },
     id: `l${1000 + i}`,
-    ts: start - ago * 60,
+    ts:
+      ago <= BOARD_NOW
+        ? Math.max(start - ago * 60, midnight)
+        : Math.min(start - ago * 60, midnight - (ago - BOARD_NOW) * 60),
   }));
 }
 
