@@ -13,7 +13,9 @@
 // matches a `read` / `write` pattern (fnmatch, `!` negates). So an account made here signs in to
 // LuCI with the same rights, and one made by hand for LuCI shows up here.
 //
-// Roles: admin = read '*' + write '*' (root's default); read-only = read '*' and no write list.
+// Roles: admin = read '*' + write '*' (root's default); read-only = read '*' and no write list;
+// family (#263) = read 'orbo-family' + write 'orbo-family' (router/acl/orbo.json: the Parental
+// status and pausing / resuming a group, nothing else, in Orbo and in LuCI alike).
 // Anything else (made by hand) is `custom`: shown, never rewritten unless the user picks a role.
 // Passwords are stored as SHA-256 crypt ($5$, musl's crypt verifies it), computed here in ucode:
 // OpenWrt has no mkpasswd and `uhttpd -m` neither salts nor keeps the password out of argv.
@@ -21,7 +23,9 @@
 'use strict';
 
 const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
-const ROLES = ['admin', 'readonly'];
+const ROLES = ['admin', 'readonly', 'family'];
+/** family (#263): the ACL group of the family role. */
+const FAMILY = 'orbo-family';
 const PASSWORD_MIN = 10;
 /** musl's crypt refuses keys over 256 bytes. */
 const PASSWORD_MAX = 256;
@@ -204,7 +208,7 @@ function as_list(v) {
 	return type(v) == 'array' ? v : [v];
 }
 
-/** Role of a login from its ACL lists: admin, readonly, or custom. */
+/** Role of a login from its ACL lists: admin, readonly, family, or custom. */
 function role_of(read, write) {
 	read = as_list(read);
 	write = as_list(write);
@@ -217,11 +221,19 @@ function role_of(read, write) {
 	if (all(read) && !length(write))
 		return 'readonly';
 
+	const only = (l) => length(l) == 1 && l[0] == FAMILY;
+
+	if (only(read) && only(write))
+		return 'family';
+
 	return 'custom';
 }
 
 /** ACL lists for a role. */
 function lists_for(role) {
+	if (role == 'family')
+		return { read: [FAMILY], write: [FAMILY] };
+
 	return role == 'admin' ? { read: ['*'], write: ['*'] } : { read: ['*'], write: null };
 }
 
@@ -316,6 +328,6 @@ function section_name(username, taken) {
 }
 
 export {
-	ROLES, ROUNDS, sha256, sha256_crypt, salt_from, hash_password, role_of, lists_for, password_kind, accounts,
+	ROLES, FAMILY, ROUNDS, sha256, sha256_crypt, salt_from, hash_password, role_of, lists_for, password_kind, accounts,
 	check_username, check_password, admins_after, section_name
 };

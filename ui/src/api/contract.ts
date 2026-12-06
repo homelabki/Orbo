@@ -7,6 +7,7 @@
 import type { Result } from './errors';
 import type {
   Account,
+  AccountRole, // family (#263)
   HomeAssistantInput, // home assistant (#258)
   HomeAssistantStatus,
   HomeAssistantTest,
@@ -446,6 +447,12 @@ export interface Backend {
     pause(target: ParentalTarget & { minutes?: number }): R<ApplyStatus>;
     /** End a pause; schedules still apply. */
     resume(target: ParentalTarget): R<ApplyStatus>;
+    /**
+     * family (#263): pause one group at once, without safe apply (the only change a family account may
+     * make). `conflict` while a change set waits for Keep. Answers the new status.
+     */
+    pauseGroup(group: string, minutes?: number): R<ParentalStatus>;
+    resumeGroup(group: string): R<ParentalStatus>;
   };
 
   /* vpn (#54) */
@@ -703,9 +710,12 @@ export interface Backend {
   accounts: {
     list(): R<Account[]>;
     /** Password 10–256 characters. `invalid` with `fields.username: "exists" | "bad-name"`, `fields.password`, `fields.role`. */
-    add(a: { username: string; password: string; role: 'admin' | 'readonly' }): R<Account[]>;
+    add(a: { username: string; password: string; role: Exclude<AccountRole, 'custom'> }): R<Account[]>;
     /** A new role and/or password. */
-    update(username: string, changes: { role?: 'admin' | 'readonly'; password?: string }): R<Account[]>;
+    update(
+      username: string,
+      changes: { role?: Exclude<AccountRole, 'custom'>; password?: string },
+    ): R<Account[]>;
     remove(username: string): R<Account[]>;
   };
 

@@ -2580,7 +2580,8 @@ export interface SessionAcl {
 }
 
 /** admin: read and write everything (root's lists); readonly: read everything; custom: made by hand. */
-export type AccountRole = 'admin' | 'readonly' | 'custom';
+/** family (#263): pause / resume parental groups only (the `orbo-family` ACL group). */
+export type AccountRole = 'admin' | 'readonly' | 'family' | 'custom';
 
 /** An rpcd `login` section of /etc/config/rpcd: one sign-in for Orbo and LuCI alike. */
 export interface Account {

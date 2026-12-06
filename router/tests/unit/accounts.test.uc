@@ -38,6 +38,13 @@ test('roles from read/write lists', () => {
 	eq(A.role_of(['*'], []), 'readonly');
 	eq(A.role_of(['*', '!luci-mod-system'], ['*']), 'custom');
 	eq(A.role_of(['orbo'], ['orbo']), 'custom');
+	// family (#263)
+	eq(A.role_of(['orbo-family'], ['orbo-family']), 'family');
+	eq(A.role_of('orbo-family', 'orbo-family'), 'family');
+	eq(A.role_of(['orbo-family'], null), 'custom');
+	eq(A.role_of(['orbo-family', 'orbo'], ['orbo-family']), 'custom');
+	eq(A.lists_for('family'), { read: ['orbo-family'], write: ['orbo-family'] });
+	eq(A.role_of(A.lists_for('family').read, A.lists_for('family').write), 'family');
 	eq(A.role_of(null, null), 'custom');
 	eq(A.password_kind('$p$root'), 'shadow');
 	eq(A.password_kind('$1$abc$def'), 'hash');
@@ -151,6 +158,16 @@ test('update: role and password; root refused; last admin kept', () => {
 	global.FAKE.uciconf.rpcd.cfg014999.write = null;
 	eq(call('update', { username: 'alice', role: 'readonly' }).data.error.fields, { role: 'last-admin' });
 	eq(call('remove', { username: 'alice' }).data.error.fields, { username: 'last-admin' });
+});
+
+test('family (#263): add and change roles to and from family', () => {
+	reset();
+	eq(names(call('add', { username: 'kids', password: 'copper-lantern-river-42', role: 'family' })), ['root:admin', 'kids:family']);
+	eq([global.FAKE.uciconf.rpcd.login_kids.read, global.FAKE.uciconf.rpcd.login_kids.write], [['orbo-family'], ['orbo-family']]);
+	eq(names(call('update', { username: 'kids', role: 'readonly' })), ['root:admin', 'kids:readonly']);
+	eq([global.FAKE.uciconf.rpcd.login_kids.read, global.FAKE.uciconf.rpcd.login_kids.write], [['*'], null]);
+	eq(names(call('update', { username: 'kids', role: 'family' })), ['root:admin', 'kids:family']);
+	eq(global.FAKE.uciconf.rpcd.login_kids.write, ['orbo-family']);
 });
 
 test('remove: an account, never root', () => {

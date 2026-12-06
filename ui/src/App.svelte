@@ -19,7 +19,7 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import ToastRegion from '$lib/components/ToastRegion.svelte';
   import { apply } from '$lib/apply/apply.svelte';
-  import { access, readOnly } from '$lib/access.svelte'; // accounts (#257)
+  import { access, family, readOnly } from '$lib/access.svelte'; // accounts (#257), family (#263)
   import ApplyLayer from '$lib/apply/ApplyLayer.svelte';
   import ApplyPill from '$lib/apply/ApplyPill.svelte';
   import ReconnectKeep from '$lib/apply/ReconnectKeep.svelte'; // reconnect token (#237)
@@ -28,6 +28,8 @@
   import { redirectIfUnconfigured } from './routes/setup/status';
 
   const loginScreen = () => import('./routes/login/Login.svelte');
+  // family (#263): a family account sees only this (its own chunk), whatever the address.
+  const familyView = () => import('./routes/parental/Family.svelte');
 
   onMount(() => {
     const stop = startRouter();
@@ -71,12 +73,12 @@
 
   // Safe apply: read the router's state on boot and after each login, poll only while it is applying.
   $effect(() => {
-    if (session.phase === 'app') return untrack(() => apply.start());
+    if (session.phase === 'app' && !family()) return untrack(() => apply.start());
   });
 
   // First access: an unconfigured router goes to the setup wizard after sign-in (#21).
   $effect(() => {
-    if (session.phase === 'app') untrack(() => void redirectIfUnconfigured());
+    if (session.phase === 'app' && !family()) untrack(() => void redirectIfUnconfigured());
   });
 
   $effect(() => {
@@ -93,7 +95,7 @@
 {#if isDemo}
   <DemoBanner
     onRestart={restartDemo}
-    onTryApply={session.phase === 'app' ? () => void tryDemoApply() : undefined}
+    onTryApply={session.phase === 'app' && !family() ? () => void tryDemoApply() : undefined}
   />
 {/if}
 
@@ -110,6 +112,10 @@
 {:else if session.phase === 'login'}
   {#await loginScreen() then { default: Login }}
     <Login reason={session.reason} error={session.error} />
+  {/await}
+{:else if family()}
+  {#await familyView() then { default: Family }}
+    <Family onLogout={() => void logout()} />
   {/await}
 {:else if resolved.kind === 'screen'}
   {#await load(resolved.load) then { default: Screen }}

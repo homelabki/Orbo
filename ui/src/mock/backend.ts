@@ -28,7 +28,7 @@ import type {
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
 import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
-import type { ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
+import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
@@ -356,8 +356,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         return err('session-expired', 'Session expired', { call: name, code: -32002 });
       }
       s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
-      // accounts (#257): rpcd refuses a read-only session every write of the ACL (uhttpd answers -32002).
-      if (s.role === 'readonly' && acc.isWrite(name)) {
+      // accounts (#257): rpcd refuses a read-only session every write of the ACL (uhttpd answers -32002),
+      // and a family session (#263) everything outside the orbo-family group.
+      if (acc.denied(s.role, name)) {
         save();
         return err('permission-denied', 'Access denied', { call: name, code: -32002 });
       }
@@ -743,6 +744,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         if (e) return e;
       }
       return status(t);
+    });
+  }
+  function parentalStatus(t: number): ParentalStatus {
+    const sys = Object.values(running().system ?? {}).find((x) => x['.type'] === 'system');
+    const tz = typeof sys?.timezone === 'string' ? sys.timezone : 'UTC0';
+    return pc.status(running()[pc.CONFIG], Math.floor(t / 1000), tz);
+  }
+  /* family (#263): pauseGroup / resumeGroup write the committed config directly. */
+  function parentalDirect(name: string, pause: boolean, group: string, minutes?: number): R<ParentalStatus> {
+    return call<ParentalStatus>(name, (t) => {
+      const a = parentalTarget({ group }, pause ? minutes : undefined);
+      const raw = state.committed[pc.CONFIG] ?? {};
+      const bad = pc.checkTarget(a, pause);
+      const [ops, fields] = bad ? [null, bad] : pc.pauseOps(raw, a, pause, Math.floor(t / 1000));
+      if (!ops) return err('invalid', 'Invalid target, nothing changed', { call: name, fields });
+      if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+      state.committed = replay(state.committed, [{ ops }]);
+      return ok(parentalStatus(t));
     });
   }
   const parentalTarget = (t: Partial<ParentalTarget> | undefined, minutes?: number) => ({
@@ -1615,12 +1634,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* parental (#58): orbo.parental, enforced from the running config like the router's sync. */
     parental: {
-      status: () =>
-        call('orbo.parental.status', (t) => {
-          const sys = Object.values(running().system ?? {}).find((x) => x['.type'] === 'system');
-          const tz = typeof sys?.timezone === 'string' ? sys.timezone : 'UTC0';
-          return ok(pc.status(running()[pc.CONFIG], Math.floor(t / 1000), tz));
-        }),
+      status: () => call('orbo.parental.status', (t) => ok(parentalStatus(t))),
       setGroup: (group) =>
         parentalStage(
           'orbo.parental.setGroup',
@@ -1661,6 +1675,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           (raw, t) => pc.pauseOps(raw, a, false, Math.floor(t / 1000)),
         );
       },
+      // family (#263): one group, committed at once (no safe apply), like router/ucode/orbo-parental.uc.
+      pauseGroup: (group, minutes) => parentalDirect('orbo.parental.pauseGroup', true, group, minutes),
+      resumeGroup: (group) => parentalDirect('orbo.parental.resumeGroup', false, group),
     },
 
     /* vpn (#54): mirrors router/ucode/orbo-vpn.uc on the demo config (src/mock/vpn.ts). */

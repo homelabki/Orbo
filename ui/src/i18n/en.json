@@ -4144,5 +4144,14 @@
   "internet.portal.autoFound": "Orbo found a sign-in page on this network at {time}.",
   "internet.portal.advanced.title": "Sign-in check",
   "internet.portal.advanced.text": "Orbo checks for a sign-in page by itself right after joining a Wi-Fi network, and when the Wi-Fi uplink is connected but the health checks start failing (then at most every 30 minutes). Each check asks that network's DNS server for the address of {host} and sends one HTTP request to {url} through this Wi-Fi. Nothing is sent while the internet works.",
-  "events.portal.found": "{ssid} needs a sign-in. Open Internet to sign in."
+  "events.portal.found": "{ssid} needs a sign-in. Open Internet to sign in.",
+  "family.title": "Internet pauses",
+  "family.text": "Signed in as {user}: you can pause or resume these groups.",
+  "family.until": "Until {when}.",
+  "family.busy": "The router is applying another change. Try again in a minute.",
+  "family.empty": "No groups yet. An admin can make them in Parental controls.",
+  "family.notAllowed": "Not available for this account",
+  "family.back": "Back to pauses",
+  "settings.acc.role.family": "Family",
+  "settings.acc.roleText.family": "Can only pause and resume the parental control groups."
 }

@@ -32,6 +32,7 @@
   const roleOptions = $derived([
     { value: 'admin' as EditableRole, label: t('settings.acc.role.admin') },
     { value: 'readonly' as EditableRole, label: t('settings.acc.role.readonly') },
+    { value: 'family' as EditableRole, label: t('settings.acc.role.family') }, // family (#263)
   ]);
 
   /* ── add / edit ────────────────────────────────────────────────────── */
@@ -58,7 +59,7 @@
   function openEdit(a: Account) {
     dialog = { account: a };
     username = a.username;
-    role = a.role === 'admin' ? 'admin' : 'readonly';
+    role = a.role === 'custom' ? 'readonly' : a.role;
     pw = pw2 = '';
     formError = null;
     fieldErrors = {};
