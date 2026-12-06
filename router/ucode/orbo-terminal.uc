@@ -48,26 +48,30 @@ function random_hex(bytes) {
 	return type(raw) == 'string' && length(raw) >= bytes ? hexenc(substr(raw, 0, bytes)) : null;
 }
 
-/** The process is a ttyd (its executable: reading another process's cmdline proved unreliable on the router). */
-function alive(pid) {
-	return P.pid_running(pid, T.TTYDS);
+/**
+ * The process is a ttyd (its executable: reading another process's cmdline proved unreliable on the
+ * router). The watchdog writes the pid with `ttyd … & echo $!`: in a session's first seconds it may
+ * still be the forked shell before its exec (#339: P.alive's grace), which `stop` kills all the same.
+ */
+function alive(pid, started) {
+	return pid > 0 && P.alive(pid, T.TTYDS, started);
 }
 
 function session_pid(sess) {
 	return T.valid_hex(sess?.id, 16) ? int(trim(readfile(`${DIR}/${sess.id}/pid`) ?? '')) : 0;
 }
 
-/** Stops ttyd (TERM, then KILL after 2 s). */
-function stop(pid) {
-	if (!alive(pid))
+/** Stops ttyd (TERM, then KILL after 2 s); `started` is the session's start. */
+function stop(pid, started) {
+	if (!alive(pid, started))
 		return;
 
 	system(`kill ${pid} 2>/dev/null`);
 
-	for (let i = 0; i < 20 && alive(pid); i++)
+	for (let i = 0; i < 20 && alive(pid, started); i++)
 		sleep(100);
 
-	if (alive(pid))
+	if (alive(pid, started))
 		system(`kill -9 ${pid} 2>/dev/null`);
 }
 
@@ -82,7 +86,7 @@ function close_current() {
 
 	const pid = session_pid(sess);
 
-	stop(pid);
+	stop(pid, sess.started);
 
 	if (pid > 0)
 		system(`logger -t orbo-terminal ${sh_quote('terminal closed')}`);

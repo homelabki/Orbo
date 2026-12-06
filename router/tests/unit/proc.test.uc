@@ -7,7 +7,7 @@
 
 import { test, eq, ok, done } from 't';
 import { readlink, lsdir, realpath } from 'fs';
-import { proc } from 'orbo.proc';
+import { proc, GRACE } from 'orbo.proc';
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -54,6 +54,27 @@ test('find_exe: scans /proc, skips self and non-pids', () => {
 
 	global.FAKE.listings['/proc'] = null;
 	eq(P.find_exe('/sbin/procd'), null, 'no /proc');
+});
+
+test('alive (#339): the program, or any live process while the job is young', () => {
+	fake();
+	global.time = () => 1000;
+
+	const sh = '/usr/sbin/miniupnpd';
+
+	ok(P.alive('412', sh, 990), 'runs the program');
+	ok(P.alive(412, sh, 100), 'old job running the program');
+	ok(P.alive('300\n', sh, 995), 'young: the forked shell before its exec');
+	ok(!P.alive(300, sh, 990), 'past the grace (10 s): a reused pid');
+	ok(P.alive(300, sh, 980, 30), 'grace given');
+	ok(!P.alive(999, sh, 999), 'young but gone');
+	ok(P.alive(null, sh, 999) && P.alive('', sh, 999) && P.alive(0, sh, 999), 'young, pid not written yet');
+	ok(!P.alive(null, sh, 900) && !P.alive('', sh, 990), 'no pid past the grace');
+	ok(!P.alive(300, sh, null) && !P.alive('', sh, 'x'), 'no start time: never young');
+	ok(!P.alive(300, sh, 1100), 'a start in the future is not young');
+	ok(P.alive(412, ['/usr/sbin/tailscaled', sh], null), 'several paths');
+	ok(!P.alive('1/../412', sh, 999), 'pids only');
+	eq(GRACE, 10);
 });
 
 test('real: symbolic links resolved', () => {

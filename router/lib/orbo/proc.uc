@@ -12,10 +12,18 @@
 //   P.pid_running(pid, exe) → whether process `pid` runs `exe` (a path or a list of paths)
 //   P.find_exe(exe)        → the pid (a string) of a process running `exe`, or null
 //   P.real(path)           → `path` with its symbolic links resolved (itself when it cannot be)
+//   P.alive(pid, exe, started, grace_s) → whether a detached job started at `started` (epoch s) still
+//                            runs (#339): its pid runs `exe`, or the job is younger than `grace_s`
+//                            (GRACE by default) and its pid is any live process (the forked shell
+//                            before its exec) or not written yet (null or ''). Older jobs need `exe`,
+//                            so a reused pid never counts.
 
 'use strict';
 
 const PID = /^[1-9][0-9]*$/;
+
+/** Seconds a detached job may take to write its pid and exec its program (#335, #339). */
+const GRACE = 10;
 
 function proc(fs) {
 	function exe_of(pid) {
@@ -46,7 +54,18 @@ function proc(fs) {
 		return fs.realpath(path) ?? path;
 	}
 
-	return { exe_of, pid_running, find_exe, real };
+	function alive(pid, exe, started, grace_s) {
+		const age = time() - (index(['int', 'double'], type(started)) >= 0 ? started : 0);
+		const young = age >= 0 && age < (grace_s ?? GRACE);
+		const id = pid == null ? '' : trim(`${pid}`);
+
+		if (id == '' || id == '0')
+			return young;
+
+		return pid_running(id, exe) || (young && exe_of(id) != null);
+	}
+
+	return { exe_of, pid_running, find_exe, real, alive };
 }
 
-export { proc };
+export { proc, GRACE };

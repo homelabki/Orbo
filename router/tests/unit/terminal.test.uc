@@ -638,6 +638,34 @@ test('close: stops ttyd; the watchdog then ends without touching a newer session
 	eq(call('close').data, { closed: false }, 'nothing left to close');
 });
 
+test('close (#339): a young session whose pid is still the forked shell is stopped too', () => {
+	reset();
+
+	let F = global.FAKE;
+
+	eq(call('open').code, 0);
+	F.files[`${DIR}/${ID}/pid`] = `${F.ttyd}\n`;
+	// Not exec'd yet: the pid runs busybox.
+	F.links[`/proc/${F.ttyd}/exe`] = '/bin/busybox';
+
+	const pid = F.ttyd;
+
+	eq(call('close').data, { closed: true });
+	ok(F.links[`/proc/${pid}/exe`] == null, 'killed');
+	ok(index(join('\n', F.system), `kill ${pid} `) >= 0, 'kill sent');
+
+	// Past the grace, a pid running something else is never killed (a reused pid).
+	reset();
+	F = global.FAKE;
+	eq(call('open').code, 0);
+	F.files[`${DIR}/${ID}/pid`] = `${F.ttyd}\n`;
+	F.links[`/proc/${F.ttyd}/exe`] = '/bin/busybox';
+	F.wall += 30;
+	F.system = [];
+	eq(call('close').data, { closed: true });
+	ok(index(join('\n', F.system), 'kill') < 0, 'nothing killed');
+});
+
 test('open twice: the first ttyd is stopped before the second starts', () => {
 	reset();
 
