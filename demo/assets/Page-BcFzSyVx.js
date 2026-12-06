@@ -1,1 +1,0 @@
-export{i as default}from"./system-CgOnb55_.js";

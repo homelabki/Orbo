@@ -1,0 +1,1 @@
+export{t as default}from"./insights-P2Pcn0bN.js";
