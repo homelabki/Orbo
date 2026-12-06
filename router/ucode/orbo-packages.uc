@@ -122,9 +122,11 @@ function job_dirs() {
 /**
  * The job's shell still runs (#241: by executable, not cmdline). The pid file holds the `sh -c` that
  * runs apk and then writes rc ($$), so the job counts as running until its exit code is written.
+ * Just started (#339: Proc.alive's grace), the pid file may not exist yet or be empty (`echo $$ >pid`
+ * creates it before writing).
  */
-function alive(dir) {
-	return Proc.pid_running(trim(readfile(`${dir}/pid`) ?? ''), Proc.real('/bin/sh'));
+function alive(dir, started) {
+	return Proc.alive(readfile(`${dir}/pid`), Proc.real('/bin/sh'), started);
 }
 
 function job_view(id) {
@@ -135,8 +137,7 @@ function job_view(id) {
 		return null;
 
 	const rc = readfile(`${dir}/rc`);
-	// No pid yet: the shell was just started.
-	const live = rc == null && (readfile(`${dir}/pid`) == null ? time() - meta.started < 10 : alive(dir));
+	const live = rc == null && alive(dir, meta.started);
 
 	return P.job_view(meta, rc == null ? null : +trim(rc), live, readfile(`${dir}/log`), readfile(`${dir}/progress`));
 }

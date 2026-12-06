@@ -297,6 +297,10 @@ test('install: one detached job, refused while one runs, refused without space',
 	// The process writes its pid, progress and exit code.
 	const dir = `${JOBS}/j${T0}`;
 
+	// #339: just started, `echo $$ >pid` has created the file but not written it yet.
+	global.FAKE.files[`${dir}/pid`] = '';
+	eq(call('job', { id: `j${T0}` }).data.state, 'running', 'empty pid file, young job');
+
 	global.FAKE.files[`${dir}/pid`] = '4242\n';
 	// The job's shell (#241: by executable): /bin/sh is busybox.
 	global.FAKE.links = { '/bin/sh': 'busybox', '/proc/4242/exe': '/bin/busybox' };
@@ -304,13 +308,19 @@ test('install: one detached job, refused while one runs, refused without space',
 	global.FAKE.files[`${dir}/log`] = '(1/1) Installing nlbwmon (2025.07.14-r1)\n';
 	eq(call('job', { id: `j${T0}` }).data.progress, 0.5);
 
-	// Another program's process does not count, whatever its command line says.
+	// Past the young-job grace (#339), another program's process does not count, whatever its
+	// command line says (a reused pid).
+	global.FAKE.wall = T0 + 30;
 	global.FAKE.links['/proc/4242/exe'] = '/usr/sbin/uhttpd';
 	global.FAKE.files['/proc/4242/cmdline'] = 'sh\0-c\0... apk ...';
 	eq([call('job', { id: `j${T0}` }).data.state, call('job', { id: `j${T0}` }).data.error], ['failed', 'interrupted']);
 	delete global.FAKE.files['/proc/4242/cmdline'];
 	global.FAKE.links['/proc/4242/exe'] = '/bin/busybox';
 	eq(call('job', { id: `j${T0}` }).data.state, 'running');
+	global.FAKE.files[`${dir}/pid`] = '';
+	eq([call('job', { id: `j${T0}` }).data.state, call('job', { id: `j${T0}` }).data.error], ['failed', 'interrupted'], 'no pid past the grace');
+	global.FAKE.files[`${dir}/pid`] = '4242\n';
+	global.FAKE.wall = T0;
 
 	global.FAKE.files[`${dir}/rc`] = '0\n';
 	delete global.FAKE.links;
