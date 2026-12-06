@@ -348,6 +348,12 @@ test('job liveness (#241): the CLI by executable, through its link', () => {
 	global.FAKE.files['/proc/4243/cmdline'] = '/usr/sbin/tailscale\0login\0';
 	eq(call('status', {}, A).data.pending, null, 'pid reused: cmdline alone does not count');
 	delete global.FAKE.files['/proc/4243/cmdline'];
+
+	// #335: just started, the pid is still the forked shell (busybox) until it execs the CLI.
+	global.FAKE.files[`${DIR}/job.json`] = sprintf('%J', { action: 'login', started: global.FAKE.wall - 1 });
+	eq(call('status', {}, A).data.pending, 'login', 'young job before its exec');
+	delete global.FAKE.links['/proc/4243/exe'];
+	eq(call('status', {}, A).data.pending, null, 'young job gone');
 	delete global.FAKE.links;
 });
 

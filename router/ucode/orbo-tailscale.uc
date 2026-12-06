@@ -105,7 +105,10 @@ function job() {
 	const pid = trim(readfile(`${DIR}/job.pid`) ?? '');
 	const rc = readfile(`${DIR}/job.rc`);
 	// The CLI's process, by executable (#241): /usr/sbin/tailscale links to tailscaled, or into /tmp (#230).
-	const alive = rc == null && (pid == '' ? time() - (meta.started ?? 0) < 10 : P.pid_running(pid, P.real(`${ROOT}${CLI}`)));
+	// Just started, the pid may still be the forked shell before its exec (#335): any live process counts.
+	const young = time() - (meta.started ?? 0) < 10;
+	const alive = rc == null && (pid == '' ? young
+		: P.pid_running(pid, P.real(`${ROOT}${CLI}`)) || (young && P.exe_of(pid) != null));
 
 	return { action: meta.action, pid: match(pid, /^[0-9]+$/) ? pid : null, alive: !!alive, rc: rc == null ? null : +trim(rc), log: readfile(`${DIR}/job.log`) };
 }
