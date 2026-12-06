@@ -99,6 +99,8 @@ c.commit('orbo_parental');
 sh('/usr/libexec/orbo-parental sync');
 check('the test group is not paused to begin with', !in_set());
 
+// As on a fresh boot: the plugin makes its own uci delta directory.
+sh('rm -rf /var/run/orbo/parental-direct');
 res = call('orbo.parental', 'pauseGroup', { group: 'fam_test', minutes: 30 });
 const g = filter(res[1]?.groups ?? [], (x) => x.id == 'fam_test')[0];
 check('pauseGroup answers the new status', res[0] == 0 && g?.paused == true && g?.state?.blocked == true, res);

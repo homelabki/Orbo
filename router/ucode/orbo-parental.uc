@@ -18,7 +18,7 @@
 
 'use strict';
 
-import { readfile } from 'fs';
+import { readfile, mkdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.parental';
@@ -26,7 +26,8 @@ import * as R from 'orbo.rpc';
 
 const DIR = getenv('ORBO_PARENTAL_DIR') ?? P.STATE_DIR;
 /** family (#263): a delta directory of our own, so a direct commit never takes anyone's uncommitted `uci set`. */
-const DELTA = getenv('ORBO_PARENTAL_DELTA') ?? '/var/run/orbo/parental-direct';
+const DELTA_PARENT = getenv('ORBO_PARENTAL_DELTA_PARENT') ?? '/var/run/orbo';
+const DELTA = `${DELTA_PARENT}/parental-direct`;
 /** Never a real session id: `uci confirm` with it answers NO_DATA when no change set waits for Keep. */
 const PROBE_SID = 'orbo-parental-probe';
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
@@ -214,6 +215,10 @@ function direct(pause) {
 			if (rc != UBUS_STATUS_NO_DATA)
 				return fail(ctx, 'conflict', 'another change is waiting for confirmation, nothing changed');
 
+			// libuci's commit fails without its delta directory.
+			mkdir(DELTA_PARENT, 0o700);
+			mkdir(DELTA, 0o700);
+
 			const c = cursor(null, DELTA);
 			const r = P.pause_ops(c.get_all(P.TABLE) ?? {}, t, pause, time());
 
@@ -221,7 +226,10 @@ function direct(pause) {
 				return fail(ctx, 'invalid', `invalid ${pause ? 'pause' : 'resume'} target, nothing changed`, r[1]);
 
 			write_ops(c, r[0]);
-			c.commit(P.TABLE);
+
+			if (!c.commit(P.TABLE))
+				return fail(ctx, 'unknown', `cannot commit ${P.TABLE}: ${c.error() ?? 'uci error'}`);
+
 			// What procd's reload trigger runs after a safe apply (a direct commit does not fire it).
 			system(`${P.SYNC_CMD} </dev/null >/dev/null 2>&1`, 20000);
 			respond(ctx, status_out());
