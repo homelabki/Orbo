@@ -41,7 +41,7 @@
 
   const CONFIGS = ['wireless', 'network'];
 
-  const loadConfigs = () => readConfigs(CONFIGS, 'wireless') as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'wireless');
 
   /** Associated stations per access point section and per radio. */
   async function loadStations(): Promise<

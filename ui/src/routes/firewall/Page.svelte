@@ -9,7 +9,7 @@
   import { readConfigs } from '$lib/states/configs';
   import { clockTime } from '$lib/apply/format';
   import { untrack } from 'svelte';
-  import { backend, type Result } from '$api';
+  import { backend } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -48,7 +48,7 @@
   // wireless: router mode or not (the Wi-Fi uplink), for the one Internet zone (#293).
   const CONFIGS = ['firewall', 'network', 'orbo', 'dhcp', 'upnpd', 'wireless'];
 
-  const loadConfigs = () => readConfigs(CONFIGS, 'firewall') as Promise<Result<Configs>>;
+  const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'firewall');
 
   const cfg = resource(loadConfigs);
   const leases = resource(() => backend.hosts.leases(), { poll: 60_000 });
