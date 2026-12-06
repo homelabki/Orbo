@@ -14,6 +14,7 @@
 'use strict';
 
 import * as P from 'orbo.parental';
+import { sh_quote } from 'orbo.files';
 
 /** What can be notified. `internet`: down and back up; `failover`: one uplink of two (dual WAN). */
 const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
@@ -92,10 +93,6 @@ function clean_line(s) {
 
 function list(v) {
 	return type(v) == 'array' ? v : (v == null || v == '' ? [] : [v]);
-}
-
-function sh_quote(s) {
-	return "'" + replace(str(s), "'", "'\\''") + "'";
 }
 
 /** Percent-encoding of everything but unreserved characters (RFC 3986), byte by byte. */
@@ -935,7 +932,7 @@ function classify(id, rc, out) {
 export {
 	EVENTS, CHANNELS, SECRETS, LANGS, SECURITY, DEFAULTS, MAX_AGE, MAX_QUEUE, MAX_BODY, TIMEOUT,
 	UPDATE_EVERY, UPDATE_FIRST, STORAGE_HYSTERESIS,
-	sh_quote, urlencode, cut, addresses,
+	urlencode, cut, addresses,
 	config, complete, ready_channels, wants, view, check_set,
 	clock, in_quiet, rate_ok, recent, backoff,
 	uplink_of, uplink_change, device_new, rollbacks,

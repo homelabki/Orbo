@@ -27,40 +27,8 @@ const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy'];
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.dns'), handler = R.deferred('orbo.dns');
-
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
-
-/** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall, relay = C.relay;
 
 /** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
 function configs(ctx, names, done, i, out) {
@@ -82,19 +50,6 @@ function configs(ctx, names, done, i, out) {
 		// A config that does not exist (no https-dns-proxy yet) reads as empty.
 		out[names[i]] = rc == UBUS_STATUS_OK ? (data?.values ?? {}) : {};
 		configs(ctx, names, done, i + 1, out);
-	});
-}
-
-/** Replies with orbo.apply's answer (ApplyStatus, or its error body and status). */
-function relay(ctx, method, args) {
-	acall(ctx, 'orbo.apply', method, { ...args, ubus_rpc_session: ctx.sid }, (rc, data) => {
-		if (rc == UBUS_STATUS_OK)
-			return respond(ctx, data);
-
-		if (data?.error)
-			return respond(ctx, data, rc);
-
-		fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
 	});
 }
 

@@ -18,6 +18,10 @@ import { readfile, open, rename, mkdir, unlink, popen, stat } from 'fs';
 import { cursor } from 'uci';
 import * as S from 'orbo.system';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen });
+const load = F.load, save = F.save, run = F.run;
 
 const DIR = getenv('ORBO_SYSTEM_DIR') ?? S.DIR;
 const UPLOAD = `${DIR}/upload`;
@@ -27,28 +31,6 @@ const SYSUPGRADE = '/sbin/sysupgrade';
 
 const fail = R.fail;
 const guard = R.guard('orbo.system');
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
 
 /** Writes `text` as is (atomically), for the crontab. */
 function write_text(path, text) {
@@ -62,18 +44,6 @@ function write_text(path, text) {
 	f.close();
 
 	return rename(tmp, path);
-}
-
-/** [output, exit code] of a command. */
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
 }
 
 function upload_state() {
@@ -139,10 +109,10 @@ function m_backup(req) {
 	unlink(file);
 
 	// -k adds the list of installed packages (/etc/backup/installed_packages.txt).
-	let r = run(`${SYSUPGRADE} -k -b ${S.sh_quote(file)} 2>&1`);
+	let r = run(`${SYSUPGRADE} -k -b ${sh_quote(file)} 2>&1`);
 
 	if (r[1] != 0)
-		r = run(`${SYSUPGRADE} -b ${S.sh_quote(file)} 2>&1`);
+		r = run(`${SYSUPGRADE} -b ${sh_quote(file)} 2>&1`);
 
 	const data = r[1] == 0 ? readfile(file) : null;
 
@@ -217,7 +187,7 @@ function m_upload_chunk(req, args) {
 			return fail(req, 'invalid', 'Not a backup archive', { data: 'bad-value' });
 		}
 
-		const sum = run(`sha256sum ${S.sh_quote(UPLOAD)}`)[0];
+		const sum = run(`sha256sum ${sh_quote(UPLOAD)}`)[0];
 		const m = match(sum ?? '', /^([0-9a-f]{64})/);
 
 		if (m)
@@ -250,7 +220,7 @@ function m_firmware_check(req) {
 	if (!st)
 		return;
 
-	const r = run(`${SYSUPGRADE} -T ${S.sh_quote(UPLOAD)} 2>&1`);
+	const r = run(`${SYSUPGRADE} -T ${sh_quote(UPLOAD)} 2>&1`);
 
 	st.check = S.check_result(r[0], r[1]);
 	save(STATE, st);
@@ -274,7 +244,7 @@ function m_sysupgrade(req, args) {
 	save(STATE, st);
 
 	// Detached: the reply goes out, then sysupgrade hands over to procd and the router restarts.
-	system(`(sleep 3; exec ${SYSUPGRADE}${wipe ? ' -n' : ''} ${S.sh_quote(UPLOAD)}) </dev/null >/dev/null 2>&1 &`);
+	system(`(sleep 3; exec ${SYSUPGRADE}${wipe ? ' -n' : ''} ${sh_quote(UPLOAD)}) </dev/null >/dev/null 2>&1 &`);
 
 	return S.upload_view(st);
 }

@@ -24,6 +24,25 @@
 ORBO_DIR=/etc/orbo
 ORBO_CRT=$ORBO_DIR/orbo.crt
 ORBO_KEY=$ORBO_DIR/orbo.key
+ORBO_CRONTAB=/etc/crontabs/root
+ORBO_CRON_ADDED=0
+
+# Appends the cron line $2 unless a line containing $1 is there already (never twice; postrm
+# removes Orbo's lines). busybox crond ships in every OpenWrt image; no daemon of ours.
+orbo_cron() {
+	grep -qsF "$1" "$ORBO_CRONTAB" && return 0
+	mkdir -p /etc/crontabs
+	[ -s "$ORBO_CRONTAB" ] && [ -n "$(tail -c 1 "$ORBO_CRONTAB")" ] && echo >> "$ORBO_CRONTAB"
+	echo "$2" >> "$ORBO_CRONTAB"
+	ORBO_CRON_ADDED=1
+}
+
+# busybox crond reads the crontabs when it starts: one restart for all the lines added.
+orbo_cron_restart() {
+	[ "$ORBO_CRON_ADDED" = 1 ] && [ -x /etc/init.d/cron ] || return 0
+	/etc/init.d/cron enable
+	/etc/init.d/cron restart
+}
 
 orbo_cert() {
 	[ -s "$ORBO_CRT" ] && [ -s "$ORBO_KEY" ] && return 0
@@ -115,16 +134,7 @@ orbo_traffic() {
 		uci commit orbo
 	fi
 
-	local tab=/etc/crontabs/root
-	grep -qsF '/usr/libexec/orbo-traffic' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo "$ORBO_CRON" >> "$tab"
-	# busybox crond reads the crontabs when it starts.
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '/usr/libexec/orbo-traffic' "$ORBO_CRON"
 }
 
 # dns (#56): the orbo.dns section (filtering off, no list: nothing is downloaded until the user
@@ -152,16 +162,7 @@ orbo_dns() {
 		uci commit orbo
 	fi
 
-	local tab=/etc/crontabs/root
-	if ! grep -qsF '/usr/libexec/orbo-dns' "$tab"; then
-		mkdir -p /etc/crontabs
-		[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-		echo "$ORBO_DNS_CRON" >> "$tab"
-		if [ -x /etc/init.d/cron ]; then
-			/etc/init.d/cron enable
-			/etc/init.d/cron restart
-		fi
-	fi
+	orbo_cron '/usr/libexec/orbo-dns' "$ORBO_DNS_CRON"
 
 	[ -f /etc/config/https-dns-proxy ] && [ -x /etc/init.d/https-dns-proxy ] || return 0
 
@@ -198,11 +199,11 @@ orbo_respawn() {
 	s=$(uci -q show system | sed -n 's/^system\.\([^.=]*\)=service$/\1/p' | head -n1)
 	if [ -z "$s" ]; then
 		s=orbo_respawn
-		uci set system.$s=service
+		uci set "system.$s=service"
 	fi
-	[ -n "$(uci -q get system.$s.respawn_retry)" ] && return 0
-	uci set system.$s.respawn_retry='0'
-	uci set system.$s.orbo_respawn_retry='1'
+	[ -n "$(uci -q get "system.$s.respawn_retry")" ] && return 0
+	uci set "system.$s.respawn_retry=0"
+	uci set "system.$s.orbo_respawn_retry=1"
 	uci commit system
 }
 
@@ -211,15 +212,7 @@ orbo_respawn() {
 ORBO_APPS_CRON='* * * * * /usr/libexec/orbo-apps collect'
 
 orbo_apps() {
-	local tab=/etc/crontabs/root
-	grep -qsF '/usr/libexec/orbo-apps' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo "$ORBO_APPS_CRON" >> "$tab"
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '/usr/libexec/orbo-apps' "$ORBO_APPS_CRON"
 }
 
 # notifications (#253): the cron line of /usr/libexec/orbo-notify (once a minute, never twice;
@@ -229,15 +222,7 @@ ORBO_NOTIFY_CRON='* * * * * /usr/libexec/orbo-notify tick'
 
 orbo_notify() {
 	[ -f /etc/config/orbo_notify ] && chmod 600 /etc/config/orbo_notify
-	local tab=/etc/crontabs/root
-	grep -qsF '/usr/libexec/orbo-notify' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo "$ORBO_NOTIFY_CRON" >> "$tab"
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '/usr/libexec/orbo-notify' "$ORBO_NOTIFY_CRON"
 }
 
 # backups (#255): the orbo.backup section, created once (a full copy every Sunday at 03:30, a copy
@@ -256,15 +241,7 @@ orbo_backup() {
 	uci set orbo.backup.remote='none'
 	uci commit orbo
 
-	local tab=/etc/crontabs/root
-	grep -qsF '# orbo-backup' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo '30 3 * * 0 /usr/libexec/orbo-backup take scheduled # orbo-backup' >> "$tab"
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '# orbo-backup' '30 3 * * 0 /usr/libexec/orbo-backup take scheduled # orbo-backup'
 }
 
 # connection quality (#254): the cron line of /usr/libexec/orbo-quality (once a minute, never twice;
@@ -272,15 +249,7 @@ orbo_backup() {
 ORBO_QUALITY_CRON='* * * * * /usr/libexec/orbo-quality sample'
 
 orbo_quality() {
-	local tab=/etc/crontabs/root
-	grep -qsF '/usr/libexec/orbo-quality' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo "$ORBO_QUALITY_CRON" >> "$tab"
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '/usr/libexec/orbo-quality' "$ORBO_QUALITY_CRON"
 }
 
 # home assistant (#258): the cron line of /usr/libexec/orbo-homeassistant (once a minute, never twice;
@@ -288,15 +257,7 @@ orbo_quality() {
 ORBO_HA_CRON='* * * * * /usr/libexec/orbo-homeassistant tick'
 
 orbo_homeassistant() {
-	local tab=/etc/crontabs/root
-	grep -qsF '/usr/libexec/orbo-homeassistant' "$tab" && return 0
-	mkdir -p /etc/crontabs
-	[ -s "$tab" ] && [ -n "$(tail -c 1 "$tab")" ] && echo >> "$tab"
-	echo "$ORBO_HA_CRON" >> "$tab"
-	if [ -x /etc/init.d/cron ]; then
-		/etc/init.d/cron enable
-		/etc/init.d/cron restart
-	fi
+	orbo_cron '/usr/libexec/orbo-homeassistant' "$ORBO_HA_CRON"
 }
 
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
@@ -319,5 +280,6 @@ orbo_backup
 orbo_quality
 orbo_homeassistant
 orbo_mdns
+orbo_cron_restart
 
 exit 0

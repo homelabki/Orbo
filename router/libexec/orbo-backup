@@ -20,21 +20,16 @@ import { readfile, open, rename, mkdir, rmdir, unlink, stat, access } from 'fs';
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as B from 'orbo.backup';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files(fs);
+const load = F.load;
 
 const FLASH = getenv('ORBO_BACKUP_DIR') ?? B.FLASH_DIR;
 const TMP = getenv('ORBO_BACKUP_TMP') ?? B.TMP;
 const STATE = `${FLASH}/state.json`;
 const SYSUPGRADE = '/sbin/sysupgrade';
 const LOCK_STALE = 300;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
 
 function write_file(path, data) {
 	const tmp = `${path}.tmp`;
@@ -71,24 +66,8 @@ function run(cmd) {
 	return [out, p.close()];
 }
 
-function lock(name) {
-	const path = `${TMP}/${name}`;
-
-	// The safe-apply hook may come while cron takes a copy: wait for it (a few seconds at most).
-	for (let i = 0; i < 40; i++) {
-		if (mkdir(path, 0700))
-			return true;
-
-		const s = stat(path);
-
-		if (s && time() - s.mtime > LOCK_STALE)
-			rmdir(path);
-		else
-			sleep(250);
-	}
-
-	return false;
-}
+// The safe-apply hook may come while cron takes a copy: wait for it (a few seconds at most).
+const lock = (name) => F.lock(`${TMP}/${name}`, LOCK_STALE, 40, 250);
 
 function unlock(name) {
 	rmdir(`${TMP}/${name}`);
@@ -170,15 +149,15 @@ function make_archive(file, full) {
 
 	if (full) {
 		// -k adds the list of installed packages (/etc/backup/installed_packages.txt).
-		let r = run(`${SYSUPGRADE} -k -b ${B.sh_quote(file)} 2>&1`);
+		let r = run(`${SYSUPGRADE} -k -b ${sh_quote(file)} 2>&1`);
 
 		if (r[1] != 0)
-			r = run(`${SYSUPGRADE} -b ${B.sh_quote(file)} 2>&1`);
+			r = run(`${SYSUPGRADE} -b ${sh_quote(file)} 2>&1`);
 
 		return r[1] == 0 ? null : `sysupgrade -b failed: ${trim(r[0])}`;
 	}
 
-	const r = run(`tar -czf ${B.sh_quote(file)} -C / etc/config 2>&1`);
+	const r = run(`tar -czf ${sh_quote(file)} -C / etc/config 2>&1`);
 
 	return r[1] == 0 ? null : `tar failed: ${trim(r[0])}`;
 }
@@ -206,7 +185,7 @@ function take_locked(s, reason, label) {
 		return fail('unknown', err ?? 'no archive');
 
 	if (loc.where == 'flash') {
-		const free = B.df_free(run(`df -kP ${B.sh_quote(loc.dir)} 2>/dev/null`)[0]);
+		const free = B.df_free(run(`df -kP ${sh_quote(loc.dir)} 2>/dev/null`)[0]);
 
 		if (free != null && free - length(data) < B.FLASH_FREE_MIN)
 			return fail('no-space', 'not enough free flash for a backup');
@@ -301,7 +280,7 @@ function send(s, sec, file, name, drop) {
 		if (!write_file(cred, B.cifs_credentials(s.remote.user, sec.password)))
 			return { ok: false, error: 'cannot write the credentials' };
 
-		const m = run(`${B.TOOLS.cifs} ${B.sh_quote(r.unc)} ${mnt} -o credentials=${cred},noserverino 2>&1`);
+		const m = run(`${B.TOOLS.cifs} ${sh_quote(r.unc)} ${mnt} -o credentials=${cred},noserverino 2>&1`);
 
 		unlink(cred);
 
@@ -309,7 +288,7 @@ function send(s, sec, file, name, drop) {
 			return { ok: false, error: substr(trim(m[0]) || `mount.cifs exit code ${m[1]}`, 0, 200) };
 
 		const dir = length(r.dir) ? `${mnt}/${r.dir}` : mnt;
-		const c = run(`mkdir -p ${B.sh_quote(dir)} && cp ${B.sh_quote(file)} ${B.sh_quote(`${dir}/${name}`)} 2>&1`);
+		const c = run(`mkdir -p ${sh_quote(dir)} && cp ${sh_quote(file)} ${sh_quote(`${dir}/${name}`)} 2>&1`);
 
 		if (c[1] == 0)
 			for (let n in drop)
@@ -376,7 +355,7 @@ function push_locked(id) {
 		if (!write_file(key, `${sec.passphrase}\n`))
 			return fail('unknown', 'cannot write the key file');
 
-		const r = run(`${B.TOOLS.ccrypt} -e -k ${key} < ${B.sh_quote(file)} > ${B.sh_quote(enc)} 2>/dev/null`);
+		const r = run(`${B.TOOLS.ccrypt} -e -k ${key} < ${sh_quote(file)} > ${sh_quote(enc)} 2>/dev/null`);
 
 		unlink(key);
 

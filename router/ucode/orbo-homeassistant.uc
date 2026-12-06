@@ -16,6 +16,10 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as H from 'orbo.homeassistant';
 import * as R from 'orbo.rpc';
+import { files } from 'orbo.files';
+
+const F = files({ readfile });
+const load = F.load;
 
 const RUN = getenv('ORBO_HA_DIR') ?? H.RUN_DIR;
 const SECRET = getenv('ORBO_HA_SECRET') ?? H.SECRET;
@@ -44,15 +48,6 @@ function write(path, data) {
 	chmod(path, 0600);
 
 	return true;
-}
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
 }
 
 /** Which mosquitto client is installed: null, 'nossl' or 'ssl' (TLS needs the latter). */

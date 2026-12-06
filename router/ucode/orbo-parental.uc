@@ -22,53 +22,8 @@ const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.parental'), handler = R.deferred('orbo.parental');
-
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
-
-/** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
-
-/** Replies with orbo.apply's answer (ApplyStatus, or its error body and status). */
-function relay(ctx, method, args) {
-	acall(ctx, 'orbo.apply', method, { ...args, ubus_rpc_session: ctx.sid }, (rc, data) => {
-		if (rc == UBUS_STATUS_OK)
-			return respond(ctx, data);
-
-		if (data?.error)
-			return respond(ctx, data, rc);
-
-		fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
-	});
-}
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall, relay = C.relay;
 
 /**
  * The caller's view of /etc/config/orbo_parental (committed + staged), then `build(raw)` →

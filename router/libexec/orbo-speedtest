@@ -21,44 +21,15 @@ import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } fro
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.speedtest';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen });
+const load = F.load, save = F.save, run = F.run;
 
 const DIR = getenv('ORBO_SPEEDTEST_DIR') ?? S.DIR;
 const EVENT = getenv('ORBO_EVENT_BIN') ?? '/usr/libexec/orbo-event';
 const MWAN3 = '/usr/sbin/mwan3';
 const TLS = ['/lib/libustream-ssl.so', '/usr/lib/libustream-ssl.so'];
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
-
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
 
 /** Monotonic seconds (double). */
 function mono() {
@@ -171,7 +142,7 @@ function transfer(dir, ctx, st, report) {
 
 function record_event(e) {
 	if (e && access(EVENT, 'x'))
-		system(`${EVENT} record ${S.sh_quote(sprintf('%J', e))} >/dev/null 2>&1 </dev/null`);
+		system(`${EVENT} record ${sh_quote(sprintf('%J', e))} >/dev/null 2>&1 </dev/null`);
 }
 
 function store(cfg, r) {

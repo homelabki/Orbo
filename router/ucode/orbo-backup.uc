@@ -22,6 +22,10 @@ import { cursor } from 'uci';
 import * as B from 'orbo.backup';
 import * as S from 'orbo.system';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files(fs);
+const load = F.load;
 
 const FLASH = getenv('ORBO_BACKUP_DIR') ?? B.FLASH_DIR;
 const TMP = getenv('ORBO_BACKUP_TMP') ?? B.TMP;
@@ -41,15 +45,6 @@ function bus() {
 }
 
 /* ── files and commands ──────────────────────────────────────────────── */
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
 
 function write_private(path, text) {
 	const tmp = `${path}.tmp`;
@@ -127,7 +122,7 @@ function find(id) {
 }
 
 function free_of(dir) {
-	return B.df_free(run(`df -kP ${B.sh_quote(dir)} 2>/dev/null`)[0]);
+	return B.df_free(run(`df -kP ${sh_quote(dir)} 2>/dev/null`)[0]);
 }
 
 function used(entries) {
@@ -247,7 +242,7 @@ function m_configure(ctx, args) {
 
 	// SFTP signs in with a key of its own; its public key is shown to add on the server.
 	if (s.remote.type == 'sftp' && !access(B.SFTP_KEY) && access(B.TOOLS.keygen))
-		run(`${B.TOOLS.keygen} -q -t ed25519 -N '' -C ${B.sh_quote(`orbo-backup@${hostname() ?? 'openwrt'}`)} -f ${B.SFTP_KEY} 2>&1`);
+		run(`${B.TOOLS.keygen} -q -t ed25519 -N '' -C ${sh_quote(`orbo-backup@${hostname() ?? 'openwrt'}`)} -f ${B.SFTP_KEY} 2>&1`);
 
 	cli('prune');
 	respond(ctx, status());
@@ -316,11 +311,11 @@ function m_download(ctx, args) {
 function read_configs(file, names, dir) {
 	const out = {};
 
-	system(`rm -rf ${B.sh_quote(dir)}`);
+	system(`rm -rf ${sh_quote(dir)}`);
 	mkdir(dir, 0700);
 	mkdir(`${dir}/.delta`, 0700);
 
-	const paths = file ? B.archive_configs(run(`tar -tzf ${B.sh_quote(file)} 2>/dev/null`)[0]) : null;
+	const paths = file ? B.archive_configs(run(`tar -tzf ${sh_quote(file)} 2>/dev/null`)[0]) : null;
 
 	for (let n in names) {
 		let text = null;
@@ -329,7 +324,7 @@ function read_configs(file, names, dir) {
 			text = readfile(`/etc/config/${n}`);
 		else if (paths[n] != null) {
 			// Extracted to stdout and written by us: no path or link from the archive is followed.
-			const r = run(`tar -xzOf ${B.sh_quote(file)} ${B.sh_quote(paths[n])} 2>/dev/null`);
+			const r = run(`tar -xzOf ${sh_quote(file)} ${sh_quote(paths[n])} 2>/dev/null`);
 
 			text = r[1] == 0 ? r[0] : null;
 		}
@@ -371,7 +366,7 @@ function m_compare(ctx, args) {
 	const before = read_configs(a.file, names, `${TMP}/cmp-a`);
 	const after = read_configs(b?.file, names, `${TMP}/cmp-b`);
 
-	system(`rm -rf ${B.sh_quote(`${TMP}/cmp-a`)} ${B.sh_quote(`${TMP}/cmp-b`)}`);
+	system(`rm -rf ${sh_quote(`${TMP}/cmp-a`)} ${sh_quote(`${TMP}/cmp-b`)}`);
 
 	const files = {};
 

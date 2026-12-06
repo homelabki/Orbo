@@ -16,6 +16,10 @@ import { cursor } from 'uci';
 import * as S from 'orbo.speedtest';
 import { proc } from 'orbo.proc';
 import * as R from 'orbo.rpc';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename });
+const load = F.load, save = F.save;
 
 const P = proc({ readlink, lsdir, realpath });
 
@@ -31,28 +35,6 @@ let conn = null;
 function bus() {
 	conn ??= connect(null, 5);
 	return conn;
-}
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
 }
 
 const fail = R.fail;
@@ -151,7 +133,7 @@ function m_start(req, args) {
 	save(`${DIR}/state.json`, { state: 'running', phase: 'starting', progress: 0, started: time(), iface: pick[0].iface });
 
 	// Detached one-shot process: the shell backgrounds it and returns at once.
-	system(`${RUNNER} run ${S.sh_quote(pick[0].iface)} </dev/null >/dev/null 2>&1 &`);
+	system(`${RUNNER} run ${sh_quote(pick[0].iface)} </dev/null >/dev/null 2>&1 &`);
 
 	return view_status(cfg);
 }

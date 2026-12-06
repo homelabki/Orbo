@@ -20,17 +20,12 @@
 
 import { readfile, readlink, unlink, rmdir, stat, lsdir, rename } from 'fs';
 import * as T from 'orbo.terminal';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile });
+const load = F.load;
 
 const DIR = getenv('ORBO_TERMINAL_DIR') ?? T.DIR;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
 
 /** The session's ttyd (OpenWrt's for sessions written before #284). */
 let exe = T.TTYD;
@@ -79,7 +74,7 @@ function activity(child) {
 }
 
 function logger(msg) {
-	system(`logger -t orbo-terminal ${T.sh_quote(msg)}`);
+	system(`logger -t orbo-terminal ${sh_quote(msg)}`);
 }
 
 function main(id) {

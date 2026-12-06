@@ -26,6 +26,10 @@ import * as uclient from 'uclient';
 import * as A from 'orbo.asu';
 import * as S from 'orbo.system';
 import * as P from 'orbo.packages';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen });
+const load = F.load, save = F.save, run = F.run;
 
 const DIR = getenv('ORBO_FIRMWARE_DIR') ?? A.DIR;
 const SYS_DIR = getenv('ORBO_SYSTEM_DIR') ?? S.DIR;
@@ -38,39 +42,6 @@ const JSON_MAX = 8 * 1024 * 1024;
 const IDLE_S = 30;
 const JSON_S = 120;
 const IMAGE_S = 900;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
-
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
 
 function own_pid() {
 	const m = match(readfile('/proc/self/stat') ?? '', /^([0-9]+) /);
@@ -292,7 +263,7 @@ const io = {
 		return null;
 	},
 	sha256: () => {
-		const r = run(`sha256sum ${S.sh_quote(UPLOAD)} 2>/dev/null`);
+		const r = run(`sha256sum ${sh_quote(UPLOAD)} 2>/dev/null`);
 		const m = match(r[0] ?? '', /^([0-9a-f]{64})/);
 
 		return m ? m[1] : null;
@@ -302,7 +273,7 @@ const io = {
 		unlink(UPLOAD_STATE);
 	},
 	test_image: () => {
-		const r = run(`/sbin/sysupgrade -T ${S.sh_quote(UPLOAD)} 2>&1`);
+		const r = run(`/sbin/sysupgrade -T ${sh_quote(UPLOAD)} 2>&1`);
 
 		return S.check_result(r[0], r[1]);
 	},

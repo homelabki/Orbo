@@ -24,34 +24,16 @@ import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } fro
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as T from 'orbo.traffic';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen, mkdir, rmdir, stat });
+const load = F.load, save = F.save, run = F.run;
 
 const DIR = getenv('ORBO_TRAFFIC_DIR') ?? '/tmp/orbo/traffic';
 const NFT = '/usr/sbin/nft';
 const NLBW = '/usr/sbin/nlbw';
 const LOCK_STALE = 300;
 const MAX_MACS = 1024;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
 
 function write_text(path, text) {
 	const f = open(path, 'w', 0600);
@@ -65,33 +47,7 @@ function write_text(path, text) {
 	return true;
 }
 
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
-
-function lock() {
-	const path = `${DIR}/lock`;
-
-	if (mkdir(path, 0700))
-		return true;
-
-	// A run that died (power cut, OOM kill) must not stop sampling forever.
-	const s = stat(path);
-
-	if (s && time() - s.mtime > LOCK_STALE) {
-		rmdir(path);
-		return !!mkdir(path, 0700);
-	}
-
-	return false;
-}
+const lock = () => F.lock(`${DIR}/lock`, LOCK_STALE);
 
 function counter(dev, name) {
 	const v = readfile(`/sys/class/net/${dev}/statistics/${name}`);

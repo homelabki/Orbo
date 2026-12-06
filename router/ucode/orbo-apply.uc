@@ -37,8 +37,6 @@ const STATE_FILE = `${STATE_DIR}/apply.json`;
 /** Never a real session id: `uci confirm` with it answers NO_DATA (nothing pending) or PERMISSION_DENIED (pending). */
 const PROBE_SID = 'orbo-apply-probe';
 
-let conn = null;
-
 /** In-flight operation of this engine ('staging', 'applying', 'rolling-back', …) or null. One at a time. */
 let busy = null;
 
@@ -46,11 +44,9 @@ const respond = RPC.respond, fail = RPC.fail, need_session = RPC.need_session;
 // An exception also ends the change in flight.
 const reset = () => { busy = null; };
 const guard = RPC.attempt('orbo.apply', reset), handler = RPC.deferred('orbo.apply', reset);
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
+const C = RPC.caller(connect, 10, guard), bus = C.bus;
+/** Asynchronous call to rpcd's `uci` object; cb(rc, data) runs exactly once. */
+const ucall = (ctx, method, args, cb) => C.acall(ctx, 'uci', method, args, cb);
 
 function mono() {
 	return clock(true)[0];
@@ -129,33 +125,6 @@ function save(s) {
 /** Error for a failed rpcd `uci` call. */
 function fail_rc(ctx, method, rc) {
 	fail(ctx, RPC.kind_of(rc), `uci ${method} failed (ubus status ${rc})`);
-}
-
-/** Asynchronous call to rpcd's `uci` object; cb(rc, data) runs exactly once. */
-function ucall(ctx, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer('uci', method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
 }
 
 /** Runs [method, args] calls in order; done(rc, replies, failed_index). Stops at the first error. */

@@ -28,42 +28,10 @@ const SYS = '/sys/class/net';
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.ports'), handler = R.deferred('orbo.ports');
-
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall, relay = C.relay;
 
 /* ── request plumbing ────────────────────────────────────────────────── */
-
-/** Asynchronous call to an rpcd object; cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 /** `uci get` of several configs for the caller's session (committed + staged): done({ config: values }). */
 function configs(ctx, names, done, i, out) {
@@ -158,19 +126,6 @@ function m_get_roles(ctx) {
 
 	configs(ctx, ['network'], (cfg) => {
 		respond(ctx, { roles: P.roles_of(ports, cfg.network), suggested: P.suggested_of(ports) });
-	});
-}
-
-/** Replies with orbo.apply's answer (ApplyStatus, or its error body and status). */
-function relay(ctx, method, args) {
-	acall(ctx, 'orbo.apply', method, { ...args, ubus_rpc_session: ctx.sid }, (rc, data) => {
-		if (rc == UBUS_STATUS_OK)
-			return respond(ctx, data);
-
-		if (data?.error)
-			return respond(ctx, data, rc);
-
-		fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
 	});
 }
 

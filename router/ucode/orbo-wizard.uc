@@ -26,6 +26,7 @@ import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
+import { sh_quote } from 'orbo.files';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
@@ -39,45 +40,13 @@ const UPLOAD_DIR = getenv('ORBO_SYSTEM_DIR') ?? '/tmp/orbo/system';
 
 const respond = R.respond, fail = R.fail, need_session = R.need_session;
 const guard = R.attempt('orbo.wizard'), handler = R.deferred('orbo.wizard');
-
-let conn = null;
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, ocall = C.acall;
 
 /** In-flight stage/finish/restore of this plugin, or null. One at a time. */
 let busy = null;
 
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
-
 /* ── request plumbing ────────────────────────────────────────────────── */
-
-/** Asynchronous call to an rpcd object (`orbo.apply`); cb(rc, data) runs exactly once. */
-function ocall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
-	}
-}
 
 function apply(ctx, method, args, cb) {
 	ocall(ctx, 'orbo.apply', method, { ...(args ?? {}), ubus_rpc_session: ctx.sid }, cb);
@@ -605,10 +574,6 @@ function m_finish(ctx) {
 
 		finish();
 	});
-}
-
-function sh_quote(s) {
-	return "'" + replace(s, "'", "'\\''") + "'";
 }
 
 function run(cmd) {

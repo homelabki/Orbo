@@ -233,21 +233,22 @@ define Package/orbo/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/rpcd reload
+# Orbo's cron lines go (those holding $$1, which has no '|'); crond restarts once, at the end.
+cron_changed=0
+orbo_uncron() {
+	grep -qsF "$$1" /etc/crontabs/root || return 0
+	sed -i "\|$$1|d" /etc/crontabs/root
+	cron_changed=1
+}
 # traffic (#41): the sampler's cron line, its nftables table and its RAM data go.
 # /etc/orbo/traffic.json (only there if persistence was turned on) stays, like the certificate.
-if grep -qs '/usr/libexec/orbo-traffic' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-traffic/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-traffic'
 nft delete table inet orbo 2>/dev/null
 rm -f /tmp/orbo/traffic/*
 rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
 # dns (#56): the cron line, the RAM lists and logs, and Orbo's dnsmasq options. DoH goes back to
 # the ISP's DNS: apk removes https-dns-proxy with Orbo, so 127.0.0.1#5053/#5054 would not answer.
-if grep -qs '/usr/libexec/orbo-dns' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-dns/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-dns'
 dns_cfg=$$(uci -q show dhcp | sed -n "s/^dhcp\.\([^.=]*\)=dnsmasq$$/\1/p" | head -n1)
 if [ -n "$$dns_cfg" ]; then
 	case "$$(uci -q get dhcp.$$dns_cfg.serversfile)" in */.orbo-blocklist.servers) uci -q delete dhcp.$$dns_cfg.serversfile ;; esac
@@ -271,10 +272,7 @@ rmdir /tmp/orbo/events 2>/dev/null
 # parental (#58): the schedule and pause cron lines, the nftables table and the RAM state go
 # (the fw4 include in /usr/share/nftables.d is a package file, already removed).
 # /etc/config/orbo_parental stays, like /etc/config/orbo.
-if grep -qs '/usr/libexec/orbo-parental' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-parental/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-parental'
 nft delete table inet orbo_parental 2>/dev/null
 rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
@@ -284,32 +282,20 @@ ip -4 rule del priority 790 2>/dev/null
 ip -4 rule del priority 791 2>/dev/null
 ip -4 route flush table 790 2>/dev/null
 # connection quality (#254): the cron line and the RAM samples go.
-if grep -qs '/usr/libexec/orbo-quality' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-quality/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-quality'
 rm -rf /tmp/orbo/quality
 # home assistant (#258): the cron line and the RAM files go; the settings, password and CA
 # (/etc/config/orbo, /etc/orbo) stay like the certificate.
-if grep -qs '/usr/libexec/orbo-homeassistant' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-homeassistant/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-homeassistant'
 rm -rf /var/run/orbo/homeassistant
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.
-if grep -qs '# orbo-reboot' /etc/crontabs/root; then
-	sed -i '/# orbo-reboot/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '# orbo-reboot'
 rm -rf /tmp/orbo/system
 # backups (#255): the cron line and the RAM working files go; the history (/etc/orbo-backups, or
 # orbo-backups/ on a USB drive) and orbo.backup stay, like the other settings.
-if grep -qs '# orbo-backup' /etc/crontabs/root; then
-	sed -i '/# orbo-backup/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '# orbo-backup'
 rm -rf /tmp/orbo/backup
 # firmware (#252): the online upgrade's RAM state goes (a built image is in /tmp/orbo/system).
 rm -rf /tmp/orbo/firmware
@@ -322,20 +308,15 @@ for s in $$(uci -q show system | sed -n 's/^system\.\([^.=]*\)\.orbo_respawn_ret
 done
 # apps (#78): the collector's cron line and its RAM counters go. netifyd (its own package) stays as
 # it is, with Orbo's local-only /etc/netifyd.conf.
-if grep -qs '/usr/libexec/orbo-apps' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-apps/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-apps'
 rm -rf /tmp/orbo/apps
 # notifications (#253): the cron line and the RAM queue go. /etc/config/orbo_notify (secrets, 0600)
 # stays once edited (an apk conffile), like the known-device list /etc/orbo/notify-known.
-if grep -qs '/usr/libexec/orbo-notify' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-notify/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-notify'
 rm -rf /tmp/orbo/notify
 # mdns (#317): umdns (when it stays installed) stops announcing Orbo's web UI.
 ubus -t 5 call umdns reload >/dev/null 2>&1
+[ "$$cron_changed" = 1 ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 exit 0
 endef
 

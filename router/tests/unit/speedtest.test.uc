@@ -9,6 +9,7 @@
 import { test, eq, ok, done } from 't';
 import * as S from 'orbo.speedtest';
 import * as E from 'orbo.events';
+import { sh_quote } from 'orbo.files';
 
 /* ── settings ────────────────────────────────────────────────────────── */
 
@@ -51,7 +52,7 @@ test('url helpers', () => {
 	eq(S.url_host('http://10.0.2.2:8080/x'), '10.0.2.2');
 	eq(S.download_url('https://h/__down?bytes={bytes}', 1048576), 'https://h/__down?bytes=1048576');
 	eq(S.download_url('http://h/big.bin', 5), 'http://h/big.bin');
-	eq(S.sh_quote("a'b"), "'a'\\''b'");
+	eq(sh_quote("a'b"), "'a'\\''b'");
 });
 
 /* ── lines ───────────────────────────────────────────────────────────── */

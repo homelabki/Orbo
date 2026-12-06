@@ -23,15 +23,6 @@ function sections(cfg, config, type_) {
 	return sort(out, (a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
 }
 
-/** First section of `type_` whose option `o` is `v`. */
-function find(cfg, config, type_, o, v) {
-	for (let s in sections(cfg, config, type_))
-		if (s[o] == v)
-			return s;
-
-	return null;
-}
-
 /** String option (null when absent or a list). */
 function opt(s, o) {
 	const v = s?.[o];
@@ -318,7 +309,6 @@ function existing_of(cfg, configs) {
 
 export {
 	sections,
-	find,
 	opt,
 	list,
 	is_ipv4,

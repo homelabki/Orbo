@@ -26,48 +26,16 @@ import * as Q from 'orbo.quality';
 import * as W from 'orbo.wan';
 import * as P from 'orbo.portal'; // sign-in check (#291)
 import * as EL from 'orbo.eventlog';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const load = F.load, save = F.save;
 
 const DIR = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 const LOCK_STALE = 300;
 
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
-
-function lock() {
-	const path = `${DIR}/lock`;
-
-	if (mkdir(path, 0700))
-		return true;
-
-	// A run that died (power cut, OOM kill) must not stop sampling forever.
-	const s = stat(path);
-
-	if (s && time() - s.mtime > LOCK_STALE) {
-		rmdir(path);
-		return !!mkdir(path, 0700);
-	}
-
-	return false;
-}
+// A run that died (power cut, OOM kill) must not stop sampling forever: a stale lock is broken.
+const lock = () => F.lock(`${DIR}/lock`, LOCK_STALE);
 
 /** Runs every ping at once from one shell; → [{ job, target, file }] with each one's output file. */
 function ping_all(jobs, count) {

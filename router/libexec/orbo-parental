@@ -19,21 +19,16 @@ import { cursor } from 'uci';
 import * as fs from 'fs';
 import * as P from 'orbo.parental';
 import * as EL from 'orbo.eventlog';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const load = F.load, run = F.run;
 
 const DIR = getenv('ORBO_PARENTAL_DIR') ?? P.STATE_DIR;
 const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
 const INCLUDE = getenv('ORBO_PARENTAL_NFT') ?? P.NFT_INCLUDE;
 const NFT = '/usr/sbin/nft';
 const LOCK_STALE = 60;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
 
 /** Writes through a temporary file (never named *.nft: the include picks those up). */
 function write(path, text, mode) {
@@ -49,32 +44,7 @@ function write(path, text, mode) {
 	return rename(tmp, path);
 }
 
-function run(cmd) {
-	const p = popen(cmd, 'r');
-
-	if (!p)
-		return [null, -1];
-
-	const out = p.read('all');
-
-	return [out, p.close()];
-}
-
-function lock() {
-	for (let i = 0; i < 50; i++) {
-		if (mkdir(`${DIR}/lock`, 0700))
-			return true;
-
-		const s = stat(`${DIR}/lock`);
-
-		if (s && time() - s.mtime > LOCK_STALE)
-			rmdir(`${DIR}/lock`);
-		else
-			sleep(100);
-	}
-
-	return false;
-}
+const lock = () => F.lock(`${DIR}/lock`, LOCK_STALE, 50, 100);
 
 function timezone(c) {
 	let tz = null;

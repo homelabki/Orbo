@@ -73,7 +73,6 @@ check('a bad version is refused', api('check', { version: "1'; reboot" })[0] == 
 
 const rel = board.release;
 const version = rel.version;
-const snap = index(version, 'SNAPSHOT') >= 0;
 const branch = version == 'SNAPSHOT' ? 'SNAPSHOT' : match(version, /^([0-9]+\.[0-9]+)/)[1];
 const path = version == 'SNAPSHOT' ? 'snapshots' : `releases/${version}`;
 const fs = board.rootfs_type ?? 'squashfs';

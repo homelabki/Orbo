@@ -28,7 +28,6 @@ const ENCRYPTIONS = ['sae-mixed', 'sae', 'psk2', 'none'];
 const NETWORKS = ['lan', 'guest', 'iot'];
 const IFACE_PREFIX = { lan: 'home', guest: 'guest', iot: 'iot' };
 const ENCRYPTED_DNS = ['127.0.0.1#5053', '127.0.0.1#5054'];
-const UPLINK_METRIC = { wan: '10', wan2: '20', wwan: '30' };
 
 /** Configs `stage` and `restore` write (the `uci` write scope of the ACL). */
 const CONFIGS = ['dhcp', 'firewall', 'mwan3', 'network', 'orbo', 'system', 'wireless'];

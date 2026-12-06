@@ -322,7 +322,7 @@ log "speed test server on 127.0.0.1:$p_st (10.0.2.2:$p_st in the VM)"
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
   name=$(basename "$t")
-  case "$name" in *.uc) runner=ucode ;; *) runner=sh ;; esac
+  case "$name" in *.uc) runner='ucode' ;; *) runner='sh' ;; esac
   tlog="$logs/router-test-${name%.*}.log"
   # No dnsmasq restart between tests (#141): Orbo makes procd always respawn it, so the dozens of
   # dhcp applies in the suite must leave DNS working on their own.

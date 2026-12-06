@@ -27,20 +27,15 @@ import { readfile, open, mkdir, rmdir, unlink, stat, access, popen, chmod } from
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as H from 'orbo.homeassistant';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, mkdir, rmdir, stat });
+const load = F.load;
 
 const RUN = getenv('ORBO_HA_DIR') ?? H.RUN_DIR;
 const SECRET = getenv('ORBO_HA_SECRET') ?? H.SECRET;
 const CA = getenv('ORBO_HA_CA') ?? H.CA_FILE;
 const LOCK_STALE = 120;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
 
 function write(path, data) {
 	const f = open(path, 'w', 0600);
@@ -84,21 +79,7 @@ function pub(topic, opts, wait) {
 	return H.pub_result(out);
 }
 
-function lock() {
-	const path = `${RUN}/lock`;
-
-	if (mkdir(path, 0700))
-		return true;
-
-	const s = stat(path);
-
-	if (s && time() - s.mtime > LOCK_STALE) {
-		rmdir(path);
-		return !!mkdir(path, 0700);
-	}
-
-	return false;
-}
+const lock = () => F.lock(`${RUN}/lock`, LOCK_STALE);
 
 function call(conn, object, method, args) {
 	try {

@@ -10,6 +10,8 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 /** The history on flash. Not under /etc/orbo/ (a conffile directory): `sysupgrade -b` would put
  *  every earlier backup into each new one. */
 const FLASH_DIR = '/etc/orbo-backups';
@@ -479,10 +481,6 @@ function label_of(text) {
 
 /* ── remote copies ───────────────────────────────────────────────────── */
 
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
-}
-
 /** The remote file name: backup-<host>-<YYYY-MM-DD-HHMM>.tar.gz, `.cpt` when encrypted. */
 function remote_name(hostname, t, encrypted) {
 	const host = replace(hostname ?? 'openwrt', /[^A-Za-z0-9._-]/g, '-') || 'openwrt';
@@ -738,7 +736,7 @@ export {
 	REMOTE_KEEP_MAX, COMPARE_MAX, DAYS, SCHEDULES, REMOTES, REASONS, CRON_TAG, CLI, TOOLS, HIDDEN,
 	settings, uci_values, parse_remote, settings_issues, settings_of, secrets_of, cron_line,
 	crontab_merge, run_schedule, manifest, same_manifest, unchanged, new_id, valid_id, entries_of,
-	prune, file_of, usb_mount, df_free, caps, entry_view, list_view, label_of, sh_quote, remote_name,
+	prune, file_of, usb_mount, df_free, caps, entry_view, list_view, label_of, remote_name,
 	own_remote_name, webdav_cmd, fetch_result, cifs_credentials, sftp_batch, sftp_cmd, remote_rotate,
 	diff_config, changed_configs, compare_view, archive_configs
 };

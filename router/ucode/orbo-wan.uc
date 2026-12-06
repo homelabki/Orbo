@@ -46,13 +46,8 @@ const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 
 const respond = R.respond, fail = R.fail;
 const guard = R.attempt('orbo.wan'), handler = R.deferred('orbo.wan');
-
-let conn = null;
-
-function bus() {
-	conn ??= connect(null, 10);
-	return conn;
-}
+const C = R.caller(connect, 10, guard);
+const bus = C.bus, acall = C.acall;
 
 /* ── request plumbing ────────────────────────────────────────────────── */
 
@@ -62,34 +57,6 @@ function call_or_null(object, method, args) {
 	}
 	catch (e) {
 		return null;
-	}
-}
-
-/** Asynchronous call to an rpcd object (`uci`, `orbo.apply`); cb(rc, data) runs exactly once. */
-function acall(ctx, object, method, args, cb) {
-	let called = false;
-
-	const once = (rc, data) => {
-		if (called)
-			return;
-
-		called = true;
-
-		guard(ctx, () => cb(rc, data));
-	};
-
-	let d = null;
-
-	try {
-		d = bus().defer(object, method, args, once);
-	}
-	catch (e) {
-		d = null;
-	}
-
-	if (!d && !called) {
-		conn = null;
-		once(UBUS_STATUS_CONNECTION_FAILED, null);
 	}
 }
 
@@ -391,7 +358,7 @@ function scan_next(ctx, todo, got, i) {
 	}
 
 	if (!d && !called) {
-		conn = null;
+		C.drop();
 		cb(UBUS_STATUS_CONNECTION_FAILED, null);
 	}
 }
@@ -443,7 +410,7 @@ function m_wwan_info(ctx) {
 	}
 
 	if (!d && !called) {
-		conn = null;
+		C.drop();
 		cb(UBUS_STATUS_CONNECTION_FAILED, null);
 	}
 }

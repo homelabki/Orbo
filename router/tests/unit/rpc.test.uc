@@ -11,6 +11,7 @@ import * as R from 'orbo.rpc';
 for (let k, v in {
 	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_ARGUMENT: 2, UBUS_STATUS_NOT_FOUND: 4,
 	UBUS_STATUS_PERMISSION_DENIED: 6, UBUS_STATUS_TIMEOUT: 7, UBUS_STATUS_UNKNOWN_ERROR: 9,
+	UBUS_STATUS_CONNECTION_FAILED: 10,
 })
 	global[k] = v;
 
@@ -143,6 +144,81 @@ test('need_session: invalid without a session', () => {
 	ok(!R.need_session(ctx));
 	eq(ctx.req.replies[0], [{ error: { kind: 'invalid', message: 'ubus_rpc_session required', fields: { ubus_rpc_session: 'required' } } }, 2]);
 	ok(R.need_session({ sid: 's' }));
+});
+
+test('caller: one connection, deferred calls answered once, a failed call reconnects', () => {
+	const made = [], pending = [];
+	let refuse = false;
+	const connect = (path, timeout) => {
+		const c = {
+			n: length(made),
+			defer: (object, method, args, cb) => {
+				if (refuse)
+					return null;
+
+				push(pending, [object, method, args, cb]);
+				return 'deferred';
+			},
+		};
+
+		push(made, timeout);
+		return c;
+	};
+	const C = R.caller(connect, 10, R.attempt('orbo.test'));
+
+	eq(C.bus().n, 0);
+	eq(C.bus().n, 0, 'kept');
+	eq(made, [10]);
+
+	const ctx = { req: request({}), done: false, sid: 's1' };
+	const got = [];
+
+	C.acall(ctx, 'uci', 'get', { config: 'x' }, (rc, data) => push(got, [rc, data]));
+	eq(pending[0][0], 'uci');
+	pending[0][3](0, { values: {} });
+	pending[0][3](0, { again: true });
+	eq(got, [[0, { values: {} }]], 'once');
+
+	refuse = true;
+	C.acall(ctx, 'uci', 'get', {}, (rc, data) => push(got, [rc, data]));
+	eq(got[1], [10, null], 'connection failed');
+	refuse = false;
+	eq(C.bus().n, 1, 'reconnected');
+
+	C.drop();
+	eq(C.bus().n, 2, 'dropped');
+
+	const ctx2 = { req: request({}), done: false };
+
+	C.acall(ctx2, 'uci', 'get', {}, () => die('broken'));
+	pending[-1][3](0, {});
+	eq(ctx2.req.replies[0][0].error.kind, 'unknown', 'callback guarded');
+});
+
+test('caller: relay passes orbo.apply\'s answer on', () => {
+	const pending = [];
+	const C = R.caller(() => ({ defer: (o, m, a, cb) => { push(pending, [o, m, a, cb]); return 'd'; } }), 10, R.attempt('orbo.test'));
+	const ctx = () => ({ req: request({}), done: false, sid: 's1' });
+
+	const a = ctx();
+
+	C.relay(a, 'stage', { ops: [] });
+	eq(pending[0][0], 'orbo.apply');
+	eq(pending[0][2], { ops: [], ubus_rpc_session: 's1' });
+	pending[0][3](0, { state: 'staged' });
+	eq(a.req.replies, [[{ state: 'staged' }, 0]]);
+
+	const b = ctx();
+
+	C.relay(b, 'stage', {});
+	pending[1][3](2, { error: { kind: 'invalid', message: 'x' } });
+	eq(b.req.replies, [[{ error: { kind: 'invalid', message: 'x' } }, 2]]);
+
+	const c = ctx();
+
+	C.relay(c, 'status', {});
+	pending[2][3](7, null);
+	eq(c.req.replies, [[{ error: { kind: 'unknown', message: 'orbo.apply status failed (ubus status 7)' } }, 9]]);
 });
 
 done();

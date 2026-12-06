@@ -13,7 +13,8 @@
 //       ctx = { req, done, sid, on_done? } and answer once through R.respond(ctx, data, code);
 //       R.fail(ctx, …) works on it too. on_done(ctx) runs once, before the answer (busy flags).
 //
-// No state and no native modules (router/tests/unit/rpc.test.uc runs it with a plain ucode).
+// No module state (caller() keeps each plugin's connection in its own closure) and no native
+// modules: router/tests/unit/rpc.test.uc runs it with a plain ucode.
 // The UBUS_STATUS_* constants are rpcd's globals, read when a reply is sent.
 // Installed as /usr/share/ucode/orbo/rpc.uc, imported as 'orbo.rpc'.
 
@@ -155,6 +156,71 @@ function deferred(name, cleanup) {
 	};
 }
 
+/**
+ * A plugin's ubus connection, made on first use and made again after a failed call:
+ * caller(connect, timeout, guard), with `connect` from the ubus module and `guard` = attempt(name):
+ *   bus()        the connection
+ *   drop()       forgets it
+ *   acall(ctx, object, method, args, cb)
+ *                asynchronous call: rpcd serves `uci` and `orbo.apply` from the plugin's own event
+ *                loop, so they are deferred (conn.defer). cb(rc, data) runs exactly once, under `guard`.
+ *   relay(ctx, method, args)
+ *                orbo.apply `method` with the caller's session; its answer (ApplyStatus, or its error
+ *                body and status) is the reply.
+ */
+function caller(connect, timeout, guard) {
+	let conn = null;
+
+	function bus() {
+		conn ??= connect(null, timeout);
+		return conn;
+	}
+
+	function drop() {
+		conn = null;
+	}
+
+	function acall(ctx, object, method, args, cb) {
+		let called = false;
+
+		const once = (rc, data) => {
+			if (called)
+				return;
+
+			called = true;
+			guard(ctx, () => cb(rc, data));
+		};
+
+		let d = null;
+
+		try {
+			d = bus().defer(object, method, args, once);
+		}
+		catch (e) {
+			d = null;
+		}
+
+		if (!d && !called) {
+			conn = null;
+			once(UBUS_STATUS_CONNECTION_FAILED, null);
+		}
+	}
+
+	function relay(ctx, method, args) {
+		acall(ctx, 'orbo.apply', method, { ...args, ubus_rpc_session: ctx.sid }, (rc, data) => {
+			if (rc == UBUS_STATUS_OK)
+				return respond(ctx, data);
+
+			if (data?.error)
+				return respond(ctx, data, rc);
+
+			fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
+		});
+	}
+
+	return { bus, drop, acall, relay };
+}
+
 /** false (after an `invalid` reply) when the caller sent no ubus_rpc_session. */
 function need_session(ctx) {
 	if (ctx.sid)
@@ -164,4 +230,4 @@ function need_session(ctx) {
 	return false;
 }
 
-export { status, kind_of, error, respond, fail, log, guard, attempt, deferred, need_session };
+export { status, kind_of, error, respond, fail, log, guard, attempt, deferred, need_session, caller };

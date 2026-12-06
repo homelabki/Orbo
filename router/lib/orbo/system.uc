@@ -7,10 +7,10 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 /** Where uploads and backups live (RAM). */
 const DIR = '/tmp/orbo/system';
-const UPLOAD = `${DIR}/upload`;
-const STATE = `${DIR}/upload.json`;
 
 /** A chunk, as base64 text: keeps the JSON-RPC body far below uhttpd-mod-ubus's 64 KiB. */
 const CHUNK_MAX = 48 * 1024;
@@ -234,11 +234,6 @@ function luci_view(installed, main) {
 	return { installed: true, http_port: listen_port(main?.listen_http), https_port: listen_port(main?.listen_https) };
 }
 
-/** Shell-quotes a string for system()/popen(). */
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
-}
-
 /* quick toggles (#204) */
 
 /** At most this many quick toggles on the dashboard (two rows of four, #307). */
@@ -269,7 +264,7 @@ function quick_issues(list) {
 
 export {
 	QUICK_MAX, QUICK_NONE, quick_issues,
-	DIR, UPLOAD, STATE, CHUNK_MAX, BACKUP_MAX, RAM_HEADROOM, BACKUP_SEND_MAX, DAYS, CRON_TAG, REBOOT_CMD, LUCI_CGI,
+	DIR, CHUNK_MAX, BACKUP_MAX, RAM_HEADROOM, BACKUP_SEND_MAX, DAYS, CRON_TAG, REBOOT_CMD, LUCI_CGI,
 	schedule, schedule_issues, cron_line, crontab_merge, next_run, mem_available, upload_max,
-	start_issues, chunk_issues, is_gzip, check_result, backup_name, upload_view, sh_quote, listen_port, luci_view
+	start_issues, chunk_issues, is_gzip, check_result, backup_name, upload_view, listen_port, luci_view
 };

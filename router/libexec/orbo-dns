@@ -26,6 +26,10 @@ import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, lsdir, chmo
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as D from 'orbo.dns';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat });
+const load = F.load, save = F.save;
 
 const DIR = getenv('ORBO_DNS_DIR') ?? D.DIR;
 const FETCH = '/bin/uclient-fetch';
@@ -35,28 +39,6 @@ const ULOCK_STALE = 1800;
 const READ_MAX = 2097152;
 const READ_TAIL = 1048576;
 const CHUNK = 2000;
-
-function load(path) {
-	try {
-		return json(readfile(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
-function save(path, data) {
-	const tmp = `${path}.tmp`;
-	const f = open(tmp, 'w', 0600);
-
-	if (!f)
-		return false;
-
-	f.write(sprintf('%J', data));
-	f.close();
-
-	return rename(tmp, path);
-}
 
 /**
  * Directories on the way to the group files (#142): a dnsmasq instance reads them as user
@@ -79,22 +61,8 @@ function base_dirs() {
 	open_dir(DIR);
 }
 
-function lock(name, stale) {
-	const path = `${DIR}/${name}`;
-
-	if (mkdir(path, 0700))
-		return true;
-
-	// A run that died (power cut, OOM kill) must not block the job forever.
-	const s = stat(path);
-
-	if (s && time() - s.mtime > stale) {
-		rmdir(path);
-		return !!mkdir(path, 0700);
-	}
-
-	return false;
-}
+/** mkdir lock `name` in DIR; one older than `stale` seconds (a run that died) is broken. */
+const lock = (name, stale) => F.lock(`${DIR}/${name}`, stale);
 
 function unlock(name) {
 	rmdir(`${DIR}/${name}`);

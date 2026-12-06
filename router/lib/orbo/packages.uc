@@ -8,6 +8,8 @@
 
 'use strict';
 
+import { sh_quote } from 'orbo.files';
+
 const DIR = '/tmp/orbo/packages';
 
 /** Optional features Orbo can add (Packages board, docs/api.md). */
@@ -673,17 +675,11 @@ function self_view(db, upgradable, feeds, key, fingerprint, lists_at, job) {
 	return out;
 }
 
-/** Shell-quotes a string. */
-function sh_quote(s) {
-	return "'" + replace(`${s}`, "'", "'\\''") + "'";
-}
-
 export {
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
-	features, feature, feature_packages, install_packages, stock_broken, tail, progress, job_view, sh_quote,
-	NO_SCRIPTS, apk_flags,
+	features, feature, feature_packages, install_packages, stock_broken, tail, progress, job_view, NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,
 	ORBO_KEY, pem_der, parse_sha256, self_view
