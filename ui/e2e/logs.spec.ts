@@ -20,6 +20,19 @@ test('events: day groups and filters', async ({ page }) => {
   for (let i = 0; i < n; i++) await expect(items.nth(i)).toHaveAttribute('data-kind', 'security');
 });
 
+// #333: the demo's "today" still holds the board's events just after midnight and just before it.
+for (const [h, m] of [
+  [0, 2],
+  [23, 59],
+] as const)
+  test(`events: today at ${h}:${String(m).padStart(2, '0')}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 6, h, m, 30));
+    await start(page);
+    await expect(page.getByRole('heading', { name: /^9 events today/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: /^Today,/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: /^Yesterday,/ })).toBeVisible();
+  });
+
 test('system log: filter, pause, download', async ({ page }) => {
   await start(page);
   await page.getByRole('radio', { name: 'System log' }).click();

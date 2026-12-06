@@ -115,11 +115,32 @@ describe('Logs page', () => {
     expect(log.querySelectorAll('.line').length).toBeLessThan(100);
   });
 
+  // #333: the demo's "today" holds today's events right after midnight and just before it.
+  for (const [h, m] of [
+    [0, 2],
+    [23, 59],
+  ] as const)
+    it(`shows today's events at ${h}:${String(m).padStart(2, '0')}`, async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 6, h, m, 30));
+      try {
+        resetDemo();
+        await backend.session.login('root', 'demo');
+        const { default: Page } = await import('./Page.svelte');
+        render(Page);
+        expect(await screen.findByRole('heading', { name: /^9 events today/ })).toBeTruthy();
+        expect(screen.getByRole('region', { name: /^Today,/ })).toBeTruthy();
+        expect(screen.getByRole('region', { name: /^Yesterday,/ })).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
   it('hides an unused uplink going down and names uplinks by use (#217)', async () => {
     const now = Math.floor(Date.now() / 1000);
     const e = (id: string, iface: string, key: string): RouterEvent => ({
       id,
-      ts: now - 60,
+      ts: now,
       type: 'interface',
       severity: 'warning',
       key,
