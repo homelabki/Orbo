@@ -288,7 +288,7 @@
   function giveFixed() {
     fixedOn = true;
     fixedDirty = true;
-    document.getElementById('client-fixed-ip')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('client-fixed-ip')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }
 
   // ── forget ──
