@@ -61,7 +61,10 @@ test('access points: filter and card', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: /^Access points\s+2$/ }).click();
   await expect(page.getByText('Showing 2 of 25 devices')).toBeVisible();
-  await page.getByRole('link', { name: /Upstairs AP/ }).first().click();
+  await page
+    .getByRole('link', { name: /Upstairs AP/ })
+    .first()
+    .click();
   const card = page.locator('#client-ap');
   await expect(card.getByText('Orbo access point')).toBeVisible();
   await expect(card.getByRole('link', { name: /Open its interface/ })).toHaveAttribute(
