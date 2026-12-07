@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1 (2026-12-07)
+
+[Compare v1.4.0...v1.4.1](https://github.com/homelabki/Orbo/compare/v1.4.0...v1.4.1)
+
+Maintenance: the web interface is rebuilt with up-to-date tooling (Svelte 5.60, Vite 8.4.1); no behavior change. **To get it:** Settings › About › Check for updates, then Update Orbo.
+
+### Other
+
+- **ui:** Bump the dev-dependencies group in /ui with 8 updates ([#342](https://github.com/homelabki/Orbo/pull/342))
+
 ## 1.4.0 (2026-12-06)
 
 [Compare v1.3.0...v1.4.0](https://github.com/homelabki/Orbo/compare/v1.3.0...v1.4.0)
