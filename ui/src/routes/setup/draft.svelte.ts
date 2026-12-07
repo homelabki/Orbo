@@ -38,16 +38,22 @@ export const wizard: Draft = $state(read());
 
 /**
  * mesh (#250): a satellite has no Local network and Wi-Fi steps (the main router hands out the addresses;
- * its Home Wi-Fi comes with the pairing code). A flag of its own, changed only when the mode flips, so an
- * edit of the Internet step does not re-render the frame's steps (and remount the step).
+ * its Home Wi-Fi comes with the pairing code); an access point (#345) has no Local network step. A value
+ * of its own, changed only when the mode flips, so an edit of the Internet step does not re-render the
+ * frame's steps (and remount the step).
  */
-const mode = $state({ satellite: false });
-const isSatellite = (sections: Draft['sections']) =>
-  (sections.internet as { mode?: string } | undefined)?.mode === 'satellite';
+const mode = $state({ satellite: '' });
+const isSatellite = (sections: Draft['sections']) => {
+  const m = (sections.internet as { mode?: string } | undefined)?.mode;
+  return m === 'satellite' || m === 'ap' ? m : '';
+};
 mode.satellite = isSatellite(wizard.sections);
 
 /** The wizard's steps, in order. */
-export const steps = () => (mode.satellite ? STEPS.filter((s) => s.id !== 'lan' && s.id !== 'wifi') : STEPS);
+export const steps = () =>
+  mode.satellite
+    ? STEPS.filter((s) => s.id !== 'lan' && (s.id !== 'wifi' || mode.satellite === 'ap'))
+    : STEPS;
 
 export function setSection(id: StepId, value: unknown): void {
   wizard.sections[id] = value;
@@ -74,7 +80,7 @@ export function move(delta: 1 | -1): boolean {
 /** Forget the draft: after Skip, after the setup is applied, and when setup is re-run. */
 export function resetDraft(): void {
   Object.assign(wizard, fresh());
-  mode.satellite = false;
+  mode.satellite = '';
   try {
     sessionStorage.removeItem(DRAFT_KEY);
   } catch {

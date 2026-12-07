@@ -335,6 +335,109 @@ test('satellite: a radio without a Home access point gets one', () => {
 });
 
 
+/* ── access point mode (#345) ────────────────────────────────────────── */
+
+test('access point errors: not on the main router of satellites, not in bridge mode', () => {
+	const c = home();
+
+	eq(M.ap_errors(c, { enabled: true }, {}), null);
+	eq(M.ap_errors(c, { enabled: false }, { bridge: true }), null);
+	eq(M.ap_errors(c, { enabled: 'yes' }, {}), { enabled: 'bad-value' });
+	eq(M.ap_errors(c, { enabled: true }, { bridge: true }), { bridge: 'not-allowed' });
+
+	c.orbo.mesh = { '.type': 'mesh', '.name': 'mesh', role: 'main' };
+	eq(M.ap_errors(c, { enabled: true }, {}), { role: 'not-allowed' });
+
+	c.orbo.mesh.role = 'ap';
+	eq(M.role_of(c), 'ap');
+	eq(M.is_client(c), true);
+	eq(M.host_errors(c, { enabled: true, radio: 'radio1' }, { wpad: FULL, radios: CAPS }), { role: 'not-allowed' }, 'an access point hosts no backhaul');
+	eq(M.satellite_errors(c, { enabled: true, code: code(), backhaul: 'wired' }, { wpad: FULL, radios: CAPS }), null, 'an access point may become a satellite');
+});
+
+test('access point on: DHCP from the upstream router, fallback, its own Wi-Fi with roaming; off restores', () => {
+	const c = home();
+	let b = U.builder(c);
+
+	M.satellite_ops(b, true, { ap: true, wnm: false });
+
+	const on = after(c, b.ops());
+
+	eq(M.role_of(on), 'ap');
+	eq(on.network.lan.ipaddr, '192.168.254.1/24', 'the first fallback');
+	eq(on.network.satellite, { '.type': 'interface', '.name': 'satellite', device: 'br-lan', proto: 'dhcp' });
+	eq([on.dhcp.lan.ignore, on.dhcp.lan.dhcpv4, on.dhcp.lan.dhcpv6, on.dhcp.lan.ra], ['1', 'disabled', 'disabled', 'disabled']);
+	eq([on.wireless.home_5g.ssid, on.wireless.home_5g.key, on.wireless.home_5g.encryption], ['Orbo-Home', 'maple-harbor-7319', 'sae-mixed'], 'its own Home Wi-Fi');
+	eq([on.wireless.home_2g.ieee80211r, on.wireless.home_5g.ieee80211r, on.wireless.home_5g.ieee80211k], ['1', '1', '1'], 'fast roaming');
+	eq(on.wireless.home_5g.bss_transition, null, 'no 802.11v without the full wpad');
+	eq(on.wireless.guest_2g.disabled, '1', 'guest off');
+	eq(on.wireless.orbo_mesh, null);
+	eq([on.wireless.radio1.channel, on.wireless.radio1.htmode], ['auto', 'HE160'], 'radios untouched');
+	eq([on.orbo.mesh.lan_ipaddr, on.orbo.mesh.dhcp_dhcpv4, on.orbo.mesh.aps_off, on.orbo.mesh.backhaul, on.orbo.mesh.code], ['192.168.1.1/24', 'server', ['guest_2g'], 'wired', null]);
+
+	// Again: nothing to do.
+	b = U.builder(on);
+	M.satellite_ops(b, true, { ap: true, wnm: false });
+	eq(b.ops(), []);
+
+	// The wizard names the Home access points (`home_aps`, with their encryption).
+	b = U.builder(c);
+	M.satellite_ops(b, true, { ap: true, wnm: true, home_aps: [{ name: 'home_5g', band: '5g', encryption: 'psk2' }] });
+
+	const wz = after(c, b.ops());
+
+	eq([wz.wireless.home_5g.ieee80211r, wz.wireless.home_5g.ft_psk_generate_local, wz.wireless.home_5g.bss_transition], ['1', '1', '1']);
+	eq(wz.wireless.home_2g.ieee80211r, null, 'only the named ones');
+
+	b = U.builder(on);
+	M.satellite_ops(b, false);
+
+	const off = after(on, b.ops());
+
+	eq(M.role_of(off), 'off');
+	eq(off.network.lan.ipaddr, '192.168.1.1/24');
+	eq(off.network.satellite, null);
+	eq([off.dhcp.lan.ignore, off.dhcp.lan.dhcpv4, off.dhcp.lan.ra], [null, 'server', 'server']);
+	eq(off.wireless.guest_2g.disabled, null);
+	eq(off.orbo.mesh, null);
+	eq(off.wireless.home_5g.ssid, 'Orbo-Home');
+});
+
+test('satellite to access point and back keeps what router mode saved', () => {
+	const c = home();
+	const pair = M.decode_code(code());
+	let b = U.builder(c);
+
+	M.satellite_ops(b, true, { pair, backhaul: 'wireless', wnm: true, fallback: M.fallback_of(pair) });
+
+	const sat = after(c, b.ops());
+
+	b = U.builder(sat);
+	M.satellite_ops(b, true, { ap: true, wnm: true });
+
+	const ap = after(sat, b.ops());
+
+	eq(M.role_of(ap), 'ap');
+	eq([ap.orbo.mesh.lan_ipaddr, ap.orbo.mesh.aps_off, ap.orbo.mesh.code, ap.orbo.mesh.radio], ['192.168.1.1/24', ['guest_2g'], null, null]);
+	eq(ap.wireless.orbo_mesh, null, 'no backhaul');
+	eq(ap.wireless.radio1.channel, 'auto', 'the backhaul radio gets its channel back');
+	eq(ap.network.lan.ipaddr, '192.168.254.1/24', 'the first fallback (no main router LAN to avoid)');
+
+	b = U.builder(ap);
+	M.satellite_ops(b, true, { pair, backhaul: 'wired', wnm: true });
+
+	const back = after(ap, b.ops());
+
+	eq(M.role_of(back), 'satellite');
+	eq(back.orbo.mesh.lan_ipaddr, '192.168.1.1/24');
+	eq(M.decode_code(back.orbo.mesh.code), pair);
+
+	b = U.builder(ap);
+	M.satellite_ops(b, false);
+	eq(after(ap, b.ops()).network.lan.ipaddr, '192.168.1.1/24');
+});
+
+
 /* ── peers (network map) ─────────────────────────────────────────────── */
 
 const STATIONS = `Station 94:83:c4:12:34:56 (on phy1-mesh0)

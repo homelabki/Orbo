@@ -998,8 +998,10 @@ export interface WizardInternet {
   /**
    * `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only; `satellite` (mesh #250):
    * a satellite of another Orbo router, no uplink of its own (every port LAN, no Local network and Wi-Fi steps).
+   * `ap` (#345): an access point behind any router on a cable: every port LAN, DHCP from that router, no
+   * Local network step; the Wi-Fi step stays (its own Home Wi-Fi, fast roaming on, Guest and Smart home off).
    */
-  mode: 'single' | 'dual' | 'wwan' | 'satellite';
+  mode: 'single' | 'dual' | 'wwan' | 'satellite' | 'ap';
   /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
   uplinks: WizardUplink[];
   /** Required in `dual` mode. */
@@ -1125,6 +1127,8 @@ export interface WizardValidation {
     satellite?: boolean;
     /** Satellite on: the main router's name (its device list has this router). */
     main?: string;
+    /** access point mode (#345) turns on (`bridge: "on"`, `satellite: true`): the guide speaks of the upstream router. */
+    ap?: boolean;
   };
 }
 
@@ -2515,14 +2519,22 @@ export interface MeshStatus {
   radios: MeshRadio[];
   /** The wpad Orbo installs for mesh: `wpad-mesh-mbedtls`. */
   package: string;
-  /** `main`: hosts the backhaul for satellites; `satellite`: one of another router; `off`. */
-  role: 'main' | 'satellite' | 'off';
+  /**
+   * `main`: hosts the backhaul for satellites; `satellite`: one of another router; `ap` (#345): an access
+   * point behind any router (set up in the wizard, ended by `setSatellite(false)`); `off`.
+   */
+  role: 'main' | 'satellite' | 'ap' | 'off';
   /** role `main`: the backhaul (an 802.11s mesh point bridged into the LAN). */
   host?: MeshHost;
   /** role `satellite`. */
   satellite?: { backhaul: MeshBackhaul; main?: string; ssid?: string; radio?: string };
   /** With a Wi-Fi backhaul configured: the mesh peers seen now (empty while the link is down). */
   peers?: MeshPeer[];
+  /**
+   * Roles `satellite` and `ap` (#345): the LAN address the upstream router leased (`network.satellite`)
+   * and its gateway; empty while there is no lease.
+   */
+  upstream?: { address?: string; gateway?: string };
 }
 
 /**

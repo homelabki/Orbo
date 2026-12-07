@@ -66,6 +66,7 @@
       ...(reconnect.fallback ? { fallback: reconnect.fallback } : {}),
       ...(reconnect.satellite ? { satellite: true } : {}),
       ...(reconnect.main ? { main: reconnect.main } : {}),
+      ...(reconnect.ap ? { ap: true } : {}),
     }}
     {confirming}
     to="/setup"

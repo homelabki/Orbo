@@ -48,7 +48,7 @@
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
   // router mode (#290)
   import ModeCard from './ModeCard.svelte';
-  import type { ModeStep } from './mode';
+  import { upstreamOf, type ModeStep } from './mode';
   import { navigate } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
 
@@ -65,6 +65,8 @@
   const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null });
   // sign-in check (#291): the router's watch of the Wi-Fi uplink, refreshed with its once-a-minute sampler.
   const portalWatch = resource(() => backend.wan.portalWatch(), { poll: 60_000, connection: null });
+  // access point mode (#345): the upstream router's address, from the LAN bridge's DHCP lease.
+  const ifaces = resource(() => backend.network.interfaces(), { poll: 60_000, connection: null });
   const PORTAL_URL = 'http://cp.cloudflare.com/generate_204';
   const portalUrl = (c: Configs) => {
     const u = opt(c.orbo?.portal, 'url');
@@ -168,7 +170,20 @@
     <Button variant="primary" icon="plus" onclick={toAdd}>{t('internet.add.title')}</Button>
   </div>
 
-  {#if opt(c.orbo?.mesh, 'role') === 'satellite'}
+  {#if opt(c.orbo?.mesh, 'role') === 'ap'}
+    {@const up = upstreamOf(ifaces.data)}
+    <!-- access point mode (#345) -->
+    <Banner
+      tone="info"
+      icon="lan"
+      title={t('internet.ap.title', { gateway: up.gateway ?? t('ap.yourRouter') })}
+    >
+      {t('internet.ap.body', {
+        address: up.address ?? '…',
+        fallback: (opt(c.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
+      })}
+    </Banner>
+  {:else if opt(c.orbo?.mesh, 'role') === 'satellite'}
     <!-- mesh (#250) -->
     <Banner
       tone="info"

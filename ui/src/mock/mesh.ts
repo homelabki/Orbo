@@ -23,6 +23,7 @@ export const MESH_LABEL = {
   hostOff: 'Mesh off',
   satOn: 'Satellite mode',
   satOff: 'Router mode',
+  apOn: 'Access point mode', // #345
 } as const;
 const MESH_BANDS: WifiBand[] = ['2g', '5g'];
 const DEFAULT_CHANNEL: Record<string, number> = { '2g': 6, '5g': 36 };
@@ -64,8 +65,10 @@ export function wpad(meshInstalled: boolean): WpadFeatures {
 
 export const roleOf = (cfg: Configs): MeshStatus['role'] => {
   const r = opt(cfg.orbo?.mesh, 'role');
-  return r === 'main' || r === 'satellite' ? r : 'off';
+  return r === 'main' || r === 'satellite' || r === 'ap' ? r : 'off';
 };
+/** A satellite or an access point (#345): the LAN is the upstream router's. */
+export const isClient = (cfg: Configs) => ['satellite', 'ap'].includes(roleOf(cfg));
 
 const widthOf = (htmode?: string) => +(/^(?:HT|VHT|HE|EHT)(20|40|80|160|320)/.exec(htmode ?? '')?.[1] ?? 20);
 const htmodeFor = (htmode: string | undefined, band: string, width: number) => {
@@ -187,6 +190,9 @@ export const SCENARIO_PEERS: MeshPeer[] = [
   { mac: '94:83:C4:2A:3F:51', hops: 2, via: '94:83:C4:2A:10:07', metric: 820 },
 ];
 
+/** access point mode (#345): the demo's upstream lease (the box hands out 192.168.1.x). */
+const UPSTREAM = { address: '192.168.1.57', gateway: '192.168.1.1' };
+
 export function status(cfg: Configs, meshInstalled: boolean, peers: MeshPeer[] = []): MeshStatus {
   const radios = sections(cfg, 'wireless', 'wifi-device').map((s) => ({
     radio: s['.name'],
@@ -220,6 +226,7 @@ export function status(cfg: Configs, meshInstalled: boolean, peers: MeshPeer[] =
     };
   }
   if (cfg.wireless?.orbo_mesh) out.peers = role === 'main' ? peers.map((p) => ({ ...p })) : [];
+  if (isClient(cfg)) out.upstream = { ...UPSTREAM };
   return out;
 }
 
@@ -234,7 +241,7 @@ export function hostErrors(
   const e: Record<string, string> = {};
   if (typeof enabled !== 'boolean') e.enabled = 'bad-value';
   else if (enabled) {
-    if (roleOf(cfg) === 'satellite') e.role = 'not-allowed';
+    if (isClient(cfg)) e.role = 'not-allowed';
     if (!meshWpad) e.package = 'not-found';
     const s = radio ? cfg.wireless?.[radio] : undefined;
     if (!radio) e.radio = 'required';
@@ -327,12 +334,13 @@ export function satelliteOps(
   o: BridgeBuilder,
   cfg: Configs,
   on: boolean,
-  opts: { pair?: Pair | null; backhaul?: MeshBackhaul; wnm?: boolean; fallback?: Cidr } = {},
+  opts: { pair?: Pair | null; backhaul?: MeshBackhaul; wnm?: boolean; fallback?: Cidr; ap?: boolean } = {},
 ) {
   const lan = cfg.network?.lan;
   const pool = cfg.dhcp?.lan;
   const st = cfg.orbo?.mesh;
-  const isSat = roleOf(cfg) === 'satellite';
+  const isSat = isClient(cfg);
+  const ap = !!opts.ap; // access point mode (#345): no pair, the Home Wi-Fi kept
   if (!on) {
     if (!isSat) return;
     const routed = parseCidr(opt(st, 'lan_ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
@@ -350,12 +358,12 @@ export function satelliteOps(
     o.remove('orbo', 'mesh');
     return;
   }
-  const pair = opts.pair!;
+  const pair = ap ? null : opts.pair!;
   const fb = opts.fallback ?? fallbackOf(pair);
-  const radio = opts.backhaul === 'wireless' ? satelliteRadio(cfg, pair) : undefined;
+  const radio = !ap && opts.backhaul === 'wireless' ? satelliteRadio(cfg, pair) : undefined;
   if (!isSat) {
     const c = parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
-    const saved: Values = { role: 'satellite', lan_ipaddr: `${c.address}/${c.mask}` };
+    const saved: Values = { role: ap ? 'ap' : 'satellite', lan_ipaddr: `${c.address}/${c.mask}` };
     for (const k of DHCP) saved[`dhcp_${k}`] = opt(pool, k) ?? '';
     saved.aps_off = ['guest', 'iot'].flatMap((n) =>
       apsOf(cfg, n)
@@ -371,7 +379,11 @@ export function satelliteOps(
   } else if (!radio && wasRadio) o.set('orbo', 'mesh', { radio: '', channel: '', htmode: '' });
   if (wasRadio && wasRadio !== radio && cfg.wireless?.[wasRadio])
     o.set('wireless', wasRadio, { channel: opt(st, 'channel') ?? 'auto', htmode: opt(st, 'htmode') ?? '' });
-  o.set('orbo', 'mesh', { backhaul: opts.backhaul ?? 'wireless', code: encodeCode(pair) });
+  o.set('orbo', 'mesh', {
+    role: ap ? 'ap' : 'satellite',
+    backhaul: ap ? 'wired' : (opts.backhaul ?? 'wireless'),
+    code: pair ? encodeCode(pair) : '',
+  });
   if (lan) {
     o.set('network', 'lan', {
       proto: 'static',
@@ -390,14 +402,16 @@ export function satelliteOps(
       ndp: 'disabled',
     });
   const homes = apsOf(cfg, 'lan');
-  for (const r of sections(cfg, 'wireless', 'wifi-device')) {
+  if (ap)
+    for (const s of homes) o.set('wireless', s['.name'], roamingValues(!!opts.wnm, opt(s, 'encryption')));
+  for (const r of pair ? sections(cfg, 'wireless', 'wifi-device') : []) {
     const band = opt(r, 'band');
     if (band !== '2g' && band !== '5g' && band !== '6g') continue;
-    const enc = band === '6g' ? 'sae' : pair.e;
+    const enc = band === '6g' ? 'sae' : pair!.e;
     const v: Values = {
-      ssid: pair.s,
+      ssid: pair!.s,
       encryption: enc,
-      key: pair.p,
+      key: pair!.p,
       disabled: '',
       hidden: '',
       ...roamingValues(!!opts.wnm, enc),
@@ -415,7 +429,7 @@ export function satelliteOps(
   }
   for (const n of ['guest', 'iot'])
     for (const s of apsOf(cfg, n)) o.set('wireless', s['.name'], { disabled: '1' });
-  if (radio) {
+  if (radio && pair) {
     const rs = cfg.wireless?.[radio];
     o.set('wireless', radio, {
       channel: `${pair.c}`,

@@ -124,6 +124,20 @@ applies with a 5 minute rollback and a guide to find Orbo again (the main router
 address `192.168.254.1` with a fixed address on the computer). The map shows each satellite with the link's
 signal and rate. A radio whose driver cannot mesh is named on the Wi-Fi screen; a cable always works.
 
+### Access point mode: Wi-Fi behind any router
+
+For a big house with several access points on cables (ceiling access points on PoE, for example), each one
+running Orbo can be an **access point**: it sits behind any router (an Orbo router, the ISP box, anything) and
+only serves Wi-Fi. Choose **Access point (behind another router)** in the setup wizard's Internet step (the
+**Internet** screen's *Access point* mode opens it there). Every port becomes a LAN port: plug the cable from
+your router into any of them. The access point gets its address from that router and stops its own DHCP; the
+Wi-Fi step still sets its Home Wi-Fi (give every access point the same name and password), with fast roaming on
+so devices move from one access point to the next. Guest and Smart home Wi-Fi are turned off for now (they are
+routed networks of the main router). It applies with a 5 minute rollback and the same reconnection guide: find
+the access point in your router's device list, or use the fallback address `192.168.254.1` with a fixed address
+on the computer. The dashboard and the Internet screen then show "Access point behind" the router's address;
+*Router* mode on the Internet screen re-runs the wizard to make it a router again.
+
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
 

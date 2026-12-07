@@ -113,7 +113,7 @@ function session() {
 		push(objects, [n, 'read'], [n, 'write']);
 
 	conn.call('session', 'grant', { ubus_rpc_session: id, scope: 'uci', objects });
-	conn.call('session', 'grant', { ubus_rpc_session: id, scope: 'ubus', objects: [['orbo.apply', '*'], ['orbo.mesh', '*']] });
+	conn.call('session', 'grant', { ubus_rpc_session: id, scope: 'ubus', objects: [['orbo.apply', '*'], ['orbo.mesh', '*'], ['orbo.wizard', '*']] });
 	return id;
 }
 
@@ -150,6 +150,30 @@ check('discarded', apply('status')?.state == 'idle');
 
 r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: false });
 check('router mode on a router: nothing to stage', r?.result?.[1]?.status?.state == 'idle', r);
+
+/* ── access point mode (#345): the wizard's plan, validated only (nothing staged) ── */
+
+const plan = conn.call('orbo.wizard', 'defaults', { ubus_rpc_session: A })?.plan;
+
+if (plan) {
+	plan.admin.password = 'orbo-ap-ci-password';
+	plan.internet = { mode: 'ap', uplinks: [] };
+
+	const v = conn.call('orbo.wizard', 'validate', { plan, ubus_rpc_session: A });
+	const ch = v?.changes ?? [];
+	const has = (config, section, option, value) =>
+		length(filter(ch, (c) => c.config == config && c.section == section && (option == null || (c.option == option && c.value == value)))) > 0;
+
+	check('access point plan validates', v?.valid == true, v?.errors);
+	check('access point: the reconnect guide of the upstream router', v?.reconnect?.ap == true && v?.reconnect?.bridge == 'on' && index(v?.reconnect?.fallback ?? '', '192.168.254.1') > 0, v?.reconnect);
+	check('access point: role ap in orbo.mesh', has('orbo', 'mesh', 'role', 'ap'), ch);
+	check('access point: DHCP client on the LAN bridge', has('network', 'satellite', null), ch);
+	check('access point: no DHCP of its own', has('dhcp', 'lan', 'ignore', '1'), ch);
+	check('access point: the WAN port joins the LAN', has('network', 'wan', 'disabled', '1') || has('network', 'wan', null), ch);
+	check('access point: nothing staged', apply('status')?.state == 'idle');
+}
+else
+	check('wizard defaults for the access point plan', false, plan);
 
 conn.call('session', 'destroy', { ubus_rpc_session: A });
 

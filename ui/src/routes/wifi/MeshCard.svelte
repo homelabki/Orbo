@@ -57,6 +57,12 @@
         {t('mesh.host.isSatellite', { main: s.satellite?.main ?? t('mesh.theMain') })}
         <a href={href('/internet')}>{t('mesh.host.toInternet')}</a>
       </p>
+    {:else if s.role === 'ap'}
+      <!-- access point mode (#345): no backhaul to host -->
+      <p>
+        {t('ap.wifi', { gateway: s.upstream?.gateway ?? t('ap.yourRouter') })}
+        <a href={href('/internet')}>{t('mesh.host.toInternet')}</a>
+      </p>
     {:else if s.role === 'main' && s.host}
       {@const h = s.host}
       <p>{t('mesh.host.backhaul', { band: bandLabel(h.band), channel: h.channel, width: h.width })}</p>
@@ -92,7 +98,7 @@
         <Banner tone="warning" flat>{t('mesh.host.noRadio')}</Banner>
       {/if}
     {/if}
-    {#if s.role !== 'satellite'}
+    {#if s.role !== 'satellite' && s.role !== 'ap'}
       {#each blocked as r (r.radio)}
         <p class="muted small">
           {t(`mesh.radio.${radioBlocker(r)}`, { band: bandLabel(r.band ?? r.radio) })}

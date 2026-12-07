@@ -354,9 +354,14 @@ function satellite_plan(inet) {
 	return type(inet) == 'object' && inet.mode == 'satellite' && type(inet.satellite) == 'object';
 }
 
-/** mesh (#250): the LAN address a satellite saved for router mode, or null. */
+/** access point mode (#345): the plan makes this router an access point behind another router. */
+function ap_plan(inet) {
+	return type(inet) == 'object' && inet.mode == 'ap';
+}
+
+/** mesh (#250): the LAN address a satellite (or an access point, #345) saved for router mode, or null. */
 function satellite_routed_lan(cfg) {
-	return M.role_of(cfg) == 'satellite' ? U.parse_cidr(U.opt(cfg?.orbo?.[M.STATE], 'lan_ipaddr')) : null;
+	return M.is_client(cfg) ? U.parse_cidr(U.opt(cfg?.orbo?.[M.STATE], 'lan_ipaddr')) : null;
 }
 
 /**
@@ -388,6 +393,12 @@ function defaults_of(cfg, ports, ssh) {
 			code: U.opt(cfg.orbo[M.STATE], 'code'),
 			backhaul: U.opt(cfg.orbo[M.STATE], 'backhaul') == 'wired' ? 'wired' : 'wireless',
 		};
+	}
+
+	// access point mode (#345)
+	if (M.role_of(cfg) == 'ap') {
+		internet.mode = 'ap';
+		internet.uplinks = [];
 	}
 
 	if (length(ids) >= 2) {
@@ -656,7 +667,7 @@ function validate_plan(plan, ctx) {
 	// ports
 	if (type(plan.ports) == 'object') {
 		const r = P.check_roles(ctx.ports, plan.ports.roles, 'ports.roles.', {
-			wan_optional: inet?.mode == 'wwan' || inet?.mode == 'satellite',
+			wan_optional: inet?.mode in ['wwan', 'satellite', 'ap'],
 			request_port: ctx.request_port,
 		});
 
@@ -669,7 +680,7 @@ function validate_plan(plan, ctx) {
 
 	// internet
 	if (inet) {
-		const n = { single: 1, dual: 2, wwan: 0, satellite: 0 }[inet.mode];
+		const n = { single: 1, dual: 2, wwan: 0, satellite: 0, ap: 0 }[inet.mode];
 		const uplinks = arr(inet.uplinks);
 
 		if (n == null)
@@ -851,7 +862,18 @@ function validate_plan(plan, ctx) {
 				e('internet.wwan', 'bad-value');
 		}
 
-		if (satellite_plan(inet) != (M.role_of(cfg) == 'satellite'))
+		// access point mode (#345): behind any router, no code; not on the main router of satellites.
+		if (inet.mode == 'ap') {
+			for (let k, code in M.ap_errors(cfg, { enabled: true }, {}) ?? {})
+				e(`internet.ap.${k}`, code);
+
+			if (type(inet.wwan) == 'object')
+				e('internet.wwan', 'bad-value');
+		}
+
+		if (ap_plan(inet) != (M.role_of(cfg) == 'ap'))
+			w('internet.ap', 'reconnect');
+		else if (satellite_plan(inet) != (M.role_of(cfg) == 'satellite'))
 			w('internet.satellite', 'reconnect');
 	}
 
@@ -916,7 +938,7 @@ function validate_plan(plan, ctx) {
 			// bridge mode (#232): the LAN address the router has as a router (saved while bridged).
 			const was = W.bridge_routed_lan(cfg) ?? U.iface_cidr(cfg?.network?.lan);
 
-			if (was && was.address != lan.address && !bridged_plan(inet) && !satellite_plan(inet))
+			if (was && was.address != lan.address && !bridged_plan(inet) && !satellite_plan(inet) && !ap_plan(inet))
 				w('lan.address', 'reconnect', { url: ui_url(lan.address, ctx.ui_port) });
 		}
 
@@ -1034,8 +1056,8 @@ function reconnect_of(plan, warnings, ctx) {
 	for (let x in warnings) {
 		if (x.code == 'reconnect' && x.field == 'internet.wwan.bridge')
 			bridge = true;
-		else if (x.code == 'reconnect' && x.field == 'internet.satellite')
-			satellite = true;	// mesh (#250)
+		else if (x.code == 'reconnect' && x.field in ['internet.satellite', 'internet.ap'])
+			satellite = true;	// mesh (#250), access point mode (#345)
 		else if (x.code == 'reconnect' && x.field == 'lan.address')
 			lan_moved = true;
 		else if (x.code == 'reconnect' && substr(x.field, 0, 5) == 'wifi.')
@@ -1067,11 +1089,15 @@ function reconnect_of(plan, warnings, ctx) {
 	// mesh (#250): on, Orbo is at the address the main router hands out (unknown before) or at the
 	// fallback; off, at the LAN address of the plan. The bridge guide says it, with `satellite`.
 	if (satellite) {
-		const on = satellite_plan(plan?.internet);
-		const pair = on ? M.decode_code(plan.internet.satellite.code) : null;
+		const ap = ap_plan(plan?.internet);
+		const on = ap || satellite_plan(plan?.internet);
+		const pair = on && !ap ? M.decode_code(plan.internet.satellite.code) : null;
 
 		r.bridge = on ? 'on' : 'off';
 		r.satellite = true;
+
+		if (ap)
+			r.ap = true;	// access point mode (#345): the guide speaks of the upstream router
 		r.hostname = U.sections(ctx?.cfg, 'system', 'system')[0]?.hostname ?? 'OpenWrt';
 
 		if (on) {
@@ -1083,7 +1109,7 @@ function reconnect_of(plan, warnings, ctx) {
 		}
 	}
 
-	if (wifi_changed && !(satellite && satellite_plan(plan?.internet)))
+	if (wifi_changed && !(satellite && (satellite_plan(plan?.internet) || ap_plan(plan?.internet))))
 		for (let n in plan.wifi.networks)
 			if (n?.network == 'lan') {
 				r.ssid = n.ssid;
@@ -1252,15 +1278,22 @@ function satellite_wifi(wifi, pair, radios) {
 	return out;
 }
 
+/** access point mode (#345): the plan's Wi-Fi with Guest and Smart home off (routed on the main router). */
+function ap_wifi(wifi) {
+	return { ...wifi, networks: map(arr(wifi?.networks), (n) => n?.network == 'lan' ? n : { ...n, enabled: false }) };
+}
+
 /** The ops `stage` makes for a valid plan, against snapshot `ctx.cfg`. */
 function plan_ops(plan, ctx) {
 	const b = U.builder(ctx.cfg);
 
 	let roles = plan.ports.roles;
 	const satellite = satellite_plan(plan.internet);	// mesh (#250)
+	const ap = ap_plan(plan.internet);	// access point mode (#345)
 
-	// mesh (#250): on a satellite every Ethernet port is a LAN port (a cable from the main router works in any).
-	if (satellite) {
+	// mesh (#250): on a satellite (or an access point, #345) every Ethernet port is a LAN port (a cable
+	// from the main router works in any).
+	if (satellite || ap) {
 		roles = {};
 
 		for (let p in ctx.ports)
@@ -1271,7 +1304,7 @@ function plan_ops(plan, ctx) {
 	internet_ops(b, ctx.ports, roles, plan.internet);
 
 	// mesh (#250): back to router mode first, so the plan's LAN settings win.
-	if (!satellite)
+	if (!satellite && !ap)
 		M.satellite_ops(b, false);
 
 	lan_ops(b, plan.lan);
@@ -1283,7 +1316,7 @@ function plan_ops(plan, ctx) {
 	// mesh (#250): a satellite serves the main router's Home Wi-Fi on every band; Guest and Smart home
 	// stay on the main router.
 	const pair = satellite ? M.decode_code(plan.internet.satellite.code) : null;
-	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : plan.wifi;
+	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap ? ap_wifi(plan.wifi) : plan.wifi;
 
 	wifi_ops(b, wifi);
 
@@ -1292,6 +1325,14 @@ function plan_ops(plan, ctx) {
 		const home_aps = map(wifi.networks[0].bands, (band) => ({ name: `${IFACE_PREFIX.lan}_${band}`, band }));
 
 		M.satellite_ops(b, true, { pair, backhaul: plan.internet.satellite.backhaul, wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(pair), home_aps });
+	}
+
+	// access point mode (#345): the same, with the plan's own Home Wi-Fi (fast roaming added).
+	if (ap) {
+		const home = filter(wifi.networks, (n) => n?.network == 'lan' && n.enabled !== false)[0];
+		const home_aps = map(home ? arr(home.bands) : [], (band) => ({ name: `${IFACE_PREFIX.lan}_${band}`, band, encryption: home.encryption }));
+
+		M.satellite_ops(b, true, { ap: true, wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(null), home_aps });
 	}
 
 	system_ops(b, plan.system, ctx.zones);

@@ -69,6 +69,14 @@ describe('status sentence', () => {
     expect(s.tone).toBe('warning');
     expect(s.text).toBe('Fiber is down, so traffic goes through Cable. 1 device is online.');
     expect(summary(ov(up('wan', 'Fiber', 'offline', false)), []).tone).toBe('danger');
+    // access point mode (#345): no uplink of its own, the upstream router's address
+    const ap = summary(ov(), devs(1), [], { gateway: '192.168.1.1' });
+    expect([ap.tone, ap.badge, ap.title]).toEqual([
+      'success',
+      'Access point',
+      'Access point behind 192.168.1.1',
+    ]);
+    expect(summary(ov(), [], [], {}).tone).toBe('warning');
   });
 });
 
