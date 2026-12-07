@@ -1,1 +1,0 @@
-export{n as default}from"./system-D0-R_ugw.js";
