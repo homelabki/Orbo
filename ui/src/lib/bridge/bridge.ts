@@ -27,6 +27,8 @@ export interface BridgeTarget {
   satellite?: boolean;
   /** mesh (#250): the main router's name. */
   main?: string;
+  /** access point mode (#345), with `satellite`: behind any router, the guide says "your router". */
+  ap?: boolean;
 }
 
 const url = (address: string, port: number) => `http://${address}:${port}`;

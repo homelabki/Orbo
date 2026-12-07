@@ -11,6 +11,9 @@
 //              cable into a LAN port): the LAN bridge gets its address by DHCP from the main router
 //              (`network.satellite`, proto dhcp), `network.lan` keeps a fallback address so Orbo stays
 //              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming
+//   ap         access point mode (#345): a wired satellite behind any router, without a pairing code:
+//              the same LAN and DHCP changes, but the Home Wi-Fi stays this device's own (fast roaming
+//              on, so several access points with the same name hand clients over)
 //
 // What a role replaced is saved in `orbo.mesh` (type `mesh`) and put back when it is turned off.
 // No I/O; the plugin reads apk's database, runs `hostapd -v<feature>` and asks nl80211 (or `iw phy`).
@@ -190,7 +193,7 @@ const MESH_IFACE = 'orbo_mesh';
 const SAT_NET = 'satellite';
 const STATE = 'mesh';
 
-const LABEL = { host_on: 'Mesh for satellites', host_off: 'Mesh off', sat_on: 'Satellite mode', sat_off: 'Router mode' };
+const LABEL = { host_on: 'Mesh for satellites', host_off: 'Mesh off', sat_on: 'Satellite mode', sat_off: 'Router mode', ap_on: 'Access point mode' };
 
 /** Bands Orbo meshes on. 6 GHz is left out: few drivers mesh there. */
 const MESH_BANDS = ['2g', '5g'];
@@ -214,11 +217,16 @@ function is_str(v) {
 	return type(v) == 'string';
 }
 
-/** 'main', 'satellite' or 'off', from `orbo.mesh.role`. */
+/** 'main', 'satellite', 'ap' (access point mode, #345) or 'off', from `orbo.mesh.role`. */
 function role_of(cfg) {
 	const r = U.opt(cfg?.orbo?.[STATE], 'role');
 
-	return r in ['main', 'satellite'] ? r : 'off';
+	return r in ['main', 'satellite', 'ap'] ? r : 'off';
+}
+
+/** Whether this router is a satellite or an access point (#345): its LAN is the upstream router's. */
+function is_client(cfg) {
+	return role_of(cfg) in ['satellite', 'ap'];
 }
 
 function is_dfs(band, ch) {
@@ -386,7 +394,7 @@ function host_errors(cfg, args, facts) {
 	if (type(args?.enabled) != 'bool')
 		e.enabled = 'bad-value';
 	else if (args.enabled) {
-		if (role_of(cfg) == 'satellite')
+		if (is_client(cfg))
 			e.role = 'not-allowed';
 
 		if (!facts?.wpad?.mesh)
@@ -535,7 +543,29 @@ function satellite_errors(cfg, args, facts) {
 }
 
 /**
- * Satellite mode on or off. `opts` (on): { pair (decode_code), backhaul, wnm, fallback? }. The ports
+ * access point mode (#345): field errors of turning it on or off ({ enabled }), or null. `facts`: { bridge }.
+ * A satellite may become an access point (and back) directly; the main router of satellites may not.
+ */
+function ap_errors(cfg, args, facts) {
+	const e = {};
+
+	if (type(args?.enabled) != 'bool')
+		e.enabled = 'bad-value';
+	else if (args.enabled) {
+		if (role_of(cfg) == 'main')
+			e.role = 'not-allowed';
+
+		if (facts?.bridge)
+			e.bridge = 'not-allowed';
+	}
+
+	return length(keys(e)) ? e : null;
+}
+
+/**
+ * Satellite mode on or off. `opts` (on): { pair (decode_code), backhaul, wnm, fallback? }; access point
+ * mode (#345) is `opts.ap` (no pair, no backhaul, the Home Wi-Fi kept, fast roaming added to it). A
+ * satellite becoming an access point (or back) keeps what router mode saved. The ports
  * all becoming LAN ports is the caller's (orbo.ports port_ops, it needs the board). Off: the saved LAN
  * address and DHCP back, `network.satellite` and the backhaul removed, Guest and Smart home Wi-Fi on
  * again; the Home Wi-Fi keeps the main router's name.
@@ -543,7 +573,7 @@ function satellite_errors(cfg, args, facts) {
 function satellite_ops(b, on, opts) {
 	const lan = b.section('network', 'lan'), pool = b.section('dhcp', 'lan');
 	const st = b.section('orbo', STATE);
-	const is_sat = role_of(b.cfg) == 'satellite';
+	const is_sat = is_client(b.cfg);
 
 	if (!on) {
 		if (!is_sat)
@@ -579,12 +609,13 @@ function satellite_ops(b, on, opts) {
 		return;
 	}
 
-	const pair = opts.pair;
+	const ap = !!opts.ap;
+	const pair = ap ? null : opts.pair;
 	const fb = opts.fallback ?? fallback_of(pair);
-	const radio = opts.backhaul == 'wireless' ? satellite_radio(b.cfg, pair) : null;
+	const radio = !ap && opts.backhaul == 'wireless' ? satellite_radio(b.cfg, pair) : null;
 
 	if (!is_sat) {
-		const saved = { role: 'satellite', lan_ipaddr: '', aps_off: [] };
+		const saved = { role: ap ? 'ap' : 'satellite', lan_ipaddr: '', aps_off: [] };
 		const cidr = U.iface_cidr(lan) ?? ROUTED_LAN;
 
 		saved.lan_ipaddr = `${cidr.address}/${cidr.mask}`;
@@ -614,7 +645,7 @@ function satellite_ops(b, on, opts) {
 	if (was_radio && was_radio != radio && b.has('wireless', was_radio))
 		b.set('wireless', was_radio, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? '' });
 
-	b.set('orbo', STATE, { backhaul: opts.backhaul, code: encode_code(pair) });
+	b.set('orbo', STATE, { role: ap ? 'ap' : 'satellite', backhaul: ap ? 'wired' : opts.backhaul, code: ap ? '' : encode_code(pair) });
 
 	if (lan) {
 		b.set('network', 'lan', { proto: 'static', ipaddr: `${fb.address}/${fb.mask}`, netmask: '', gateway: '' });
@@ -630,9 +661,14 @@ function satellite_ops(b, on, opts) {
 	const homes = live('lan');
 
 	for (let a in opts.home_aps ?? [])
-		b.set('wireless', a.name, roaming_values(opts.wnm, a.band == '6g' ? 'sae' : pair.e));
+		b.set('wireless', a.name, roaming_values(opts.wnm, a.band == '6g' ? 'sae' : (ap ? a.encryption : pair.e)));
 
-	for (let r in (opts.home_aps ? [] : radios_of(b.cfg))) {
+	// access point mode (#345): this device's own Home Wi-Fi, with fast roaming.
+	if (ap && !opts.home_aps)
+		for (let s in homes)
+			b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+
+	for (let r in (opts.home_aps || ap ? [] : radios_of(b.cfg))) {
 		if (!(r.band in ['2g', '5g', '6g']))
 			continue;
 
@@ -822,6 +858,7 @@ export {
 	DEFAULT_CHANNEL,
 	FALLBACKS,
 	role_of,
+	is_client,
 	is_dfs,
 	width_of,
 	htmode_for,
@@ -836,6 +873,7 @@ export {
 	fallback_of,
 	satellite_radio,
 	satellite_errors,
+	ap_errors,
 	satellite_ops,
 	parse_stations,
 	parse_mpaths,

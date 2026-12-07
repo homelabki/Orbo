@@ -155,3 +155,25 @@ test('reconnect token (#237): Keep from the new address before signing in, then 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('Your router is ready.')).toBeVisible();
 });
+
+// access point mode (#345): behind another router, own Wi-Fi, the satellite reconnect guide; the dashboard
+// and the Internet screen then show the role and the upstream router.
+test('access point mode: review, reconnect guide, then dashboard and Internet (#345)', async ({ page }) => {
+  await openReview(page, { ...answers, internet: { mode: 'ap', uplinks: [] } });
+  await expect(page.getByText('Access point', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home network' })).toHaveCount(0);
+  await applyButton(page).click();
+  await expect(page.getByText('Access point mode is on. Reconnect to keep it')).toBeVisible();
+  await expect(page.getByText(/in the devices of your router/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'http://192.168.254.1:8888' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await page.getByRole('button', { name: 'Go to the dashboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Access point behind 192.168.1.1' })).toBeVisible();
+  await page.goto('./#/internet');
+  await expect(page.getByText('Access point behind 192.168.1.1')).toBeVisible();
+  await expect(page.getByText(/which gave this one 192\.168\.1\.57/)).toBeVisible();
+  await expect(page.locator('#mode').getByRole('button', { name: /^Access point/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+});

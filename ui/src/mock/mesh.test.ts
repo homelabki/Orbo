@@ -145,3 +145,35 @@ describe('the setup wizard', () => {
     );
   });
 });
+
+describe('access point mode (#345)', () => {
+  it('stages an access point plan: DHCP from the upstream router, own Wi-Fi with roaming; back to router', async () => {
+    const plan = unwrap(await b.wizard.defaults());
+    plan.internet = { mode: 'ap', uplinks: [] };
+    const v = unwrap(await b.wizard.validate(plan));
+    expect(v.errors).toEqual([]);
+    expect(v.reconnect).toMatchObject({ bridge: 'on', satellite: true, ap: true });
+    expect(v.reconnect?.fallback).toContain('192.168.254.1');
+    unwrap(await b.wizard.stage(plan));
+    await applyKeep();
+    const st = unwrap(await b.mesh.status());
+    expect(st.role).toBe('ap');
+    expect(st.upstream).toEqual({ address: '192.168.1.57', gateway: '192.168.1.1' });
+    expect(unwrap(await b.uci.section('network', 'satellite'))).toMatchObject({ proto: 'dhcp' });
+    expect(unwrap(await b.uci.section('network', 'lan')).ipaddr).toBe('192.168.254.1/24');
+    expect(unwrap(await b.uci.section('dhcp', 'lan')).ignore).toBe('1');
+    const home = unwrap(await b.uci.section('wireless', 'home_5g'));
+    expect(home).toMatchObject({ ssid: plan.wifi!.networks[0]!.ssid, ieee80211r: '1' });
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBe('1');
+    expect((await b.mesh.setHost(true, 'radio1')).ok).toBe(false);
+    const back = unwrap(await b.wizard.defaults());
+    expect(back.internet).toEqual({ mode: 'ap', uplinks: [] });
+    expect(back.lan?.address).toBe('192.168.1.1');
+
+    unwrap(await b.mesh.setSatellite(false));
+    await applyKeep();
+    expect(unwrap(await b.mesh.status()).role).toBe('off');
+    expect(unwrap(await b.uci.section('network', 'lan')).ipaddr).toBe('192.168.1.1/24');
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
+  });
+});

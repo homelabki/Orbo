@@ -65,11 +65,20 @@ export function summary(
   ov: WanOverview | undefined,
   clients: Client[] | undefined,
   alerts: RouterEvent[] = [],
+  ap?: { gateway?: string },
 ): Summary {
   const n = clients?.filter((c) => c.online).length;
   const devices =
     n === undefined ? '' : n === 1 ? t('dashboard.status.devicesOne') : t('dashboard.status.devices', { n });
   const join = (...s: string[]) => s.filter(Boolean).join(' ');
+  // access point mode (#345): no uplink of its own; up once the upstream router leased an address.
+  if (ap)
+    return {
+      tone: ap.gateway ? 'success' : 'warning',
+      badge: t('internet.mode.ap'),
+      title: t('internet.ap.title', { gateway: ap.gateway ?? t('ap.yourRouter') }),
+      text: devices,
+    };
   if (!ov)
     return {
       tone: 'neutral',

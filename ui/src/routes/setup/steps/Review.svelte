@@ -242,6 +242,7 @@
         i.dual?.policy === 'balance' ? 'setup.review.internet.balance' : 'setup.review.internet.failover',
       );
     if (i.mode === 'satellite') return t('setup.review.internet.satellite'); // mesh (#250)
+    if (i.mode === 'ap') return t('internet.mode.ap'); // access point mode (#345)
     return t(i.mode === 'wwan' ? 'setup.review.internet.wwan' : 'setup.review.internet.single');
   });
   const priorityOf = (id: string) => {
@@ -494,7 +495,7 @@
         </Card>
       {/if}
 
-      {#if plan.lan && plan.internet?.mode !== 'satellite'}
+      {#if plan.lan && plan.internet?.mode !== 'satellite' && plan.internet?.mode !== 'ap'}
         {@const lan = plan.lan}
         <Card title={t('setup.review.lan.title')}>
           {#snippet action()}{@render edit('lan')}{/snippet}
@@ -532,7 +533,8 @@
                 <RoleTag role={NET_ROLE[id]}>{t(NET_NAME[id])}</RoleTag>
                 {#if n}
                   <strong>{n.ssid}</strong>
-                  {#if n.enabled}
+                  <!-- access point mode (#345): Guest and Smart home stay off -->
+                  {#if n.enabled && (id === 'lan' || plan.internet?.mode !== 'ap')}
                     <span class="muted">
                       {t('setup.review.wifi.bands', {
                         bands: n.bands.map((b) => BAND[b]).join(' + '),

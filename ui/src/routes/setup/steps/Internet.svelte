@@ -63,6 +63,7 @@
     { id: 'dual', icon: 'backup' },
     { id: 'wwan', icon: 'wifi' },
     { id: 'satellite', icon: 'mesh' }, // mesh (#250)
+    { id: 'ap', icon: 'lan' }, // access point mode (#345)
   ];
   const uid = $props.id();
 
@@ -438,6 +439,11 @@
           );
         }}
       />
+    {/if}
+
+    {#if mode === 'ap'}
+      <!-- access point mode (#345) -->
+      <p class="line"><Icon name="info" size={16} /><span>{t('setup.internet.ap.what')}</span></p>
     {/if}
 
     {#if mode === 'dual'}

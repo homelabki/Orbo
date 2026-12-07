@@ -52,6 +52,7 @@
   // connection quality (#254)
   import { buckets, lines as qualityLines, stats as qualityStats, within } from '../internet/quality';
   import { ifaceName } from '$lib/uplinks';
+  import { upstreamOf } from '../internet/mode'; // access point mode (#345)
 
   const LIVE = 2000;
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
@@ -81,6 +82,8 @@
   const mwan3 = resource(() => backend.uci.get('mwan3'), { connection: null });
   const lan = resource(() => backend.network.interfaces(), { poll: 60_000, connection: null });
   const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null }); // #254
+  // access point mode (#345): the role, and the upstream router from the LAN bridge's lease.
+  const orbo = resource(() => backend.uci.get('orbo'), { connection: null });
 
   // ── live rate ──
   const meter = new RateMeter();
@@ -144,7 +147,14 @@
 
   // Outside dual WAN, an unused uplink going down is not an alert (#217).
   const alerts = $derived(events.data?.alerts.filter((a) => !quietEvent(a, wan.data)));
-  const sum = $derived(summary(wan.data, clients.data, alerts));
+  const sum = $derived(
+    summary(
+      wan.data,
+      clients.data,
+      alerts,
+      orbo.data?.mesh?.role === 'ap' ? upstreamOf(lan.data) : undefined,
+    ),
+  );
   const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
 
   // ── chart ──
