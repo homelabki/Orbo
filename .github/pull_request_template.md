@@ -16,5 +16,5 @@ Closes #
 - [ ] Network-affecting changes go through safe apply (rollback tested)
 - [ ] Works on the mock backend
 - [ ] Works in the QEMU OpenWrt 25.12 image (or not router-related)
-- [ ] Size budget passes (UI < 450 KB gzipped, package < 1 MB)
+- [ ] Size budget passes (UI < 600 KB gzipped, package < 1 MB)
 - [ ] No LuCI files, instance or ACLs touched

@@ -7,12 +7,12 @@ Measured on 2026-11-26 (v1.0 audit, #72); sizes updated on 2026-11-27 (#175). CI
 
 | What | Budget | Measured | How |
 | --- | --- | --- | --- |
-| UI bundle, gzipped (all chunks) | 450 KB | 419 KB after #274 (one chunk per sidebar group, English packed, call sites by index; 449 KB before it); 410 KB after #238 (fewer chunks, short CSS scope names; 450 KB before it, after #235); 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 450` (CI) |
+| UI bundle, gzipped (all chunks) | 600 KB | about 448 KB at 1.4.1; 419 KB after #274 (one chunk per sidebar group, English packed, call sites by index; 449 KB before it); 410 KB after #238 (fewer chunks, short CSS scope names; 450 KB before it, after #235); 416 KB after #177 (multi-router view removed); 431 KB after #175 (French complete, SMB users, DLNA folders). It was 440 KB on CI after #168 and 464 KB after #169, over the budget, before the two savings below | `scripts/check-size.sh ui ui/dist 600` (CI) |
 | `orbo` .apk file | 1024 KB | 552 KB on CI after #168 (UI 440 KB) | `scripts/check-size.sh apk build/apk 1024` (CI, after the SDK build) |
 | `orbo` installed size | reported | 1847 KB on CI after #168 | printed by the same check (apk metadata) |
 
 The UI budget started at 300 KB and was raised to 450 KB by the maintainer once v0.3 to v0.5
-landed (every screen of the v1 scope, 18 screens and the 8-step wizard). The installed size is mostly
+landed (every screen of the v1 scope, 18 screens and the 8-step wizard), then to 600 KB on 2026-12-07 (#347) when 1.4.1 left under 2 KB of room for access point mode (#345, #346). The installed size is mostly
 the uncompressed UI; on the router's overlay (UBIFS or JFFS2, both compressed) it takes roughly the
 .apk size of flash.
 
@@ -36,7 +36,7 @@ css 32 KB):
   bundle with English), read back by `fromValues()` in `ui/src/i18n/index.ts`. French is 35 KB gzipped
   instead of about 51 KB. It is a separate chunk fetched only when French is chosen, so it costs
   nothing on first load but counts in the budget. A further language (about 35 KB) would not fit the
-  450 KB budget as it stands: count non-default dictionaries separately then.
+  600 KB budget with much room to spare: count non-default dictionaries separately then.
 - **Chunks by who loads them** (`chunkName()` in `ui/vite.config.ts`, #238): the budget gzips every
   file on its own, so 94 small chunks cost more than a few big ones (each repeats its imports and gzip
   shares nothing across files). The build now makes 37 files: `lib` (everything the shell and the
