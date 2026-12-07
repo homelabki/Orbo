@@ -147,6 +147,8 @@ function router() {
 	F.deferred = {
 		'luci-rpc': (method, args, cb) => cb(0, method == 'getDHCPLeases' ? LEASES : HINTS),
 		'iwinfo': (method, args, cb) => cb(0, { results: STATIONS[args.device] ?? [] }),
+		// access points (#346): no other Orbo announced.
+		'umdns': (method, args, cb) => cb(0, {}),
 		'orbo.apply': (method, args, cb) => {
 			const req = { args, reply: (data, code) => cb(code ?? 0, data), defer: () => 'deferred' };
 			const ret = apply_api[method].call(req);
@@ -250,6 +252,12 @@ test('OUI table: generated, small, decodes to known vendors', () => {
 	eq(C.vendor(t, ESP), 'Espressif');
 	eq(C.vendor(t, '8C:79:F5:1A:22:41'), 'Samsung');
 	eq(C.vendor(t, '7C:ED:8D:4A:77:10'), 'Microsoft');
+	// access points (#346): makers of dedicated APs.
+	eq(C.vendor(t, '78:8A:20:00:00:01'), 'Ubiquiti');
+	eq(C.vendor(t, '1C:98:EC:00:00:01'), 'HPE Aruba');
+	eq(C.vendor(t, 'D4:BD:4F:00:00:01'), 'Ruckus');
+	eq(C.vendor(t, '88:DC:96:00:00:01'), 'EnGenius');
+	eq(C.vendor(t, 'FC:11:65:00:00:01'), 'Cambium');
 	eq(C.vendor(t, PHONE), null, 'random MACs have no vendor');
 	eq(C.vendor(t, '00:00:5E:00:01:01'), null, 'IANA is not in the table');
 });
@@ -418,6 +426,83 @@ test('get and rename', () => {
 
 	r = call('rename', { mac: '02:00:00:00:00:09', name: 'Spare laptop' });
 	eq([r.code, r.data.name, r.data.online], [0, 'Spare laptop', false], 'a named device stays in the list while offline');
+});
+
+/* ── access points (#346) ────────────────────────────────────────────── */
+
+const SAT = 'A0:40:A0:00:10:07';
+
+const BROWSE = {
+	'_http._tcp': {
+		'orbo-ap': { iface: 'br-lan', host: 'orbo-ap.local', port: 8888, txt: ['path=/', 'app=orbo', 'role=ap'], ipv4: ['192.168.1.2'] },
+		'old-orbo': { port: 8888, txt: 'path=/ app=orbo', ipv4: '192.168.1.3' },
+		printer: { port: 80, txt: ['app=cups'], ipv4: ['192.168.1.10'] },
+	},
+	'_https._tcp': { 'orbo-ap': { port: 8889, txt: ['path=/', 'app=orbo', 'role=router'], ipv4: ['192.168.1.2'] } },
+	'_ipp._tcp': { x: { txt: ['app=orbo'], ipv4: ['192.168.1.9'] } },
+};
+
+test('orbo_hosts: other Orbo devices from umdns browse', () => {
+	eq(C.orbo_hosts(BROWSE), { '192.168.1.2': 'ap', '192.168.1.3': '' }, 'app=orbo on _http/_https only; the first role wins');
+	eq(C.orbo_hosts({ '_http._tcp': { a: { txt: ['app=orbo', 'role=boss'], ipv4: ['192.168.1.4'] } } }), { '192.168.1.4': '' }, 'unknown role');
+	eq(C.orbo_hosts(null), {});
+	eq(C.orbo_hosts({ '_http._tcp': 'x' }), {});
+});
+
+test('ap_info: Orbo, mesh peer, AP vendor, the user mark', () => {
+	const src = (o) => ({ orbo: { '192.168.1.2': 'ap', '192.168.1.3': '' }, mesh_peers: { [SAT]: true }, radios: { 'phy1-mesh0': { mode: 'mesh' } }, meta: {}, ...(o ?? {}) });
+	const wired = { type: 'wired', device: 'lan2' };
+
+	eq(C.ap_info({ mac: NAS, ipv4: '192.168.1.2' }, wired, null, src()), { kind: 'orbo', role: 'ap', link: 'wired' });
+	eq(C.ap_info({ mac: NAS, ipv4: '192.168.1.3' }, null, null, src()), { kind: 'orbo' }, 'older Orbo: no role');
+	eq(C.ap_info({ mac: SAT }, null, null, src()), { kind: 'orbo', role: 'satellite', link: 'mesh' });
+	eq(C.ap_info({ mac: NAS, ipv4: '192.168.1.40' }, { type: 'unknown' }, { device: 'phy1-mesh0' }, src(), 'Ubiquiti'),
+		{ kind: 'vendor', link: 'mesh' }, 'behind the mesh interface');
+	eq(C.ap_info({ mac: NAS }, wired, null, src(), 'TP-Link'), null, 'broad brands are not APs');
+	eq(C.ap_info({ mac: NAS }, wired, null, src({ meta: { [NAS]: { ap: true } } }), 'Synology'), { kind: 'user', link: 'wired' });
+	eq(C.ap_info({ mac: NAS }, wired, null, src({ meta: { [NAS]: { ap: false } } }), 'Ubiquiti'), null, 'unmarked guess');
+	eq(C.ap_info({ mac: NAS, ipv4: '192.168.1.2' }, wired, null, src({ meta: { [NAS]: { ap: false } } })), null, 'even an Orbo');
+});
+
+test('list and setAccessPoint: umdns, mesh peers, the user mark', () => {
+	reset();
+	FAKE.deferred.umdns = (method, args, cb) => cb(0, { '_http._tcp': { nas: { txt: ['app=orbo', 'role=satellite'], ipv4: ['192.168.1.10'] } } });
+
+	let L = call('list').data.clients;
+
+	eq(client(L, NAS).ap, { kind: 'orbo', role: 'satellite', link: 'wired' }, 'the NAS answers as an Orbo satellite');
+	eq(client(L, LAPTOP).ap, null);
+	ok(!('orbo.mesh.status' in FAKE.log), 'no mesh call off a mesh main router');
+
+	// A mesh main router asks orbo.mesh for its peers.
+	reset();
+	FAKE.uciconf.orbo = { mesh: { '.type': 'mesh', role: 'main' } };
+	FAKE.deferred['orbo.mesh'] = (method, args, cb) => cb(0, { role: 'main', peers: [{ mac: lc(LAPTOP), signal: -60 }] });
+	L = call('list').data.clients;
+	eq(client(L, LAPTOP).ap, { kind: 'orbo', role: 'satellite', link: 'mesh' }, 'a mesh peer');
+	eq(client(L, NAS).ap, null, 'umdns has nothing (default fake)');
+
+	// The user's mark: set, unset (wrong guess), back to automatic.
+	reset();
+	eq(call('setAccessPoint', { mac: NAS, ap: 'yes' }).data.error.fields, { ap: 'bad-value' });
+	eq(call('setAccessPoint', { mac: 'x', ap: true }).data.error.fields, { mac: 'bad-value' });
+
+	let r = call('setAccessPoint', { mac: lc(NAS), ap: true });
+
+	eq([r.code, r.data.ap, r.data.ap_mark], [0, { kind: 'user', link: 'wired' }, true]);
+	eq(json(FAKE.files['/etc/orbo/clients.json'])[NAS].ap, true, 'kept in clients.json');
+	r = call('setAccessPoint', { mac: NAS, ap: false });
+	eq([r.data.ap, r.data.ap_mark], [null, false]);
+	r = call('setAccessPoint', { mac: NAS });
+	eq([r.data.ap, r.data.ap_mark], [null, null], 'automatic again');
+	eq(json(FAKE.files['/etc/orbo/clients.json'])[NAS].ap, null);
+});
+
+test('update_meta keeps marked entries', () => {
+	const meta = { a: { first_seen: 1 }, b: { first_seen: 2, ap: false }, c: { first_seen: 3 } };
+
+	C.update_meta(meta, [], 10, 1);
+	eq(sort(keys(meta)), ['b'], 'unnamed and unmarked ones go first');
 });
 
 /* ── changes through orbo.apply ──────────────────────────────────────── */
@@ -592,7 +677,8 @@ test('wake: magic packet to the subnet broadcast', () => {
 });
 
 test('signature: methods and argument types', () => {
-	eq(sort(keys(api)), ['block', 'get', 'list', 'rename', 'setFixedIp', 'setLimits', 'unblock', 'wake']);
+	eq(sort(keys(api)), ['block', 'get', 'list', 'rename', 'setAccessPoint', 'setFixedIp', 'setLimits', 'unblock', 'wake']);
+	eq(api.setAccessPoint.args, { mac: '', ap: true });
 	eq(api.setLimits.args, { mac: '', down: 0, up: 0, label: '' });
 });
 

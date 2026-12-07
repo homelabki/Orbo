@@ -398,6 +398,76 @@ function clean(o) {
 	return r;
 }
 
+/* ── access points (#346) ────────────────────────────────────────────── */
+
+/** Makers of dedicated access points (display names of orbo/oui.uc). Not broad brands (TP-Link, Netgear). */
+const AP_VENDORS = ['HPE Aruba', 'Ubiquiti', 'Ruckus', 'Meraki', 'EnGenius', 'Cambium'];
+const ORBO_ROLES = ['router', 'satellite', 'ap'];
+
+function as_strings(v) {
+	return type(v) == 'array' ? filter(v, (s) => type(s) == 'string') : type(v) == 'string' ? [v] : [];
+}
+
+/**
+ * Other Orbo devices from `umdns browse` (`{ "_http._tcp": { instance: { txt, ipv4, … } } }`): their
+ * web UI announcement carries the TXT `app=orbo` and, since #346, `role=router|satellite|ap`.
+ * → { ipv4: role } (role '' when an older Orbo does not say).
+ */
+function orbo_hosts(browse) {
+	const out = {};
+
+	for (let svc, insts in type(browse) == 'object' ? browse : {}) {
+		if (!match(svc, /^_https?\._tcp/) || type(insts) != 'object')
+			continue;
+
+		for (let name, i in insts) {
+			if (type(i) != 'object')
+				continue;
+
+			const txt = join(' ', as_strings(i.txt));
+
+			if (!match(txt, /(^|[ "])app=orbo($|[ "])/))
+				continue;
+
+			const r = match(txt, /(^|[ "])role=([a-z]+)/);
+			const role = (r && r[2] in ORBO_ROLES) ? r[2] : '';
+
+			for (let a in as_strings(i.ipv4))
+				if (ip4(a) != null && !out[a])
+					out[a] = role;
+		}
+	}
+
+	return out;
+}
+
+/**
+ * What makes a client an access point, or null: another Orbo (umdns), a mesh peer, a maker of
+ * dedicated APs, or the user's mark. `mark` false (the user unmarked it) wins over every guess.
+ * link: 'wired' or 'mesh' when known.
+ */
+function ap_info(c, conn, port, src, v) {
+	const mark = src.meta?.[c.mac]?.ap;
+
+	if (mark === false)
+		return null;
+
+	const mesh = !!src.mesh_peers?.[c.mac] || src.radios?.[port?.device]?.mode == 'mesh';
+	const link = mesh ? 'mesh' : conn?.type == 'wired' ? 'wired' : null;
+	const role = c.ipv4 != null ? src.orbo?.[c.ipv4] : null;
+
+	if (role != null)
+		return clean({ kind: 'orbo', role: role || null, link });
+
+	if (src.mesh_peers?.[c.mac])
+		return clean({ kind: 'orbo', role: 'satellite', link });
+
+	if (v in AP_VENDORS)
+		return clean({ kind: 'vendor', link });
+
+	return mark === true ? clean({ kind: 'user', link }) : null;
+}
+
 /**
  * Merges everything the router knows into one list. `src`:
  *   now          Unix time
@@ -413,8 +483,10 @@ function clean(o) {
  *   hosts        static_hosts()
  *   blocks       block_rules()
  *   limits       limit_includes()
- *   meta         { mac: { name, first_seen } }                                     (/etc/orbo/clients.json)
+ *   meta         { mac: { name, first_seen, ap } }                                 (/etc/orbo/clients.json)
  *   vendor       (mac) → name | null
+ *   orbo         orbo_hosts()                                                      (umdns browse, #346)
+ *   mesh_peers   { mac: true } the mesh backhaul's peers                           (orbo.mesh status, #346)
  */
 function merge(src) {
 	const by = {};
@@ -554,7 +626,7 @@ function merge(src) {
 	}
 
 	for (let mac, m in src.meta ?? {}) {
-		const c = by[mac] ?? (m?.name ? get(mac, null) : null);
+		const c = by[mac] ?? ((m?.name || m?.ap != null) ? get(mac, null) : null);
 
 		if (!c)
 			continue;
@@ -584,6 +656,7 @@ function merge(src) {
 
 		const net = (c.ipv4 ? network_of(nets, c.ipv4)?.name : null) ?? c._wifi_net;
 		const v = src.vendor ? src.vendor(mac) : null;
+		const mark = src.meta?.[mac]?.ap;
 
 		push(out, clean({
 			mac,
@@ -603,6 +676,8 @@ function merge(src) {
 			limits: c.limits,
 			first_seen: c.first_seen,
 			sources: c.sources,
+			ap: ap_info(c, conn, port, src, v),
+			ap_mark: type(mark) == 'bool' ? mark : null,
 		}));
 	}
 
@@ -630,7 +705,7 @@ function update_meta(meta, clients, now, max) {
 
 	if (length(macs) > max) {
 		// Drop the oldest unnamed entries first.
-		const drop = sort(filter(macs, (m) => !meta[m].name), (a, b) => (meta[a].first_seen ?? 0) - (meta[b].first_seen ?? 0));
+		const drop = sort(filter(macs, (m) => !meta[m].name && meta[m].ap == null), (a, b) => (meta[a].first_seen ?? 0) - (meta[b].first_seen ?? 0));
 
 		for (let i = 0; i < length(macs) - max && i < length(drop); i++)
 			delete meta[drop[i]];
@@ -885,7 +960,7 @@ export {
 	oui_decode, vendor,
 	parse_arp, parse_leases, parse_fdb, relayed_networks, client_networks, network_of, radios, static_hosts,
 	block_rules, is_block_rule, limit_includes, parse_limit_path, 
-	merge, update_meta, check_name, dns_name,
+	merge, update_meta, check_name, dns_name, orbo_hosts, ap_info, AP_VENDORS,
 	fixed_ip_ops, wan_zone, block_ops, unblock_ops, limit_ops, limit_rules, kbit, magic_packet,
 	LIMIT_DIR, MAX_NAME
 };

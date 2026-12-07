@@ -44,7 +44,7 @@
       "ubus": {
         "system": ["reboot"],
         "orbo.apply": ["apply", "discard", "keep", "reconnectToken", "revert", "stage"],
-        "orbo.clients": ["block", "rename", "setFixedIp", "setLimits", "unblock", "wake"],
+        "orbo.clients": ["block", "rename", "setAccessPoint", "setFixedIp", "setLimits", "unblock", "wake"],
         "orbo.packages": ["add", "install", "remove", "update", "upgrade"],
         "orbo.wizard": ["finish", "restore", "stage"],
         "orbo.ports": ["setRoles"],

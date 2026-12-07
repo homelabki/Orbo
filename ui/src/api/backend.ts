@@ -221,6 +221,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
           ...(label ? { label } : {}),
         }),
       wake: (mac) => call('orbo.clients', 'wake', { mac }),
+      // access points (#346)
+      setAccessPoint: (mac, ap) =>
+        call('orbo.clients', 'setAccessPoint', ap === null ? { mac } : { mac, ap }),
     },
     // /clients (#40)
     /* packages (#68) */

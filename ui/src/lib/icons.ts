@@ -60,6 +60,8 @@ export const ICONS = {
   terminal: 'M3 5h18v14H3zM7 10l3 2.5L7 15M12.5 15H17',
   // tailscale (#209): three linked devices (a private network)
   mesh: 'M12 2.5a2.5 2.5 0 1 0 .01 0M5 15.5a2.5 2.5 0 1 0 .01 0M19 15.5a2.5 2.5 0 1 0 .01 0M10.8 7.2L6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9',
+  // access points (#346): a ceiling puck with Wi-Fi waves.
+  ap: 'M4 16h16v4H4zM8 18h.01M5.5 9.5a9 9 0 0 1 13 0M8.5 12.5a4.5 4.5 0 0 1 7 0',
 } as const;
 
 export type IconName = keyof typeof ICONS;

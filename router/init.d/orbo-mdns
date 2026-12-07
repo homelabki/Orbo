@@ -13,6 +13,10 @@
 # - makes umdns read the hostname again (`ubus call umdns reload`). The kernel hostname is set from
 #   system.@system[0].hostname first, as /etc/init.d/system does, because procd runs both reload
 #   triggers in no fixed order.
+# - access points (#346): writes Orbo's role to the TXT records of /etc/umdns/orbo.json
+#   (role=router|satellite|ap, from orbo.mesh.role, #250/#345; no section = router), so the main
+#   router's client list can say what this box is. procd also reloads us on /etc/config/orbo
+#   changes, the way the role changes (safe apply).
 # uci-defaults/90-orbo runs the same sync on install and upgrade (`/etc/init.d/orbo-mdns update`).
 
 START=99
@@ -61,9 +65,31 @@ orbo_mdns_config() {
 	echo changed
 }
 
+# access points (#346): router, satellite or ap.
+orbo_mdns_role() {
+	case "$(uci -q get orbo.mesh.role)" in
+		satellite) echo satellite ;;
+		ap) echo ap ;;
+		*) echo router ;;
+	esac
+}
+
+# Rewrites /etc/umdns/orbo.json when the role changed (same layout as the packaged file, role=router).
+# A stale orbo.json.apk-new (apk keeps an edited /etc file on upgrade) would be announced too: removed.
+orbo_mdns_services() {
+	local f=/etc/umdns/orbo.json role want
+	[ -d /etc/umdns ] || return 0
+	rm -f "$f.apk-new"
+	role=$(orbo_mdns_role)
+	want=$(printf '{\n\t"orbo_http": { "service": "_http._tcp.local", "port": 8888, "txt": [ "path=/", "app=orbo", "role=%s" ] },\n\t"orbo_https": { "service": "_https._tcp.local", "port": 8889, "txt": [ "path=/", "app=orbo", "role=%s" ] }\n}' "$role" "$role")
+	[ "$want" = "$(cat "$f" 2>/dev/null)" ] && return 0
+	printf '%s\n' "$want" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
 update() {
 	[ -x /etc/init.d/umdns ] || return 0
 	local changed host
+	orbo_mdns_services
 	changed=$(orbo_mdns_config)
 	host=$(uci -q get system.@system[0].hostname)
 	case "$host" in
@@ -87,5 +113,5 @@ reload_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger network system
+	procd_add_reload_trigger network system orbo
 }

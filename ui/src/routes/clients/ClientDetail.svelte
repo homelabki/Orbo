@@ -1,7 +1,8 @@
 <!--
   @component
   One device (#39): rename, fixed IP, block / unblock, bandwidth limit, Wake-on-LAN, its parental schedule,
-  usage history, recent activity and "Forget this device". Fixed IP, block and limits are staged into safe
+  usage history, recent activity and "Forget this device". An access point (#346) gets a card of its own: what it
+  is, a link to its interface, a fixed-address hint; any device can be marked (or unmarked) as one. Fixed IP, block and limits are staged into safe
   apply by `orbo.clients` (pending banner, apply with rollback, Keep / Revert); a name changes nothing on the
   network and is saved at once.
 -->
@@ -43,6 +44,7 @@
     SpeedMeter,
     connectionLabel,
     formatBytes,
+    iconOf,
     mbps,
     networkLabel,
     networkOf,
@@ -256,6 +258,39 @@
     else toast({ title: t('clients.detail.wol.failed'), body: stageError(r) ?? undefined, tone: 'danger' });
   }
 
+  // ── access point (#346) ──
+  let apErr = $state<string | null>(null);
+  async function markAp(on: boolean) {
+    if (!c) return;
+    apErr = null;
+    const r = await backend.clients.setAccessPoint(c.mac, on);
+    if (r.ok) void client.reload();
+    else apErr = stageError(r) ?? r.error.message;
+  }
+  const ap = $derived(c?.ap);
+  const apWhat = $derived(
+    !ap || !c
+      ? ''
+      : ap.kind === 'orbo'
+        ? t(`clients.ap.orbo.${ap.role ?? 'any'}`)
+        : c.vendor
+          ? t('clients.ap.vendor', { vendor: c.vendor })
+          : t('clients.badge.ap'),
+  );
+  const apUrl = $derived(c?.ipv4 ? `http://${c.ipv4}${ap?.kind === 'orbo' ? ':8888' : ''}/` : '');
+  // Online since: the Wi-Fi association, else its last address from DHCP (recent activity).
+  const apSince = $derived.by(() => {
+    if (!c?.online) return undefined;
+    if (c.connection.type === 'wifi' && c.connection.connected_time !== undefined)
+      return now - c.connection.connected_time;
+    return activity.data?.events.find((e) => e.type === 'dhcp')?.ts;
+  });
+  function giveFixed() {
+    fixedOn = true;
+    fixedDirty = true;
+    document.getElementById('client-fixed-ip')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }
+
   // ── forget ──
   let forgetOpen = $state(false);
   let forgetErr = $state<string | null>(null);
@@ -367,16 +402,7 @@
   <section class="device" aria-label={t('clients.detail.device')}>
     <div class="top">
       <span class={['avatar', c.blocked && 'blocked']}>
-        <Icon
-          name={networkOf(c) === 'iot'
-            ? 'smart-home'
-            : networkOf(c) === 'guest'
-              ? 'guest'
-              : c.connection.type === 'wired'
-                ? 'lan'
-                : 'clients'}
-          size={26}
-        />
+        <Icon name={iconOf(c, c.connection.type === 'wired')} size={26} />
       </span>
       <form
         class="rename"
@@ -460,9 +486,57 @@
         </dd>
       </div>
     </dl>
+    {#if !ap}{@render apToggle()}{/if}
   </section>
 
+  {#snippet apToggle()}
+    <Toggle
+      label={t('clients.ap.toggle')}
+      description={t('clients.ap.toggleDesc')}
+      checked={!!ap}
+      onchange={(e) => markAp(e.currentTarget.checked)}
+    />
+    {#if apErr}<p class="error" role="alert">{apErr}</p>{/if}
+  {/snippet}
+
   <div class="grid">
+    {#if ap}
+      <!-- Access point (#346) -->
+      <div id="client-ap">
+        <Card title={t('clients.badge.ap')}>
+          <div class="row between">
+            <span class="col">
+              <strong>{apWhat}</strong>
+              <span class="muted small">
+                {[
+                  c.online
+                    ? apSince
+                      ? t('clients.ap.since', { when: when(apSince, now) })
+                      : t('clients.detail.online')
+                    : t('clients.conn.offline'),
+                  ap.link && t(`clients.ap.link.${ap.link}`),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+            {#if apUrl}
+              <Button variant="primary" iconEnd="external" href={apUrl} target="_blank">
+                {t('clients.ap.open')}
+              </Button>
+            {/if}
+          </div>
+          {#if !c.fixed_ip}
+            <div class="note">
+              <span class="accent"><Icon name="info" size={20} /></span>
+              <span class="small grow">{t('clients.ap.noFixed')}</span>
+              <Button size="sm" onclick={giveFixed}>{t('clients.ap.giveFixed')}</Button>
+            </div>
+          {/if}
+          {@render apToggle()}
+        </Card>
+      </div>
+    {/if}
     <!-- Fixed IP -->
     <div class="third" id="client-fixed-ip">
       <Card title={t('clients.detail.fixed.title')}>

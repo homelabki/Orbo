@@ -7,8 +7,8 @@ import type { IconName } from '$lib/icons';
 import { linkSpeed } from '$lib/units';
 
 export type ClientNetwork = 'lan' | 'guest' | 'iot' | 'other';
-export type Filter = 'all' | 'wifi' | 'wired' | 'lan' | 'guest' | 'iot' | 'blocked';
-export const FILTERS: Filter[] = ['all', 'wifi', 'wired', 'lan', 'guest', 'iot', 'blocked'];
+export type Filter = 'all' | 'wifi' | 'wired' | 'lan' | 'guest' | 'iot' | 'blocked' | 'ap';
+export const FILTERS: Filter[] = ['all', 'wifi', 'wired', 'lan', 'guest', 'iot', 'blocked', 'ap'];
 
 export type SortKey = 'name' | 'ip' | 'network' | 'connection' | 'signal' | 'speed' | 'usage';
 export type SortDir = 'asc' | 'desc';
@@ -55,6 +55,8 @@ export interface Row {
   usage?: number;
   blocked: boolean;
   isNew: boolean;
+  /** access points (#346). */
+  ap: boolean;
   icon: IconName;
   firstSeen?: number;
 }
@@ -84,7 +86,8 @@ export function connectionLabel(c: Client, ports: PortInfo[] = []): string {
   return t('clients.conn.online');
 }
 
-function iconOf(c: Client, wired: boolean): IconName {
+export function iconOf(c: Client, wired: boolean): IconName {
+  if (c.ap) return 'ap'; // access points (#346)
   const n = networkOf(c);
   if (n === 'guest') return 'guest';
   if (n === 'iot') return 'smart-home';
@@ -125,6 +128,7 @@ export function buildRows(
       ...(perClient ? { usage: fromTraffic ?? 0 } : {}),
       blocked: c.blocked,
       isNew: c.first_seen !== undefined && opts.now - c.first_seen < NEW_FOR && opts.now >= c.first_seen,
+      ap: !!c.ap,
       icon: iconOf(c, wired),
       ...(c.first_seen !== undefined ? { firstSeen: c.first_seen } : {}),
     };
@@ -141,6 +145,8 @@ export function matches(r: Row, f: Filter): boolean {
       return r.wired;
     case 'blocked':
       return r.blocked;
+    case 'ap':
+      return r.ap;
     default:
       return r.network === f;
   }

@@ -118,6 +118,17 @@ if (host) {
 	check('list shows the name', find(api(A, 'list')?.clients, host.mac)?.name == 'QEMU host');
 	r = api(A, 'rename', { mac: host.mac, name: '' });
 	check('rename cleared', r?.custom_name == null, r);
+
+	// access points (#346): the user's mark, kept in clients.json; umdns answers browse (no other Orbo here).
+	check('umdns browse answers', type(conn.call('umdns', 'browse', { array: true })) == 'object', conn.error());
+	check('not an access point by default', r?.ap == null, r);
+	r = api(A, 'setAccessPoint', { mac: host.mac, ap: true });
+	check('marked as an access point', r?.ap?.kind == 'user' && r?.ap_mark === true, r ?? conn.error());
+	check('the mark is in /etc/orbo/clients.json', json(readfile('/etc/orbo/clients.json') ?? '{}')[host.mac]?.ap === true);
+	r = api(A, 'setAccessPoint', { mac: host.mac, ap: false });
+	check('unmarked', r?.ap == null && r?.ap_mark === false, r);
+	r = api(A, 'setAccessPoint', { mac: host.mac });
+	check('automatic again', r?.ap_mark == null, r);
 }
 
 /* 3. fixed IP, limits, block through safe apply ─────────────────────── */

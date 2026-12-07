@@ -2,7 +2,15 @@
 // from the demo devices (fixtures/clients.ts) as the running config and the runtime views place
 // them, so it agrees with leases, stations and port traffic: 25 devices, 24 online, 19 on Wi-Fi
 // and 5 wired. Change sets are the same ops the router stages.
-import type { ChangeOp, Client, ClientConnection, ClientDetail, UciConfig, UciSection } from '../api/types';
+import type {
+  ChangeOp,
+  Client,
+  ClientAp,
+  ClientConnection,
+  ClientDetail,
+  UciConfig,
+  UciSection,
+} from '../api/types';
 import { CLIENTS, type DemoClient } from './fixtures';
 import * as rt from './runtime';
 
@@ -15,6 +23,24 @@ export type Plan = { ops: ChangeOp[]; label: string } | { fields: Fields };
 
 /** Orbo names set with `rename`; `null` clears the demo device's name. */
 export type ClientNames = Record<string, string | null>;
+/** access points (#346): the user's marks (`setAccessPoint`). */
+export type ClientMarks = Record<string, boolean>;
+
+/** access points (#346): makers of dedicated APs, as router/lib/orbo/clients.uc AP_VENDORS. */
+export const AP_VENDORS = ['HPE Aruba', 'Ubiquiti', 'Ruckus', 'Meraki', 'EnGenius', 'Cambium'];
+
+/** access points (#346): what makes a demo client an access point, as clients.uc ap_info(). */
+export function apOf(
+  c: DemoClient | undefined,
+  mark: boolean | undefined,
+  connection: ClientConnection,
+): ClientAp | undefined {
+  if (mark === false) return undefined;
+  const link = connection.type === 'wired' ? { link: 'wired' as const } : {};
+  if (c?.orbo) return { kind: 'orbo', role: c.orbo, ...link };
+  if (c && AP_VENDORS.includes(c.vendor)) return { kind: 'vendor', ...link };
+  return mark ? { kind: 'user', ...link } : undefined;
+}
 
 export function normMac(s: unknown): string | null {
   if (typeof s !== 'string') return null;
@@ -163,7 +189,7 @@ function byName(a: Client, b: Client): number {
 }
 
 /** `orbo.clients list` for the running config. */
-export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
+export function list(ctx: rt.RuntimeCtx, names: ClientNames, marks: ClientMarks = {}): Client[] {
   const H = hosts(ctx.cfg.dhcp);
   const B = blocks(ctx.cfg.firewall);
   const L = limits(ctx.cfg.firewall);
@@ -191,6 +217,7 @@ export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
     if (host) sources.push('static');
     const l = L[mac12(mac)];
     const limit = l ? { ...(l.down ? { down: l.down } : {}), ...(l.up ? { up: l.up } : {}) } : undefined;
+    const ap = apOf(c, marks[mac], online ? connection : { type: 'unknown' });
     return {
       mac,
       name: custom || host?.name || c?.hostname || vendor || mac,
@@ -211,6 +238,8 @@ export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
       ...(limit ? { limits: limit } : {}),
       ...(c ? { first_seen: c.firstSeen } : {}),
       sources,
+      ...(ap ? { ap } : {}),
+      ...(mac in marks ? { ap_mark: marks[mac] } : {}),
     };
   };
 
@@ -223,6 +252,8 @@ export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
       .filter(([, n]) => n)
       .map(([m]) => m),
   ]);
+  // access points (#346): a marked device stays listed, as clients.json keeps it.
+  for (const m of Object.keys(marks)) extra.add(m);
   for (const k of Object.keys(L)) {
     const m = normMac(k);
     if (m) extra.add(m);
@@ -231,8 +262,13 @@ export function list(ctx: rt.RuntimeCtx, names: ClientNames): Client[] {
   return out.sort(byName);
 }
 
-export function detail(ctx: rt.RuntimeCtx, names: ClientNames, mac: string): ClientDetail | null {
-  const c = list(ctx, names).find((x) => x.mac === mac);
+export function detail(
+  ctx: rt.RuntimeCtx,
+  names: ClientNames,
+  mac: string,
+  marks: ClientMarks = {},
+): ClientDetail | null {
+  const c = list(ctx, names, marks).find((x) => x.mac === mac);
   if (!c) return null;
   const host = hosts(ctx.cfg.dhcp).find((h) => h.macs.includes(mac));
   const b = blocks(ctx.cfg.firewall)[mac];
