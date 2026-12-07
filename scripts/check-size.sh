@@ -5,7 +5,7 @@
 # Size budgets enforced in CI.
 #   check-size.sh ui  <dist-dir> <max-gzip-kb>   total gzipped size of the UI bundle
 #   check-size.sh apk <apk-dir>  <max-kb>        size of the orbo*.apk file (what users download)
-#   check-size.sh report <apk-dir>               Markdown table for release notes
+#   check-size.sh report <apk-dir>               Markdown table for release notes (sizes in MB)
 #   check-size.sh oui <file> <max-kb>            generated OUI vendor table (scripts/gen-oui.py)
 set -eu
 
@@ -34,6 +34,9 @@ apk_installed_kb() {
   echo $(( ($(wc -c < "$1") + 1023) / 1024 ))
 }
 
+# KB -> "1.23 MB" (release notes, #347).
+mb() { awk -v k="$1" 'BEGIN { printf "%.2f MB", k / 1024 }'; }
+
 case "$mode" in
   ui)
     kb=$(gzip_total_kb "$dir")
@@ -53,10 +56,10 @@ case "$mode" in
     echo
     echo "### Package sizes"
     echo
-    echo "| Package | Installed size |"
-    echo "| --- | --- |"
+    echo "| Package | Download | Installed size |"
+    echo "| --- | --- | --- |"
     for f in "$dir"/orbo*.apk; do
-      echo "| $(basename "$f") | $(apk_installed_kb "$f") KB |"
+      echo "| $(basename "$f") | $(mb "$(( ($(wc -c < "$f") + 1023) / 1024 ))") | $(mb "$(apk_installed_kb "$f")") |"
     done
     ;;
   oui)
