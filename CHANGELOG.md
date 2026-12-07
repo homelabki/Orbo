@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0 (2026-12-07)
+
+[Compare v1.4.1...v1.5.0](https://github.com/homelabki/Orbo/compare/v1.4.1...v1.5.0)
+
+New: **Access point mode** (setup wizard › Internet, or the Internet screen): an Orbo router plugged behind any router (another Orbo, the ISP box) only serves its own Wi-Fi, with fast roaming, its address from the upstream router, every port LAN; Guest and Smart home Wi-Fi stay off for now. **Access points in Clients**: other Orbo routers, satellites and Aruba, Ubiquiti, Ruckus, Meraki, EnGenius or Cambium devices get an access point icon, a filter and a card that opens their interface; any device can be marked or unmarked by hand. Release notes now give package sizes in MB. **Not yet tried on real hardware:** access point mode with several APs, and how fast another Orbo shows up as an access point. **To get it:** Settings › About › Check for updates, then Update Orbo.
+
+### Features
+
+- **router:** recognise access points, access point card in Clients ([#350](https://github.com/homelabki/Orbo/pull/350))
+- **router:** access point mode, a wired AP behind any router ([#349](https://github.com/homelabki/Orbo/pull/349))
+
+### Other
+
+- **ci:** UI budget 600 KB, package sizes in MB in release notes ([#348](https://github.com/homelabki/Orbo/pull/348))
+
 ## 1.4.1 (2026-12-07)
 
 [Compare v1.4.0...v1.4.1](https://github.com/homelabki/Orbo/compare/v1.4.0...v1.4.1)
