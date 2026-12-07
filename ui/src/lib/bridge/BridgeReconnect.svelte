@@ -31,10 +31,16 @@
   // mesh (#250): the satellite guide speaks of the main router instead of the box.
   const k = (key: string) =>
     target.satellite && target.on ? key.replace('bridge.reconnect.', 'mesh.reconnect.') : key;
-  const main = $derived(target.main ?? t('mesh.theMain'));
+  const main = $derived(target.main ?? t(target.ap ? 'ap.yourRouter' : 'mesh.theMain'));
+  // access point mode (#345): its own title, the satellite steps with "your router".
+  const title = $derived(
+    target.ap && target.on
+      ? t('ap.reconnect.titleOn')
+      : t(k(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff')),
+  );
 </script>
 
-<Card title={t(k(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff'))}>
+<Card {title}>
   <ol>
     <li>{t(k(target.on ? 'bridge.reconnect.renewOn' : 'bridge.reconnect.renewOff'), { main })}</li>
     <li>

@@ -598,4 +598,75 @@ test('satellite: plan ops (every port LAN, DHCP client, backhaul), round trip, b
 	eq([routed.network.satellite, routed.orbo.mesh, routed.network.lan.ipaddr, routed.dhcp.lan.ignore, routed.wireless.orbo_mesh], [null, null, '192.168.1.1/24', null, null]);
 });
 
+/* ── access point mode (#345) ────────────────────────────────────────── */
+
+function ap_plan() {
+	const p = F.router_plan();
+
+	p.internet = { mode: 'ap', uplinks: [] };
+	return p;
+}
+
+test('access point: no uplink, no code; warns that the address changes', () => {
+	const ctx = { ...router, mesh: { wpad: { mesh: false } } };
+	const r = W.validate_plan(ap_plan(), ctx);
+
+	eq(codes(r.errors), {});
+	ok(codes(r.warnings)['internet.ap'] == 'internet:reconnect', 'reconnect warning');
+	eq(codes(r.warnings)['internet.satellite'], null);
+
+	const rc = W.reconnect_of(ap_plan(), r.warnings, ctx);
+
+	eq([rc.bridge, rc.satellite, rc.ap, rc.url, rc.fallback, rc.main], ['on', true, true, 'http://192.168.254.1:8888', 'http://192.168.254.1:8888', null]);
+
+	const main = { ...ctx, cfg: json(sprintf('%J', ctx.cfg)) };
+
+	main.cfg.orbo.mesh = { '.type': 'mesh', '.name': 'mesh', role: 'main' };
+	eq(codes(errors(ap_plan(), main)), { 'internet.ap.role': 'internet:not-allowed' });
+});
+
+test('access point: plan ops (every port LAN, DHCP client, own Wi-Fi with roaming), round trip, back', () => {
+	const ctx = { ...router, mesh: { wpad: { ft: true, rrm: true, wnm: false, mesh: false } } };
+	const plan = ap_plan();
+	const ops = W.plan_ops(plan, ctx);
+
+	ok(stageable(ops, ctx.cfg), 'stageable');
+
+	const cfg = F.apply_ops(F.stock_router(), ops);
+	const home = filter(plan.wifi.networks, (n) => n.network == 'lan')[0];
+
+	eq([cfg.network.satellite.proto, cfg.network.lan.ipaddr, cfg.network.wan.disabled], ['dhcp', '192.168.254.1/24', '1']);
+	eq([cfg.dhcp.lan.ignore, cfg.orbo.mesh.role, cfg.orbo.mesh.lan_ipaddr, cfg.orbo.mesh.code], ['1', 'ap', '192.168.1.1/24', null]);
+	eq(cfg.wireless.orbo_mesh, null);
+
+	for (let band in home.bands) {
+		eq([cfg.wireless[`home_${band}`].ssid, cfg.wireless[`home_${band}`].ieee80211r], [home.ssid, '1'], `own Home Wi-Fi with roaming on ${band}`);
+		eq(cfg.wireless[`home_${band}`].bss_transition, null);
+	}
+
+	for (let n, s in cfg.wireless)
+		if (s['.type'] == 'wifi-iface' && s.network in ['guest', 'iot'])
+			eq(s.disabled, '1', `${n} off`);
+
+	const sctx = { ...ctx, cfg };
+	const back = W.defaults_of(cfg, F.ROUTER_PORTS, { key_only: false, keys: [] });
+
+	eq([back.internet.mode, back.internet.uplinks, back.internet.satellite], ['ap', [], null], 'read back as an access point');
+	eq([back.lan.address, back.lan.mask], ['192.168.1.1', 24], 'the router-mode LAN address');
+	eq(errors(back, sctx), []);
+	eq(W.validate_plan(back, sctx).warnings, [], 'no reconnect');
+	eq(W.plan_ops(back, sctx), [], 'stages nothing');
+
+	// Back to router mode with a wired uplink.
+	const routed_plan = F.router_plan();
+	const r = W.validate_plan(routed_plan, sctx);
+	const rc = W.reconnect_of(routed_plan, r.warnings, sctx);
+
+	eq([rc.bridge, rc.ap], ['off', null]);
+
+	const routed = F.apply_ops(cfg, W.plan_ops(routed_plan, sctx));
+
+	eq([routed.network.satellite, routed.orbo.mesh, routed.network.lan.ipaddr, routed.dhcp.lan.ignore], [null, null, '192.168.1.1/24', null]);
+});
+
 done();

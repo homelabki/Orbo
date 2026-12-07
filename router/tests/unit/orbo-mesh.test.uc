@@ -319,4 +319,35 @@ test('setSatellite on (wireless) with the mesh wpad, then off', () => {
 	eq(call('setSatellite', { enabled: false }, A).status.state, 'idle', 'not a satellite: nothing to stage');
 });
 
+test('access point (#345): status gives the role and the upstream lease; setSatellite off ends it', () => {
+	reset();
+
+	const F = global.FAKE;
+
+	F.committed.network.lan.ipaddr = '192.168.254.1/24';
+	F.committed.network.satellite = { '.type': 'interface', device: 'br-lan', proto: 'dhcp' };
+	F.committed.orbo.mesh = { '.type': 'mesh', role: 'ap', backhaul: 'wired', lan_ipaddr: '192.168.8.1/24' };
+	F.uciconf.orbo = json(sprintf('%J', F.committed.orbo));
+	F.uciconf.network = json(sprintf('%J', F.committed.network));
+
+	let s = call('status');
+
+	eq([s.role, s.satellite, s.upstream], ['ap', null, {}], 'no lease yet');
+
+	F.objects['network.interface.satellite.status'] = () => ({
+		up: true,
+		'ipv4-address': [{ address: '192.168.1.57', mask: 24 }],
+		route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }],
+	});
+	eq(call('status').upstream, { address: '192.168.1.57', gateway: '192.168.1.1' });
+
+	eq(call('setHost', { enabled: true, radio: 'radio1' }, A).error.fields.role, 'not-allowed');
+
+	const r = call('setSatellite', { enabled: false }, A);
+
+	eq([r.status.state, r.fallback], ['staged', '192.168.8.1']);
+	eq(uniq(map(diff(), (c) => c.label)), ['Router mode']);
+	ok(length(filter(diff(), (c) => c.config == 'network' && c.section == 'satellite')) == 1, 'the DHCP client goes');
+});
+
 done();

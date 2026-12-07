@@ -1,8 +1,8 @@
 // router mode (#290): the mode of the router and the flow that switches to another one.
 import { describe, expect, it } from 'vitest';
 import { initialConfigs } from '../../mock/fixtures';
-import type { UciSection } from '$api';
-import { modeOf, modeStep } from './mode';
+import type { NetworkInterface, UciSection } from '$api';
+import { modeOf, modeStep, upstreamOf } from './mode';
 import type { Configs } from './ops';
 
 const sec = (type: string, name: string, v: Record<string, string | string[]>): UciSection => ({
@@ -57,5 +57,26 @@ describe('modeOf / modeStep', () => {
     s.orbo!.mesh!.role = 'main';
     expect(modeOf(s)).toBe('router');
     expect(modeStep(s, 'satellite')).toEqual({ kind: 'blocked', reason: 'main' });
+  });
+
+  it('access point (#345): on and off through the wizard; a main router cannot become one', () => {
+    const c = initialConfigs() as Configs;
+    expect(modeStep(c, 'ap')).toEqual({ kind: 'wizard', satellite: 'ap' });
+    c.orbo!.mesh = sec('mesh', 'mesh', { role: 'ap' });
+    expect(modeOf(c)).toBe('ap');
+    expect(modeStep(c, 'router')).toEqual({ kind: 'wizard', satellite: false });
+    expect(modeStep(c, 'satellite')).toEqual({ kind: 'wizard', satellite: true });
+    c.orbo!.mesh!.role = 'main';
+    expect(modeStep(c, 'ap')).toEqual({ kind: 'blocked', reason: 'main' });
+  });
+
+  it('upstreamOf: the lease of the satellite interface', () => {
+    const i = {
+      interface: 'satellite',
+      'ipv4-address': [{ address: '192.168.1.57', mask: 24 }],
+      route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }],
+    } as unknown as NetworkInterface;
+    expect(upstreamOf([i])).toEqual({ address: '192.168.1.57', gateway: '192.168.1.1' });
+    expect(upstreamOf(undefined)).toEqual({ address: undefined, gateway: undefined });
   });
 });

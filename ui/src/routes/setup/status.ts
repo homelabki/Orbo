@@ -65,11 +65,12 @@ export function rerunSetup(): void {
 /**
  * mesh (#250): satellite mode on or off goes through the wizard's Internet step (it moves every port to
  * LAN, skips the LAN and Wi-Fi steps and shows the reconnect guide). On: that step opens on the satellite
- * choice; off: on the router's suggestion.
+ * choice (or the access point one, #345: `'ap'`); off: on the router's suggestion.
  */
-export function setupSatellite(on: boolean): void {
+export function setupSatellite(on: boolean | 'ap'): void {
   resetDraft();
-  if (on)
+  if (on === 'ap') setSection('internet', { mode: 'ap', uplinks: [] });
+  else if (on)
     setSection('internet', { mode: 'satellite', uplinks: [], satellite: { code: '', backhaul: 'wireless' } });
   goTo('internet');
   navigate(SETUP_PATH);

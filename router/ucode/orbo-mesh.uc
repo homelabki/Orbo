@@ -5,9 +5,11 @@
 // (802.11s) satellites.
 //
 //   status        the installed wpad and its features, per radio whether the driver can mesh, the role
-//                 (main / satellite / off) with the backhaul and the pairing code
+//                 (main / satellite / ap / off) with the backhaul and the pairing code; on a satellite or
+//                 an access point (#345), the address the upstream router leased and its gateway
 //   setHost       this router hosts the backhaul for satellites (on/off), staged through `orbo.apply stage`
-//   setSatellite  this router becomes a satellite of another one (on/off), staged the same way
+//   setSatellite  this router becomes a satellite of another one (on/off), staged the same way; off
+//                 also ends access point mode (#345, turned on by the setup wizard)
 //
 // Pure logic and the op generators in router/lib/orbo/mesh.uc (shared with orbo.wizard stage). Reads
 // apk's database, `hostapd -v11r` and `wpa_supplicant -vmesh` (OpenWrt's build-feature probes),
@@ -214,6 +216,33 @@ function hostname_of(cfg) {
 	return U.opt(U.sections(cfg, 'system', 'system')[0], 'hostname') ?? 'OpenWrt';
 }
 
+/**
+ * Satellite and access point (#345): the LAN address the upstream router leased (`network.satellite`)
+ * and its gateway, { address?, gateway? } (empty while there is no lease).
+ */
+function upstream() {
+	let st = null;
+
+	try {
+		st = bus().call('network.interface.satellite', 'status', {});
+	}
+	catch (e) {
+		st = null;
+	}
+
+	const out = {};
+	const a = st?.['ipv4-address']?.[0]?.address;
+
+	if (type(a) == 'string')
+		out.address = a;
+
+	for (let r in st?.route ?? [])
+		if (r?.target == '0.0.0.0' && r?.mask == 0 && type(r?.nexthop) == 'string')
+			out.gateway ??= r.nexthop;
+
+	return out;
+}
+
 /* ── methods ─────────────────────────────────────────────────────────── */
 
 /** The role part of `status` from a config (committed). */
@@ -308,6 +337,9 @@ function m_status() {
 
 	if (type(cfg.wireless?.[M.MESH_IFACE]) == 'object')
 		out.peers = peers();
+
+	if (M.is_client(cfg))
+		out.upstream = upstream();
 
 	return out;
 }

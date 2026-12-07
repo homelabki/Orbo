@@ -359,3 +359,23 @@ test('runs a speed test on a line from the Internet page', async ({ page }) => {
   await card.getByRole('link', { name: 'History and smart queue' }).click();
   await expect(page.getByRole('banner').getByRole('heading', { level: 1 })).toHaveText('QoS / SQM');
 });
+
+// access point mode (#345): through the setup wizard's Internet step, which keeps the Wi-Fi step.
+test('make this router an access point: opens the wizard on the access point choice (#345)', async ({
+  page,
+}) => {
+  await start(page);
+  await page
+    .locator('#mode')
+    .getByRole('button', { name: /^Access point/ })
+    .click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'How does this router reach the internet?',
+  );
+  await expect(page.getByRole('radio', { name: /Access point \(behind another router\)/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(page.getByText(/Guest and Smart home Wi-Fi turn off/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Next: / })).toHaveText('Next: Wi-Fi');
+});

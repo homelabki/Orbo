@@ -308,6 +308,10 @@ export function interfaces(ctx: RuntimeCtx): NetworkInterface[] {
       base.route = [{ target: '0.0.0.0', mask: 0, nexthop: uplink.gateway, source: `${uplink.ip}/32` }];
       base['dns-server'] = [...uplink.dns];
       base.data = { leasetime: 86400 };
+    } else if (proto === 'dhcp' && name === 'satellite') {
+      // satellite / access point (#345): the upstream router's lease on the LAN bridge.
+      base['ipv4-address'] = [{ address: '192.168.1.57', mask: 24 }];
+      base.route = [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }];
     } else if (proto === 'dhcp') {
       base.up = false;
       base.pending = true;

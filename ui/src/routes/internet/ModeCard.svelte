@@ -28,6 +28,7 @@
     repeater: 'wifi',
     bridge: 'lan',
     satellite: 'mesh',
+    ap: 'lan', // #345
   };
   const current = $derived(modeOf(cfg));
   const relayd = $derived(features.get('relayd')?.installed);
