@@ -314,7 +314,9 @@ rm -rf /tmp/orbo/apps
 # stays once edited (an apk conffile), like the known-device list /etc/orbo/notify-known.
 orbo_uncron '/usr/libexec/orbo-notify'
 rm -rf /tmp/orbo/notify
-# mdns (#317): umdns (when it stays installed) stops announcing Orbo's web UI.
+# mdns (#317): umdns (when it stays installed) stops announcing Orbo's web UI. orbo-mdns rewrites
+# /etc/umdns/orbo.json with the role (#346): apk may keep that edited /etc file, so it goes here.
+rm -f /etc/umdns/orbo.json /etc/umdns/orbo.json.apk-new /etc/umdns/orbo.json.tmp
 ubus -t 5 call umdns reload >/dev/null 2>&1
 [ "$$cron_changed" = 1 ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 exit 0

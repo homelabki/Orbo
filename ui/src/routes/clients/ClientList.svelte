@@ -167,6 +167,7 @@
 {#snippet badges(r: Row)}
   {#if r.isNew}<Badge tone="info">{t('clients.badge.new')}</Badge>{/if}
   {#if r.blocked}<Badge tone="danger">{t('clients.badge.blocked')}</Badge>{/if}
+  {#if r.ap}<Badge tone="neutral">{t('clients.badge.ap')}</Badge>{/if}
 {/snippet}
 
 {#snippet signal(r: Row)}
@@ -234,7 +235,7 @@
       aria-label={t('clients.filter')}
     />
     <div class="chips" role="group" aria-label={t('clients.show')}>
-      {#each FILTERS as f (f)}
+      {#each FILTERS.filter((f) => f !== 'ap' || chipCounts.ap || view.filter === 'ap') as f (f)}
         <button type="button" class="chip" aria-pressed={view.filter === f} onclick={() => (view.filter = f)}>
           {t(`clients.chip.${f}`)} <span class="n">{chipCounts[f]}</span>
         </button>

@@ -55,3 +55,18 @@ test('phone: cards with 44 px targets', async ({ page, isMobile }) => {
   const chip = (await page.getByRole('button', { name: /^Wi-Fi\s+19$/ }).boundingBox())!;
   expect(chip.height).toBeGreaterThanOrEqual(44);
 });
+
+// access points (#346): the filter, the card and its interface link.
+test('access points: filter and card', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: /^Access points\s+2$/ }).click();
+  await expect(page.getByText('Showing 2 of 25 devices')).toBeVisible();
+  await page.getByRole('link', { name: /Upstairs AP/ }).first().click();
+  const card = page.locator('#client-ap');
+  await expect(card.getByText('Orbo access point')).toBeVisible();
+  await expect(card.getByRole('link', { name: /Open its interface/ })).toHaveAttribute(
+    'href',
+    'http://192.168.1.70:8888/',
+  );
+  await expect(card.getByText(/No fixed address yet/)).toBeVisible();
+});

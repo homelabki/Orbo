@@ -92,6 +92,27 @@ uci commit umdns
 /etc/init.d/orbo-mdns update
 check "lan put back" [ "$(nets)" = lan ]
 
+# access points (#346): the role in the TXT records follows orbo.mesh.role (staged only).
+txt() { grep -c "\"role=$1\"" /etc/umdns/orbo.json; }
+check "TXT role=router by default" [ "$(txt router)" = 2 ]
+uci -q delete orbo.mesh
+uci set orbo.mesh=mesh
+uci set orbo.mesh.role=ap
+/etc/init.d/orbo-mdns update
+check "TXT role=ap in AP mode" [ "$(txt ap)" = 2 ]
+uci set orbo.mesh.role=satellite
+/etc/init.d/orbo-mdns update
+check "TXT role=satellite on a satellite" [ "$(txt satellite)" = 2 ]
+check "orbo.json is still valid JSON" sh -c 'jsonfilter -i /etc/umdns/orbo.json -e "@.orbo_http.port" | grep -qx 8888'
+if ubus -v list umdns 2>/dev/null | grep -q '"announcements"'; then
+	check "umdns announces the new role" sh -c 'ubus -t 5 call umdns announcements | grep -q "role=satellite"'
+fi
+uci revert orbo
+/etc/init.d/orbo-mdns update
+check "TXT role=router again" [ "$(txt router)" = 2 ]
+check "same bytes as the packaged file" cmp -s /etc/umdns/orbo.json "$src/umdns/orbo.json"
+check "orbo-mdns reloads on orbo changes" sh -c 'ubus call service list "{\"name\":\"orbo-mdns\",\"verbose\":true}" | grep -q "\"orbo\""'
+
 # Hostname: the kernel hostname follows system.@system[0].hostname and umdns answers the new name.
 old=$(uci -q get system.@system[0].hostname)
 uci set system.@system[0].hostname=orbo-mdns-test

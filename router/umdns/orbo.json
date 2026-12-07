@@ -1,4 +1,4 @@
 {
-	"orbo_http": { "service": "_http._tcp.local", "port": 8888, "txt": [ "path=/", "app=orbo" ] },
-	"orbo_https": { "service": "_https._tcp.local", "port": 8889, "txt": [ "path=/", "app=orbo" ] }
+	"orbo_http": { "service": "_http._tcp.local", "port": 8888, "txt": [ "path=/", "app=orbo", "role=router" ] },
+	"orbo_https": { "service": "_https._tcp.local", "port": 8889, "txt": [ "path=/", "app=orbo", "role=router" ] }
 }

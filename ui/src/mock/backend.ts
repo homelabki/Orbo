@@ -135,6 +135,8 @@ export interface MockState {
   // clients (#40)
   /** Names set with `clients.rename` (/etc/orbo/clients.json on the router). */
   clientNames?: clients.ClientNames;
+  /** access points (#346): marks set with `clients.setAccessPoint`. */
+  clientAps?: clients.ClientMarks;
   /** wifi scan (#45): last scan per radio (clock ms), for the 5-minute cache. */
   wifiScans?: Record<string, number>;
   /** accounts (#257): rpcd logins besides root (DEMO_ACCOUNTS until changed). */
@@ -1063,6 +1065,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     // clients (#40)
     clients: (() => {
       const names = () => (state.clientNames ??= {});
+      const marks = () => state.clientAps ?? {}; // access points (#346)
       const badMac = (name: string, mac: unknown) =>
         err('invalid', 'mac must be a MAC address', {
           call: name,
@@ -1092,12 +1095,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return e ? toError(e, name) : status(t);
         });
       return {
-        list: () => call('orbo.clients.list', () => ok(clients.list(ctx(), names()))),
+        list: () => call('orbo.clients.list', () => ok(clients.list(ctx(), names(), marks()))),
         get: (rawMac) =>
           call('orbo.clients.get', () => {
             const mac = clients.normMac(rawMac);
             if (!mac) return badMac('orbo.clients.get', rawMac);
-            return found('orbo.clients.get', clients.detail(ctx(), names(), mac), `Client ${mac}`);
+            return found('orbo.clients.get', clients.detail(ctx(), names(), mac, marks()), `Client ${mac}`);
           }),
         rename: (rawMac, name) =>
           call('orbo.clients.rename', () => {
@@ -1107,7 +1110,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             if (bad)
               return err('invalid', 'invalid name', { call: 'orbo.clients.rename', fields: { name: bad } });
             names()[mac] = name.trim() || null;
-            const c = clients.list(ctx(), names()).find((x) => x.mac === mac);
+            const c = clients.list(ctx(), names(), marks()).find((x) => x.mac === mac);
             return found('orbo.clients.rename', c, `Client ${mac}`);
           }),
         setFixedIp: (mac, ip, label) =>
@@ -1134,6 +1137,22 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
                 fields: { mac: 'no-network' },
               });
             return ok({ sent: true as const, mac, ...w, port: 9 });
+          }),
+        // access points (#346)
+        setAccessPoint: (rawMac, ap) =>
+          call('orbo.clients.setAccessPoint', () => {
+            const mac = clients.normMac(rawMac);
+            if (!mac) return badMac('orbo.clients.setAccessPoint', rawMac);
+            if (ap !== null && typeof ap !== 'boolean')
+              return err('invalid', 'ap must be true or false', {
+                call: 'orbo.clients.setAccessPoint',
+                fields: { ap: 'bad-value' },
+              });
+            const m = (state.clientAps ??= {});
+            if (ap === null) delete m[mac];
+            else m[mac] = ap;
+            const c = clients.list(ctx(), names(), marks()).find((x) => x.mac === mac);
+            return found('orbo.clients.setAccessPoint', c, `Client ${mac}`);
           }),
       };
     })(),

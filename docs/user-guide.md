@@ -43,7 +43,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | --- | --- |
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
-| **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). |
+| **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
@@ -126,6 +126,17 @@ signal and rate. A radio whose driver cannot mesh is named on the Wi-Fi screen; 
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
+
+## Access points in the device list
+
+Orbo recognises the access points on your network and marks them with an access point icon in **Clients** (the
+*Access points* filter appears when there is one) and on the **Topology** map: other Orbo routers (a satellite, or
+an Orbo in access point mode: each Orbo announces its role on the network), and devices from makers of dedicated
+access points (Aruba, Ubiquiti, Ruckus, Meraki, EnGenius, Cambium). Open one: its **Access point** card says what
+it is ("Orbo access point", "Ubiquiti access point"…), whether it is online and since when, and how it is linked
+(cable or mesh). **Open its interface** opens its own web page (Orbo on port 8888). An access point should keep
+its address: when it has no fixed IP yet, the card offers to give it one. Orbo guesses from the maker, so it can
+be wrong: the switch *This device is an access point* on any device's page marks or unmarks it.
 
 ## Themes and language
 

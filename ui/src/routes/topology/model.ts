@@ -25,6 +25,8 @@ export interface Device {
   name: string;
   net: Net;
   ip?: string;
+  /** access points (#346). */
+  ap?: true;
 }
 
 export interface UplinkNode {
@@ -125,6 +127,7 @@ export function build(input: {
     name: c.name,
     net: netOf(c),
     ...(c.ipv4 ? { ip: c.ipv4 } : {}),
+    ...(c.ap ? { ap: true as const } : {}),
   });
 
   const shown = input.wan ? shownUplinks(input.wan) : [];

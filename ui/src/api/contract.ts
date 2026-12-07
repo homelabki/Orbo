@@ -240,6 +240,8 @@ export interface Backend {
     setLimits(mac: string, limits: { down?: number; up?: number }, label?: string): R<ApplyStatus>;
     /** Wake-on-LAN magic packet to the device's network. */
     wake(mac: string): R<WakeResult>;
+    /** access points (#346): mark (true) or unmark (false) as an access point; null = automatic. At once. */
+    setAccessPoint(mac: string, ap: boolean | null): R<Client>;
   };
   // /clients (#40)
   /* packages (#68) */

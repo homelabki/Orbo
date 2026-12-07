@@ -521,6 +521,22 @@ export interface Client {
   /** Unix time. */
   first_seen?: number;
   sources: ClientSource[];
+  /** access points (#346): set when the client is recognised as an access point. */
+  ap?: ClientAp;
+  /** access points (#346): the user's mark (`setAccessPoint`); absent = automatic. */
+  ap_mark?: boolean;
+}
+
+/**
+ * access points (#346): why a client is an access point. `orbo`: another Orbo (its umdns announcement,
+ * TXT app=orbo, or a mesh peer), with its role when it says; `vendor`: a maker of dedicated APs
+ * (Aruba, Ubiquiti, Ruckus, Meraki, EnGenius, Cambium); `user`: marked on its page.
+ */
+export interface ClientAp {
+  kind: 'orbo' | 'vendor' | 'user';
+  role?: 'router' | 'satellite' | 'ap';
+  /** How it reaches this router, when known. */
+  link?: 'wired' | 'mesh';
 }
 
 /** `orbo.clients get`: the client and the UCI sections behind it. */

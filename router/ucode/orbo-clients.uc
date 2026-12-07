@@ -8,7 +8,9 @@
 // port a MAC is on and whether it is still there), Wi-Fi associations (iwinfo assoclist on every
 // AP interface), static leases, blocking rules and speed
 // limits (UCI), names and first-seen dates (/etc/orbo/clients.json) and the offline vendor table
-// (orbo/oui.uc). nlbwmon is not needed.
+// (orbo/oui.uc). nlbwmon is not needed. Access points (#346): other Orbo devices from umdns's cache
+// (`umdns browse`, their `_http._tcp` announcement with TXT app=orbo and role=…) and, on a mesh main
+// router, the backhaul's peers (`orbo.mesh status`); the user's mark lives in clients.json.
 //
 // Fixed IPs, blocking and speed limits change dhcp/firewall config, so they are staged through
 // `orbo.apply stage` with the caller's session (safe apply: review, apply with rollback, keep).
@@ -191,11 +193,16 @@ function inventory(ctx, done) {
 	}
 
 	const aps = filter(keys(radios), (i) => radios[i].mode == 'ap');
+	// access points (#346): mesh peers only on a mesh main router.
+	const mesh_main = c.get('orbo', 'mesh', 'role') == 'main';
 	const calls = [
 		['luci-rpc', 'getDHCPLeases', {}],
 		['luci-rpc', 'getHostHints', {}],
+		['umdns', 'browse', { array: true }],
+		...(mesh_main ? [['orbo.mesh', 'status', {}]] : []),
 		...map(aps, (i) => ['iwinfo', 'assoclist', { device: i }]),
 	];
+	const first = mesh_main ? 4 : 3;
 
 	parallel(ctx, calls, (r) => {
 		const leases = r[0]?.dhcp_leases ?? map(C.parse_leases(readfile('/tmp/dhcp.leases')), (l) => ({
@@ -204,11 +211,20 @@ function inventory(ctx, done) {
 		const stations = [];
 
 		for (let i = 0; i < length(aps); i++)
-			for (let s in r[2 + i]?.results ?? [])
+			for (let s in r[first + i]?.results ?? [])
 				push(stations, { ...s, ifname: aps[i] });
 
 		const meta = load_meta();
 		const hosts = C.static_hosts(dhcp);
+		const mesh_peers = {};
+
+		for (let p in (mesh_main ? r[3]?.peers : null) ?? []) {
+			const m = C.norm_mac(p?.mac);
+
+			if (m)
+				mesh_peers[m] = true;
+		}
+
 		const nets = C.client_networks(dump, C.relayed_networks(c.get_all('network')));
 		const src = {
 			now: time(),
@@ -226,6 +242,8 @@ function inventory(ctx, done) {
 			limits: C.limit_includes(firewall),
 			meta,
 			vendor,
+			orbo: C.orbo_hosts(r[2]),
+			mesh_peers,
 		};
 		const clients = C.merge(src);
 		const m2 = C.update_meta(meta, clients, src.now, META_MAX);
@@ -358,6 +376,33 @@ function m_rename(ctx, args) {
 	});
 }
 
+/** access points (#346): the user's mark, true or false; no `ap` = automatic again. Kept in clients.json. */
+function m_set_access_point(ctx, args) {
+	const mac = need_mac(ctx, args);
+
+	if (!mac)
+		return;
+
+	if (args.ap != null && type(args.ap) != 'bool')
+		return fail(ctx, 'invalid', 'ap must be true or false', { ap: 'bad-value' });
+
+	const meta = load_meta();
+
+	if (args.ap != null)
+		meta[mac] = { ...(meta[mac] ?? {}), ap: args.ap };
+	else if (meta[mac])
+		delete meta[mac].ap;
+
+	if (!save_meta(meta))
+		return fail(ctx, 'unknown', `cannot write ${META_FILE}`);
+
+	inventory(ctx, (view) => {
+		const c = find(view, mac);
+
+		c ? respond(ctx, c) : fail(ctx, 'not-found', `client ${mac} not found`);
+	});
+}
+
 const m_set_fixed_ip = changer((ctx, args, mac, view) => {
 	stage(ctx, C.fixed_ip_ops(mac, args.ip, find(view, mac), view.src.hosts, view.src.nets, view.src.leases), args);
 });
@@ -437,5 +482,6 @@ return {
 		unblock: { args: { mac: '', label: '' }, call: m_unblock },
 		setLimits: { args: { mac: '', down: 0, up: 0, label: '' }, call: m_set_limits },
 		wake: { args: { mac: '' }, call: handler(m_wake) },
+		setAccessPoint: { args: { mac: '', ap: true }, call: handler(m_set_access_point) },
 	},
 };

@@ -88,6 +88,11 @@ RULES = [
     (r'^D-Link|^D-LINK', 'D-Link'),
     (r'^Zyxel', 'Zyxel'),
     (r'^Ubiquiti', 'Ubiquiti'),
+    # access points (#346): makers of dedicated APs, recognised as access points by the client list.
+    (r'^Hewlett Packard Enterprise', 'HPE Aruba'),
+    (r'^Ruckus Wireless', 'Ruckus'),
+    (r'^EnGenius', 'EnGenius'),
+    (r'^Cambium Networks', 'Cambium'),
     (r'^AVM Audiovisuelles|^AVM GmbH|^FRITZ! Technology', 'AVM'),
     (r'^Routerboard', 'MikroTik'),
     (r'^GL Technologies', 'GL.iNet'),

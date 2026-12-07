@@ -44,7 +44,16 @@ async function demoRows(now = NOW): Promise<Row[]> {
 describe('client rows', () => {
   it('match the demo home: 25 devices, 19 on Wi-Fi, 5 wired, Home 15, Guest 4, Smart home 6', async () => {
     const rows = await demoRows();
-    expect(counts(rows)).toEqual({ all: 25, wifi: 19, wired: 5, lan: 15, guest: 4, iot: 6, blocked: 1 });
+    expect(counts(rows)).toEqual({
+      all: 25,
+      wifi: 19,
+      wired: 5,
+      lan: 15,
+      guest: 4,
+      iot: 6,
+      blocked: 1,
+      ap: 2,
+    });
     expect(rows.filter((r) => r.online)).toHaveLength(24);
     expect(
       rows
@@ -61,6 +70,35 @@ describe('client rows', () => {
     expect(ipad.connection).toMatch(/^5 GHz · /);
     expect(ipad.signal).toBeLessThan(-55);
     expect(ipad.usage).toBeGreaterThan(5e9);
+  });
+
+  it('mark access points (#346): an Orbo AP and a Ubiquiti one, with their icon', async () => {
+    const rows = await demoRows();
+    const aps = rows.filter((r) => r.ap);
+    expect(aps.map((r) => r.name).sort()).toEqual(['Garden AP', 'Upstairs AP']);
+    expect(aps.every((r) => r.icon === 'ap')).toBe(true);
+    const list = unwrap(await backend.clients.list());
+    expect(list.find((c) => c.name === 'Upstairs AP')!.ap).toEqual({
+      kind: 'orbo',
+      role: 'ap',
+      link: 'wired',
+    });
+    expect(list.find((c) => c.name === 'Garden AP')!.ap).toEqual({ kind: 'vendor' });
+    expect(list.find((c) => c.name === 'NAS')!.ap).toBeUndefined();
+  });
+
+  it('setAccessPoint marks, unmarks and goes back to automatic', async () => {
+    const NAS = '00:11:32:8E:4F:02';
+    expect(unwrap(await backend.clients.setAccessPoint(NAS, true))).toMatchObject({
+      ap: { kind: 'user', link: 'wired' },
+      ap_mark: true,
+    });
+    const off = unwrap(await backend.clients.setAccessPoint('78:8a:20:5a:71:e3', false));
+    expect([off.ap, off.ap_mark]).toEqual([undefined, false]);
+    const auto = unwrap(await backend.clients.setAccessPoint('78:8A:20:5A:71:E3', null));
+    expect([auto.ap, auto.ap_mark]).toEqual([{ kind: 'vendor' }, undefined]);
+    const bad = await backend.clients.setAccessPoint('nope', true);
+    expect(bad.ok).toBe(false);
   });
 
   it('sort by usage (busiest first) and keep offline devices last', async () => {
@@ -104,6 +142,7 @@ describe('client rows', () => {
         usage: 1234,
         blocked: false,
         isNew: true,
+        ap: false,
         icon: 'clients',
       },
     ];

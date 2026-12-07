@@ -9,6 +9,8 @@ import Page from './Page.svelte';
 
 const IPAD = '3C:22:FB:90:11:AE';
 const NAS = '00:11:32:8E:4F:02';
+const ORBO_AP = '94:83:C4:3E:01:7F';
+const UBNT_AP = '78:8A:20:5A:71:E3';
 
 beforeEach(async () => {
   resetDemo();
@@ -160,6 +162,44 @@ describe('Client detail screen', () => {
     await fireEvent.input(field, { target: { value: 'Tablet' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     await waitFor(async () => expect(unwrap(await backend.clients.get(IPAD)).name).toBe('Tablet'));
+    expect(await staged()).toEqual([]);
+  });
+
+  // access points (#346)
+  it('shows the access point card of an Orbo AP, with its interface and the fixed-address hint', async () => {
+    open(ORBO_AP);
+    const card = (await screen.findByRole('heading', { name: 'Access point' })).closest('section')!;
+    expect(within(card).getByText('Orbo access point')).toBeTruthy();
+    expect(within(card).getByText(/Wired link/)).toBeTruthy();
+    const link = within(card).getByRole('link', { name: /Open its interface/ });
+    expect(link.getAttribute('href')).toBe('http://192.168.1.70:8888/');
+    expect(within(card).getByText(/No fixed address yet/)).toBeTruthy();
+    await fireEvent.click(within(card).getByRole('button', { name: 'Give it a fixed IP' }));
+    const fixed = screen.getByRole('heading', { name: 'Fixed IP' }).closest('section')!;
+    expect((within(fixed).getByRole('switch') as HTMLInputElement).checked).toBe(true);
+    expect(within(fixed).getByLabelText('IP address')).toHaveProperty('value', '192.168.1.70');
+  });
+
+  it('opens a vendor access point on port 80 and lets the user unmark a wrong guess', async () => {
+    open(UBNT_AP);
+    const card = (await screen.findByRole('heading', { name: 'Access point' })).closest('section')!;
+    expect(within(card).getByText('Ubiquiti access point')).toBeTruthy();
+    expect(
+      within(card)
+        .getByRole('link', { name: /Open its interface/ })
+        .getAttribute('href'),
+    ).toBe('http://192.168.1.81/');
+    await fireEvent.click(within(card).getByRole('switch', { name: /This device is an access point/ }));
+    await waitFor(async () => expect(unwrap(await backend.clients.get(UBNT_AP)).ap_mark).toBe(false));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Access point' })).toBeNull());
+    expect(unwrap(await backend.clients.get(UBNT_AP)).ap).toBeUndefined();
+  });
+
+  it('marks any device as an access point', async () => {
+    open(IPAD);
+    await fireEvent.click(await screen.findByRole('switch', { name: /This device is an access point/ }));
+    expect(await screen.findByText('Apple access point')).toBeTruthy();
+    expect(unwrap(await backend.clients.get(IPAD)).ap).toEqual({ kind: 'user' });
     expect(await staged()).toEqual([]);
   });
 

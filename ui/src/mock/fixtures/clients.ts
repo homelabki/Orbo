@@ -31,6 +31,8 @@ export interface DemoClient {
   isNew?: boolean;
   /** First seen, Unix seconds. */
   firstSeen: number;
+  /** access points (#346): another Orbo announcing itself with this role (umdns, TXT role=…). */
+  orbo?: 'router' | 'satellite' | 'ap';
 }
 
 const GB = 1e9;
@@ -55,11 +57,11 @@ export const CLIENTS: DemoClient[] = [
   { name: "Sam's iPhone", vendor: 'Apple', hostname: 'Sams-iPhone', ip: '192.168.1.64', mac: 'A8:5C:2C:71:0B:9E', network: 'lan', link: wifi('5g', -58), usage24h: 2.4 * GB, down: 9.8, up: 0.7, icon: 'clients', firstSeen: day('2026-02-19') },
   { name: 'MacBook Air', vendor: 'Apple', hostname: 'MacBook-Air', ip: '192.168.1.27', mac: '14:7D:DA:22:6C:31', network: 'lan', link: wifi('5g', -61), usage24h: 1.9 * GB, down: 14.6, up: 1.9, icon: 'clients', firstSeen: day('2026-04-02') },
   { name: 'Apple TV', vendor: 'Apple', hostname: 'Apple-TV', ip: '192.168.1.44', mac: '90:DD:5D:3A:18:C2', network: 'lan', link: wired('lan3'), usage24h: 1.6 * GB, down: 6.2, up: 0.1, icon: 'lan', firstSeen: day('2025-11-20') },
-  { name: 'Desk PC', vendor: 'Intel', hostname: 'desk-pc', ip: '192.168.1.15', mac: 'A4:BB:6D:21:9C:03', network: 'lan', link: wired('lan3'), usage24h: 1.3 * GB, down: 5.1, up: 1.6, icon: 'lan', firstSeen: day('2025-11-02') },
+  { name: 'Desk PC', vendor: 'Intel', hostname: 'desk-pc', ip: '192.168.1.15', mac: 'A4:BB:6D:21:9C:03', network: 'lan', link: wifi('5g', -55), usage24h: 1.3 * GB, down: 5.1, up: 1.6, icon: 'lan', firstSeen: day('2025-11-02') },
   { name: 'Kids laptop', vendor: 'Lenovo', hostname: 'Kids-Laptop', ip: '192.168.1.58', mac: '54:E1:AD:6F:03:77', network: 'lan', link: wifi('5g', -66), usage24h: 980 * MB, down: 3.4, up: 0.4, icon: 'clients', firstSeen: day('2026-08-30') },
   { name: 'Kitchen tablet', vendor: 'Amazon', hostname: 'Kitchen-Fire', ip: '192.168.1.73', mac: '68:54:FD:0E:9B:24', network: 'lan', link: wifi('2g', -62), usage24h: 410 * MB, down: 1.2, up: 0.2, icon: 'clients', firstSeen: day('2026-01-14') },
-  { name: 'E-reader', vendor: 'Kobo', hostname: 'kobo', ip: '192.168.1.81', mac: '00:24:2C:5A:71:E3', network: 'lan', link: wifi('2g', -69), usage24h: 35 * MB, down: 0, up: 0, icon: 'clients', firstSeen: day('2026-05-09') },
-  { name: 'Office printer', vendor: 'HP', hostname: 'HP-OfficeJet', ip: '192.168.1.70', mac: 'B0:5C:DA:3E:01:7F', network: 'lan', link: wifi('2g', -68), usage24h: 12 * MB, down: 0, up: 0, icon: 'clients', firstSeen: day('2025-11-03') },
+  { name: 'Garden AP', vendor: 'Ubiquiti', hostname: 'U6-Mesh', ip: '192.168.1.81', mac: '78:8A:20:5A:71:E3', network: 'lan', link: wifi('5g', -69), usage24h: 35 * MB, down: 0, up: 0, icon: 'clients', firstSeen: day('2026-05-09') },
+  { name: 'Upstairs AP', vendor: 'GL.iNet', hostname: 'orbo-upstairs', ip: '192.168.1.70', mac: '94:83:C4:3E:01:7F', network: 'lan', link: wired('lan3'), usage24h: 12 * MB, down: 0, up: 0, icon: 'lan', firstSeen: day('2025-11-03'), orbo: 'ap' },
   { name: 'Old tablet', vendor: 'Lenovo', hostname: 'old-tablet', ip: '192.168.1.88', mac: '60:D2:62:7A:13:C4', network: 'lan', link: { kind: 'offline' }, usage24h: 0, down: 0, up: 0, icon: 'clients', blocked: true, firstSeen: day('2025-11-05') },
   { name: 'Guest phone', vendor: 'Samsung', hostname: 'Galaxy-S24', ip: '192.168.40.101', mac: '9C:2E:A1:05:6B:D2', network: 'guest', link: wifi('5g', -60), usage24h: 640 * MB, down: 3.1, up: 0.5, icon: 'guest', firstSeen: day('2026-11-21') },
   { name: 'Guest laptop', vendor: 'Dell', hostname: 'guest-laptop', ip: '192.168.40.104', mac: '34:48:ED:11:9A:5C', network: 'guest', link: wifi('5g', -58), usage24h: 310 * MB, down: 2.4, up: 0.6, icon: 'guest', firstSeen: day('2026-11-21') },

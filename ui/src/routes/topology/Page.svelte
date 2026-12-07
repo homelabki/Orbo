@@ -298,10 +298,16 @@
   ]);
 </script>
 
+{#snippet apMark(d: Device)}
+  {#if d.ap}<Icon name="ap" size={12} label={t('clients.badge.ap')} />{/if}
+{/snippet}
+
 {#snippet chipsFor(devices: Device[])}
   <div class="devs">
     {#each devices as d (d.mac)}
-      <a class="dev" href={href(`/clients/${d.mac}`)}><span class="dot {d.net}"></span>{d.name}</a>
+      <a class="dev" href={href(`/clients/${d.mac}`)}>
+        <span class="dot {d.net}"></span>{d.name}{@render apMark(d)}
+      </a>
     {/each}
   </div>
 {/snippet}
@@ -348,7 +354,7 @@
       {#each devs as d (d.mac)}
         <li>
           <a class="dev" href={href(`/clients/${d.mac}`)} title={d.name} data-anchor={devKey(col, d.mac)}>
-            <span class="dot {d.net}"></span><span class="dn">{d.name}</span>
+            <span class="dot {d.net}"></span><span class="dn">{d.name}</span>{@render apMark(d)}
           </a>
         </li>
       {/each}
