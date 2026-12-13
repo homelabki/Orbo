@@ -119,6 +119,48 @@ export interface Pair {
   p: string;
   l?: string;
   h?: string;
+  /** Side networks the main router's LAN ports carry (#353). */
+  n?: Record<string, { s: string; e: string; p?: string; b: string[] }>;
+}
+
+const SIDE_VLAN: Record<string, string> = { guest: '40', iot: '30' };
+
+/** mesh.uc `pair_side` (#353): the code's side networks, on a cable only. */
+export const pairSide = (pair: Pair | null, backhaul?: MeshBackhaul): string[] =>
+  backhaul === 'wired' ? Object.keys(SIDE_VLAN).filter((n) => pair?.n?.[n]) : [];
+
+/** ports.uc `carried`: the side networks tagged on every LAN port. */
+function carried(cfg: Configs): string[] {
+  const ports = (vid: string) => {
+    const v = sections(cfg, 'network', 'bridge-vlan').find((s) => opt(s, 'vlan') === vid)?.ports;
+    return Array.isArray(v) ? v : [];
+  };
+  const lans = ports('1').map((e) => e.split(':')[0]);
+  return Object.keys(SIDE_VLAN).filter((n) => {
+    const vid = SIDE_VLAN[n]!;
+    return (
+      lans.length > 0 &&
+      opt(cfg.network?.[n], 'device') === `br-lan.${vid}` &&
+      lans.every((d) => ports(vid).includes(`${d}:t`))
+    );
+  });
+}
+
+function sideWifi(cfg: Configs): Pick<Pair, 'n'> {
+  const n: NonNullable<Pair['n']> = {};
+  for (const net of carried(cfg)) {
+    const on = apsOf(cfg, net).filter((s) => opt(s, 'disabled') !== '1');
+    const main = on[0];
+    if (!main) continue;
+    const e = opt(main, 'encryption') ?? 'none';
+    n[net] = {
+      s: opt(main, 'ssid') ?? '',
+      e,
+      ...(e === 'none' ? {} : { p: opt(main, 'key') ?? '' }),
+      b: on.map((s) => opt(cfg.wireless?.[opt(s, 'device') ?? ''], 'band') ?? '2g'),
+    };
+  }
+  return Object.keys(n).length ? { n } : {};
 }
 
 const b64url = (s: string) =>
@@ -172,6 +214,7 @@ export function pairOf(cfg: Configs): Pair | null {
     p: opt(home, 'key') ?? '',
     ...(lan ? { l: `${lan.address}/${lan.mask}` } : {}),
     ...(opt(host, 'hostname') ? { h: opt(host, 'hostname') } : {}),
+    ...sideWifi(cfg),
   };
 }
 
@@ -439,7 +482,7 @@ export function satelliteOps(
       });
     o.set('wireless', r['.name'], { disabled: '' });
   }
-  const side = ap ? (opts.side ?? []) : []; // Guest and Smart home from the cable (#353)
+  const side = ap ? (opts.side ?? []) : pairSide(pair, opts.backhaul); // Guest and Smart home from the cable (#353)
   const was = sideOf(cfg);
   const wasOff = Array.isArray(st?.aps_off) ? st.aps_off : [];
   const off: string[] = [];
@@ -448,8 +491,28 @@ export function satelliteOps(
       if (!was.includes(n)) o.set('orbo', 'mesh', { [`${n}_ipaddr`]: opt(cfg.network?.[n], 'ipaddr') ?? '' });
       const device = n === 'guest' ? 'br-lan.40' : 'br-lan.30';
       o.ensure('network', 'interface', n, { device, proto: 'none', ipaddr: '' });
+      const w = pair?.n?.[n]; // a satellite: the main router's network, on the same bands
+      const v: Values = w ? { ssid: w.s, encryption: w.e, key: w.p ?? '', disabled: '' } : {};
       for (const s of apsOf(cfg, n))
-        o.set('wireless', s['.name'], roamingValues(!!opts.wnm, opt(s, 'encryption')));
+        if (w && !w.b.includes(opt(cfg.wireless?.[opt(s, 'device') ?? ''], 'band') ?? ''))
+          o.set('wireless', s['.name'], { disabled: '1' });
+        else
+          o.set('wireless', s['.name'], {
+            ...v,
+            ...roamingValues(!!opts.wnm, w?.e ?? opt(s, 'encryption')),
+          });
+      for (const r of w ? sections(cfg, 'wireless', 'wifi-device') : []) {
+        const band = opt(r, 'band') ?? '';
+        if (!w!.b.includes(band) || apsOf(cfg, n).some((s) => opt(s, 'device') === r['.name'])) continue;
+        o.ensure('wireless', 'wifi-iface', `${n}_${band}`, {
+          device: r['.name'],
+          mode: 'ap',
+          network: n,
+          isolate: '1',
+          ...v,
+          ...roamingValues(!!opts.wnm, w!.e),
+        });
+      }
       continue;
     }
     if (was.includes(n)) {

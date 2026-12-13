@@ -119,7 +119,8 @@ On the satellite, choose **Satellite of another Orbo router** in the setup wizar
 **Internet** screen's *Make this router a satellite* opens it there), paste the code and pick the link: **Wi-Fi mesh** (an 802.11s link on the main router's
 channel) or **Cable** (from a LAN port of the main router into any port of the satellite). The satellite then
 gets its address from the main router, stops its own DHCP, makes every port a LAN port and serves the main
-router's Home Wi-Fi with fast roaming; Guest and Smart home Wi-Fi stay on the main router. Like bridge mode, it
+router's Home Wi-Fi with fast roaming; Guest and Smart home Wi-Fi stay on the main router, unless it shares them
+over the cable (below). Like bridge mode, it
 applies with a 5 minute rollback and a guide to find Orbo again (the main router's device list, or the fallback
 address `192.168.254.1` with a fixed address on the computer). The map shows each satellite with the link's
 signal and rate. A radio whose driver cannot mesh is named on the Wi-Fi screen; a cable always works.
@@ -148,8 +149,11 @@ on the computer. The dashboard and the Internet screen then show "Access point b
 The main router still gives the addresses and applies its firewall. The access point has no address on these
 networks, so guests cannot open its interface. A switch in between must let VLAN tags through: most unmanaged ones
 do, a managed one must be told to. Two guests on the same access point cannot reach each other; guests on different
-access points can. Not available behind another brand's router unless it uses the same VLAN tags, nor on satellites
-yet.
+access points can. Not available behind another brand's router unless it uses the same VLAN tags.
+
+**On a satellite linked by a cable**, only step 1 is needed: the pairing code then holds these networks and the
+satellite serves them. Turn the sharing on before copying the code, and paste the new code after a Wi-Fi change.
+A satellite on the Wi-Fi mesh link does not serve them.
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.

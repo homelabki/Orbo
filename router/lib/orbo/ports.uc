@@ -23,6 +23,7 @@
 //   role_ops(ports, cfgs, roles)           → ChangeOp[] for orbo.apply stage (cfgs: { network, dhcp, firewall })
 //   port_ops(b, ports, roles, used)        → the same, into an orbo.uciops builder (wizard stage)
 //   carry_ops(b, side)                     → guest/iot tagged on every LAN port, for access points (#353)
+//   carried(network)                       → the side networks so shared by this router
 //   live(ports, readfile, lsdir, listen)   → { arp, behind, here } from /proc and sysfs
 //   tcp_peers(text, ports) / arp_parse(text) / fdb_parse(bytes) / request_port(...) → "You are here"
 //   port_info(...)                         → PortInfo
@@ -658,6 +659,18 @@ function role_ops(ports, cfgs, roles) {
 	return o.ops;
 }
 
+/** The side networks (['guest', 'iot']) tagged on every LAN port: shared with access points (#353). */
+function carried(network) {
+	const of = (r) => filter(vlans_of(network), (v) => opt(v, 'vlan') == VLAN[r])[0];
+	const lans = map(filter(vlan_entries(of('lan')), (e) => index(e.flags, 'u') >= 0), (e) => e.dev);
+
+	return filter(['guest', 'iot'], (r) => {
+		const tags = map(filter(vlan_entries(of(r)), (e) => index(e.flags, 'u') < 0), (e) => e.dev);
+
+		return length(lans) > 0 && opt(network?.[r], 'device') == `${BRIDGE}.${VLAN[r]}` && !length(filter(lans, (d) => !(d in tags)));
+	});
+}
+
 /**
  * Access point mode (#353): guest and/or iot (`side`) tagged on every LAN port of the bridge, in builder
  * `b` after its port roles; the other side networks lose their tags. VLAN filtering is turned on when
@@ -1032,6 +1045,7 @@ export {
 	role_ops,
 	port_ops,
 	carry_ops,
+	carried,
 	tcp_peers,
 	arp_parse,
 	fdb_parse,

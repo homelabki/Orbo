@@ -1312,7 +1312,15 @@ function plan_ops(plan, ctx) {
 			roles[p.device] = 'lan';
 	}
 
-	P.port_ops(b, ctx.ports, roles, wifi_used(plan.wifi));
+	// mesh (#250): the main router's pairing code; its side networks (#353) need their network here.
+	const pair = satellite ? M.decode_code(plan.internet.satellite.code) : null;
+	const used = wifi_used(plan.wifi);
+
+	if (satellite)
+		for (let n in M.pair_side(pair, plan.internet.satellite.backhaul))
+			used[n] = true;
+
+	P.port_ops(b, ctx.ports, roles, used);
 	internet_ops(b, ctx.ports, roles, plan.internet);
 
 	// mesh (#250): back to router mode first, so the plan's LAN settings win.
@@ -1326,8 +1334,7 @@ function plan_ops(plan, ctx) {
 
 	W.bridge_ops(b, bridged, { fallback: bridged ? bridge_fallback_of(ctx) : null, lan: { address: plan.lan.address, mask: plan.lan.mask } });
 	// mesh (#250): a satellite serves the main router's Home Wi-Fi on every band; Guest and Smart home
-	// stay on the main router.
-	const pair = satellite ? M.decode_code(plan.internet.satellite.code) : null;
+	// stay on the main router, unless the code has them (#353, satellite_ops).
 	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap && !plan.internet.ap?.side ? ap_wifi(plan.wifi) : plan.wifi;
 
 	wifi_ops(b, wifi);

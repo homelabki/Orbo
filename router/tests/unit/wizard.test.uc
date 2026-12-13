@@ -759,4 +759,37 @@ test('access point with side networks: tagged on every port, no address, round t
 	eq([routed.orbo.mesh, routed.network.satellite], [null, null]);
 });
 
+test('wired satellite with the code\'s Guest network (#353): created here, round trip, back to router', () => {
+	const ctx = { ...router, mesh: MESH_WPAD };
+	const plan = satellite_plan();
+	const code = M.encode_code({ ...M.decode_code(plan.internet.satellite.code), n: { guest: { s: 'Main-Guest', e: 'psk2', p: 'main-guest-pass', b: ['2g'] } } });
+
+	plan.internet.satellite = { code, backhaul: 'wired' };
+	eq(errors(plan, ctx), []);
+
+	const ops = W.plan_ops(plan, ctx);
+
+	ok(stageable(ops, ctx.cfg), 'stageable');
+
+	const cfg = F.apply_ops(F.stock_router(), ops);
+
+	eq([cfg.network.guest.device, cfg.network.guest.proto, cfg.network.guest.ipaddr, cfg.network.satellite.device], ['br-lan.40', 'none', null, 'br-lan.1']);
+	eq([cfg.wireless.guest_2g.ssid, cfg.wireless.guest_2g.key, cfg.wireless.guest_2g.disabled], ['Main-Guest', 'main-guest-pass', null]);
+	eq(filter(values(cfg.firewall), (s) => s['.type'] == 'zone' && s.name == 'guest')[0]?.input, 'REJECT', 'guests cannot reach the satellite');
+
+	const sctx = { ...ctx, cfg };
+	const back = W.defaults_of(cfg, F.ROUTER_PORTS, { key_only: false, keys: [] });
+
+	eq(errors(back, sctx), []);
+	eq(W.plan_ops(back, sctx), [], 'stages nothing');
+
+	const rops = W.plan_ops(F.router_plan(), sctx);
+
+	ok(stageable(rops, cfg), 'router mode stageable');
+
+	const routed = F.apply_ops(cfg, rops);
+
+	eq([routed.network.guest.proto, routed.orbo.mesh], ['static', null]);
+});
+
 done();
