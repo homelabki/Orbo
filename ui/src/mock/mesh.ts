@@ -67,6 +67,14 @@ export const roleOf = (cfg: Configs): MeshStatus['role'] => {
   const r = opt(cfg.orbo?.mesh, 'role');
   return r === 'main' || r === 'satellite' || r === 'ap' ? r : 'off';
 };
+/** Guest and Smart home networks an access point takes from the cable (#353). */
+export const sideOf = (cfg: Configs): string[] => {
+  const v = cfg.orbo?.mesh?.side;
+  return Array.isArray(v) ? v : [];
+};
+/** The router-mode address of a carried side network (#353). */
+export const sideCidr = (cfg: Configs, net: string) =>
+  sideOf(cfg).includes(net) ? parseCidr(opt(cfg.orbo?.mesh, `${net}_ipaddr`)) : undefined;
 /** A satellite or an access point (#345): the LAN is the upstream router's. */
 export const isClient = (cfg: Configs) => ['satellite', 'ap'].includes(roleOf(cfg));
 
@@ -334,7 +342,14 @@ export function satelliteOps(
   o: BridgeBuilder,
   cfg: Configs,
   on: boolean,
-  opts: { pair?: Pair | null; backhaul?: MeshBackhaul; wnm?: boolean; fallback?: Cidr; ap?: boolean } = {},
+  opts: {
+    pair?: Pair | null;
+    backhaul?: MeshBackhaul;
+    wnm?: boolean;
+    fallback?: Cidr;
+    ap?: boolean;
+    side?: string[];
+  } = {},
 ) {
   const lan = cfg.network?.lan;
   const pool = cfg.dhcp?.lan;
@@ -346,6 +361,8 @@ export function satelliteOps(
     const routed = parseCidr(opt(st, 'lan_ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
     if (lan) o.set('network', 'lan', { ipaddr: `${routed.address}/${routed.mask}`, netmask: '' });
     o.remove('network', 'satellite');
+    for (const n of sideOf(cfg))
+      o.set('network', n, { proto: 'static', ipaddr: opt(st, `${n}_ipaddr`) ?? '' });
     if (pool)
       o.set('dhcp', 'lan', Object.fromEntries(DHCP.map((k) => [k, opt(st, `dhcp_${k}`) ?? STOCK_DHCP[k]!])));
     const off = st?.aps_off;
@@ -365,11 +382,6 @@ export function satelliteOps(
     const c = parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
     const saved: Values = { role: ap ? 'ap' : 'satellite', lan_ipaddr: `${c.address}/${c.mask}` };
     for (const k of DHCP) saved[`dhcp_${k}`] = opt(pool, k) ?? '';
-    saved.aps_off = ['guest', 'iot'].flatMap((n) =>
-      apsOf(cfg, n)
-        .filter((s) => opt(s, 'disabled') !== '1')
-        .map((s) => s['.name']),
-    );
     o.ensure('orbo', 'mesh', 'mesh', saved);
   }
   const wasRadio = isSat ? opt(st, 'radio') : undefined;
@@ -427,8 +439,29 @@ export function satelliteOps(
       });
     o.set('wireless', r['.name'], { disabled: '' });
   }
-  for (const n of ['guest', 'iot'])
-    for (const s of apsOf(cfg, n)) o.set('wireless', s['.name'], { disabled: '1' });
+  const side = ap ? (opts.side ?? []) : []; // Guest and Smart home from the cable (#353)
+  const was = sideOf(cfg);
+  const wasOff = Array.isArray(st?.aps_off) ? st.aps_off : [];
+  const off: string[] = [];
+  for (const n of ['guest', 'iot']) {
+    if (side.includes(n)) {
+      if (!was.includes(n)) o.set('orbo', 'mesh', { [`${n}_ipaddr`]: opt(cfg.network?.[n], 'ipaddr') ?? '' });
+      const device = n === 'guest' ? 'br-lan.40' : 'br-lan.30';
+      o.ensure('network', 'interface', n, { device, proto: 'none', ipaddr: '' });
+      for (const s of apsOf(cfg, n))
+        o.set('wireless', s['.name'], roamingValues(!!opts.wnm, opt(s, 'encryption')));
+      continue;
+    }
+    if (was.includes(n)) {
+      o.set('network', n, { proto: 'static', ipaddr: opt(st, `${n}_ipaddr`) ?? '' });
+      o.set('orbo', 'mesh', { [`${n}_ipaddr`]: '' });
+    }
+    for (const s of apsOf(cfg, n)) {
+      if (wasOff.includes(s['.name']) || opt(s, 'disabled') !== '1') off.push(s['.name']);
+      o.set('wireless', s['.name'], { disabled: '1' });
+    }
+  }
+  o.set('orbo', 'mesh', { side, aps_off: off });
   if (radio && pair) {
     const rs = cfg.wireless?.[radio];
     o.set('wireless', radio, {

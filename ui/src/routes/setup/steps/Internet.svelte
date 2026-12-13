@@ -27,6 +27,7 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
+  import Toggle from '$lib/components/Toggle.svelte';
   import FeatureGate from '$lib/states/FeatureGate.svelte';
   import { features } from '$lib/states/features.svelte';
   import { wizard } from '../draft.svelte';
@@ -80,6 +81,8 @@
   let bridged = $state(false);
   /** mesh (#250): a satellite of another Orbo router. */
   let sat = $state<MeshSatellitePlan>({ code: '', backhaul: 'wireless' });
+  /** Access point mode (#353): the cable brings the main router's Guest and Smart home networks. */
+  let side = $state(false);
   let roles: PortRoles = $state({});
   let ports: PortInfo[] = $state([]);
   let modems: ModemInfo[] = $state([]);
@@ -104,6 +107,7 @@
     }
     if (backup) v.wwan = wwan;
     if (mode === 'satellite') v.satellite = { code: sat.code.trim(), backhaul: sat.backhaul }; // mesh (#250)
+    if (mode === 'ap' && side) v.ap = { side };
     return v;
   });
   /** Fields of the Dual WAN details page: checked there, not on the first page. */
@@ -178,6 +182,7 @@
             : undefined;
         bridged = !!wwan?.bridge;
         if (start?.satellite) sat = structuredClone(start.satellite); // mesh (#250)
+        side = !!(start ?? base?.internet)?.ap?.side;
         choice = start?.mode ?? suggested;
         loaded = true;
         for (const id of WIRED) probe(id);
@@ -444,6 +449,13 @@
     {#if mode === 'ap'}
       <!-- access point mode (#345) -->
       <p class="line"><Icon name="info" size={16} /><span>{t('setup.internet.ap.what')}</span></p>
+      <div class="panel">
+        <Toggle
+          label={t('setup.internet.ap.side')}
+          description={t('setup.internet.ap.sideText')}
+          bind:checked={side}
+        />
+      </div>
     {/if}
 
     {#if mode === 'dual'}

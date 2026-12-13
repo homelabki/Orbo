@@ -12,6 +12,8 @@
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
 import { access, popen, readfile, writefile, unlink } from 'fs';
+import * as P from 'orbo.ports';
+import * as U from 'orbo.uciops';
 
 const conn = ubus.connect();
 const RADIO = 'orbomesh0';
@@ -171,10 +173,71 @@ if (plan) {
 	check('access point: no DHCP of its own', has('dhcp', 'lan', 'ignore', '1'), ch);
 	check('access point: the WAN port joins the LAN', has('network', 'wan', 'disabled', '1') || has('network', 'wan', null), ch);
 	check('access point: nothing staged', apply('status')?.state == 'idle');
+
+	plan.internet.ap = { side: 'yes' };
+
+	const sb = conn.call('orbo.wizard', 'validate', { plan, ubus_rpc_session: A });
+
+	check('access point: side networks must be a boolean (#353)', length(filter(sb?.errors ?? [], (e) => e.field == 'internet.ap.side')) == 1, sb?.errors);
 }
 else
 	check('wizard defaults for the access point plan', false, plan);
 
 conn.call('session', 'destroy', { ubus_rpc_session: A });
+
+/* ── Guest tagged on the LAN ports (#353), applied to the real netifd, then put back ── */
+
+// The LAN keeps its address and stays untagged on its port, so the ssh session of this test survives.
+const NETWORK = '/etc/config/network';
+const before = readfile(NETWORK);
+const live = cursor();
+const iface = (name) => conn.call(`network.interface.${name}`, 'status', {});
+
+function wait_for(pred) {
+	for (let i = 0; i < 30; i++) {
+		if (pred())
+			return true;
+
+		system('sleep 1');
+	}
+
+	return false;
+}
+
+try {
+	const snap = { network: live.get_all('network') };
+	const vb = U.builder(snap);
+
+	vb.ensure('network', 'interface', 'guest', { device: 'br-lan.40', proto: 'none' });
+	check('carry: there is a LAN bridge', P.carry_ops(vb, ['guest']) == true);
+
+	for (let op in vb.ops()) {
+		const section = op.name ?? op.section;
+
+		if (op.op == 'add')
+			live.set('network', section, op.type);
+
+		for (let o, v in op.values)
+			if (U.is_empty(v))
+				live.delete('network', section, o);
+			else
+				live.set('network', section, o, v);
+	}
+
+	live.commit('network');
+	system('/etc/init.d/network reload >/dev/null 2>&1');
+
+	check('carry: netifd brings guest up on br-lan.40', wait_for(() => iface('guest')?.up == true), iface('guest'));
+	check('carry: guest has no IPv4 address', length(iface('guest')?.['ipv4-address'] ?? []) == 0, iface('guest'));
+	check('carry: lan is up on br-lan.1 with its address', wait_for(() => iface('lan')?.up == true && iface('lan')?.l3_device == 'br-lan.1' && length(iface('lan')?.['ipv4-address'] ?? []) > 0), iface('lan'));
+	check('carry: the bridge filters VLANs', trim(readfile('/sys/class/net/br-lan/bridge/vlan_filtering') ?? '') == '1');
+}
+catch (e) {
+	check('carry: no exception', false, `${e}`);
+}
+
+writefile(NETWORK, before);
+system('/etc/init.d/network reload >/dev/null 2>&1');
+check('carry: the stock LAN is back', wait_for(() => iface('lan')?.up == true && iface('lan')?.l3_device == 'br-lan' && length(iface('lan')?.['ipv4-address'] ?? []) > 0), iface('lan'));
 
 exit(failures ? 1 : 0);

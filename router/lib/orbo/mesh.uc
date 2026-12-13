@@ -13,7 +13,9 @@
 //              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming
 //   ap         access point mode (#345): a wired satellite behind any router, without a pairing code:
 //              the same LAN and DHCP changes, but the Home Wi-Fi stays this device's own (fast roaming
-//              on, so several access points with the same name hand clients over)
+//              on, so several access points with the same name hand clients over). Guest and Smart home
+//              (#353) on request: tagged on the cable as the main router's VLANs (orbo.ports carry_ops),
+//              bridged to this device's Guest and Smart home Wi-Fi, without an address here
 //
 // What a role replaced is saved in `orbo.mesh` (type `mesh`) and put back when it is turned off.
 // No I/O; the plugin reads apk's database, runs `hostapd -v<feature>` and asks nl80211 (or `iw phy`).
@@ -22,6 +24,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import { carry_ops, VLAN, BRIDGE } from 'orbo.ports';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -192,6 +195,7 @@ function mesh_of_iw(text) {
 const MESH_IFACE = 'orbo_mesh';
 const SAT_NET = 'satellite';
 const STATE = 'mesh';
+const SIDE = ['guest', 'iot'];
 
 const LABEL = { host_on: 'Mesh for satellites', host_off: 'Mesh off', sat_on: 'Satellite mode', sat_off: 'Router mode', ap_on: 'Access point mode' };
 
@@ -222,6 +226,17 @@ function role_of(cfg) {
 	const r = U.opt(cfg?.orbo?.[STATE], 'role');
 
 	return r in ['main', 'satellite', 'ap'] ? r : 'off';
+}
+
+/** Guest and Smart home networks an access point takes from the cable (#353): `orbo.mesh.side`. */
+function side_of(cfg) {
+	return is_str(cfg?.orbo?.[STATE]?.side) || type(cfg?.orbo?.[STATE]?.side) == 'array'
+		? filter(U.list(cfg.orbo[STATE], 'side'), (n) => n in SIDE) : [];
+}
+
+/** The router-mode address of a side network an access point carries (#353), or null. */
+function side_cidr(cfg, net) {
+	return net in side_of(cfg) ? U.parse_cidr(U.opt(cfg.orbo[STATE], `${net}_ipaddr`)) : null;
 }
 
 /** Whether this router is a satellite or an access point (#345): its LAN is the upstream router's. */
@@ -563,8 +578,58 @@ function ap_errors(cfg, args, facts) {
 }
 
 /**
+ * Access point (#353): the side networks `side` come tagged on the cable and have no address here: the
+ * main router hands out theirs and filters them, and their devices cannot reach this one. Networks in
+ * `was` but not in `side` become routed ones again. Returns the networks carried (those this router has).
+ */
+function side_ops(b, side, was) {
+	const st = b.section('orbo', STATE);
+
+	side = filter(side, (n) => b.has('network', n));
+
+	if (length(side) || length(was))
+		if (!carry_ops(b, side))
+			side = [];
+
+	for (let n in SIDE) {
+		const pool = filter(b.sections('dhcp', 'dhcp'), (s) => U.opt(s, 'interface') == n)[0]?.['.name'];
+
+		if (n in side) {
+			const cur = b.now('network', n);
+
+			if (!(n in was)) {
+				const c = U.iface_cidr(cur);
+
+				b.set('orbo', STATE, {
+					[`${n}_ipaddr`]: c ? `${c.address}/${c.mask}` : '',
+					[`${n}_ip6assign`]: U.opt(cur, 'ip6assign') ?? '',
+					[`${n}_ignore`]: pool ? (U.opt(b.section('dhcp', pool), 'ignore') ?? '') : '',
+				});
+			}
+
+			b.set('network', n, { device: `${BRIDGE}.${VLAN[n]}`, proto: 'none', ipaddr: '', netmask: '', ip6assign: '' });
+			b.remove('network', `orbo_br_${n}`);
+
+			if (pool)
+				b.set('dhcp', pool, { ignore: '1' });
+		}
+		else if (n in was) {
+			b.set('network', n, { proto: 'static', ipaddr: U.opt(st, `${n}_ipaddr`) ?? '', netmask: '', ip6assign: U.opt(st, `${n}_ip6assign`) ?? '' });
+
+			if (pool)
+				b.set('dhcp', pool, { ignore: U.opt(st, `${n}_ignore`) ?? '' });
+
+			b.set('orbo', STATE, { [`${n}_ipaddr`]: '', [`${n}_ip6assign`]: '', [`${n}_ignore`]: '' });
+		}
+	}
+
+	return side;
+}
+
+/**
  * Satellite mode on or off. `opts` (on): { pair (decode_code), backhaul, wnm, fallback? }; access point
- * mode (#345) is `opts.ap` (no pair, no backhaul, the Home Wi-Fi kept, fast roaming added to it). A
+ * mode (#345) is `opts.ap` (no pair, no backhaul, the Home Wi-Fi kept, fast roaming added to it), with
+ * `opts.side` the side networks it carries (#353, ['guest', 'iot']). A
  * satellite becoming an access point (or back) keeps what router mode saved. The ports
  * all becoming LAN ports is the caller's (orbo.ports port_ops, it needs the board). Off: the saved LAN
  * address and DHCP back, `network.satellite` and the backhaul removed, Guest and Smart home Wi-Fi on
@@ -580,6 +645,8 @@ function satellite_ops(b, on, opts) {
 			return;
 
 		const routed = U.parse_cidr(U.opt(st, 'lan_ipaddr')) ?? ROUTED_LAN;
+
+		side_ops(b, [], side_of(b.cfg));
 
 		if (lan)
 			b.set('network', 'lan', { ipaddr: `${routed.address}/${routed.mask}`, netmask: '' });
@@ -615,18 +682,13 @@ function satellite_ops(b, on, opts) {
 	const radio = !ap && opts.backhaul == 'wireless' ? satellite_radio(b.cfg, pair) : null;
 
 	if (!is_sat) {
-		const saved = { role: ap ? 'ap' : 'satellite', lan_ipaddr: '', aps_off: [] };
+		const saved = { role: ap ? 'ap' : 'satellite', lan_ipaddr: '' };
 		const cidr = U.iface_cidr(lan) ?? ROUTED_LAN;
 
 		saved.lan_ipaddr = `${cidr.address}/${cidr.mask}`;
 
 		for (let o in DHCP_OPTS)
 			saved[`dhcp_${o}`] = U.opt(pool, o) ?? '';
-
-		for (let net in ['guest', 'iot'])
-			for (let s in aps_of(b.cfg, net))
-				if (U.opt(s, 'disabled') != '1')
-					push(saved.aps_off, s['.name']);
 
 		b.ensure('orbo', STATE, STATE, saved);
 	}
@@ -647,9 +709,14 @@ function satellite_ops(b, on, opts) {
 
 	b.set('orbo', STATE, { role: ap ? 'ap' : 'satellite', backhaul: ap ? 'wired' : opts.backhaul, code: ap ? '' : encode_code(pair) });
 
+	// Side networks on the cable (#353), before `satellite` takes the LAN's device (VLAN filtering moves it).
+	const side = side_ops(b, ap ? arr(opts.side) : [], is_sat ? side_of(b.cfg) : []);
+
+	b.set('orbo', STATE, { side });
+
 	if (lan) {
 		b.set('network', 'lan', { proto: 'static', ipaddr: `${fb.address}/${fb.mask}`, netmask: '', gateway: '' });
-		b.ensure('network', 'interface', SAT_NET, { device: U.opt(lan, 'device') ?? 'br-lan', proto: 'dhcp', disabled: '' });
+		b.ensure('network', 'interface', SAT_NET, { device: U.opt(b.now('network', 'lan'), 'device') ?? 'br-lan', proto: 'dhcp', disabled: '' });
 	}
 
 	if (pool)
@@ -685,10 +752,25 @@ function satellite_ops(b, on, opts) {
 		b.set('wireless', r.name, { disabled: '' });
 	}
 
-	// Guest and Smart home Wi-Fi stay on the main router (their networks are routed there).
-	for (let net in ['guest', 'iot'])
-		for (let s in live(net))
-			b.set('wireless', s['.name'], { disabled: '1' });
+	// Guest and Smart home Wi-Fi stay on the main router (their networks are routed there), unless the
+	// cable brings them (#353). The access points turned off are saved, to turn on again in router mode.
+	const was_off = is_sat ? U.list(st, 'aps_off') : [], off = [];
+
+	for (let net in side)
+		for (let s in b.sections('wireless', 'wifi-iface'))
+			if ((U.opt(s, 'mode') ?? 'ap') == 'ap' && U.list(s, 'network')[0] == net)
+				b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+
+	for (let net in filter(SIDE, (n) => !(n in side)))
+		for (let s in aps_of(b.cfg, net)) {
+			if (s['.name'] in was_off || U.opt(s, 'disabled') != '1')
+				push(off, s['.name']);
+
+			if (b.has('wireless', s['.name']))
+				b.set('wireless', s['.name'], { disabled: '1' });
+		}
+
+	b.set('orbo', STATE, { aps_off: off });
 
 	if (radio) {
 		const rs = b.section('wireless', radio);
@@ -874,6 +956,8 @@ export {
 	satellite_radio,
 	satellite_errors,
 	ap_errors,
+	side_of,
+	side_cidr,
 	satellite_ops,
 	parse_stations,
 	parse_mpaths,

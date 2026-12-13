@@ -533,8 +533,8 @@
                 <RoleTag role={NET_ROLE[id]}>{t(NET_NAME[id])}</RoleTag>
                 {#if n}
                   <strong>{n.ssid}</strong>
-                  <!-- access point mode (#345): Guest and Smart home stay off -->
-                  {#if n.enabled && (id === 'lan' || plan.internet?.mode !== 'ap')}
+                  <!-- access point mode (#345): Guest and Smart home stay off, unless on the cable (#353) -->
+                  {#if n.enabled && (id === 'lan' || plan.internet?.mode !== 'ap' || plan.internet.ap?.side)}
                     <span class="muted">
                       {t('setup.review.wifi.bands', {
                         bands: n.bands.map((b) => BAND[b]).join(' + '),

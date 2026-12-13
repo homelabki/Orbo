@@ -132,11 +132,24 @@ only serves Wi-Fi. Choose **Access point (behind another router)** in the setup 
 **Internet** screen's *Access point* mode opens it there). Every port becomes a LAN port: plug the cable from
 your router into any of them. The access point gets its address from that router and stops its own DHCP; the
 Wi-Fi step still sets its Home Wi-Fi (give every access point the same name and password), with fast roaming on
-so devices move from one access point to the next. Guest and Smart home Wi-Fi are turned off for now (they are
-routed networks of the main router). It applies with a 5 minute rollback and the same reconnection guide: find
+so devices move from one access point to the next. Guest and Smart home Wi-Fi are turned off unless the cable
+brings them (below). It applies with a 5 minute rollback and the same reconnection guide: find
 the access point in your router's device list, or use the fallback address `192.168.254.1` with a fixed address
 on the computer. The dashboard and the Internet screen then show "Access point behind" the router's address;
 *Router* mode on the Internet screen re-runs the wizard to make it a router again.
+
+**Guest and Smart home on access points.** Behind an Orbo router, access points can serve these networks too:
+
+1. On the main router, **LAN & VLANs › VLANs**: turn on *Share Guest and Smart home with access points*. Its LAN
+   ports then also carry the two networks, with VLAN tags 40 (Guest) and 30 (Smart home). Do this first.
+2. On each access point, in the setup wizard's Internet step, turn on *The cable brings Guest and Smart home*, and
+   give these networks the main router's names and passwords in the Wi-Fi step.
+
+The main router still gives the addresses and applies its firewall. The access point has no address on these
+networks, so guests cannot open its interface. A switch in between must let VLAN tags through: most unmanaged ones
+do, a managed one must be told to. Two guests on the same access point cannot reach each other; guests on different
+access points can. Not available behind another brand's router unless it uses the same VLAN tags, nor on satellites
+yet.
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.

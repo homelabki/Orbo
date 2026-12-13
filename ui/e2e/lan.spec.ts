@@ -138,3 +138,13 @@ test('add a fixed address and a tagged VLAN', async ({ page }) => {
       .first(),
   ).toBeVisible();
 });
+
+test('share Guest and Smart home with access points (#353)', async ({ page }) => {
+  await start(page);
+  const share = page.getByRole('switch', { name: 'Share Guest and Smart home with access points' });
+  await expect(share).not.toBeChecked();
+  await share.click();
+  await applyAndKeep(page);
+  await expect(share).toBeChecked();
+  await expect(page.locator('#vlan-40 td').nth(3)).not.toHaveText('None');
+});

@@ -156,6 +156,14 @@ test('reconnect token (#237): Keep from the new address before signing in, then 
   await expect(page.getByText('Your router is ready.')).toBeVisible();
 });
 
+// Guest and Smart home on an access point (#353): the wizard's switch, kept in the review.
+test('access point mode: the cable brings Guest and Smart home (#353)', async ({ page }) => {
+  await openReview(page, { ...answers, internet: { mode: 'ap', uplinks: [], ap: { side: true } } });
+  await page.getByRole('button', { name: 'Edit Internet' }).click();
+  const side = page.getByRole('switch', { name: 'The cable brings Guest and Smart home' });
+  await expect(side).toBeChecked();
+});
+
 // access point mode (#345): behind another router, own Wi-Fi, the satellite reconnect guide; the dashboard
 // and the Internet screen then show the role and the upstream router.
 test('access point mode: review, reconnect guide, then dashboard and Internet (#345)', async ({ page }) => {

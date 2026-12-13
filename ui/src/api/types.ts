@@ -999,7 +999,8 @@ export interface WizardInternet {
    * `single`: one wired uplink; `dual`: two (mwan3); `wwan`: upstream Wi-Fi only; `satellite` (mesh #250):
    * a satellite of another Orbo router, no uplink of its own (every port LAN, no Local network and Wi-Fi steps).
    * `ap` (#345): an access point behind any router on a cable: every port LAN, DHCP from that router, no
-   * Local network step; the Wi-Fi step stays (its own Home Wi-Fi, fast roaming on, Guest and Smart home off).
+   * Local network step; the Wi-Fi step stays (its own Home Wi-Fi, fast roaming on, Guest and Smart home off
+   * unless `ap.side`).
    */
   mode: 'single' | 'dual' | 'wwan' | 'satellite' | 'ap';
   /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
@@ -1010,6 +1011,11 @@ export interface WizardInternet {
   wwan?: WizardWwan;
   /** mesh (#250): required in `satellite` mode. */
   satellite?: MeshSatellitePlan;
+  /**
+   * `ap` mode (#353): `side`: the cable brings the main router's Guest and Smart home networks (tagged VLANs
+   * 40 and 30), so the plan's Guest and Smart home Wi-Fi are served here too.
+   */
+  ap?: { side?: boolean };
 }
 
 export interface WizardSubnet {

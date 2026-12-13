@@ -78,7 +78,8 @@ export function rolesOf(cfg: Configs): PortRoles {
     const role = (Object.keys(VLAN) as (keyof typeof VLAN)[]).find((r) => VLAN[r] === opt(s, 'vlan'));
     if (!role) continue;
     for (const p of list(s, 'ports')) {
-      const dev = p.split(':')[0]!;
+      const [dev = '', flags = ''] = p.split(':');
+      if (flags === 't') continue; // tagged for an access point (#353): the role stays
       if (dev in roles && roles[dev] === 'off') roles[dev] = role;
     }
   }
@@ -240,7 +241,8 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
       : servers.every((s) => ENCRYPTED_DNS.includes(s))
         ? { mode: 'encrypted' }
         : { mode: 'custom', servers };
-  const sub = (id: 'guest' | 'iot') => parseCidr(opt(cfg.network?.[id], 'ipaddr'));
+  const sub = (id: 'guest' | 'iot') =>
+    meshMock.sideCidr(cfg, id) ?? parseCidr(opt(cfg.network?.[id], 'ipaddr'));
   const guest = sub('guest');
   const iot = sub('iot');
 
@@ -273,7 +275,9 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   return {
     admin: { ssh: { key_only: ssh.key_only, keys: [...ssh.keys] } },
     ports: { roles },
-    internet: (meshMock.roleOf(cfg) === 'ap' ? { mode: 'ap', uplinks: [] } : undefined) ??
+    internet: (meshMock.roleOf(cfg) === 'ap'
+      ? { mode: 'ap', uplinks: [], ...(meshMock.sideOf(cfg).length ? { ap: { side: true } } : {}) }
+      : undefined) ??
       satelliteOf(cfg) ?? {
         mode: ids.length >= 2 ? 'dual' : 'single',
         uplinks: ids.map((id) => uplinkOf(cfg, id)),
@@ -501,6 +505,7 @@ export function validatePlan(
       }
     }
     // access point mode (#345)
+    if (inet.ap?.side !== undefined && typeof inet.ap.side !== 'boolean') e('internet.ap.side', 'bad-value');
     if (inet.mode === 'ap' && meshMock.roleOf(cfg) === 'main') e('internet.ap.role', 'not-allowed');
     if (apPlan(plan) !== (meshMock.roleOf(cfg) === 'ap')) w('internet.ap', 'reconnect');
     else if (satellitePlan(plan) !== (meshMock.roleOf(cfg) === 'satellite'))
@@ -695,14 +700,25 @@ export class Ops {
   }
 }
 
-export function portOps(o: Ops, cfg: Configs, roles: PortRoles) {
+/**
+ * `carry` (#353): the side networks tagged on every LAN port (access point mode); without it, a LAN port
+ * keeps its tags and a new one gets those every LAN port has.
+ */
+export function portOps(o: Ops, cfg: Configs, roles: PortRoles, carry?: string[]) {
+  const was = rolesOf(cfg);
   const byRole = (r: PortRole) => PORTS.map((p) => p.device).filter((d) => roles[d] === r);
   const bridged = PORTS.map((p) => p.device).filter((d) => ['lan', 'guest', 'iot'].includes(roles[d]!));
   const br = sections(cfg, 'network', 'device').find((s) => opt(s, 'name') === 'br-lan');
   if (br) o.set('network', br['.name'], { ports: bridged });
   for (const role of ['lan', 'iot', 'guest'] as const) {
-    const ports = byRole(role).map((d) => `${d}:u*`);
     const s = sections(cfg, 'network', 'bridge-vlan').find((x) => opt(x, 'vlan') === VLAN[role]);
+    const tags = list(s, 'ports').flatMap((e) => (e.endsWith(':t') ? [e.slice(0, -2)] : []));
+    const lans = byRole('lan');
+    const old = lans.filter((d) => was[d] === 'lan');
+    const shared = old.length > 0 && old.every((d) => tags.includes(d));
+    const tagged =
+      role === 'lan' ? [] : lans.filter((d) => (carry ? carry.includes(role) : shared || tags.includes(d)));
+    const ports = [...byRole(role).map((d) => `${d}:u*`), ...tagged.map((d) => `${d}:t`)];
     if (s) o.set('network', s['.name'], { ports });
     else if (ports.length)
       o.ops.push({
@@ -711,7 +727,7 @@ export function portOps(o: Ops, cfg: Configs, roles: PortRoles) {
         type: 'bridge-vlan',
         values: { device: 'br-lan', vlan: VLAN[role], ports },
       });
-    if (role !== 'lan' && ports.length) {
+    if (role !== 'lan' && byRole(role).length) {
       const sub = DEFAULT_SUBNET[role];
       o.ensure('network', 'interface', role, {
         device: `br-lan.${VLAN[role]}`,
@@ -801,7 +817,7 @@ function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
   }
 }
 
-function lanOps(o: Ops, cfg: Configs, plan: WizardPlan) {
+function lanOps(o: Ops, cfg: Configs, plan: WizardPlan, carried: string[]) {
   const lan = plan.lan!;
   o.set('network', 'lan', { ipaddr: `${lan.address}/${lan.mask}` });
   const net = netOf(lan.address, lan.mask);
@@ -823,7 +839,8 @@ function lanOps(o: Ops, cfg: Configs, plan: WizardPlan) {
   }
   for (const id of ['guest', 'iot'] as const) {
     const sub = lan[id];
-    if (sub && o.section('network', id)) o.set('network', id, { ipaddr: `${sub.address}/${sub.mask}` });
+    if (sub && !carried.includes(id) && o.section('network', id))
+      o.set('network', id, { ipaddr: `${sub.address}/${sub.mask}` });
   }
 }
 
@@ -868,7 +885,10 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
   const o = new Ops(cfg);
   const satellite = satellitePlan(plan); // mesh (#250): every port LAN
   const ap = apPlan(plan); // access point mode (#345): the same, Guest and Smart home Wi-Fi off
-  if (ap)
+  // The side networks on the cable (#353): those the plan's Wi-Fi has.
+  const side =
+    ap && plan.internet?.ap?.side ? plan.wifi!.networks.map((n) => n.network).filter((n) => n !== 'lan') : [];
+  if (ap && !plan.internet?.ap?.side)
     plan = {
       ...plan,
       wifi: {
@@ -880,10 +900,11 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
     o,
     cfg,
     satellite || ap ? Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])) : plan.ports!.roles,
+    ap ? side : meshMock.sideOf(cfg).length ? [] : undefined,
   );
   internetOps(o, cfg, plan);
   if (!satellite && !ap) meshMock.satelliteOps(o, cfg, false);
-  lanOps(o, cfg, plan);
+  lanOps(o, cfg, plan, side);
   // bridge mode (#232)
   const bridged = bridgedPlan(plan);
   bridgeOps(o, cfg, bridged, {
@@ -902,7 +923,12 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
     });
   }
   if (ap)
-    meshMock.satelliteOps(o, cfg, true, { ap, wnm: !!ctx?.meshWpad, fallback: meshMock.fallbackOf(null) });
+    meshMock.satelliteOps(o, cfg, true, {
+      ap,
+      side,
+      wnm: !!ctx?.meshWpad,
+      fallback: meshMock.fallbackOf(null),
+    });
   systemOps(o, cfg, plan);
   return o.ops;
 }

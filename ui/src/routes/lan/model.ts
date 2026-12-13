@@ -397,6 +397,67 @@ export function addVlanOps(cfg: Configs, v: VlanSettings): ChangeOp[] {
   return o.ops;
 }
 
+/* ── access points (#353) ── */
+
+const SIDE = { iot: 30, guest: 40 } as const;
+
+/** Guest and Smart home networks of this router that access points can share, on Orbo's VLAN or not yet. */
+export const sideNets = (nets: Network[]) =>
+  nets.filter((n) => {
+    const vid = SIDE[n.id as keyof typeof SIDE];
+    return !!vid && (n.device === `br-${n.id}` || n.vlan === vid);
+  });
+
+/** LAN ports of the bridge: those untagged in VLAN 1, or all of them while VLANs are off. */
+function lanMembers(cfg: Configs): string[] {
+  const vlans = readVlans(cfg);
+  if (vlans.length) return vlans.find((v) => v.vid === 1)?.untagged ?? [];
+  const br = sections(cfg, 'network', 'device').find((d) => opt(d, 'name') === BRIDGE);
+  return br ? list(br, 'ports') : [];
+}
+
+/** Every LAN port carries Guest and Smart home tagged: access points can serve them. */
+export function isShared(cfg: Configs, nets: Network[]): boolean {
+  const side = sideNets(nets);
+  const ports = lanMembers(cfg);
+  const vlans = readVlans(cfg, nets);
+  return (
+    side.length > 0 &&
+    ports.length > 0 &&
+    side.every((n) => {
+      const v = vlans.find((x) => x.vid === SIDE[n.id as keyof typeof SIDE]);
+      return n.vlan !== undefined && ports.every((d) => v?.tagged.includes(d));
+    })
+  );
+}
+
+/**
+ * Guest and Smart home tagged on every LAN port, or no longer. A network that only had Wi-Fi moves from its
+ * own empty bridge to its VLAN of the LAN bridge (where it stays); addresses and firewall do not change.
+ */
+export function shareOps(cfg: Configs, nets: Network[], on: boolean): ChangeOp[] {
+  const o = new Ops(cfg);
+  const ports = lanMembers(cfg);
+  if (on) filteringOn(o, cfg);
+  for (const n of sideNets(nets)) {
+    const vid = SIDE[n.id as keyof typeof SIDE];
+    const v = readVlans(cfg, nets).find((x) => x.vid === vid);
+    const keep = v ? list(cfg.network![v.section]!, 'ports').filter((e) => !ports.includes(portOf(e))) : [];
+    if (!on) {
+      if (v) o.set('network', v.section, { ports: keep });
+      continue;
+    }
+    o.ensure('network', 'bridge-vlan', v?.section ?? `orbo_vlan_${n.id}`, {
+      device: BRIDGE,
+      vlan: String(vid),
+      ports: [...keep, ...ports.map((d) => `${d}:t`)],
+    });
+    o.set('network', n.id, { device: `${BRIDGE}.${vid}` });
+    if (n.vlan === undefined) o.remove('network', `orbo_br_${n.id}`);
+  }
+  return o.ops;
+}
+
 /** Ports that carry the VLAN tagged; untagged entries (port roles) are kept as they are. */
 export function taggedOps(cfg: Configs, vlan: Vlan, tagged: string[]): ChangeOp[] {
   const s = cfg.network?.[vlan.section];

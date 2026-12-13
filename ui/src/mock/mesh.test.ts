@@ -176,4 +176,27 @@ describe('access point mode (#345)', () => {
     expect(unwrap(await b.uci.section('network', 'lan')).ipaddr).toBe('192.168.1.1/24');
     expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
   });
+
+  it('serves Guest and Smart home from the cable (#353), and back to router', async () => {
+    const plan = unwrap(await b.wizard.defaults());
+    const address = plan.lan!.guest!.address;
+    plan.internet = { mode: 'ap', uplinks: [], ap: { side: true } };
+    expect(unwrap(await b.wizard.validate(plan)).errors).toEqual([]);
+    unwrap(await b.wizard.stage(plan));
+    await applyKeep();
+    const guest = unwrap(await b.uci.section('network', 'guest'));
+    expect(guest).toMatchObject({ device: 'br-lan.40', proto: 'none' });
+    expect(guest.ipaddr).toBeUndefined();
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
+    const roles = unwrap(await b.ports.getRoles()).roles;
+    expect(new Set(Object.values(roles))).toEqual(new Set(['lan']));
+    const back = unwrap(await b.wizard.defaults());
+    expect(back.internet).toEqual({ mode: 'ap', uplinks: [], ap: { side: true } });
+    expect(back.lan?.guest?.address).toBe(address);
+
+    unwrap(await b.mesh.setSatellite(false));
+    await applyKeep();
+    expect(unwrap(await b.uci.section('network', 'guest'))).toMatchObject({ proto: 'static' });
+    expect(unwrap(await b.wizard.defaults()).lan?.guest?.address).toBe(address);
+  });
 });

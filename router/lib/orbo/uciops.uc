@@ -171,6 +171,39 @@ function builder(cfg) {
 		return cfg?.[config]?.[name];
 	};
 
+	/** The same with the options already `set` here merged in (an emptied option is absent). */
+	b.now = (config, name) => {
+		const s = b.section(config, name), op = pending[`${config}.${name}`];
+
+		if (s == null || op?.op != 'set')
+			return s;
+
+		const r = { ...s };
+
+		for (let o, v in op.values)
+			if (is_empty(v))
+				delete r[o];
+			else
+				r[o] = v;
+
+		return r;
+	};
+
+	/** Sections of a type as the change set leaves them, those added here last. */
+	b.sections = (config, type_) => {
+		const r = [];
+
+		for (let s in sections(cfg, config))
+			if (b.has(config, s['.name']) && b.section(config, s['.name'])['.type'] == type_)
+				push(r, b.now(config, s['.name']));
+
+		for (let k, op in pending)
+			if (op.op == 'add' && op.config == config && op.type == type_ && cfg?.[config]?.[op.name] == null)
+				push(r, b.now(config, op.name));
+
+		return r;
+	};
+
 	b.has = (config, name) => b.section(config, name) != null;
 
 	b.set = (config, name, values) => {
