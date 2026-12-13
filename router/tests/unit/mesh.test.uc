@@ -479,4 +479,85 @@ test('mesh peers from iw station dump and mpath dump', () => {
 	eq(M.peers_of(M.parse_stations(''), M.parse_mpaths(null)), []);
 });
 
+/* ── Guest and Smart home on a wired satellite (#353) ────────────────── */
+
+/** home() as a main router whose LAN ports carry Guest. */
+function sharing() {
+	const c = home();
+
+	c.network.br = { '.type': 'device', '.name': 'br', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2'] };
+	c.network.v1 = { '.type': 'bridge-vlan', '.name': 'v1', device: 'br-lan', vlan: '1', ports: ['lan1:u*', 'lan2:u*'] };
+	c.network.v40 = { '.type': 'bridge-vlan', '.name': 'v40', device: 'br-lan', vlan: '40', ports: ['lan1:t', 'lan2:t'] };
+	c.network.lan.device = 'br-lan.1';
+	c.network.guest.device = 'br-lan.40';
+	c.orbo.mesh = { '.type': 'mesh', '.name': 'mesh', role: 'main', radio: 'radio1' };
+	c.wireless.radio1.channel = '44';
+	c.wireless.radio1.htmode = 'HE80';
+	c.wireless.orbo_mesh = { '.type': 'wifi-iface', '.name': 'orbo_mesh', device: 'radio1', mode: 'mesh', mesh_id: 'orbo-1a2b3c4d', encryption: 'sae', key: 'secret-mesh-key-0123', network: 'lan' };
+	return c;
+}
+
+test('pairing code: the side networks only when every LAN port carries them', () => {
+	const c = sharing();
+
+	eq(M.pair_of(c).n, { guest: { b: ['2g'], s: 'Orbo-Guest', e: 'psk2', p: 'sunny-guest-2026' } });
+	eq(M.decode_code(M.encode_code(M.pair_of(c))), M.pair_of(c), 'round trip');
+
+	c.wireless.guest_2g.encryption = 'none';
+	delete c.wireless.guest_2g.key;
+	eq(M.pair_of(c).n, { guest: { b: ['2g'], s: 'Orbo-Guest', e: 'none' } }, 'open network');
+	ok(M.decode_code(M.encode_code(M.pair_of(c))) != null, 'readable');
+
+	c.wireless.guest_2g.disabled = '1';
+	eq(M.pair_of(c).n, null, 'off on the main router');
+	delete c.wireless.guest_2g.disabled;
+
+	c.network.v40.ports = ['lan1:t'];
+	eq(M.pair_of(c).n, null, 'one LAN port does not carry it');
+
+	const p = M.pair_of(sharing());
+
+	for (let n in [{ lan: p.n.guest }, { guest: { ...p.n.guest, b: [] } }, { guest: { ...p.n.guest, p: 'short' } }, { guest: 'x' }, [], 'x'])
+		eq(M.decode_code(M.encode_code({ ...p, n })), null, sprintf('refused: %J', n));
+});
+
+test('satellite on a cable serves Guest from the code; not over the mesh link; off restores', () => {
+	const pair = M.pair_of(sharing());
+	const c = home();
+
+	c.network.br = { '.type': 'device', '.name': 'br', name: 'br-lan', type: 'bridge', ports: ['lan1', 'wan'] };
+	c.wireless.guest_2g.ssid = 'Old-Guest';
+
+	let b = U.builder(c);
+
+	M.satellite_ops(b, true, { pair, backhaul: 'wired', wnm: false });
+
+	const on = after(c, b.ops());
+
+	eq([on.network.lan.device, on.network.satellite.device], ['br-lan.1', 'br-lan.1']);
+	eq([on.network.guest.device, on.network.guest.proto, on.network.guest.ipaddr], ['br-lan.40', 'none', null]);
+	eq(on.network.orbo_vlan_guest.ports, ['lan1:t', 'wan:t']);
+	eq([on.wireless.guest_2g.ssid, on.wireless.guest_2g.key, on.wireless.guest_2g.disabled, on.wireless.guest_2g.ieee80211r], ['Orbo-Guest', 'sunny-guest-2026', null, '1']);
+	eq(on.wireless.guest_5g, null, "only on the main router's bands");
+	eq(on.orbo.mesh.side, ['guest']);
+
+	b = U.builder(on);
+	M.satellite_ops(b, true, { pair, backhaul: 'wired', wnm: false });
+	eq(b.ops(), [], 'again: nothing to do');
+
+	b = U.builder(on);
+	M.satellite_ops(b, false);
+
+	const off = after(on, b.ops());
+
+	eq([off.network.guest.proto, off.network.guest.ipaddr, off.network.orbo_vlan_guest.ports], ['static', '192.168.40.1/24', null]);
+
+	b = U.builder(c);
+	M.satellite_ops(b, true, { pair, backhaul: 'wireless', wnm: true });
+
+	const air = after(c, b.ops());
+
+	eq([air.wireless.guest_2g.disabled, air.network.guest.proto, air.orbo.mesh.side], ['1', 'static', null], 'off over the mesh link');
+});
+
 done();

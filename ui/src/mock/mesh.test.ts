@@ -199,4 +199,19 @@ describe('access point mode (#345)', () => {
     expect(unwrap(await b.uci.section('network', 'guest'))).toMatchObject({ proto: 'static' });
     expect(unwrap(await b.wizard.defaults()).lan?.guest?.address).toBe(address);
   });
+
+  it('a satellite on a cable gets Guest from the pairing code (#353)', async () => {
+    const code = encodeCode({
+      ...decodeCode(CODE)!,
+      n: { guest: { s: 'Main-Guest', e: 'psk2', p: 'main-guest-pass', b: ['2g'] } },
+    });
+    unwrap(await b.mesh.setSatellite(true, code, 'wired'));
+    await applyKeep();
+    expect(unwrap(await b.uci.section('network', 'guest'))).toMatchObject({
+      device: 'br-lan.40',
+      proto: 'none',
+    });
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g'))).toMatchObject({ ssid: 'Main-Guest' });
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
+  });
 });

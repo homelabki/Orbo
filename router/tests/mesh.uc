@@ -153,6 +153,20 @@ check('discarded', apply('status')?.state == 'idle');
 r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: false });
 check('router mode on a router: nothing to stage', r?.result?.[1]?.status?.state == 'idle', r);
 
+/* ── a code with the main router's Guest network, on a cable (#353) ── */
+
+const CODE_N = 'ORBO1-' + b64url(sprintf('%J', { v: 1, id: 'orbo-1a2b3c4d', k: 'secret-mesh-key-0123', b: '5g', c: 44, w: 80, s: 'Main-Home', e: 'sae-mixed', p: 'main-password-1', l: '192.168.1.1/24', h: 'Orbo-Main', n: { guest: { s: 'Main-Guest', e: 'psk2', p: 'main-guest-pass', b: ['2g'] } } }));
+
+r = http_call(A, 'orbo.mesh', 'setSatellite', { enabled: true, code: CODE_N, backhaul: 'wired' });
+check('setSatellite (cable, Guest) stages', r?.result?.[1]?.status?.state == 'staged', r);
+
+const gnet = conn.call('uci', 'get', { config: 'network', ubus_rpc_session: A })?.values ?? {};
+
+check('Guest on its VLAN without an address', gnet.guest?.device == 'br-lan.40' && gnet.guest?.proto == 'none' && gnet.guest?.ipaddr == null, gnet.guest);
+check('DHCP client on the LAN VLAN', gnet.satellite?.device == 'br-lan.1' && gnet.lan?.device == 'br-lan.1', [gnet.satellite, gnet.lan]);
+apply('discard');
+check('discarded again', apply('status')?.state == 'idle');
+
 /* ── access point mode (#345): the wizard's plan, validated only (nothing staged) ── */
 
 const plan = conn.call('orbo.wizard', 'defaults', { ubus_rpc_session: A })?.plan;

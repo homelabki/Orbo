@@ -2379,7 +2379,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const pair = enabled ? meshMock.decodeCode(code) : null;
           const fb = meshMock.fallbackOf(pair);
           const o = new wz.Ops(cfg);
-          if (enabled) wz.portOps(o, cfg, Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])));
+          const allLan = Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const]));
+          if (enabled) wz.portOps(o, cfg, allLan, meshMock.pairSide(pair, backhaul));
           meshMock.satelliteOps(o, cfg, enabled, {
             pair,
             backhaul,

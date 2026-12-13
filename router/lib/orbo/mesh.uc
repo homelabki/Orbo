@@ -10,7 +10,8 @@
 //   satellite  joins it (wireless: the same `orbo_mesh` on the band and channel of the code; wired: a
 //              cable into a LAN port): the LAN bridge gets its address by DHCP from the main router
 //              (`network.satellite`, proto dhcp), `network.lan` keeps a fallback address so Orbo stays
-//              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming
+//              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming (and, on
+//              a cable, its Guest and Smart home when the code has them, #353)
 //   ap         access point mode (#345): a wired satellite behind any router, without a pairing code:
 //              the same LAN and DHCP changes, but the Home Wi-Fi stays this device's own (fast roaming
 //              on, so several access points with the same name hand clients over). Guest and Smart home
@@ -24,7 +25,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
-import { carry_ops, VLAN, BRIDGE } from 'orbo.ports';
+import { carry_ops, carried, VLAN, BRIDGE } from 'orbo.ports';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -305,7 +306,8 @@ function encode_code(pair) {
 
 /**
  * A pairing code → { v, id (mesh id), k (mesh key), b (band), c (channel), w (width), s (Home SSID),
- * e (encryption), p (Wi-Fi password), l (the main router's LAN, CIDR), h (its hostname) }, or null.
+ * e (encryption), p (Wi-Fi password), l (the main router's LAN, CIDR), h (its hostname), n (#353: the side
+ * networks its LAN ports carry, { guest?: { s, e, p?, b: bands }, iot? }) }, or null.
  */
 function decode_code(code) {
 	if (!is_str(code))
@@ -339,6 +341,15 @@ function decode_code(code) {
 
 	if (p.l != null && U.parse_cidr(p.l) == null)
 		return null;
+
+	if (p.n != null && type(p.n) != 'object')
+		return null;
+
+	for (let net, w in p.n ?? {})
+		if (!(net in SIDE) || type(w) != 'object' || !is_str(w.s) || length(w.s) < 1 || length(w.s) > 32 ||
+		    type(w.b) != 'array' || !length(w.b) || length(filter(w.b, (x) => !(x in ['2g', '5g', '6g']))) ||
+		    !(w.e == 'none' ? w.p == null : (w.e in ENC && is_str(w.p) && length(w.p) >= 8 && length(w.p) <= 64)))
+			return null;
 
 	return p;
 }
@@ -394,7 +405,46 @@ function pair_of(cfg) {
 	if (U.opt(sys, 'hostname'))
 		p.h = U.opt(sys, 'hostname');
 
+	// Guest and Smart home, when the LAN ports carry them (#353): a satellite on a cable serves them too.
+	const n = {};
+
+	for (let net in carried(cfg?.network)) {
+		const w = { b: [] };
+
+		for (let s in aps_of(cfg, net)) {
+			const b = U.opt(cfg?.wireless?.[U.opt(s, 'device')], 'band'), e = U.opt(s, 'encryption') ?? 'none';
+
+			if (U.opt(s, 'disabled') == '1' || !(b in ['2g', '5g', '6g']) || !(e == 'none' || e in ENC))
+				continue;
+
+			if (b != '6g' || w.s == null) {
+				w.s = U.opt(s, 'ssid') ?? '';
+				w.e = e;
+
+				if (e != 'none')
+					w.p = U.opt(s, 'key') ?? '';
+				else
+					delete w.p;
+			}
+
+			if (!(b in w.b))
+				push(w.b, b);
+		}
+
+		if (length(w.b))
+			n[net] = w;
+	}
+
+	// Left out when a satellite could not read the code with them (an odd password, a code too long).
+	if (length(n) && decode_code(encode_code({ ...p, n })))
+		p.n = n;
+
 	return p;
+}
+
+/** The side networks a satellite takes from the cable (#353): those of the code, never over the mesh link. */
+function pair_side(pair, backhaul) {
+	return backhaul == 'wired' ? filter(SIDE, (n) => pair?.n?.[n] != null) : [];
 }
 
 /* ── main router: the backhaul ───────────────────────────────────────── */
@@ -710,7 +760,7 @@ function satellite_ops(b, on, opts) {
 	b.set('orbo', STATE, { role: ap ? 'ap' : 'satellite', backhaul: ap ? 'wired' : opts.backhaul, code: ap ? '' : encode_code(pair) });
 
 	// Side networks on the cable (#353), before `satellite` takes the LAN's device (VLAN filtering moves it).
-	const side = side_ops(b, ap ? arr(opts.side) : [], is_sat ? side_of(b.cfg) : []);
+	const side = side_ops(b, ap ? arr(opts.side) : pair_side(pair, opts.backhaul), is_sat ? side_of(b.cfg) : []);
 
 	b.set('orbo', STATE, { side });
 
@@ -756,10 +806,43 @@ function satellite_ops(b, on, opts) {
 	// cable brings them (#353). The access points turned off are saved, to turn on again in router mode.
 	const was_off = is_sat ? U.list(st, 'aps_off') : [], off = [];
 
-	for (let net in side)
-		for (let s in b.sections('wireless', 'wifi-iface'))
-			if ((U.opt(s, 'mode') ?? 'ap') == 'ap' && U.list(s, 'network')[0] == net)
+	for (let net in side) {
+		const mine = filter(b.sections('wireless', 'wifi-iface'), (s) => (U.opt(s, 'mode') ?? 'ap') == 'ap' && U.list(s, 'network')[0] == net);
+
+		if (ap) {
+			for (let s in mine)
 				b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+
+			continue;
+		}
+
+		// A satellite (#353): the main router's network, on the same bands.
+		const w = pair.n[net];
+
+		for (let r in radios_of(b.cfg)) {
+			const here = filter(mine, (s) => U.opt(s, 'device') == r.name);
+
+			if (!(r.band in w.b) || (r.band == '6g' && w.e == 'none')) {
+				for (let s in here)
+					b.set('wireless', s['.name'], { disabled: '1' });
+
+				continue;
+			}
+
+			const enc = r.band == '6g' ? 'sae' : w.e;
+			const v = { ssid: w.s, encryption: enc, key: w.p ?? '', disabled: '', hidden: '', isolate: '1', ...roaming_values(opts.wnm, enc) };
+
+			if (w.e == 'none')
+				for (let o in ['ieee80211r', 'ft_over_ds', 'ft_psk_generate_local'])
+					v[o] = '';	// not on open networks
+
+			if (length(here))
+				for (let s in here)
+					b.set('wireless', s['.name'], v);
+			else
+				b.ensure('wireless', 'wifi-iface', `${net}_${r.band}`, { device: r.name, mode: 'ap', network: net, ...v });
+		}
+	}
 
 	for (let net in filter(SIDE, (n) => !(n in side)))
 		for (let s in aps_of(b.cfg, net)) {
@@ -958,6 +1041,7 @@ export {
 	ap_errors,
 	side_of,
 	side_cidr,
+	pair_side,
 	satellite_ops,
 	parse_stations,
 	parse_mpaths,

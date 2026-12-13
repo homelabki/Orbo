@@ -385,8 +385,14 @@ function m_set_satellite(ctx, args) {
 			for (let p in ports)
 				roles[p.device] = 'lan';
 
+			// Guest and Smart home of the code (#353) need their network, pool and zone here.
+			const used = {};
+
+			for (let n in M.pair_side(pair, args.backhaul))
+				used[n] = true;
+
 			if (length(ports))
-				port_ops(b, ports, roles, {});
+				port_ops(b, ports, roles, used);
 		}
 
 		const fallback = on ? M.fallback_of(pair) : null;

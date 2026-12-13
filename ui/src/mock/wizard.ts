@@ -886,8 +886,12 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
   const satellite = satellitePlan(plan); // mesh (#250): every port LAN
   const ap = apPlan(plan); // access point mode (#345): the same, Guest and Smart home Wi-Fi off
   // The side networks on the cable (#353): those the plan's Wi-Fi has.
-  const side =
-    ap && plan.internet?.ap?.side ? plan.wifi!.networks.map((n) => n.network).filter((n) => n !== 'lan') : [];
+  const sat = plan.internet?.satellite;
+  const side = satellite
+    ? meshMock.pairSide(meshMock.decodeCode(sat!.code), sat!.backhaul)
+    : ap && plan.internet?.ap?.side
+      ? plan.wifi!.networks.map((n) => n.network).filter((n) => n !== 'lan')
+      : [];
   if (ap && !plan.internet?.ap?.side)
     plan = {
       ...plan,
@@ -900,7 +904,7 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
     o,
     cfg,
     satellite || ap ? Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const])) : plan.ports!.roles,
-    ap ? side : meshMock.sideOf(cfg).length ? [] : undefined,
+    satellite || ap ? side : meshMock.sideOf(cfg).length ? [] : undefined,
   );
   internetOps(o, cfg, plan);
   if (!satellite && !ap) meshMock.satelliteOps(o, cfg, false);
