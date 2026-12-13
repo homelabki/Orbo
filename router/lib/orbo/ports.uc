@@ -22,6 +22,7 @@
 //   wired_uplink(ports, network, roles)    → some wired (or 4G) uplink is left with these roles
 //   role_ops(ports, cfgs, roles)           → ChangeOp[] for orbo.apply stage (cfgs: { network, dhcp, firewall })
 //   port_ops(b, ports, roles, used)        → the same, into an orbo.uciops builder (wizard stage)
+//   carry_ops(b, side)                     → guest/iot tagged on every LAN port, for access points (#353)
 //   live(ports, readfile, lsdir, listen)   → { arp, behind, here } from /proc and sysfs
 //   tcp_peers(text, ports) / arp_parse(text) / fdb_parse(bytes) / request_port(...) → "You are here"
 //   port_info(...)                         → PortInfo
@@ -39,6 +40,8 @@
 //                  are `orbo_`-prefixed so a user's own sections are never clobbered.
 //   guest/iot get their interface (`br-lan.<vid>`, static), a DHCP pool and a firewall zone
 //   (forward to wan only, DNS/DHCP input allowed) the first time a port uses them.
+//   Guest and iot may also be *tagged* on LAN ports (`<port>:t`, #353), for access points plugged there:
+//   such a port still reads as `lan`. A port that becomes `lan` gets the tags the LAN ports all have.
 // Only ports whose role changes are touched, so a port Orbo cannot read as one role (reported
 // `lan`, e.g. tagged on several VLANs) keeps its config when the roles are sent back unchanged.
 
@@ -555,12 +558,21 @@ function role_ops(ports, cfgs, roles) {
 		// Turning VLAN filtering on: every bridge member needs its VLAN (unchanged lan ports and
 		// non-board members such as a tap go to VLAN 1) and `lan` moves to `br-lan.1`.
 		const fresh = !length(vlans);
+		const old_lan = filter(ports, (p) => cur[p.device] == 'lan' && roles[p.device] == 'lan');
 
 		for (let r in BRIDGED) {
 			const s = filter(vlans, (v) => opt(v, 'vlan') == VLAN[r])[0];
 			let entries = s ? list(s, 'ports') : [];
+			const tags = map(filter(entries, (e) => match(e, /:t$/)), (e) => split(e, ':')[0]);
+			// Shared with access points on every LAN port that stays one (#353): new LAN ports too.
+			const shared = r != 'lan' && length(old_lan) > 0 && !length(filter(old_lan, (p) => !(p.device in tags)));
 
 			entries = filter(entries, (e) => !(split(e, ':')[0] in changed));
+
+			if (shared)
+				for (let d in changed)
+					if (roles[d] == 'lan')
+						push(entries, `${d}:t`);
 
 			for (let d in members)
 				if ((d in changed || fresh) && (roles[d] ?? (fresh ? 'lan' : null)) == r)
@@ -644,6 +656,54 @@ function role_ops(ports, cfgs, roles) {
 	}
 
 	return o.ops;
+}
+
+/**
+ * Access point mode (#353): guest and/or iot (`side`) tagged on every LAN port of the bridge, in builder
+ * `b` after its port roles; the other side networks lose their tags. VLAN filtering is turned on when
+ * `side` needs it (every member untagged in VLAN 1, `lan` on `br-lan.1`) and stays on. False when there
+ * is no LAN bridge to carry them.
+ */
+function carry_ops(b, side) {
+	const net = b.cfg?.network;
+	const br = bridge_of(net)?.['.name'] ?? 'orbo_br_lan';
+
+	if (!b.has('network', br))
+		return false;
+
+	// The section of a role's VLAN: the snapshot's (unless removed), else the one Orbo adds.
+	const vlan_of = (r) => {
+		for (let v in vlans_of(net))
+			if (opt(v, 'vlan') == VLAN[r] && b.has('network', v['.name']))
+				return v['.name'];
+
+		return `orbo_vlan_${r}`;
+	};
+	const lan = vlan_of('lan');
+
+	if (!b.has('network', lan)) {
+		if (!length(side))
+			return true;
+
+		b.ensure('network', 'bridge-vlan', lan, { device: BRIDGE, vlan: VLAN.lan, ports: map(list(b.now('network', br), 'ports'), (d) => `${d}:u*`) });
+
+		if (opt(b.now('network', 'lan'), 'device') == BRIDGE)
+			b.set('network', 'lan', { device: `${BRIDGE}.${VLAN.lan}` });
+	}
+
+	const members = map(filter(vlan_entries(b.now('network', lan)), (e) => index(e.flags, 'u') >= 0), (e) => e.dev);
+
+	for (let r in ['iot', 'guest']) {
+		const name = vlan_of(r);
+		const kept = filter(list(b.now('network', name), 'ports'), (e) => !match(e, /:t$/));
+
+		if (r in side)
+			b.ensure('network', 'bridge-vlan', name, { device: BRIDGE, vlan: VLAN[r], ports: [...kept, ...map(members, (d) => `${d}:t`)] });
+		else if (b.has('network', name))
+			b.set('network', name, { ports: kept });
+	}
+
+	return true;
 }
 
 /**
@@ -971,6 +1031,7 @@ export {
 	wired_uplink,
 	role_ops,
 	port_ops,
+	carry_ops,
 	tcp_peers,
 	arp_parse,
 	fdb_parse,

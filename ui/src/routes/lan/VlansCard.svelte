@@ -6,9 +6,11 @@
 <script lang="ts">
   import type { PortInfo } from '$api';
   import { t } from '$i18n';
+  import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
+  import Toggle from '$lib/components/Toggle.svelte';
   import { netTitle } from './format';
   import type { Vlan } from './model';
 
@@ -17,9 +19,21 @@
     ports: PortInfo[];
     onadd: () => void;
     onedit: (v: Vlan) => void;
+    /** Guest and Smart home carried to access points (#353); absent without such a network. */
+    shared?: boolean;
+    /** Stages the change; resolves to what went wrong, or null. */
+    onshare: (on: boolean) => Promise<string | null>;
   }
 
-  let { vlans, ports, onadd, onedit }: Props = $props();
+  let { vlans, ports, onadd, onedit, shared, onshare }: Props = $props();
+
+  let busy = $state(false);
+  let failure = $state<string | null>(null);
+  async function share(on: boolean) {
+    busy = true;
+    failure = await onshare(on);
+    busy = false;
+  }
 
   const labels = (devs: string[]) =>
     devs.length
@@ -75,9 +89,26 @@
   {:else}
     <p class="muted">{t('lan.vlans.empty')}</p>
   {/if}
+  {#if shared !== undefined}
+    <div class="share">
+      <Toggle
+        label={t('lan.share.label')}
+        description={t('lan.share.text')}
+        checked={shared}
+        disabled={busy}
+        onchange={(e) => share(e.currentTarget.checked)}
+      />
+      {#if failure}<Banner tone="danger">{failure}</Banner>{/if}
+    </div>
+  {/if}
 </Card>
 
 <style>
+  .share {
+    border-top: 1px solid var(--border);
+    margin-top: 12px;
+    padding-top: 12px;
+  }
   .wrap {
     overflow-x: auto;
   }

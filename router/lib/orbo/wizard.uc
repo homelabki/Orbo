@@ -399,6 +399,9 @@ function defaults_of(cfg, ports, ssh) {
 	if (M.role_of(cfg) == 'ap') {
 		internet.mode = 'ap';
 		internet.uplinks = [];
+
+		if (length(M.side_of(cfg)))
+			internet.ap = { side: true };	// #353
 	}
 
 	if (length(ids) >= 2) {
@@ -472,7 +475,7 @@ function defaults_of(cfg, ports, ssh) {
 	};
 
 	for (let id in ['guest', 'iot']) {
-		const sub = U.iface_cidr(cfg?.network?.[id]);
+		const sub = M.side_cidr(cfg, id) ?? U.iface_cidr(cfg?.network?.[id]);
 
 		if (sub)
 			lan[id] = sub;
@@ -866,6 +869,10 @@ function validate_plan(plan, ctx) {
 		if (inet.mode == 'ap') {
 			for (let k, code in M.ap_errors(cfg, { enabled: true }, {}) ?? {})
 				e(`internet.ap.${k}`, code);
+
+			// Guest and Smart home from the main router over the cable (#353).
+			if (inet.ap != null && (type(inet.ap) != 'object' || (inet.ap.side != null && type(inet.ap.side) != 'bool')))
+				e('internet.ap.side', 'bad-value');
 
 			if (type(inet.wwan) == 'object')
 				e('internet.wwan', 'bad-value');
@@ -1278,6 +1285,11 @@ function satellite_wifi(wifi, pair, radios) {
 	return out;
 }
 
+/** The side networks an access point plan takes from the cable (#353): those its Wi-Fi has, on or off. */
+function ap_side(plan) {
+	return plan.internet?.ap?.side === true ? keys(wifi_used(plan.wifi)) : [];
+}
+
 /** access point mode (#345): the plan's Wi-Fi with Guest and Smart home off (routed on the main router). */
 function ap_wifi(wifi) {
 	return { ...wifi, networks: map(arr(wifi?.networks), (n) => n?.network == 'lan' ? n : { ...n, enabled: false }) };
@@ -1316,7 +1328,7 @@ function plan_ops(plan, ctx) {
 	// mesh (#250): a satellite serves the main router's Home Wi-Fi on every band; Guest and Smart home
 	// stay on the main router.
 	const pair = satellite ? M.decode_code(plan.internet.satellite.code) : null;
-	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap ? ap_wifi(plan.wifi) : plan.wifi;
+	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap && !plan.internet.ap?.side ? ap_wifi(plan.wifi) : plan.wifi;
 
 	wifi_ops(b, wifi);
 
@@ -1332,7 +1344,7 @@ function plan_ops(plan, ctx) {
 		const home = filter(wifi.networks, (n) => n?.network == 'lan' && n.enabled !== false)[0];
 		const home_aps = map(home ? arr(home.bands) : [], (band) => ({ name: `${IFACE_PREFIX.lan}_${band}`, band, encryption: home.encryption }));
 
-		M.satellite_ops(b, true, { ap: true, wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(null), home_aps });
+		M.satellite_ops(b, true, { ap: true, side: ap_side(plan), wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(null), home_aps });
 	}
 
 	system_ops(b, plan.system, ctx.zones);

@@ -5,6 +5,8 @@ import { freshAnonName, replay, stageOps } from '../../mock/uci';
 import { howText, leaseLabel, netTitle } from './format';
 import {
   addVlanOps,
+  isShared,
+  shareOps,
   advancedSections,
   devicesIn,
   domainOf,
@@ -212,6 +214,47 @@ describe('VLANs', () => {
       untagged: ['lan5'],
       tagged: ['lan3'],
     });
+  });
+
+  it('shares Guest and Smart home with access points and stops (#353)', () => {
+    const c = cfg();
+    const nets = readNetworks(c);
+    expect(isShared(c, nets)).toBe(false);
+    const on = run(c, shareOps(c, nets, true));
+    const tagged = (x: typeof c) => readVlans(x).map((v) => [v.vid, v.untagged, v.tagged]);
+    expect(tagged(on)).toEqual([
+      [1, ['lan2', 'lan3'], []],
+      [30, ['lan4'], ['lan2', 'lan3']],
+      [40, ['lan5'], ['lan2', 'lan3']],
+    ]);
+    expect(isShared(on, readNetworks(on))).toBe(true);
+    expect(shareOps(on, readNetworks(on), true)).toEqual([]);
+    const off = run(on, shareOps(on, readNetworks(on), false));
+    expect(tagged(off)).toEqual(tagged(c));
+  });
+
+  it('moves a Wi-Fi only Guest network to its VLAN when VLANs were off (#353)', () => {
+    const c = cfg();
+    for (const [k, s] of Object.entries(c.network!)) if (s['.type'] === 'bridge-vlan') delete c.network![k];
+    delete c.network!.iot;
+    c.network!.lan = { ...c.network!.lan!, device: 'br-lan' };
+    c.network!.guest = { ...c.network!.guest!, device: 'br-guest' };
+    c.network!.orbo_br_guest = {
+      '.type': 'device',
+      '.name': 'orbo_br_guest',
+      '.anonymous': false,
+      '.index': 90,
+      name: 'br-guest',
+      type: 'bridge',
+      bridge_empty: '1',
+    };
+    const address = c.network!.guest.ipaddr;
+    const on = run(c, shareOps(c, readNetworks(c), true));
+    expect(on.network!.lan!.device).toBe('br-lan.1');
+    expect(on.network!.guest).toMatchObject({ device: 'br-lan.40', ipaddr: address, proto: 'static' });
+    expect(on.network!.orbo_br_guest).toBeUndefined();
+    expect(on.network!.orbo_vlan_guest!.ports).toEqual(['lan2:t', 'lan3:t', 'lan4:t', 'lan5:t']);
+    expect(isShared(on, readNetworks(on))).toBe(true);
   });
 
   it('checks the id and the name', () => {

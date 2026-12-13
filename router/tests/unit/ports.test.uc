@@ -580,6 +580,30 @@ const TCP6 = join('\n', [
 	'',
 ]);
 
+test('role_ops: a new LAN port carries what every LAN port shares with access points (#353)', () => {
+	const ports = P.board_ports(BOARDS.home.board), cfgs = clone(BOARDS.home.cfg);
+	const vlan = (c, vid) => filter(values(c.network), (s) => s['.type'] == 'bridge-vlan' && s.vlan == vid)[0];
+	const entries = (c, vid, dev) => filter(vlan(c, vid).ports ?? [], (e) => split(e, ':')[0] == dev);
+	const roles = P.roles_of(ports, cfgs.network);
+
+	// Shared on one LAN port only: the port joining the LAN gets nothing.
+	push(vlan(cfgs, '40').ports, 'lan2:t');
+	eq(P.roles_of(ports, cfgs.network), roles, 'a tagged port still reads as lan');
+	eq(entries(apply(cfgs, P.role_ops(ports, cfgs, { ...roles, lan4: 'lan' })), '40', 'lan4'), []);
+
+	// On all of them: it gets the tag too, and loses it with the role.
+	push(vlan(cfgs, '40').ports, 'lan3:t');
+
+	const on = apply(cfgs, P.role_ops(ports, cfgs, { ...roles, lan4: 'lan' }));
+
+	eq([entries(on, '1', 'lan4'), entries(on, '30', 'lan4'), entries(on, '40', 'lan4')], [['lan4:u*'], [], ['lan4:t']]);
+	eq(P.roles_of(ports, on.network).lan4, 'lan');
+
+	const off = apply(on, P.role_ops(ports, on, { ...P.roles_of(ports, on.network), lan4: 'iot' }));
+
+	eq([entries(off, '1', 'lan4'), entries(off, '30', 'lan4'), entries(off, '40', 'lan4')], [[], ['lan4:u*'], []]);
+});
+
 test('tcp_peers: established connections to Orbo ports only', () => {
 	eq(P.tcp_peers(TCP, [8888, 8889]), [{ inode: 2001, ip: '192.168.1.100' }, { inode: 2005, ip: '192.168.1.101' }]);
 	eq(P.tcp_peers(TCP6, [8888, 8889]), [

@@ -17,6 +17,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import type { PageProps } from '../index';
   import { hasWwan, opt } from '../internet/ops';
+  import { stage } from '../internet/stage';
   import { modeOf } from '../internet/mode'; // router mode (#290)
   import { href } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
@@ -27,10 +28,13 @@
   import {
     advancedSections,
     devicesIn,
+    isShared,
     portsOf,
     readLeases,
     readNetworks,
     readVlans,
+    shareOps,
+    sideNets,
     ssidsOf,
     uciText,
     type Configs,
@@ -291,6 +295,8 @@
           ports={portList}
           onadd={() => (dialog = { kind: 'vlan' })}
           onedit={(v) => (dialog = { kind: 'vlan', vlan: v })}
+          shared={sideNets(nets).length ? isShared(c, nets) : undefined}
+          onshare={(on) => stage(shareOps(c, nets, on), t(on ? 'lan.label.share' : 'lan.label.unshare'))}
         />
       </div>
     </div>

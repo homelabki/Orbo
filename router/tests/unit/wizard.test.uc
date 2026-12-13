@@ -669,4 +669,94 @@ test('access point: plan ops (every port LAN, DHCP client, own Wi-Fi with roamin
 	eq([routed.network.satellite, routed.orbo.mesh, routed.network.lan.ipaddr, routed.dhcp.lan.ignore], [null, null, '192.168.1.1/24', null]);
 });
 
+/* ── Guest and Smart home on an access point (#353) ──────────────────── */
+
+test('access point with side networks: tagged on every port, no address, round trip, back to router', () => {
+	const ctx = { ...router, mesh: { wpad: { ft: true, rrm: true, wnm: false, mesh: false } } };
+	const plan = ap_plan();
+
+	plan.internet.ap = { side: 'yes' };
+	eq(codes(errors(plan, ctx)), { 'internet.ap.side': 'internet:bad-value' });
+	plan.internet.ap = { side: true };
+	eq(codes(errors(plan, ctx)), {});
+
+	const side = map(filter(plan.wifi.networks, (n) => n.network != 'lan'), (n) => n.network);
+
+	ok(length(side) > 0, 'the plan has side networks');
+
+	const ops = W.plan_ops(plan, ctx);
+
+	ok(stageable(ops, ctx.cfg), 'stageable');
+
+	const cfg = F.apply_ops(F.stock_router(), ops);
+	const vlan = (c, vid) => filter(values(c.network), (s) => s['.type'] == 'bridge-vlan' && s.vlan == vid)[0];
+	const ports = map(vlan(cfg, '1').ports, (e) => split(e, ':')[0]);
+
+	eq(sort([...ports]), sort(map(F.ROUTER_PORTS, (p) => p.device)), 'every port untagged on the LAN');
+	eq([cfg.network.lan.device, cfg.network.satellite.device], ['br-lan.1', 'br-lan.1'], 'DHCP on the LAN VLAN');
+
+	for (let n in side) {
+		const vid = n == 'guest' ? '40' : '30';
+
+		eq(vlan(cfg, vid).ports, map(ports, (d) => `${d}:t`), `${n} tagged on every port`);
+		eq([cfg.network[n].device, cfg.network[n].proto, cfg.network[n].ipaddr], [`br-lan.${vid}`, 'none', null], `${n} has no address`);
+
+		for (let w in plan.wifi.networks)
+			if (w.network == n)
+				for (let band in w.bands)
+					eq(cfg.wireless[`${n}_${band}`].disabled, w.enabled === false ? '1' : null, `${n} Wi-Fi as in the plan`);
+
+		const zone = filter(values(cfg.firewall), (s) => s['.type'] == 'zone' && s.name == n)[0];
+
+		eq(zone?.input, 'REJECT', `${n} cannot reach the access point`);
+	}
+
+	const sctx = { ...ctx, cfg };
+	const back = W.defaults_of(cfg, F.ROUTER_PORTS, { key_only: false, keys: [] });
+
+	eq(back.internet.ap, { side: true }, 'read back');
+
+	for (let n in side)
+		ok(back.lan[n]?.address != null, `${n} keeps its router-mode address`);
+
+	eq(errors(back, sctx), []);
+	eq(W.plan_ops(back, sctx), [], 'stages nothing');
+
+	// The side networks off again, still an access point.
+	const off_plan = json(sprintf('%J', back));
+
+	delete off_plan.internet.ap;
+
+	const off = F.apply_ops(cfg, W.plan_ops(off_plan, sctx));
+
+	eq(off.orbo.mesh.side, null);
+
+	for (let n in side) {
+		eq(length(filter(vlan(off, n == 'guest' ? '40' : '30').ports ?? [], (e) => match(e, /:t$/))), 0, `${n} no longer tagged`);
+
+		for (let name, w in off.wireless)
+			if (w['.type'] == 'wifi-iface' && w.network == n)
+				eq(w.disabled, '1', `${name} off`);
+	}
+
+	// Back to router mode.
+	const routed_plan = F.router_plan();
+	const rops = W.plan_ops(routed_plan, sctx);
+
+	ok(stageable(rops, cfg), 'router mode stageable');
+
+	const routed = F.apply_ops(cfg, rops);
+
+	for (let n in side) {
+		eq(routed.network[n].proto, 'static', `${n} routed again`);
+		eq(routed.network[n].ipaddr != null, true, `${n} has an address`);
+		eq(length(filter(vlan(routed, n == 'guest' ? '40' : '30').ports ?? [], (e) => match(e, /:t$/))), 0, `${n} untagged in router mode`);
+	}
+
+	const members = filter(values(routed.network), (s) => s['.type'] == 'device' && s.name == 'br-lan')[0].ports;
+
+	ok(!(routed.network.wan.device in members), 'the WAN port left the bridge');
+	eq([routed.orbo.mesh, routed.network.satellite], [null, null]);
+});
+
 done();
