@@ -1,0 +1,149 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Guided connection check (#357), installed as /usr/libexec/orbo-check. Not a daemon and never scheduled:
+// `orbo.check start` / `tool` launch it when somebody presses the button; it runs once and exits.
+//
+//   run    link, address, gateway, Internet, DNS and a web page, one after the other (about 10 s, at most a
+//          minute); after each step the results go to /tmp/orbo/check/run.json, which the screen polls
+//   tool   the ping, traceroute or DNS lookup asked for in /tmp/orbo/check/tool.json
+//
+// It contacts the gateway, the quality check's ping targets (orbo.quality), 1.1.1.1 for a DNS question when
+// the router's own DNS fails, and the sign-in check's page (orbo.portal): docs/api.md "orbo.check".
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as K from 'orbo.check';
+import * as P from 'orbo.portal';
+import * as Q from 'orbo.quality';
+import { dump_entry } from 'orbo.wan';
+import { is_client } from 'orbo.mesh';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files(fs);
+const DIR = getenv('ORBO_CHECK_DIR') ?? K.DIR;
+
+function call(object, method) {
+	try {
+		return connect(null, 15)?.call(object, method, {});
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+const ping = (target) => {
+	const cmd = K.ping_cmd(target);
+
+	return cmd ? K.parse_ping(F.run(`${cmd} 2>/dev/null </dev/null`)[0]) : { got: 0 };
+};
+
+const resolves = (host, server) => F.run(`nslookup ${sh_quote(host)} ${server} >/dev/null 2>&1 </dev/null`)[1] == 0;
+
+/** 204 without a body is the Internet; a page instead is a sign-in page. */
+function web(url) {
+	const path = `${DIR}/web.out`;
+	const rc = F.run(`/bin/uclient-fetch -q -T 8 --no-check-certificate -O ${sh_quote(path)} ${sh_quote(url)} 2>/dev/null </dev/null`)[1];
+	const body = rc == 0 && length(fs.readfile(path, 200) ?? '') > 0;
+
+	fs.unlink(path);
+
+	return body ? { status: 'fail', portal: true } : { status: rc == 0 ? 'ok' : 'fail' };
+}
+
+function run_check() {
+	const c = cursor();
+	const orbo = c.get_all('orbo') ?? {};
+	const url = P.check_url({ orbo }), host = P.parse_url(url).host;
+	const state = { started: F.load(`${DIR}/run.json`)?.started ?? time(), steps: {} };
+
+	const step = (id, r) => {
+		state.steps[id] = r;
+		F.save(`${DIR}/run.json`, state);
+
+		return r.status == 'ok';
+	};
+
+	const client = is_client({ orbo }) ? (dump_entry(call('network.interface', 'dump'), 'satellite') ?? {}) : null;
+	const uplinks = client ? null : call('orbo.wan', 'status')?.uplinks;
+	const line = state.line = K.line_of(uplinks, client);
+
+	state.host = host;
+	state.down = K.down_lines(uplinks, line);
+
+	if (line) {
+		const dev = type(line.device) == 'string' && match(line.device, K.DEVICE) ? line.device : null;
+		const carrier = dev ? trim(fs.readfile(`/sys/class/net/${dev}/carrier`) ?? '') : '';
+
+		// An uplink that is up has its link, whatever the device says (PPPoE, Wi-Fi, bridges).
+		if (step('link', { status: line.up || (line.interface != 'wwan' && carrier == '1') ? 'ok' : 'fail' }) &&
+		    step('address', line.up && (line.address || line.ipv6) ? { status: 'ok', ...(line.address ? { address: line.address } : {}) } : { status: 'fail' })) {
+			if (line.gateway) {
+				const g = ping(line.gateway);
+
+				step('gateway', { status: g.got ? 'ok' : 'fail', address: line.gateway, ...(g.got ? { ms: g.ms } : {}) });
+			}
+			else {
+				step('gateway', { status: 'skip' });
+			}
+
+			let best = { got: 0 };
+			const targets = Q.settings(orbo.quality).targets;
+
+			for (let t in (length(targets) ? targets : Q.DEFAULT_TARGETS)) {
+				best = { ...ping(t), address: t };
+
+				if (best.got)
+					break;
+			}
+
+			step('internet', { status: best.got ? 'ok' : 'fail', address: best.address, ...(best.got ? { ms: best.ms } : {}) });
+
+			const local = P.is_ipv4(host) || resolves(host, '127.0.0.1');
+
+			step('dns', local ? { status: 'ok' } : { status: 'fail', direct: resolves(host, K.DIRECT_DNS) });
+			step('web', local ? web(url) : { status: 'skip' });
+		}
+	}
+
+	K.settle(state.steps);
+	state.verdict = K.verdict(line, state.steps, state.down);
+	state.finished = time();
+	F.save(`${DIR}/run.json`, state);
+
+	return 0;
+}
+
+function run_tool() {
+	const t = F.load(`${DIR}/tool.json`);
+	const cmd = K.tool_cmd(t?.kind, t?.host);
+
+	if (!cmd)
+		return 1;
+
+	F.run(`${cmd} >${sh_quote(`${DIR}/tool.out`)} 2>&1 </dev/null`);
+	t.finished = time();
+	F.save(`${DIR}/tool.json`, t);
+
+	return 0;
+}
+
+// router/tests/unit/check.test.uc loads this file and calls the functions itself.
+if (global.ORBO_CHECK_TEST)
+	return { run_check, run_tool };
+
+switch (ARGV[0]) {
+case 'run':
+	exit(run_check());
+
+case 'tool':
+	exit(run_tool());
+
+default:
+	warn('usage: orbo-check run | tool\n');
+	exit(2);
+}

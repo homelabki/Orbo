@@ -115,6 +115,8 @@ import type { AdminStatus } from './types';
 import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
 // firmware (#252)
 import type { FirmwareStatus } from './types';
+// guided connection check (#357)
+import type { CheckStatus, CheckTool } from './types';
 // Wi-Fi quality per device (#355)
 import type { WifiQuality, WifiQualityOf } from './types';
 // mesh (#250)
@@ -725,6 +727,16 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+  };
+
+  /* guided connection check (#357) */
+  /** "Why isn't it working?" (`orbo.check`): runs in the background only when asked; poll `status`. */
+  check: {
+    status(): R<CheckStatus>;
+    /** From the cable to a web page, about 10 s. Joins a check already running. */
+    start(): R<CheckStatus>;
+    /** `invalid` `fields`: `host`; `conflict` while another one runs. */
+    tool(kind: CheckTool, host: string): R<CheckStatus>;
   };
 
   /* accounts (#257) */

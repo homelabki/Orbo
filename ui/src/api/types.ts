@@ -2783,3 +2783,60 @@ export interface WifiQualityOf {
   /** null: not seen on this Wi-Fi in the last 24 hours. */
   device: WifiDeviceHistory | null;
 }
+
+/* ── guided connection check (#357) ──────────────────────────────────── */
+
+export type CheckStepId = 'link' | 'address' | 'gateway' | 'internet' | 'dns' | 'web';
+
+export interface CheckStep {
+  id: CheckStepId;
+  /** `warn`: no answer, but what comes after works. */
+  status: 'ok' | 'warn' | 'fail' | 'skip';
+  address?: string;
+  ms?: number;
+  /** dns: a public resolver answers although the router's own DNS does not. */
+  direct?: boolean;
+  /** web: a page came instead of the empty answer: a sign-in page. */
+  portal?: boolean;
+}
+
+export type CheckVerdict =
+  | 'none'
+  | 'cable'
+  | 'wifi'
+  | 'pppoe'
+  | 'address'
+  | 'gateway'
+  | 'internet'
+  | 'dns-router'
+  | 'dns'
+  | 'portal'
+  | 'web'
+  | 'backup'
+  | 'ok';
+
+export type CheckTool = 'ping' | 'trace' | 'dns';
+
+/** The last connection check, or the one running, and the last tool's output (`orbo.check`). */
+export interface CheckStatus {
+  running: boolean;
+  started?: number;
+  finished?: number;
+  line?: {
+    interface: UplinkId | 'satellite';
+    name?: string;
+    up: boolean;
+    proto?: string;
+    device?: string;
+    address?: string;
+    gateway?: string;
+    ipv6?: boolean;
+  };
+  steps: CheckStep[];
+  verdict?: CheckVerdict;
+  /** Dual WAN: the other lines that are down. */
+  down?: string[];
+  /** The site asked for (DNS, web page). */
+  host?: string;
+  tool?: { kind: CheckTool; host: string; started: number; running: boolean; output: string };
+}

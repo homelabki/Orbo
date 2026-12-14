@@ -39,6 +39,7 @@ import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import type { NotifyChanges, NotifyChannelId } from '../api/types'; // notifications (#253)
 import * as machine from './apply';
 import * as clients from './clients';
+import * as checkMock from './check'; // guided connection check (#357)
 import * as wifiQuality from './wifiquality'; // Wi-Fi quality per device (#355)
 import { hash, systemClock, type Clock } from './clock';
 import {
@@ -167,6 +168,8 @@ export interface MockState {
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** guided connection check (#357): when it was started, the last tool. */
+  check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
@@ -2450,6 +2453,42 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+      };
+    })(),
+
+    /* guided connection check (#357): see mock/check.ts. */
+    check: (() => {
+      const view = (t: number) =>
+        ok(
+          checkMock.status(
+            state.check ?? {},
+            wz.wanOverview(running(), Math.floor((t - state.start) / 1000)),
+            t,
+          ),
+        );
+      return {
+        status: () => call('orbo.check.status', view),
+        start: () =>
+          call('orbo.check.start', (t) => {
+            const now = view(t);
+            if (now.ok && now.data.running) return now;
+            state.check = { ...state.check, started: t };
+            return view(t);
+          }),
+        tool: (kind, host) =>
+          call('orbo.check.tool', (t) => {
+            const name = 'orbo.check.tool';
+            if (!checkMock.validHost(host))
+              return err('invalid', 'nothing was run', {
+                call: name,
+                fields: { host: host ? 'bad-value' : 'required' },
+              });
+            const now = view(t);
+            if (now.ok && now.data.tool?.running)
+              return err('conflict', 'a test is still running', { call: name });
+            state.check = { ...state.check, tool: { kind, host, started: t } };
+            return view(t);
+          }),
       };
     })(),
 

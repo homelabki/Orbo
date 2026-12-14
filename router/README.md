@@ -39,6 +39,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |
 | `orbo-dhcp-probe` | `orbo.wan detect` | print-only udhcpc script (#28) |
 | `orbo-speedtest` | `orbo.speedtest start` | speed test runner (#61) |
+| `orbo-check` | `orbo.check start` / `tool` | one connection check, or a ping, traceroute or DNS lookup → `/tmp/orbo/check` (#357) |
 | `orbo-asu` | `orbo.firmware check/build` | talks to the ASU server, downloads and checks the image (#252) |
 | `orbo-backup` | cron, `orbo.apply`, `orbo.backup` | automatic configuration backups and their remote copy (#255) |
 | `orbo-space` | `orbo.storage useDrive/useFlash` | extroot on a drive or a UBI volume (#251) |

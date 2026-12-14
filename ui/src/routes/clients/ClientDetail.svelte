@@ -53,6 +53,7 @@
     type Speed,
   } from './model';
   import ScheduleCard from './ScheduleCard.svelte';
+  import CheckCard from './CheckCard.svelte'; // guided connection check (#357)
   import UsageCard from './UsageCard.svelte';
   import WifiCard from './WifiCard.svelte'; // Wi-Fi quality per device (#355)
 
@@ -543,6 +544,10 @@
         </Card>
       </div>
     {/if}
+    <!-- Why isn't it working? (#357) -->
+    <div id="client-check">
+      <CheckCard {c} parental={parental.data} wifi={wifiQuality.data?.device?.verdict} {now} />
+    </div>
     <!-- Fixed IP -->
     <div class="third" id="client-fixed-ip">
       <Card title={t('clients.detail.fixed.title')}>

@@ -379,3 +379,22 @@ test('make this router an access point: opens the wizard on the access point cho
   await expect(page.getByText(/Guest and Smart home Wi-Fi turn off/)).toBeVisible();
   await expect(page.getByRole('button', { name: /^Next: / })).toHaveText('Next: Wi-Fi');
 });
+
+// guided connection check (#357)
+test('why isn’t it working: checks step by step, then a sentence; a ping of a chosen host', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.getByRole('region', { name: "Why isn't it working?" });
+  await expect(card.getByText('Cable or Wi-Fi link')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Check the connection' }).click();
+  await expect(card.getByText('The Internet works', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByRole('listitem')).toHaveCount(6);
+  await card.getByText('Ping, traceroute and DNS lookup').click();
+  await card.getByLabel('Name or address').fill('-f');
+  await card.getByRole('button', { name: 'Run' }).click();
+  await expect(card.getByText(/Use a name like/)).toBeVisible();
+  await card.getByLabel('Name or address').fill('openwrt.org');
+  await card.getByRole('button', { name: 'Run' }).click();
+  await expect(card.getByText(/0% packet loss/)).toBeVisible({ timeout: 10_000 });
+});
