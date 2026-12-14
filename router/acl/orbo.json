@@ -34,6 +34,7 @@
         "orbo.notify": ["get"],
         "orbo.backup": ["compare", "download", "status"],
         "orbo.mesh": ["status"],
+        "orbo.wifisync": ["status"],
         "orbo.accounts": ["list"],
         "orbo.firmware": ["status"],
         "orbo.homeassistant": ["status"]
@@ -62,6 +63,7 @@
         "orbo.terminal": ["close", "open"],
         "orbo.tailscale": ["login", "logout", "setEnabled", "setFirewall", "setOptions"],
         "orbo.mesh": ["setHost", "setSatellite"],
+        "orbo.wifisync": ["addPeer", "join", "leave", "removePeer", "syncNow"],
         "orbo.notify": ["set", "test"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
@@ -87,10 +89,11 @@
     }
   },
   "unauthenticated": {
-    "description": "Orbo reconnect token (#237): Keep or Revert the waiting change set from the router's new address, with the one-time token only",
+    "description": "Orbo without a sign-in: Keep or Revert the waiting change set from the router's new address, with its one-time token only (#237); an access point asking for the Wi-Fi settings, with its key only (#354)",
     "read": {
       "ubus": {
-        "orbo.apply": ["reconnect"]
+        "orbo.apply": ["reconnect"],
+        "orbo.wifisync": ["pull"]
       }
     }
   }

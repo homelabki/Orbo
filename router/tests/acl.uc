@@ -84,12 +84,17 @@ if (sid) {
 	conn.call('session', 'destroy', { ubus_rpc_session: sid });
 }
 
-// reconnect token (#237): the null session (no sign-in) may call orbo.apply reconnect, nothing else of ours.
+// reconnect token (#237): the null session (no sign-in) may call orbo.apply reconnect and orbo.wifisync pull, nothing else of ours.
 const NULL_SID = '00000000000000000000000000000000';
 const anon = (object, fn) => conn.call('session', 'access', { ubus_rpc_session: NULL_SID, scope: 'ubus', object, function: fn })?.access === true;
 check('unauthenticated: orbo.apply reconnect', anon('orbo.apply', 'reconnect'));
 for (let fn in ['status', 'keep', 'revert', 'reconnectToken', 'apply'])
 	check(`unauthenticated denied: orbo.apply ${fn}`, !anon('orbo.apply', fn));
+
+// wi-fi sync (#354): an access point asks without a session; its key is checked by the method.
+check('unauthenticated: orbo.wifisync pull', anon('orbo.wifisync', 'pull'));
+for (let fn in ['status', 'addPeer', 'removePeer', 'join', 'leave', 'syncNow'])
+	check(`unauthenticated denied: orbo.wifisync ${fn}`, !anon('orbo.wifisync', fn));
 
 uci.delete('rpcd', SECTION);
 uci.commit('rpcd');

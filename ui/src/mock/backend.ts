@@ -82,6 +82,7 @@ import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
+import * as syncMock from './wifisync'; // wi-fi sync (#354)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -163,6 +164,8 @@ export interface MockState {
   apps?: appsMock.MockApps;
   /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
   meshPeers?: MeshPeer[];
+  /** wi-fi sync (#354): the access points added here, or the main router followed. */
+  wifiSync?: syncMock.MockWifiSync;
   /** terminal (#202): the open session's start (clock ms), if any. */
   terminalAt?: number;
   /** tailscale (#209): on/off, signed in, options, a sign-in or sign-out in progress. */
@@ -2407,6 +2410,25 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           });
         }),
     },
+
+    /* wi-fi sync (#354): see mock/wifisync.ts. */
+    wifiSync: (() => {
+      const run = <T>(method: string, fn: (s: syncMock.MockWifiSync, t: number) => syncMock.Reply<T>) =>
+        call(`orbo.wifisync.${method}`, (t): Result<T> => {
+          const r = fn((state.wifiSync ??= {}), t);
+          return r.ok
+            ? ok(r.data)
+            : err(r.kind, 'nothing was changed', { call: `orbo.wifisync.${method}`, fields: r.fields });
+        });
+      return {
+        status: () => run('status', (s, t) => syncMock.status(s, running(), t)),
+        addPeer: (name) => run('addPeer', (s, t) => syncMock.addPeer(s, running(), name, t)),
+        removePeer: (id) => run('removePeer', (s, t) => syncMock.removePeer(s, running(), id, t)),
+        join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
+        leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
+        syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+      };
+    })(),
 
     /* accounts (#257) */
     accounts: {

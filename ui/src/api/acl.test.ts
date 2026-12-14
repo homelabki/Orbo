@@ -16,7 +16,7 @@ type Acl = Record<string, { description: string; read?: Scope; write?: Scope }>;
 
 const acl = JSON.parse(repo('router/acl/orbo.json')) as Acl;
 const group = acl.orbo!;
-/** reconnect token (#237): what rpcd gives every session, the null one included. */
+/** reconnect token (#237), Wi-Fi sync (#354): what rpcd gives every session, the null one included. */
 const anon = acl.unauthenticated!;
 /** family accounts (#263): pause / resume a parental group, nothing else. */
 const family = acl['orbo-family']!;
@@ -60,10 +60,12 @@ function usedByBackend(): Set<string> {
 }
 
 describe('rpcd ACL router/acl/orbo.json', () => {
-  it('defines the "orbo" group with read and write scopes, and one unauthenticated call (#237)', () => {
+  it('defines the "orbo" group with read and write scopes, and two unauthenticated calls (#237, #354)', () => {
     expect(Object.keys(acl)).toEqual(['orbo', 'orbo-family', 'unauthenticated']);
     expect(Object.keys(anon).sort()).toEqual(['description', 'read']);
-    expect(anon.read).toEqual({ ubus: { 'orbo.apply': ['reconnect'] } });
+    expect(anon.read).toEqual({
+      ubus: { 'orbo.apply': ['reconnect'], 'orbo.wifisync': ['pull'] },
+    });
     expect(typeof group.description).toBe('string');
     expect(Object.keys(group).sort()).toEqual(['description', 'read', 'write']);
     for (const scope of [group.read, group.write]) {

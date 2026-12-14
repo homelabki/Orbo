@@ -32,6 +32,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
+| `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-event` | hotplug | writer of the RAM event log (#63) |
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |

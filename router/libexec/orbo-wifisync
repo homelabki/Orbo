@@ -1,0 +1,300 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Wi-Fi sync of an access point or a satellite (#354), installed as /usr/libexec/orbo-wifisync. Pure logic
+// in router/lib/orbo/wifisync.uc; see docs/api.md "orbo.wifisync".
+//
+//   tick        busybox crond, once a minute (line added by uci-defaults/90-orbo): asks the main router
+//               whether its Wi-Fi settings changed and applies them. Exits at once when this router
+//               follows no other one.
+//   tick now    the same without the random wait, and tries settings again that did not hold (the plugin,
+//               after `join` and `syncNow`)
+//
+// A change goes through safe apply and is kept only if the main router still answers after it, with its
+// key; otherwise it is undone and tried again later (S.may_try).
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, stat, unlink, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as S from 'orbo.wifisync';
+import * as U from 'orbo.uciops';
+import { is_client } from 'orbo.mesh';
+import { safe_apply } from 'orbo.unattended';
+import { files, sh_quote } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat, popen });
+
+const FILE = getenv('ORBO_WIFISYNC_FILE') ?? S.FILE;
+const RUN = getenv('ORBO_WIFISYNC_RUN') ?? S.RUN;
+const LOCK = '/var/run/orbo/wifisync.lock';
+const REQUEST = '/var/run/orbo/wifisync.req';
+const APK_DB = '/lib/apk/db/installed';
+
+/** Longer than the longest run: a safe apply and its retries. */
+const LOCK_STALE = 400;
+/** Seconds before the change is undone: a satellite's mesh link needs time to come back. */
+const TIMEOUT = 120;
+
+const NULL_SID = '00000000000000000000000000000000';
+
+let conn = null;
+
+function call(object, method, args) {
+	try {
+		conn ??= connect(null, 30);
+		return conn.call(object, method, args ?? {});
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function log(msg) {
+	warn(`orbo-wifisync: ${msg}\n`);
+}
+
+function random_hex(n) {
+	const raw = substr(readfile('/dev/urandom', n) ?? '', 0, n);
+
+	return length(raw) == n ? hexenc(raw) : null;
+}
+
+const mono = () => clock(true)[0];
+
+function gateway() {
+	for (let r in call('network.interface.satellite', 'status')?.route ?? [])
+		if (r?.target == '0.0.0.0' && r?.mask == 0)
+			return r.nexthop;
+
+	return null;
+}
+
+/** One request to `url`: [reply or null, 'unreachable' | 'refused' | 'bad-reply']. */
+function ask(link, url, body) {
+	const nonce = random_hex(16);
+
+	if (!nonce)
+		return [null, 'unreachable'];
+
+	const req = S.seal_request(link, nonce, body);
+
+	if (!F.save(REQUEST, { jsonrpc: '2.0', id: 1, method: 'call', params: [NULL_SID, 'orbo.wifisync', 'pull', req] }))
+		return [null, 'unreachable'];
+
+	const out = F.run(`/bin/uclient-fetch -q -T 8 --no-check-certificate --header='Content-Type: application/json' --post-file=${REQUEST} -O - ${sh_quote(url)} 2>/dev/null`)[0];
+	let r = null;
+
+	unlink(REQUEST);
+
+	try {
+		r = json(out ?? '');
+	}
+	catch (e) {
+		r = null;
+	}
+
+	if (type(r) != 'object')
+		return [null, 'unreachable'];
+
+	if (r.result?.[0] !== 0)
+		return [null, r.result?.[0] == 6 || r.error ? 'refused' : 'bad-reply'];
+
+	const rep = S.open_reply(link, req, r.result[1]);
+
+	return rep ? [rep, null] : [null, 'bad-reply'];
+}
+
+/**
+ * Asks the main router, at the address that answered last first. Without a token (the first request since
+ * this access point started) it asks twice: the first reply brings it. Keeps the token and the address in
+ * `run`. Returns the reply, or null with run.error set.
+ */
+function pull(link, run, state) {
+	const list = S.urls(link, gateway());
+	let error = 'unreachable';
+
+	if (run.url in list)
+		unshift(list, run.url);
+
+	for (let url in uniq(list)) {
+		for (let i = 0; i < 2; i++) {
+			const had = run.token != null;
+			const r = ask(link, url, { state, ...(link.rev ? { rev: link.rev } : {}), ...(had ? { token: run.token } : {}) });
+
+			if (!r[0]) {
+				// The most telling reason: somebody answered, but not as the main router would.
+				if (r[1] != 'unreachable')
+					error = r[1];
+
+				break;
+			}
+
+			run.token = r[0].token;
+			run.url = url;
+			run.checked = time();
+			delete run.error;
+
+			if (had || i)
+				return r[0];
+		}
+	}
+
+	run.error = error;
+
+	return null;
+}
+
+/** What this device's wpad can do, read again only when packages changed. */
+function wpad(run) {
+	const at = stat(APK_DB)?.mtime;
+
+	if (run.wpad == null || run.wpad_at != at) {
+		run.wpad = call('orbo.mesh', 'status')?.wpad;
+		run.wpad_at = at;
+	}
+
+	return run.wpad;
+}
+
+/** Ops that bring this device to `settings` from its committed config (none: it has them). */
+function ops_for(settings, run) {
+	const c = cursor(), cfg = {};
+
+	for (let n in ['network', 'wireless', 'orbo'])
+		cfg[n] = c.get_all(n) ?? {};
+
+	const b = U.builder(cfg);
+
+	S.sync_ops(b, settings, wpad(run));
+
+	return b.ops();
+}
+
+function sync(now) {
+	const store = F.load(FILE) ?? {}, link = store.link;
+	const all = F.load(RUN) ?? {}, run = all.link ?? {};
+
+	const save = () => {
+		// `leave` or another `join` meanwhile: what was learnt is about a link that is gone.
+		if (F.load(FILE)?.link?.id != link.id)
+			return;
+
+		all.link = run;
+		F.save(RUN, all);
+	};
+
+	if (now)
+		delete run.failed;
+
+	// Settings changed here since the last sync count as not up to date, and are put back below.
+	const settled = link.rev != null && !length(ops_for(link.wifi, run));
+	const rep = pull(link, run, run.failed ? 'failed' : settled ? 'ok' : 'pending');
+
+	if (!rep) {
+		run.state = 'offline';
+		return save();
+	}
+
+	if (rep.wait) {
+		run.state = run.failed ? 'failed' : settled ? 'ok' : 'pending';
+		return save();
+	}
+
+	const settings = rep.wifi ?? link.wifi;
+
+	if (!S.valid_settings(settings)) {
+		run.state = 'failed';
+		run.error = 'bad-reply';
+		return save();
+	}
+
+	const ops = ops_for(settings, run);
+
+	if (length(ops)) {
+		if (!S.may_try(run, rep.rev, mono())) {
+			run.state = 'failed';
+			return save();
+		}
+
+		run.state = 'pending';
+		save();
+
+		const r = safe_apply(call, ['wireless'],
+			(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops, label: S.LABEL }) != null,
+			() => pull(link, run, 'pending') != null, TIMEOUT);
+
+		log(`new Wi-Fi settings: ${r}`);
+
+		if (r == 'refused') {
+			run.state = 'busy';	// another change waits for Keep here: next minute
+			return save();
+		}
+
+		if (r != 'kept') {
+			S.note_failure(run, rep.rev, mono());
+			run.state = 'failed';
+			pull(link, run, 'failed');
+			return save();
+		}
+	}
+
+	const told = settled && link.rev == rep.rev;
+
+	if (link.rev != rep.rev) {
+		const s = F.load(FILE) ?? {};
+
+		if (s.link?.id != link.id)
+			return;
+
+		link.rev = s.link.rev = rep.rev;
+		link.wifi = s.link.wifi = settings;
+		F.save(FILE, s);
+	}
+
+	delete run.failed;
+	run.state = 'ok';
+	run.synced = time();
+
+	if (!told)
+		pull(link, run, 'ok');	// the main router shows it at once
+
+	save();
+}
+
+function tick(now) {
+	if (!F.load(FILE)?.link || !is_client({ orbo: cursor().get_all('orbo') ?? {} }))
+		return 0;
+
+	mkdir('/var/run/orbo', 0700);
+
+	// Access points share crond's minute: spread their requests over a few seconds.
+	if (!now)
+		sleep((ord(readfile('/dev/urandom', 1) ?? '0') % 16) * 1000);
+
+	if (!F.lock(LOCK, LOCK_STALE, now ? 10 : 1, 1000))
+		return 0;
+
+	try {
+		sync(now);
+	}
+	catch (e) {
+		warn(`orbo-wifisync: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(LOCK);
+
+	return 0;
+}
+
+// router/tests/unit/wifisync.test.uc loads this file and calls the functions itself.
+if (global.ORBO_WIFISYNC_TEST)
+	return { tick };
+
+if (ARGV[0] == 'tick')
+	exit(tick(ARGV[1] == 'now'));
+
+warn('usage: orbo-wifisync tick [now]\n');
+exit(2);

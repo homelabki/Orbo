@@ -693,31 +693,6 @@ function label(cmd, what) {
 	return 'Home Assistant';
 }
 
-/**
- * Whether to keep a change set Home Assistant applied, from `orbo.apply status` and whether the broker
- * answered after the change: 'keep', 'wait' or 'revert'. Kept only once no health check is pending or
- * failing (5 s at least) and the broker still answers: the same proof as a browser that can still
- * press Keep. Never kept when time runs out: rpcd's timer (or this 'revert') undoes it.
- */
-function verdict(st, broker_ok, elapsed) {
-	if (st?.state != 'confirming')
-		return 'gone';
-
-	for (let c in st.checks ?? [])
-		if (c.status == 'fail')
-			return 'revert';
-
-	const pending = length(filter(st.checks ?? [], (c) => c.status == 'pending')) > 0;
-
-	if (!pending && elapsed >= 5 && broker_ok)
-		return 'keep';
-
-	if ((st.seconds_left ?? 0) <= 5)
-		return 'revert';
-
-	return 'wait';
-}
-
 /* ── mosquitto_pub ────────────────────────────────────────────────────── */
 
 const PUB = '/usr/bin/mosquitto_pub';
@@ -779,6 +754,6 @@ export {
 	client_options, classify, first_line,
 	mac12, tracked, wifi_nets, wifi_ops, latest_quality, iso_utc, state,
 	topics, discovery, with_removed, platforms,
-	parse_command, label, verdict, listens,
+	parse_command, label, listens,
 	PUB, SUB, q, pub_args, pub_cmd, pub_result
 };

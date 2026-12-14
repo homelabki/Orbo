@@ -80,7 +80,7 @@ Security notes:
 - Single use: `reconnect` deletes it before calling rpcd, whatever the outcome. An expired token is deleted when tried.
 - Five wrong tokens burn the stored one (`locked`): Keep then needs the session that applied it (or the countdown reverts the change, the safe outcome). Brute force is not practical anyway (2^128).
 - It is in the URL fragment, which browsers never send to the server and which the app removes from the address bar and history entry at startup. A leaked link (history, screenshot) is worth at most one Keep or Revert of a change the user is already applying, for a few minutes.
-- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
+- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` and `orbo.wifisync pull` (#354, below) (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
 - Over plain HTTP (8888) anyone who can read the LAN traffic can read the token, as they could the session id or the password at sign-in; HTTPS (8889) avoids that.
 
 `ApplyStatus`:
@@ -1113,6 +1113,33 @@ Generators in `router/lib/orbo/mesh.uc`, shared by `setHost` / `setSatellite` an
 
 The UI turns satellite mode on and off through the setup wizard (the Internet screen's *Make this router a satellite* / *Back to router mode* open its Internet step; `setSatellite` is the same change for other clients), applied with the bridge timeout (300 s) and the bridge reconnect guide in the main router's words: the computer gets a new address from the main router (or uses the fallback). Hosting the backhaul goes through the normal 60 s apply. Untestable without a second router: unit tests cover the ops, the QEMU test the object and `status` (#69 for the real two-router test).
 <!-- /mesh (#250) -->
+
+<!-- wi-fi sync (#354) -->
+## `orbo.wifisync` (access points follow the main router's Wi-Fi, #354)
+
+Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.uc`, the access point's job `router/libexec/orbo-wifisync` (installed as `/usr/libexec/orbo-wifisync`). Backend namespace `wifiSync`. Wi-Fi settings only: an Orbo router does not manage another one.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `WifiSyncStatus`. `role` `follower` on a satellite or an access point (`orbo.mesh.role`), with `link?: { address, main?, state, synced?, checked?, error? }` when it follows a main router: `state` `pending`, `ok`, `failed` (the settings did not hold and were undone), `busy` (a change waits for Keep here), `offline` (`error` `unreachable`, `refused`: the key is unknown there or that Orbo has no `pull`, `bad-reply`: not from the router of the code). Else `role` `main` with `peers: { id, name, added, seen?, state }[]` (`never`: nothing heard yet, `away`: silent for 180 s, `pending`, `failed`, `ok`), `unsupported` (networks that cannot be sent) and `ready` (there is a Home Wi-Fi). Never a key or a password. |
+| `addPeer` | `name` (1–64 characters, unique) | `{ id, code, status }`. Main router: a new access point with a random 256-bit key of its own. `code` is returned only here. `invalid` with `fields`: `name` `required` / `bad-value` / `exists`, `role` `not-allowed` (a follower), `wifi` `not-found` (no Home Wi-Fi), `peers` `too-many` (32). |
+| `removePeer` | `id` | `WifiSyncStatus`. The key stops working at once; the access point keeps its Wi-Fi. `not-found`. |
+| `join` | `code` | `WifiSyncStatus`. Access point or satellite: follows the router of this code (replacing another one) and syncs at once. `invalid` with `fields`: `code` `required` / `bad-value`, `role` `not-allowed`. |
+| `leave` | | `WifiSyncStatus`. Stops following; the Wi-Fi stays as it is. |
+| `syncNow` | | `WifiSyncStatus`. Runs the job now, and tries settings again that did not hold. `not-found` when it follows no router. |
+| `pull` | `id`, `nonce`, `body`, `mac` | Open to rpcd's `unauthenticated` group (no session): an access point's request, below. `permission-denied` for an unknown id, a bad `mac` or a malformed request alike, with nothing written. |
+
+- **Files**: `/etc/orbo/wifisync.json` (0600; keys, names, and on an access point the last settings received; kept by sysupgrade like the rest of `/etc/orbo`) and `/var/run/orbo/wifisync.json` (RAM: last news, tokens, retries). Keys are never in UCI.
+- **Code**: `ORBOW1-` + base64url of `{ v: 1, i: id, k: key, a: LAN address, p: HTTP port, q: HTTPS port, h: hostname }`.
+- **Job**: busybox crond runs `orbo-wifisync tick` once a minute (line added by `uci-defaults/90-orbo`, removed by `apk del orbo`); it exits at once unless this router is a follower with a code, then waits 0–15 s so that access points do not all ask together. It asks the address of the code, then the gateway of its lease (the main router's LAN address may have changed), over HTTP then HTTPS (Force HTTPS redirects the first), the one that answered last first.
+- **Messages** (K the access point's key, H = HMAC-SHA256). Plain HTTP on the LAN is assumed to be read and changed by others. Request: `nonce` (16 random bytes), `body` = JSON `{ state, rev?, token? }`, `mac` = H(K, "req" id nonce body). Reply: `{ nonce, data, mac }`, `data` = the JSON reply xor a keystream (block i = SHA256(S ‖ i), S = H(K, "key" id nonces)), `mac` = H(K, "rep" id nonces data), checked before anything is decrypted. The random nonce of the main router makes every keystream new; the access point's nonce in `mac` makes an old reply useless. `rev` is H(K, "rev" SHA256(settings)), so it does not help guessing a password. `token`, random, comes in each reply and goes back in the next request: without the current one the main router answers but records nothing, so a replayed request cannot change what `status` shows. The HTTPS certificate is not checked: `mac` proves who answers. There is no forward secrecy: whoever has an access point's key can read recorded exchanges with that access point.
+- **Reply**: `{ token, rev, wifi? }`, `wifi` only when `rev` differs from the request's; `{ token, wait: true }` while a change (Orbo's or LuCI's) waits for Keep on the main router, since it may be undone.
+- **Settings** (`settings_of`): per network (`lan`, `guest`, `iot`) and band, the first access point: on or off (a radio turned off counts as off), name, encryption, password, hidden, 802.11r, k and v. Another encryption (WPA-Enterprise…) or a password outside 8–64 characters is sent as `{ x: 1 }` and left alone. The mesh link, channels, power and other networks are not sent.
+- **Applied** (`sync_ops`): Home on every radio; Guest and Smart home only where the cable brings them (`orbo.mesh.side`). A band the main router has no radio for takes the nearest band's settings (WPA3 on 6 GHz). 802.11r and v only when this device's wpad has them. A main router without Home Wi-Fi changes nothing. Any of these changed on the access point is put back at the next run.
+- **Safe apply** (`router/lib/orbo/unattended.uc`, shared with Home Assistant's commands): `Wi-Fi from the main router`, 120 s rollback, kept only once the health checks pass and the main router gives a valid reply; otherwise undone and tried again after 10 minutes, an hour, then once a day (other settings: at once).
+
+Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
+<!-- /wi-fi sync (#354) -->
 
 <!-- accounts (#257) -->
 ## `orbo.accounts` (accounts shared with LuCI, #257)

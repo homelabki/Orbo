@@ -113,3 +113,25 @@ test('host satellites: install the mesh Wi-Fi package, turn mesh on, show the pa
   await card.getByText('Pairing code').click();
   await expect(card.getByText(/^ORBO1-/)).toBeVisible();
 });
+
+// wi-fi sync (#354)
+test('add an access point that follows this Wi-Fi: its code is shown once, then remove it', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Access points that follow this Wi-Fi' });
+  await card.getByLabel('Name of the access point').fill('Attic');
+  await card.getByRole('button', { name: 'Add an access point' }).click();
+  const made = page.getByRole('dialog', { name: 'Code for Attic' });
+  await expect(made.getByText(/^ORBOW1-/)).toBeVisible();
+  await made.getByRole('button', { name: 'Done' }).click();
+  await expect(made).toBeHidden();
+  await expect(card.getByText('No news yet')).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { __orboDemo: { fastForward(s: number): void } }).__orboDemo.fastForward(90),
+  );
+  await expect(card.getByText('Up to date')).toBeVisible({ timeout: 15_000 });
+  await card.getByRole('button', { name: 'Remove Attic' }).click();
+  await page.getByRole('dialog', { name: 'Remove Attic?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(card.getByText('Attic')).toHaveCount(0);
+});
