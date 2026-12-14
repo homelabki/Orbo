@@ -30,6 +30,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-dns` | cron, every minute | blocklist downloads, DNS counters and query log (#56) |
 | `orbo-apps` | cron, every minute | per-app traffic from netifyd's export → `/tmp/orbo/apps` (#78) |
 | `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
+| `orbo-wifiquality` | cron, every minute | signal, link rate and moves of each Wi-Fi device → `/tmp/orbo/wifiquality`, 24 h in RAM (#355) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |

@@ -115,6 +115,8 @@ import type { AdminStatus } from './types';
 import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
 // firmware (#252)
 import type { FirmwareStatus } from './types';
+// Wi-Fi quality per device (#355)
+import type { WifiQuality, WifiQualityOf } from './types';
 // mesh (#250)
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
@@ -205,6 +207,10 @@ export interface Backend {
     scan(radio?: string, opts?: { force?: boolean }): R<WifiRadioScan[]>;
     /** Scores each allowed channel and recommends one per radio (scans first when the cache is old). */
     advise(radio?: string, opts?: { force?: boolean }): R<WifiAdvice[]>;
+    /** #355: every device on this router's Wi-Fi in the last 24 hours, the worst first. */
+    quality(): R<WifiQuality>;
+    /** #355: one device with its signal over time and its moves. */
+    qualityOf(mac: string): R<WifiQualityOf>;
   };
 
   hosts: {

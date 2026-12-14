@@ -112,6 +112,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
 	# connection quality (#254): the pinger busybox crond runs once a minute (no daemon, RAM only)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-quality $(1)/usr/libexec/orbo-quality
+	# wi-fi quality (#355): signal and rate per device, once a minute by busybox crond (RAM only)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifiquality $(1)/usr/libexec/orbo-wifiquality
 	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
 	$(INSTALL_BIN) ./files/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
@@ -286,6 +288,12 @@ if grep -qs '/usr/libexec/orbo-quality' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/quality
+# wi-fi quality (#355): the cron line and the RAM samples go.
+if grep -qs '/usr/libexec/orbo-wifiquality' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-wifiquality/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/wifiquality
 # home assistant (#258): the cron line and the RAM files go; the settings, password and CA
 # (/etc/config/orbo, /etc/orbo) stay like the certificate.
 if grep -qs '/usr/libexec/orbo-homeassistant' /etc/crontabs/root; then

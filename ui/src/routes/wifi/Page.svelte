@@ -36,6 +36,7 @@
   import NetModal from './NetModal.svelte';
   import RadiosCard from './RadiosCard.svelte';
   import MeshCard from './MeshCard.svelte'; // mesh (#250)
+  import QualityCard from './QualityCard.svelte'; // Wi-Fi quality per device (#355)
   import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
   import ShareModal from './ShareModal.svelte';
 
@@ -86,6 +87,14 @@
   const mesh = resource(() => backend.mesh.status());
   // wi-fi sync (#354): the access points that follow this router, or the router this one follows.
   const sync = resource(() => backend.wifiSync.status(), { poll: 10_000 });
+  // Wi-Fi quality per device (#355), with the devices' names.
+  const quality = resource(
+    async () => {
+      const [q, c] = await Promise.all([backend.wifi.quality(), backend.clients.list()]);
+      return q.ok ? ok({ quality: q.data, clients: c.ok ? c.data : [] }) : q;
+    },
+    { poll: 60_000, connection: null },
+  );
   let rescanning = $state(false);
 
   let version = $state(0);
@@ -253,6 +262,12 @@
         onrescan={rescan}
       />
     </div>
+    <!-- Wi-Fi quality per device (#355) -->
+    {#if quality.data}
+      <div class="wide" id="wifi-quality">
+        <QualityCard {...quality.data} />
+      </div>
+    {/if}
     <!-- mesh (#250): satellites -->
     {#if mesh.data}
       <div class="wide" id="wifi-mesh">

@@ -2735,3 +2735,49 @@ export interface HomeAssistantTest {
   /** mosquitto_pub's own message. */
   message?: string;
 }
+
+/* ── Wi-Fi quality per device (#355) ─────────────────────────────────── */
+
+/** An access point of this router: a band and a network name. */
+export interface WifiLink {
+  band: WifiBand;
+  ssid: string;
+}
+
+/**
+ * `restless`: moved at least 6 times in the last hour; `weak`: under -70 dBm at least half of the time;
+ * `spotty`: at least a fifth of the time; `fair`: between -70 and -60 dBm (median); `good`; null: too early.
+ */
+export type WifiVerdict = 'good' | 'fair' | 'spotty' | 'weak' | 'restless' | null;
+
+/** A device on this router's Wi-Fi in the last 24 hours (`orbo.wifi quality`). */
+export interface WifiDevice {
+  mac: string;
+  /** Last sample, unix seconds. */
+  seen: number;
+  link: WifiLink;
+  /** dBm: the last five minutes, and the median of the day. */
+  signal: number;
+  median: number;
+  moves: number;
+  verdict: WifiVerdict;
+}
+
+export interface WifiDeviceHistory extends WifiDevice {
+  /** One per `step` seconds the device was there: dBm, Mbit/s as the router receives and sends. */
+  points: { t: number; band?: WifiBand; signal: number; rx: number; tx: number }[];
+  history: { t: number; from: WifiLink; to: WifiLink }[];
+}
+
+export interface WifiQuality {
+  now: number;
+  step: number;
+  devices: WifiDevice[];
+}
+
+export interface WifiQualityOf {
+  now: number;
+  step: number;
+  /** null: not seen on this router's Wi-Fi in the last 24 hours. */
+  device: WifiDeviceHistory | null;
+}

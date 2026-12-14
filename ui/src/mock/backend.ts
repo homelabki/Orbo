@@ -39,6 +39,7 @@ import type { TailscaleOptions } from '../api/types'; // tailscale (#209)
 import type { NotifyChanges, NotifyChannelId } from '../api/types'; // notifications (#253)
 import * as machine from './apply';
 import * as clients from './clients';
+import * as wifiQuality from './wifiquality'; // Wi-Fi quality per device (#355)
 import { hash, systemClock, type Clock } from './clock';
 import {
   BOOT_UPTIME,
@@ -1024,6 +1025,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           },
           { delay: wifiDelay(radio, !!o?.force) },
         ),
+      // Wi-Fi quality per device (#355): see mock/wifiquality.ts.
+      quality: () =>
+        call('orbo.wifi.quality', (t) => {
+          const now = Math.floor(t / 1000);
+          return ok({ now, step: wifiQuality.STEP, devices: wifiQuality.list(clients.list(ctx(), {}), now) });
+        }),
+      qualityOf: (raw) =>
+        call('orbo.wifi.quality', (t) => {
+          const now = Math.floor(t / 1000);
+          const mac = clients.normMac(raw);
+          if (!mac)
+            return err('invalid', 'mac must be a MAC address', {
+              call: 'orbo.wifi.quality',
+              fields: { mac: 'bad-value' },
+            });
+          const c = clients.list(ctx(), {}).find((x) => x.mac === mac);
+          return ok({ now, step: wifiQuality.STEP, device: c ? wifiQuality.history(c, now) : null });
+        }),
     },
 
     /* logs (#62) */

@@ -115,6 +115,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
 	# connection quality (#254): the pinger busybox crond runs once a minute (no daemon, RAM only)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-quality $(1)/usr/libexec/orbo-quality
+	# wi-fi quality (#355): signal and rate per device, once a minute by busybox crond (RAM only)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifiquality $(1)/usr/libexec/orbo-wifiquality
 	# storage (#170): SMB users to ksmbd's password file, run by procd on ksmbd changes (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-smb-users $(1)/usr/libexec/orbo-smb-users
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-smb-users $(1)/etc/init.d/orbo-smb-users
@@ -286,6 +288,9 @@ ip -4 route flush table 790 2>/dev/null
 # connection quality (#254): the cron line and the RAM samples go.
 orbo_uncron '/usr/libexec/orbo-quality'
 rm -rf /tmp/orbo/quality
+# wi-fi quality (#355): the cron line and the RAM samples go.
+orbo_uncron '/usr/libexec/orbo-wifiquality'
+rm -rf /tmp/orbo/wifiquality
 # home assistant (#258): the cron line and the RAM files go; the settings, password and CA
 # (/etc/config/orbo, /etc/orbo) stay like the certificate.
 orbo_uncron '/usr/libexec/orbo-homeassistant'

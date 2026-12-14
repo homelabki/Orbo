@@ -42,3 +42,18 @@ test('wake a wired device', async ({ page }) => {
   await page.getByRole('button', { name: 'Wake this device' }).click();
   await expect(page.getByText('Wake-up packet sent to NAS')).toBeVisible();
 });
+
+// Wi-Fi quality per device (#355)
+test('Wi-Fi quality: a sentence, signal and link rate over a day, moves; not on a wired device', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Wi-Fi quality' });
+  await expect(card.getByText(/usable signal/)).toBeVisible();
+  await expect(card.getByText('5 GHz → 2.4 GHz')).toBeVisible();
+  await card.getByRole('button', { name: 'Link rate' }).click();
+  await expect(card.getByText('To the device')).toBeVisible();
+  await page.goto('./#/clients/00:11:32:8E:4F:02');
+  await expect(page.getByRole('textbox', { name: 'Device name' })).toHaveValue('NAS');
+  await expect(card).toHaveCount(0);
+});

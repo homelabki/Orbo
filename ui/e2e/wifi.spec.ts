@@ -135,3 +135,11 @@ test('add an access point that follows this Wi-Fi: its code is shown once, then 
   await page.getByRole('dialog', { name: 'Remove Attic?' }).getByRole('button', { name: 'Remove' }).click();
   await expect(card.getByText('Attic')).toHaveCount(0);
 });
+
+// Wi-Fi quality per device (#355)
+test('signal of your devices: the weak ones, with a link to their page', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Signal of your devices' });
+  await card.getByRole('link', { name: 'Guest watch' }).click();
+  await expect(page.getByRole('region', { name: 'Wi-Fi quality' })).toBeVisible();
+});

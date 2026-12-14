@@ -156,7 +156,7 @@ function one(r) {
 }
 
 test('signature: methods and argument types', () => {
-	eq(sort(keys(api)), ['advise', 'scan']);
+	eq(sort(keys(api)), ['advise', 'quality', 'scan']);
 	eq(api.scan.args, { radio: '', force: false });
 	eq(api.advise.args, { radio: '', force: false });
 });

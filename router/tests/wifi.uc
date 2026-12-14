@@ -171,5 +171,16 @@ for (let i = 0; i < 10 && !gone; i++) {
 
 check('test radio removed', gone);
 
+// Wi-Fi quality per device (#355): the sampler runs (no Wi-Fi here: nothing kept) and the method answers.
+const run = popen('/usr/libexec/orbo-wifiquality sample 2>&1', 'r');
+const said = run.read('all');
+
+check('the quality sampler runs without a word', run.close() == 0 && !length(said), said);
+
+const q = api('quality', {});
+
+check('quality answers', q?.step == 300 && type(q?.devices) == 'array', q);
+check('quality of an unknown device', 'device' in api('quality', { mac: '02:00:00:00:00:01' }) && api('quality', { mac: '02:00:00:00:00:01' }).device == null);
+
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
 exit(failures ? 1 : 0);
