@@ -472,6 +472,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       syncNow: () => call('orbo.wifisync', 'syncNow'),
     },
 
+    /* guided connection check (#357) */
+    check: {
+      status: () => call('orbo.check', 'status'),
+      start: () => call('orbo.check', 'start'),
+      tool: (kind, host) => call('orbo.check', 'tool', { kind, host }),
+    },
+
     /* accounts (#257) */
     accounts: {
       list: async () => map(await call<{ accounts: Account[] }>('orbo.accounts', 'list'), (d) => d.accounts),

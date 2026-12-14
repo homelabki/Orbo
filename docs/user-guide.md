@@ -177,6 +177,15 @@ router stops its key; change the Wi-Fi password too if the device was lost or st
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
 
+## Why isn't it working?
+
+**Internet › Why isn't it working?** tests the connection step by step (cable, address, box, Internet, site names, a
+web page) and says in one sentence where it breaks and what to do. It runs only when you press *Check the
+connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
+
+A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
+address, or on a weak Wi-Fi signal?
+
 ## Wi-Fi quality of a device
 
 A device's page shows its **Wi-Fi quality** over the last 24 hours: a sentence on what it means, the signal and the

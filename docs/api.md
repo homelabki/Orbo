@@ -1144,6 +1144,27 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->
 
+<!-- connection check (#357) -->
+## `orbo.check` ("Why isn't it working?", #357)
+
+Files `router/ucode/orbo-check.uc`, pure logic in `router/lib/orbo/check.uc`, one-shot runner `router/libexec/orbo-check` (installed as `/usr/libexec/orbo-check`). Backend namespace `check`. Runs only when asked: no cron line. `start` and `tool` launch the runner in the background and answer at once; the screen polls `status`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `CheckStatus` `{ running, started?, finished?, line?, steps: CheckStep[], verdict?, down?, host?, tool? }`: the last check (RAM, `/tmp/orbo/check`), or the one running with the steps done so far. `tool`: `{ kind, host, started, running, output }`, at most 8 KB of output. |
+| `start` | | `CheckStatus`. Runs the check; one already running is joined. |
+| `tool` | `kind: "ping" \| "trace" \| "dns"`, `host` | `CheckStatus`. `ping -c 5`, `traceroute -n` (20 hops) or `nslookup` through the router's own DNS, all time-limited. `invalid` with `fields`: `kind` `bad-value`, `host` `required` / `bad-value` (a host name, IPv4 or IPv6 address; never an option), `conflict` while another one runs. |
+
+`start` and `tool` are in the ACL's write scope: a read-only account cannot run them.
+
+- **Line**: the uplink in use (`orbo.wan status`); on a satellite or an access point, its link to the main router (`network.satellite`).
+- **Steps**, each `ok`, `warn`, `fail` or `skip`: `link` (the uplink is up, else the carrier of its port), `address`, `gateway` (3 pings), `internet` (3 pings to the targets of `orbo.quality`, by default 1.1.1.1 then 9.9.9.9), `dns` (the host of the sign-in check's URL through `127.0.0.1`; when that fails, asked to 1.1.1.1 directly: `direct`), `web` (that URL, by default `http://cp.cloudflare.com/generate_204`: an empty answer is the Internet, a page is a sign-in page: `portal`). It stops at a `link` or `address` that fails. A gateway or target that ignores pings is a `warn` when what comes after works.
+- **Verdict**: `none` (no uplink), `cable`, `wifi`, `pppoe`, `address`, `gateway`, `internet`, `dns-router` (a public resolver answers, not the router's), `dns`, `portal`, `web`, `backup` (works, with the lines in `down` out), `ok`.
+- **One device**: the device page needs no method. `ui/src/routes/clients/diagnose.ts` reads `orbo.clients`, `orbo.parental` and `orbo.wifi quality`: blocked, paused, offline, no address, a self-assigned address, weak Wi-Fi, a very low limit, or a pause in the next half hour. Nothing is sent to the device.
+
+Tests: `router/tests/unit/check.test.uc`, QEMU `router/tests/check.uc`.
+<!-- /connection check (#357) -->
+
 <!-- accounts (#257) -->
 ## `orbo.accounts` (accounts shared with LuCI, #257)
 

@@ -111,6 +111,8 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
 	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# connection check (#357): the one-shot runner orbo.check start / tool launches (never scheduled)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-check $(1)/usr/libexec/orbo-check
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-apps $(1)/usr/libexec/orbo-apps
 	# connection quality (#254): the pinger busybox crond runs once a minute (no daemon, RAM only)
@@ -301,6 +303,8 @@ rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
+# connection check (#357): the last results in RAM go.
+rm -rf /tmp/orbo/check
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.
 orbo_uncron '# orbo-reboot'
 rm -rf /tmp/orbo/system

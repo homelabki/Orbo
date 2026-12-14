@@ -12,6 +12,17 @@ export const entries: SearchModule['entries'] = () => [
   setting('internet', 'mode', { title: 'search.setting.mode', keywords: 'search.kw.mode' }),
   // connection quality (#254)
   setting('internet', 'quality', { title: 'search.setting.quality', keywords: 'search.kw.quality' }),
+  // guided connection check (#357)
+  {
+    id: 'action.internet.check',
+    group: 'actions',
+    title: t('internet.check.title'),
+    subtitle: where('internet'),
+    keywords: keywords('search.kw.check'),
+    icon: 'internet',
+    route: '/internet',
+    field: 'check',
+  },
   {
     id: 'action.internet.addUplink',
     group: 'actions',

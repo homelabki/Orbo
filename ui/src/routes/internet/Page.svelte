@@ -41,6 +41,8 @@
   import UplinkCard from './UplinkCard.svelte';
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
+  import CheckCard from './CheckCard.svelte'; // guided connection check (#357)
+  import type { PageProps } from '../index';
   import SpeedtestCard from './SpeedtestCard.svelte'; // speed test (#309)
   import WwanModal from './WwanModal.svelte';
   import WwanEdit from './WwanEdit.svelte'; // wwan band (#286)
@@ -51,6 +53,10 @@
   import { upstreamOf, type ModeStep } from './mode';
   import { navigate } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
+
+  let { query }: Partial<PageProps> = $props();
+  // guided connection check (#357): `?check=1` is its button pressed elsewhere; a reload does not press it again.
+  const autoCheck = $derived(query?.get('check') === '1');
 
   /** Configs this screen reads; a missing optional one (mwan3 removed by hand) is left out. */
   const CONFIGS = ['network', 'mwan3', 'orbo', 'dhcp', 'firewall', 'wireless', /* bridge (#232) */ 'system'];
@@ -256,6 +262,11 @@
         />
       </div>
     {/each}
+
+    <!-- guided connection check (#357) -->
+    <div id="check">
+      <CheckCard auto={autoCheck} onauto={() => navigate('/internet', { replace: true })} />
+    </div>
 
     <!-- speed test (#309): per line, next to the uplinks -->
     <div id="speedtest">

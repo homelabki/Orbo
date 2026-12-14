@@ -57,3 +57,13 @@ test('Wi-Fi quality: a sentence, signal and link rate over a day, moves; not on 
   await expect(page.getByRole('textbox', { name: 'Device name' })).toHaveValue('NAS');
   await expect(card).toHaveCount(0);
 });
+
+// guided connection check (#357)
+test('why isn’t it working, for a device: what explains it, then the Internet check', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: "Why isn't it working?" });
+  await expect(card.getByText(/nothing here limits it|works now, but/)).toBeVisible();
+  await card.getByRole('link', { name: 'Check the Internet connection' }).click();
+  await expect(page.getByText('The Internet works', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/#\/internet$/);
+});
