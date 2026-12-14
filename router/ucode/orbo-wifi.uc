@@ -18,6 +18,8 @@
 import { open, readfile, rename, mkdir } from 'fs';
 import { connect } from 'ubus';
 import * as W from 'orbo.wifi';
+import * as Q from 'orbo.wifiquality'; // Wi-Fi quality per device (#355)
+import { norm_mac } from 'orbo.clients';
 import * as R from 'orbo.rpc';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
@@ -310,9 +312,34 @@ function m_advise(ctx, args) {
 	});
 }
 
+/**
+ * quality (#355): the last 24 hours the cron sampler kept in RAM: every device, or one (`mac`) with its
+ * points and moves (`device: null` when it was not seen on this router's Wi-Fi).
+ */
+function m_quality(ctx, args) {
+	const mac = length(args.mac ?? '') ? norm_mac(args.mac) : null;
+
+	if (length(args.mac ?? '') && !mac)
+		return fail(ctx, 'invalid', 'mac must be a MAC address', { mac: 'bad-value' });
+
+	let ring = null;
+
+	try {
+		ring = json(readfile(`${getenv('ORBO_WIFIQUALITY_DIR') ?? Q.DIR}/ring.json`) ?? 'null');
+	}
+	catch (e) {
+		ring = null;
+	}
+
+	const now = time();
+
+	respond(ctx, { now, step: Q.STEP, [mac ? 'device' : 'devices']: Q.answer(Q.ring_check(ring), mac, now) });
+}
+
 return {
 	'orbo.wifi': {
 		scan: { args: { radio: '', force: false }, call: handler(m_scan) },
 		advise: { args: { radio: '', force: false }, call: handler(m_advise) },
+		quality: { args: { mac: '' }, call: handler(m_quality) }, // #355
 	},
 };

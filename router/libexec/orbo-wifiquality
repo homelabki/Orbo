@@ -1,0 +1,71 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Wi-Fi quality sampler (#355), installed as /usr/libexec/orbo-wifiquality. Not a daemon: busybox crond runs
+// `orbo-wifiquality sample` once a minute (line added by uci-defaults/90-orbo). One run: netifd's wireless
+// status, `iwinfo assoclist` of each access point (what the driver already knows: no scan, no traffic), and
+// one JSON file in RAM (/tmp/orbo/wifiquality/ring.json, 24 h). Never flash.
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import * as Q from 'orbo.wifiquality';
+import { radios, norm_mac } from 'orbo.clients';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const DIR = getenv('ORBO_WIFIQUALITY_DIR') ?? Q.DIR;
+const LOCK_STALE = 300;
+
+function sample() {
+	const conn = connect(null, 10);
+	const call = (object, method, args) => {
+		try {
+			return conn.call(object, method, args);
+		}
+		catch (e) {
+			return null;
+		}
+	};
+	const all = radios(call('network.wireless', 'status', {}));
+	const aps = filter(keys(all), (i) => all[i].mode == 'ap');
+	const path = `${DIR}/ring.json`;
+
+	// A router without Wi-Fi keeps no file.
+	if (!length(aps) && !fs.access(path))
+		return 0;
+
+	fs.mkdir('/tmp/orbo', 0700);
+	fs.mkdir(DIR, 0700);
+
+	if (!F.lock(`${DIR}/lock`, LOCK_STALE))
+		return 0;
+
+	try {
+		const lists = {};
+
+		for (let i in aps)
+			lists[i] = call('iwinfo', 'assoclist', { device: i })?.results;
+
+		F.save(path, Q.add(Q.ring_check(F.load(path)), Q.stations_of(all, lists, norm_mac), time()));
+	}
+	catch (e) {
+		warn(`orbo-wifiquality: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	fs.rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+// router/tests/unit/wifiquality.test.uc loads this file and calls sample() itself.
+if (global.ORBO_WIFIQUALITY_TEST)
+	return { sample };
+
+if (ARGV[0] == 'sample')
+	exit(sample());
+
+warn('usage: orbo-wifiquality sample\n');
+exit(2);

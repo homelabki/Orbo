@@ -169,6 +169,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
           }),
           (d) => d.radios,
         ),
+      quality: () => call('orbo.wifi', 'quality'),
+      qualityOf: (mac) => call('orbo.wifi', 'quality', { mac }),
     },
 
     /* logs (#62) */

@@ -54,6 +54,7 @@
   } from './model';
   import ScheduleCard from './ScheduleCard.svelte';
   import UsageCard from './UsageCard.svelte';
+  import WifiCard from './WifiCard.svelte'; // Wi-Fi quality per device (#355)
 
   let { mac: raw }: { mac: string } = $props();
   const mac = $derived(parseMac(raw));
@@ -78,6 +79,11 @@
   );
   const activity = resource(
     async () => (mac ? backend.events.list({ client: mac, limit: 6 }) : ok({ events: [], more: false })),
+    { poll: 60_000, connection: null },
+  );
+
+  const wifiQuality = resource(
+    async () => (mac ? backend.wifi.qualityOf(mac) : ok({ now: 0, step: 300, device: null })),
     { poll: 60_000, connection: null },
   );
 
@@ -703,6 +709,13 @@
     <div class="half">
       <UsageCard name={c.name} series={history.data} failed={!!history.error} />
     </div>
+
+    <!-- Wi-Fi quality (#355): only for a device seen on this router's Wi-Fi -->
+    {#if wifiQuality.data?.device}
+      <div class="half" id="client-wifi">
+        <WifiCard name={c.name} quality={wifiQuality.data} />
+      </div>
+    {/if}
 
     <!-- Wake-on-LAN -->
     <div class="third">

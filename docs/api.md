@@ -194,12 +194,13 @@ The mock (`ui/src/mock/clients.ts`) builds the same list from the demo devices a
 
 ## `orbo.wifi` (Wi-Fi scan and channel advisor, #45)
 
-File `router/ucode/orbo-wifi.uc`, pure logic (spans, DFS guard, normalisation, cache decision, scoring) in `router/lib/orbo/wifi.uc` (installed as `/usr/share/ucode/orbo/wifi.uc`), unit-tested on the host against fixtures (`router/tests/unit/wifi.test.uc`, `orbo-wifi.test.uc`). Backend namespace `wifi`. Both methods take `radio?: string` (a `wifi-device` section, e.g. `radio1`; all radios when absent; `invalid` with `fields: { radio: "bad-name" }` or `not-found` with `fields: { radio: "not-found" }`) and `force?: boolean`.
+File `router/ucode/orbo-wifi.uc`, pure logic (spans, DFS guard, normalisation, cache decision, scoring) in `router/lib/orbo/wifi.uc` (installed as `/usr/share/ucode/orbo/wifi.uc`), unit-tested on the host against fixtures (`router/tests/unit/wifi.test.uc`, `orbo-wifi.test.uc`). Backend namespace `wifi`. `scan` and `advise` take `radio?: string` (a `wifi-device` section, e.g. `radio1`; all radios when absent; `invalid` with `fields: { radio: "bad-name" }` or `not-found` with `fields: { radio: "not-found" }`) and `force?: boolean`.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `scan` | `radio?`, `force?` | `{ radios: WifiRadioScan[] }`, one per radio in section order: operating `channel`, `width` (MHz), `country`, `cached`, `scanned_at`, `age`, `stale`, `skipped?` and the neighbours as `ScanResult[]` (strongest first, at most 256). |
 | `advise` | `radio?`, `force?` | `{ radios: WifiAdvice[] }`: the same view without `results`, plus `networks` (neighbours scored), `action` (`keep` / `switch`), `reason`, `recommended` and `channels: WifiChannelScore[]` (every allowed channel of the band). Scans first when the cache is old, like `scan`. |
+| `quality` | `mac?` | #355, below. Without `mac`: `WifiQuality` `{ now, step: 300, devices: WifiDevice[] }`, the worst first. With one: `{ now, step, device }`, the device with its `points` and `history`, or `null` when this router's Wi-Fi did not see it in 24 hours. `invalid` with `fields: { mac: "bad-value" }`. Takes no `radio` nor `force`. |
 
 Behaviour:
 
@@ -210,6 +211,8 @@ Behaviour:
 - Applying a recommendation is an ordinary `orbo.apply stage` of `wireless.<radio>.channel`.
 
 Decision (#45): the existing `ScanResult` type is reused for the neighbours, extended with optional `mhz`, `width` and `sec` (the plugin normalizes rpcd's `ht_operation` / `vht_operation` into them). The raw `wireless.scan` (`iwinfo scan`) is removed from the contract and from the ACL: called directly it bypasses the DFS guard and the cache, so the UI can only scan through `orbo.wifi`.
+
+**Quality per device (#355).** `/usr/libexec/orbo-wifiquality sample`, run by busybox crond once a minute (line added by `uci-defaults/90-orbo`, removed by `apk del orbo`), reads `iwinfo assoclist` on this router's access points (no scan, nothing sent) into `/tmp/orbo/wifiquality/ring.json`: RAM only, 24 hours, the 128 devices seen last, one averaged point per 5 minutes (`t`, `band`, `signal` dBm, `rx` / `tx` Mbit/s as the router receives and sends), at most 50 moves each. A **move** is a change of link (band + network name) between two minutes; away for more than 3 minutes is not one. `verdict`: `restless` (6 moves or more in the last hour), `weak` (under −70 dBm in at least half of the points), `spotty` (a fifth), `fair` (median −70 to −60 dBm), `good`; `null` under 3 points. Pure logic in `router/lib/orbo/wifiquality.uc`, tests in `router/tests/unit/wifiquality.test.uc`. Other access points are not included: a device that leaves for one of them simply stops here.
 
 ## `orbo.events` (event recorder, #63)
 

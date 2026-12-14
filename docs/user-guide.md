@@ -177,6 +177,13 @@ router stops its key; change the Wi-Fi password too if the device was lost or st
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
 
+## Wi-Fi quality of a device
+
+A device's page shows its **Wi-Fi quality** over the last 24 hours: a sentence on what it means, the signal and the
+link rate over time, and its moves between bands. **Wi-Fi › Signal of your devices** lists the ones with a weak
+signal, or that keep switching. Orbo reads this once a minute from this router's own Wi-Fi and keeps it in memory:
+it is gone after a restart, and devices on another access point are not counted.
+
 ## Access points in the device list
 
 Orbo recognises the access points on your network and marks them with an access point icon in **Clients** (the

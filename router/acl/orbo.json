@@ -24,7 +24,7 @@
         "orbo.parental": ["status"],
         "orbo.vpn": ["status"],
         "orbo.speedtest": ["history", "settings", "status"],
-        "orbo.wifi": ["advise", "scan"],
+        "orbo.wifi": ["advise", "quality", "scan"],
         "orbo.admin": ["status"],
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
