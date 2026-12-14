@@ -22,6 +22,8 @@ import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
+import { stations_of } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
+import { radios, norm_mac } from 'orbo.clients';
 import { safe_apply } from 'orbo.unattended';
 import { files, sh_quote } from 'orbo.files';
 
@@ -72,14 +74,24 @@ function gateway() {
 	return null;
 }
 
+/** Wi-Fi quality (#355): the devices on this access point now, for the main router. */
+function devices() {
+	const all = radios(call('network.wireless', 'status')), lists = {};
+
+	for (let i in filter(keys(all), (x) => all[x].mode == 'ap'))
+		lists[i] = call('iwinfo', 'assoclist', { device: i })?.results;
+
+	return S.pack_devices(stations_of(all, lists, norm_mac));
+}
+
 /** One request to `url`: [reply or null, 'unreachable' | 'refused' | 'bad-reply']. */
-function ask(link, url, body) {
+function ask(link, url, body, list) {
 	const nonce = random_hex(16);
 
 	if (!nonce)
 		return [null, 'unreachable'];
 
-	const req = S.seal_request(link, nonce, body);
+	const req = S.seal_request(link, nonce, body, list);
 
 	if (!F.save(REQUEST, { jsonrpc: '2.0', id: 1, method: 'call', params: [NULL_SID, 'orbo.wifisync', 'pull', req] }))
 		return [null, 'unreachable'];
@@ -110,9 +122,9 @@ function ask(link, url, body) {
 /**
  * Asks the main router, at the address that answered last first. Without a token (the first request since
  * this access point started) it asks twice: the first reply brings it. Keeps the token and the address in
- * `run`. Returns the reply, or null with run.error set.
+ * `run`. `wifi`: this device's Wi-Fi devices (#355), sent with the request that has a token. Returns the reply, or null with run.error set.
  */
-function pull(link, run, state) {
+function pull(link, run, state, wifi) {
 	const list = S.urls(link, gateway());
 	let error = 'unreachable';
 
@@ -122,7 +134,7 @@ function pull(link, run, state) {
 	for (let url in uniq(list)) {
 		for (let i = 0; i < 2; i++) {
 			const had = run.token != null;
-			const r = ask(link, url, { state, ...(link.rev ? { rev: link.rev } : {}), ...(had ? { token: run.token } : {}) });
+			const r = ask(link, url, { state, ...(link.rev ? { rev: link.rev } : {}), ...(had ? { token: run.token } : {}) }, had ? wifi : null);
 
 			if (!r[0]) {
 				// The most telling reason: somebody answered, but not as the main router would.
@@ -191,7 +203,7 @@ function sync(now) {
 
 	// Settings changed here since the last sync count as not up to date, and are put back below.
 	const settled = link.rev != null && !length(ops_for(link.wifi, run));
-	const rep = pull(link, run, run.failed ? 'failed' : settled ? 'ok' : 'pending');
+	const rep = pull(link, run, run.failed ? 'failed' : settled ? 'ok' : 'pending', devices());
 
 	if (!rep) {
 		run.state = 'offline';

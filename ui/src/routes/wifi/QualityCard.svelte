@@ -1,7 +1,7 @@
 <!--
   @component
   Wi-Fi quality of the devices (#355): how many have a good signal, and the ones that do not, with what is wrong
-  in a few words and a link to their page. From the last 24 hours on this router's own access points.
+  in a few words and a link to their page. From the last 24 hours, on this router and the access points that follow it.
 -->
 <script lang="ts">
   import type { Client, WifiQuality } from '$api';
@@ -17,7 +17,7 @@
   const MAX = 6;
   const nameOf = (mac: string) => clients.find((c) => c.mac === mac)?.name ?? mac;
   const judged = $derived(quality.devices.filter((d) => d.verdict));
-  const poor = $derived(judged.filter((d) => ['weak', 'restless', 'spotty'].includes(d.verdict!)));
+  const poor = $derived(judged.filter((d) => ['weak', 'far', 'restless', 'spotty'].includes(d.verdict!)));
 </script>
 
 <Card title={t('wifi.quality.title')} meta={t('wifi.quality.day')}>
@@ -32,7 +32,9 @@
         <li>
           <a href={href(`/clients/${d.mac}`)}>{nameOf(d.mac)}</a>
           <span class="muted small">
-            {bandLabel(d.link.band)} · {t('clients.wifi.dbm', { n: d.median })}
+            {d.link.ap ? `${d.link.ap} · ` : ''}{bandLabel(d.link.band)} · {t('clients.wifi.dbm', {
+              n: d.median,
+            })}
           </span>
           <Badge tone={VERDICT_TONE[d.verdict!]}>{t(`clients.wifi.badge.${d.verdict}`)}</Badge>
         </li>

@@ -180,9 +180,10 @@ several access points with the same name.
 ## Wi-Fi quality of a device
 
 A device's page shows its **Wi-Fi quality** over the last 24 hours: a sentence on what it means, the signal and the
-link rate over time, and its moves between bands. **Wi-Fi › Signal of your devices** lists the ones with a weak
-signal, or that keep switching. Orbo reads this once a minute from this router's own Wi-Fi and keeps it in memory:
-it is gone after a restart, and devices on another access point are not counted.
+link rate over time, and its moves between bands and access points. **Wi-Fi › Signal of your devices** lists the ones with a weak
+signal, that keep switching, or that hold on to a far access point. Orbo reads this once a minute and keeps it in
+memory: it is gone after a restart. Orbo access points are included once they follow this router's Wi-Fi (*One place
+for the Wi-Fi name and password*, above); others are not.
 
 ## Access points in the device list
 

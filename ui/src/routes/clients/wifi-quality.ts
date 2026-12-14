@@ -1,14 +1,26 @@
 // Wi-Fi quality of a device (#355): the points of the last 24 hours laid out for the chart.
-import type { WifiDeviceHistory, WifiVerdict } from '$api';
+import type { WifiDeviceHistory, WifiLink, WifiVerdict } from '$api';
+import { t } from '$i18n';
 import { clockTime } from '$lib/apply/format';
+import { bandLabel } from './model';
 
 export const VERDICT_TONE = {
   good: 'success',
   fair: 'info',
   spotty: 'warning',
   restless: 'warning',
+  far: 'warning',
   weak: 'danger',
 } as const satisfies Record<NonNullable<WifiVerdict>, string>;
+
+/**
+ * A link in words: the band; the access point once one that follows this router is involved (`named`); the
+ * network name when it changes.
+ */
+export const linkLabel = (l: WifiLink, named: boolean, ssid = false) =>
+  [named && (l.ap ?? t('clients.wifi.thisRouter')), ssid && l.ssid, bandLabel(l.band)]
+    .filter(Boolean)
+    .join(', ');
 
 type Point = WifiDeviceHistory['points'][number];
 

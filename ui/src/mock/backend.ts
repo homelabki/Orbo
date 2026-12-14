@@ -1041,7 +1041,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
               fields: { mac: 'bad-value' },
             });
           const c = clients.list(ctx(), {}).find((x) => x.mac === mac);
-          return ok({ now, step: wifiQuality.STEP, device: c ? wifiQuality.history(c, now) : null });
+          return ok({
+            now,
+            step: wifiQuality.STEP,
+            device: c ? wifiQuality.history(c, now, state.wifiSync?.peers?.[0]?.name) : null,
+          });
         }),
     },
 

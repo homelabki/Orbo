@@ -1,7 +1,7 @@
 // Wi-Fi quality per device (#355): the mock's `orbo.wifi quality` and the chart's layout.
 import { describe, expect, it } from 'vitest';
 import { unwrap } from '../api/errors';
-import { wifiSeries } from '../routes/clients/wifi-quality';
+import { linkLabel, wifiSeries } from '../routes/clients/wifi-quality';
 import { createMockBackend } from './backend';
 import { manualClock } from './clock';
 import { verdict } from './wifiquality';
@@ -34,6 +34,16 @@ describe('orbo.wifi quality', () => {
       ok: false,
       error: { fields: { mac: 'bad-value' } },
     });
+  });
+
+  it('names the access point once one follows this router', async () => {
+    const b = await backend();
+    unwrap(await b.wifiSync.addPeer('Attic'));
+    const d = unwrap(await b.wifi.qualityOf('3C:22:FB:90:11:AE')).device!;
+    expect(d.history[0]!.to).toMatchObject({ band: '5g', ap: 'Attic' });
+    expect(linkLabel(d.history[0]!.to, true)).toBe('Attic, 5 GHz');
+    expect(linkLabel(d.history[0]!.from, true)).toBe('This router, 5 GHz');
+    expect(linkLabel(d.history[0]!.from, false)).toBe('5 GHz');
   });
 
   it('verdicts as the router', () => {

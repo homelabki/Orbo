@@ -5,7 +5,8 @@
 // from one Wi-Fi link to another, for 24 hours, in RAM only. The cron runner (router/libexec/
 // orbo-wifiquality) samples once a minute; `orbo.wifi quality` (router/ucode/orbo-wifi.uc) reads.
 //
-// A link is an access point this router runs: a band and a network name. A minute's samples are averaged
+// A link is an access point this router runs, or an Orbo access point that follows it (#354): a band, a
+// network name and the access point's name (`ap`; absent: this router). A minute's samples are averaged
 // over 5 minutes, which bounds the file (MAX_DEVICES × 288 points); moves keep the minute.
 // No I/O. Installed as /usr/share/ucode/orbo/wifiquality.uc, imported as 'orbo.wifiquality'.
 
@@ -33,7 +34,7 @@ function is_int(v) {
 	return type(v) == 'int';
 }
 
-/** A ring read back from RAM, or an empty one: { v: 1, links: [{ band, ssid }], devices: { <mac>: D } }. */
+/** A ring read back from RAM, or an empty one: { v: 1, links: [{ band, ssid, ap? }], devices: { <mac>: D } }. */
 function ring_check(r) {
 	if (type(r) != 'object' || r.v != 1 || type(r.links) != 'array' || type(r.devices) != 'object')
 		return { v: 1, links: [], devices: {} };
@@ -42,12 +43,12 @@ function ring_check(r) {
 }
 
 /** Index of a link in the ring, added when new. */
-function link_of(ring, band, ssid) {
+function link_of(ring, s) {
 	for (let i = 0; i < length(ring.links); i++)
-		if (ring.links[i].band == band && ring.links[i].ssid == ssid)
+		if (ring.links[i].band == s.band && ring.links[i].ssid == s.ssid && ring.links[i].ap == s.ap)
 			return i;
 
-	push(ring.links, { band, ssid });
+	push(ring.links, { band: s.band, ssid: s.ssid, ...(s.ap ? { ap: s.ap } : {}) });
 
 	return length(ring.links) - 1;
 }
@@ -117,7 +118,7 @@ function mean(avg, v, n) {
 }
 
 /**
- * Adds one minute: `stations` = [{ mac, band, ssid, signal (dBm), rx, tx (Mbit/s) }]. A device D is
+ * Adds one minute: `stations` = [{ mac, band, ssid, ap?, signal (dBm), rx, tx (Mbit/s) }]. A device D is
  * { at: last seen, l: link, p: [[slot, link, signal, rx, tx, samples]], m: [[time, from, to]] }.
  * A device seen on two links at once (it just moved, the old one has not noticed) counts on the one with
  * the latest frame: the caller lists it once.
@@ -130,7 +131,7 @@ function add(ring, stations, now) {
 		if (!is_int(s.signal) || s.signal >= 0 || s.signal < -120)
 			continue;
 
-		const l = link_of(ring, s.band, s.ssid);
+		const l = link_of(ring, s);
 		const d = ring.devices[s.mac] ??= { at: now, l, p: [], m: [] };
 
 		if (d.l != l && now - d.at <= GAP && now >= d.at)
@@ -180,6 +181,37 @@ function stations_of(radios, lists, norm_mac) {
 	return values(best);
 }
 
+/** Seconds an access point's report counts: it comes once a minute. */
+const FRESH = 150;
+
+/**
+ * This router's stations with those of its access points (`reports`: [{ name, at, devices }]), each device
+ * once. One that just moved is listed on both for a while: the link with the latest frame wins, a report
+ * having aged since it was sent.
+ */
+function with_access_points(own, reports, now) {
+	const best = {};
+
+	for (let s in own)
+		best[s.mac] = s;
+
+	for (let r in reports) {
+		const age = now - (r?.at ?? 0);
+
+		if (age < 0 || age > FRESH)
+			continue;
+
+		for (let s in r.devices ?? []) {
+			const idle = s.idle + age * 1000;
+
+			if (!best[s.mac] || idle < best[s.mac].idle)
+				best[s.mac] = { ...s, idle, ap: r.name };
+		}
+	}
+
+	return values(best);
+}
+
 function median(list) {
 	const s = sort([...list], (a, b) => a - b);
 
@@ -189,18 +221,29 @@ function median(list) {
 /**
  * What to say of a device, from its last 24 hours:
  *   restless  moved at least 6 times in the last hour
+ *   far       under -70 dBm for the last quarter of an hour, when another access point served it at least
+ *             10 dB better within the day: it probably holds on to a far one
  *   weak      under -70 dBm at least half of the time
  *   spotty    under -70 dBm at least a fifth of the time: weak in some places
  *   fair      a median between -70 and -60 dBm
  *   good
  * Null before a quarter of an hour of samples.
  */
-function verdict(d, now) {
+function verdict(d, now, links) {
 	if (length(d.p) < ENOUGH)
 		return null;
 
 	if (length(filter(d.m, (m) => m[0] > now - 3600)) >= RESTLESS)
 		return 'restless';
+
+	const recent = slice(d.p, -ENOUGH), here = links?.[d.l]?.ap;
+
+	if (!length(filter(recent, (p) => p[2] >= WEAK || links?.[p[1]]?.ap != here))) {
+		const there = median(map(filter(d.p, (p) => links?.[p[1]]?.ap != here), (p) => p[2]));
+
+		if (there != null && there >= median(map(recent, (p) => p[2])) + 10)
+			return 'far';
+	}
 
 	const weak = length(filter(d.p, (p) => p[2] < WEAK)) * 100 / length(d.p);
 
@@ -223,11 +266,11 @@ function view(ring, mac, now, full) {
 		signal: d.p[-1][2],
 		median: median(map(d.p, (p) => p[2])),
 		moves: length(d.m),
-		verdict: verdict(d, now),
+		verdict: verdict(d, now, ring.links),
 	};
 
 	if (full) {
-		out.points = map(d.p, (p) => ({ t: p[0], band: ring.links[p[1]]?.band, signal: p[2], rx: p[3], tx: p[4] }));
+		out.points = map(d.p, (p) => ({ t: p[0], band: ring.links[p[1]]?.band, ...(ring.links[p[1]]?.ap ? { ap: ring.links[p[1]].ap } : {}), signal: p[2], rx: p[3], tx: p[4] }));
 		out.history = map(d.m, (m) => ({ t: m[0], from: ring.links[m[1]], to: ring.links[m[2]] }));
 	}
 
@@ -239,10 +282,10 @@ function answer(ring, mac, now) {
 	if (mac != null)
 		return ring.devices[mac] ? view(ring, mac, now, true) : null;
 
-	const rank = { weak: 0, restless: 1, spotty: 2, fair: 3, good: 4 };
+	const rank = { weak: 0, far: 1, restless: 2, spotty: 3, fair: 4, good: 5 };
 
 	return sort(map(keys(ring.devices), (m) => view(ring, m, now, false)),
-		(a, b) => (rank[a.verdict] ?? 5) - (rank[b.verdict] ?? 5) || a.median - b.median || (a.mac < b.mac ? -1 : 1));
+		(a, b) => (rank[a.verdict] ?? 6) - (rank[b.verdict] ?? 6) || a.median - b.median || (a.mac < b.mac ? -1 : 1));
 }
 
-export { STEP, KEEP, MAX_DEVICES, MAX_MOVES, DIR, ring_check, add, stations_of, verdict, answer };
+export { STEP, KEEP, MAX_DEVICES, MAX_MOVES, DIR, ring_check, add, stations_of, with_access_points, verdict, answer };

@@ -1,7 +1,7 @@
 <!--
   @component
   Wi-Fi quality of a device over the last 24 hours (#355), on its detail page: what it means in a sentence, the
-  signal and the link rate over time, and its moves from one band or network of this router to another.
+  access point it uses, the signal and the link rate over time, and its moves from one band or access point to another.
 -->
 <script lang="ts">
   import type { WifiQualityOf } from '$api';
@@ -10,8 +10,7 @@
   import Badge from '$lib/components/Badge.svelte';
   import Card from '$lib/components/Card.svelte';
   import { clockTime } from '$lib/apply/format';
-  import { bandLabel } from './model';
-  import { VERDICT_TONE, wifiSeries } from './wifi-quality';
+  import { linkLabel, VERDICT_TONE, wifiSeries } from './wifi-quality';
 
   let { name, quality }: { name: string; quality: WifiQualityOf } = $props();
 
@@ -19,6 +18,10 @@
   const d = $derived(quality.device);
   const s = $derived(d ? wifiSeries(d.points, quality.now, quality.step) : null);
   const moves = $derived(d ? [...d.history].reverse().slice(0, 6) : []);
+  /** Whether an access point other than this router is in the picture: then each is named. */
+  const named = $derived(
+    !!d && (!!d.link.ap || d.points.some((p) => p.ap) || d.history.some((m) => m.from.ap || m.to.ap)),
+  );
   const mbps = (n: number | undefined) => t('unit.mbps', { n: n ?? 0 });
   const last = $derived(d?.points.at(-1));
 </script>
@@ -28,7 +31,10 @@
     {#snippet action()}
       {#if d.verdict}<Badge tone={VERDICT_TONE[d.verdict]}>{t(`clients.wifi.badge.${d.verdict}`)}</Badge>{/if}
     {/snippet}
-    <p>{t(`clients.wifi.say.${d.verdict ?? 'early'}`, { name })}</p>
+    <p>
+      {t(`clients.wifi.say.${d.verdict ?? 'early'}`, { name, ap: d.link.ap ?? t('clients.wifi.thisRouter') })}
+    </p>
+    <p class="muted small">{t('clients.wifi.on', { link: linkLabel(d.link, true) })}</p>
     <div class="seg" role="group" aria-label={t('clients.wifi.show')}>
       {#each ['signal', 'rate'] as const as v (v)}
         <button type="button" aria-pressed={view === v} onclick={() => (view = v)}>
@@ -71,11 +77,11 @@
         {#each moves as m (m.t)}
           <li>
             <span class="muted">{clockTime(m.t)}</span>
-            {#if m.from.ssid === m.to.ssid}
-              {bandLabel(m.from.band)} → {bandLabel(m.to.band)}
-            {:else}
-              {m.from.ssid} ({bandLabel(m.from.band)}) → {m.to.ssid} ({bandLabel(m.to.band)})
-            {/if}
+            {linkLabel(m.from, named, m.from.ssid !== m.to.ssid)} → {linkLabel(
+              m.to,
+              named,
+              m.from.ssid !== m.to.ssid,
+            )}
           </li>
         {/each}
       </ul>
