@@ -207,7 +207,7 @@ export interface Backend {
     scan(radio?: string, opts?: { force?: boolean }): R<WifiRadioScan[]>;
     /** Scores each allowed channel and recommends one per radio (scans first when the cache is old). */
     advise(radio?: string, opts?: { force?: boolean }): R<WifiAdvice[]>;
-    /** #355: every device on this router's Wi-Fi in the last 24 hours, the worst first. */
+    /** #355: every device on this router's Wi-Fi, and that of the access points that follow it, in the last 24 hours, the worst first. */
     quality(): R<WifiQuality>;
     /** #355: one device with its signal over time and its moves. */
     qualityOf(mac: string): R<WifiQualityOf>;

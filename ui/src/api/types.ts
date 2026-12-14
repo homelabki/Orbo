@@ -2738,19 +2738,21 @@ export interface HomeAssistantTest {
 
 /* ── Wi-Fi quality per device (#355) ─────────────────────────────────── */
 
-/** An access point of this router: a band and a network name. */
+/** An access point of this router, or of an Orbo access point that follows it (`ap`: its name, #354). */
 export interface WifiLink {
   band: WifiBand;
   ssid: string;
+  ap?: string;
 }
 
 /**
- * `restless`: moved at least 6 times in the last hour; `weak`: under -70 dBm at least half of the time;
+ * `restless`: moved at least 6 times in the last hour; `far`: weak for a quarter of an hour on an access point
+ * while another one served it at least 10 dB better within the day; `weak`: under -70 dBm at least half of the time;
  * `spotty`: at least a fifth of the time; `fair`: between -70 and -60 dBm (median); `good`; null: too early.
  */
-export type WifiVerdict = 'good' | 'fair' | 'spotty' | 'weak' | 'restless' | null;
+export type WifiVerdict = 'good' | 'fair' | 'spotty' | 'weak' | 'far' | 'restless' | null;
 
-/** A device on this router's Wi-Fi in the last 24 hours (`orbo.wifi quality`). */
+/** A device on the Wi-Fi of this router and its access points in the last 24 hours (`orbo.wifi quality`). */
 export interface WifiDevice {
   mac: string;
   /** Last sample, unix seconds. */
@@ -2765,7 +2767,7 @@ export interface WifiDevice {
 
 export interface WifiDeviceHistory extends WifiDevice {
   /** One per `step` seconds the device was there: dBm, Mbit/s as the router receives and sends. */
-  points: { t: number; band?: WifiBand; signal: number; rx: number; tx: number }[];
+  points: { t: number; band?: WifiBand; ap?: string; signal: number; rx: number; tx: number }[];
   history: { t: number; from: WifiLink; to: WifiLink }[];
 }
 
@@ -2778,6 +2780,6 @@ export interface WifiQuality {
 export interface WifiQualityOf {
   now: number;
   step: number;
-  /** null: not seen on this router's Wi-Fi in the last 24 hours. */
+  /** null: not seen on this Wi-Fi in the last 24 hours. */
   device: WifiDeviceHistory | null;
 }

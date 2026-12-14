@@ -77,11 +77,30 @@ printf('     a full request took %d ms\n', (t1[0] - t0[0]) * 1000 + (t1[1] - t0[
 check('pull without a session over HTTP', rep?.wifi?.n?.lan?.['2g']?.p == PASSWORD, h);
 check('the reply shows no password', index(sprintf('%J', h), PASSWORD) < 0);
 
-req = S.seal_request(link, N, { state: 'ok', rev: rep?.rev, token: rep?.token });
+const STA = { mac: '02:00:00:00:00:01', band: '2g', ssid: 'Orbo Test', signal: -60, rx: 100, tx: 100, idle: 10 };
+
+req = S.seal_request(link, N, { state: 'ok', rev: rep?.rev, token: rep?.token }, S.pack_devices([STA]));
 h = post(HTTPS, 'pull', req);
 rep = h?.result?.[0] == 0 ? S.open_reply(link, req, h.result[1]) : null;
 check('pull over HTTPS: nothing new, no settings sent', rep?.rev != null && rep.wifi == null, rep ?? h);
 check('up to date in status', call('orbo.wifisync', 'status')?.peers?.[0]?.state == 'ok', call('orbo.wifisync', 'status'));
+
+// Wi-Fi quality (#355): the access point's devices reach the sampler, then `orbo.wifi quality`.
+let dev = null;
+
+// (cron may be sampling right now: a run that finds the lock skips its turn.)
+for (let i = 0; i < 5 && !dev; i++) {
+	if (i)
+		sleep(1000);
+
+	const p = popen('/usr/libexec/orbo-wifiquality sample', 'r');
+
+	p.read('all');
+	p.close();
+	dev = call('orbo.wifi', 'quality', { mac: STA.mac })?.device;
+}
+
+check('a device of the access point is known here', dev?.link?.ap == 'QEMU access point' && dev?.signal == -60, dev);
 
 h = post(HTTP, 'pull', { ...req, mac: replace(req.mac, /^./, substr(req.mac, 0, 1) == '0' ? '1' : '0') });
 check('a bad mac is refused', h?.result?.[0] == 6, h);
@@ -150,6 +169,8 @@ else
 	unlink(S.FILE);
 
 unlink(S.RUN);
+unlink(`/tmp/orbo/wifiquality/ap-${link?.id}.json`);
+unlink('/tmp/orbo/wifiquality/ring.json');
 
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
 exit(failures ? 1 : 0);

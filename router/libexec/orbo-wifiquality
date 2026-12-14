@@ -33,8 +33,11 @@ function sample() {
 	const aps = filter(keys(all), (i) => all[i].mode == 'ap');
 	const path = `${DIR}/ring.json`;
 
-	// A router without Wi-Fi keeps no file.
-	if (!length(aps) && !fs.access(path))
+	// Reports of the access points that follow this router (orbo.wifisync pull, #354).
+	const reports = filter(fs.lsdir(DIR) ?? [], (n) => match(n, /^ap-[0-9a-f]{16}\.json$/));
+
+	// A router without Wi-Fi nor access points keeps no file.
+	if (!length(aps) && !length(reports) && !fs.access(path))
 		return 0;
 
 	fs.mkdir('/tmp/orbo', 0700);
@@ -49,7 +52,8 @@ function sample() {
 		for (let i in aps)
 			lists[i] = call('iwinfo', 'assoclist', { device: i })?.results;
 
-		F.save(path, Q.add(Q.ring_check(F.load(path)), Q.stations_of(all, lists, norm_mac), time()));
+		F.save(path, Q.add(Q.ring_check(F.load(path)), Q.with_access_points(
+			Q.stations_of(all, lists, norm_mac), map(reports, (n) => F.load(`${DIR}/${n}`)), time()), time()));
 	}
 	catch (e) {
 		warn(`orbo-wifiquality: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);

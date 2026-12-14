@@ -10,7 +10,9 @@
 // `pull` is open to rpcd's `unauthenticated` group, over plain HTTP on the LAN, and its answer holds Wi-Fi
 // passwords. So, with K the access point's key and H = HMAC-SHA256:
 //
-//   request  { id, nonce, body, mac }   mac = H(K, "req" id nonce body): nothing is answered without it.
+//   request  { id, nonce, body, data, mac }   mac = H(K, "req" id nonce |body| body data): nothing is
+//            answered without it. `data` (#355): the access point's Wi-Fi devices, encrypted like the reply
+//            with S = H(K, "sta" id nonce), the access point's nonce being random.
 //            The body is readable (state, the settings' fingerprint, the last token); it holds no secret:
 //            the fingerprint is H(K, "rev" SHA256(settings)), so a password cannot be guessed from it.
 //   reply    { nonce, data, mac }       data = JSON xor keystream, then mac = H(K, "rep" id nonces data).
@@ -114,11 +116,43 @@ function crypt(secret, data) {
 	return join('', out);
 }
 
-/** The access point's request. `nonce`: 32 hex digits; `body`: { state, rev?, token?, error? }. */
-function seal_request(link, nonce, body) {
-	const text = sprintf('%J', body);
+/** The parts of a request its mac covers; the body's length keeps it apart from the data. */
+const request_parts = (id, nonce, body, data) => [id, nonce, sprintf('%08x', length(body)), body, data];
 
-	return { id: link.id, nonce, body: text, mac: hexenc(tag(link.key, 'req', [link.id, nonce, text])) };
+/**
+ * The access point's request. `nonce`: 32 hex digits, random; `body`: { state, rev?, token? }; `devices`
+ * (#355): its Wi-Fi devices (pack_devices), none when absent.
+ */
+function seal_request(link, nonce, body, devices) {
+	const text = sprintf('%J', body);
+	const data = devices ? crypt(tag(link.key, 'sta', [link.id, nonce]), sprintf('%J', devices)) : '';
+
+	return { id: link.id, nonce, body: text, data: hexenc(data), mac: hexenc(tag(link.key, 'req', request_parts(link.id, nonce, text, data))) };
+}
+
+/* ── Wi-Fi devices of an access point (#355) ─────────────────────────── */
+
+const MAX_STATIONS = 64;
+
+/** Stations (orbo.wifiquality stations_of) as sent: [[mac, band, name, dBm, rx, tx, idle ms]], the latest heard first. */
+function pack_devices(stations) {
+	return map(slice(sort([...stations], (a, b) => a.idle - b.idle), 0, MAX_STATIONS),
+		(s) => [s.mac, s.band, s.ssid, s.signal, s.rx, s.tx, s.idle]);
+}
+
+/** The other way round, only what is well formed. */
+function unpack_devices(list) {
+	const out = [];
+
+	for (let s in type(list) == 'array' ? slice(list, 0, MAX_STATIONS) : []) {
+		if (type(s) != 'array' || type(s[0]) != 'string' || !match(s[0], /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/) ||
+		    !(s[1] in BANDS) || !is_str(s[2], 1, 32) || length(filter(slice(s, 3, 7), (n) => type(n) != 'int')) || length(s) != 7)
+			continue;
+
+		push(out, { mac: s[0], band: s[1], ssid: s[2], signal: s[3], rx: s[4], tx: s[5], idle: s[6] });
+	}
+
+	return out;
 }
 
 /** Main router: the request's body, or null (malformed, or not made with this key). */
@@ -126,13 +160,23 @@ function open_request(key, args) {
 	if (!is_hex(args?.id, 16) || !is_hex(args?.nonce, 32) || !is_str(args?.body, 2, MAX_BODY) || !is_hex(args?.mac, 64))
 		return null;
 
-	if (!same(hexenc(tag(key, 'req', [args.id, args.nonce, args.body])), args.mac))
+	const hex = args.data ?? '';
+
+	if (type(hex) != 'string' || length(hex) > 2 * MAX_DATA || length(hex) % 2 || (length(hex) && !is_hex(hex, length(hex))))
 		return null;
 
-	let b = null;
+	const data = length(hex) ? hexdec(hex) : '';
+
+	if (!same(hexenc(tag(key, 'req', request_parts(args.id, args.nonce, args.body, data))), args.mac))
+		return null;
+
+	let b = null, devices = null;
 
 	try {
 		b = json(args.body);
+
+		if (length(data))
+			devices = unpack_devices(json(crypt(tag(key, 'sta', [args.id, args.nonce]), data)));
 	}
 	catch (e) {
 		b = null;
@@ -145,6 +189,7 @@ function open_request(key, args) {
 		state: b.state,
 		rev: is_hex(b.rev, 32) ? b.rev : null,
 		token: is_hex(b.token, 32) ? b.token : null,
+		...(devices ? { devices } : {}),
 	};
 }
 
@@ -480,15 +525,21 @@ function add_errors(cfg, store, name) {
 /**
  * Answers a pull of `peer` and records what it says. `seen`: what is known of it ({ token, at, rev,
  * state }), updated. `waiting`: a change is waiting for Keep here, so nothing is sent: it may be undone.
+ * `accept(body)` is called only when what the request says can be believed (the current token).
  * Returns the reply: { token, wait } | { token, rev, wifi? }.
  */
-function answer(key, body, seen, settings, waiting, now, new_token) {
-	if (seen.token && body.token == seen.token) {
+function answer(key, body, seen, settings, waiting, now, new_token, accept) {
+	const fresh = seen.token != null && body.token == seen.token;
+
+	if (fresh) {
 		seen.at = now;
 		seen.rev = body.rev;
 		seen.state = body.state;
 		delete seen.token;
 	}
+
+	if (fresh && accept)
+		accept(body);
 
 	seen.token ??= new_token;
 
@@ -571,7 +622,7 @@ function link_view(link, run) {
 
 export {
 	FILE, RUN, LABEL, MAX_PEERS, AWAY,
-	hmac, same, crypt, seal_request, open_request, seal_reply, open_reply, digest_of, rev_of,
+	hmac, same, crypt, pack_devices, unpack_devices, seal_request, open_request, seal_reply, open_reply, digest_of, rev_of,
 	encode_code, decode_code, urls,
 	settings_of, valid_settings, pick, sync_ops, unsupported,
 	clean_name, add_errors, answer, peer_view,

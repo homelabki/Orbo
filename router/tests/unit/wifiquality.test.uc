@@ -108,6 +108,44 @@ test('list: the worst first; a ring of another shape is dropped', () => {
 	eq(Q.ring_check({ v: 2, links: [], devices: {} }), empty());
 });
 
+test('access points: the latest frame wins, old reports do not count, a move says where', () => {
+	const own = [{ ...st(A, '5g', -75), idle: 40000 }];
+	const rep = (at, idle) => [{ name: 'Attic', at, devices: [{ ...st(A, '5g', -50), idle }, { ...st(B, '2g', -60), idle: 0 }] }];
+
+	let l = Q.with_access_points(own, rep(T0 - 20, 1000), T0);
+
+	eq(map(l, (s) => [s.mac, s.signal, s.ap]), [[A, -50, 'Attic'], [B, -60, 'Attic']]);
+	l = Q.with_access_points(own, rep(T0 - 50, 0), T0);
+	eq(l[0].ap, null, 'the report has aged: heard here since');
+	eq(Q.with_access_points(own, rep(T0 - 400, 0), T0), own);
+	eq(Q.with_access_points(own, [null, {}], T0), own);
+
+	const r = empty();
+
+	Q.add(r, [st(A, '5g', -60)], T0);
+	Q.add(r, [st(A, '5g', -50, { ap: 'Attic' })], T0 + 60);
+	eq(Q.answer(r, A, T0 + 60).history, [{ t: T0 + 60, from: { band: '5g', ssid: 'Orbo-Home' }, to: { band: '5g', ssid: 'Orbo-Home', ap: 'Attic' } }]);
+});
+
+test('far: holds on to an access point while another one served it better', () => {
+	const at = (first, second, ap) => {
+		const r = empty();
+
+		for (let i = 0; i < 60; i++)
+			Q.add(r, [st(A, '5g', first)], T0 + 60 * i);
+
+		for (let i = 60; i < 80; i++)
+			Q.add(r, [st(A, '5g', second, ap)], T0 + 60 * i);
+
+		return Q.answer(r, A, T0 + 4800).verdict;
+	};
+
+	eq(at(-50, -78, { ap: 'Attic' }), 'far');
+	eq(at(-50, -78), 'spotty', 'the same access point: just a weak spot');
+	eq(at(-50, -65, { ap: 'Attic' }), 'good', 'not weak');
+	eq(at(-69, -75, { ap: 'Attic' }), 'spotty', 'the other one was hardly better');
+});
+
 /* ── the sampler and the plugin ──────────────────────────────────────── */
 
 const here = sourcepath(0, true);
@@ -164,6 +202,16 @@ test('sampler: every access point, a device once on the link it uses; the plugin
 	eq(quality()[1].devices[0].link, { band: '5g', ssid: 'Orbo-Home' });
 	eq(quality({ mac: B })[1].device, null, 'unknown: no history');
 	eq(quality({ mac: 'nope' })[1].error.fields, { mac: 'bad-value' });
+});
+
+test('sampler: reports of the access points are merged in', () => {
+	const F = router();
+
+	F.wireless = {};
+	F.listings = { '/tmp/orbo/wifiquality': ['ap-0123456789abcdef.json', 'ring.json', 'ap-x.json'] };
+	F.files['/tmp/orbo/wifiquality/ap-0123456789abcdef.json'] = sprintf('%J', { name: 'Attic', at: T0 - 30, devices: [{ ...st(B, '5g', -58), idle: 10 }] });
+	job.sample();
+	eq(quality({ mac: B })[1].device.link, { band: '5g', ssid: 'Orbo-Home', ap: 'Attic' });
 });
 
 test('sampler: no Wi-Fi, no file; a busy lock skips the minute; netifd silent keeps the file', () => {

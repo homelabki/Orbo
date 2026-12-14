@@ -1,7 +1,7 @@
 // Wi-Fi quality per device (#355) in the demo, like `orbo.wifi quality` (router/lib/orbo/wifiquality.uc): 24
 // hours of five-minute points around each device's signal, a pure function of the clock. The Kids iPad went
-// to 2.4 GHz and back two hours ago.
-import type { Client, WifiBand, WifiDevice, WifiDeviceHistory, WifiVerdict } from '../api/types';
+// to 2.4 GHz and back two hours ago, or to the first access point that follows this router (#354).
+import type { Client, WifiBand, WifiDevice, WifiDeviceHistory, WifiLink, WifiVerdict } from '../api/types';
 import { noise } from './clock';
 
 const SEED = 355;
@@ -19,13 +19,13 @@ export function verdict(signals: number[]): WifiVerdict {
   return median(signals) > -60 ? 'good' : 'fair';
 }
 
-export function history(c: Client, now: number): WifiDeviceHistory | null {
+export function history(c: Client, now: number, ap?: string): WifiDeviceHistory | null {
   if (!c.online || c.connection.type !== 'wifi' || c.connection.signal === undefined) return null;
   const k = c.connection;
   const link = { band: (k.band ?? '5g') as WifiBand, ssid: k.ssid ?? '' };
   const slot = now - (now % STEP);
   const away = c.mac === IPAD ? { from: slot - 27 * STEP, to: slot - 23 * STEP } : null;
-  const other = { ...link, band: '2g' as WifiBand };
+  const other: WifiLink = ap ? { ...link, ap } : { ...link, band: '2g' };
   const points = Array.from({ length: POINTS }, (_, i) => {
     const t = slot - (POINTS - 1 - i) * STEP;
     const n = noise(c.mac, SEED, t / STEP);
@@ -35,7 +35,14 @@ export function history(c: Client, now: number): WifiDeviceHistory | null {
       6,
       Math.round((link.band === '2g' || there ? 140 : 900) * (1 + (signal + 50) / 60)),
     );
-    return { t, band: there ? other.band : link.band, signal, rx: Math.round(rate * 0.8), tx: rate };
+    return {
+      t,
+      band: there ? other.band : link.band,
+      ...(there && ap ? { ap } : {}),
+      signal,
+      rx: Math.round(rate * 0.8),
+      tx: rate,
+    };
   });
   const signals = points.map((p) => p.signal);
   const moves = away
@@ -57,7 +64,7 @@ export function history(c: Client, now: number): WifiDeviceHistory | null {
   };
 }
 
-const RANK = { weak: 0, restless: 1, spotty: 2, fair: 3, good: 4 };
+const RANK = { weak: 0, far: 1, restless: 2, spotty: 3, fair: 4, good: 5 };
 
 export function list(clients: Client[], now: number): WifiDevice[] {
   return clients
@@ -69,7 +76,7 @@ export function list(clients: Client[], now: number): WifiDevice[] {
     })
     .sort(
       (a, b) =>
-        (a.verdict ? RANK[a.verdict] : 5) - (b.verdict ? RANK[b.verdict] : 5) ||
+        (a.verdict ? RANK[a.verdict] : 6) - (b.verdict ? RANK[b.verdict] : 6) ||
         a.median - b.median ||
         (a.mac < b.mac ? -1 : 1),
     );

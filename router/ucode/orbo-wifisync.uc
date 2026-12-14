@@ -18,10 +18,11 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, stat, rmdir, popen } from 'fs';
+import { readfile, open, rename, mkdir, stat, rmdir, popen, unlink } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
+import { DIR as QUALITY_DIR } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
 import { listen_ports } from 'orbo.safeapply';
@@ -66,6 +67,15 @@ function configs() {
 
 function sync_now() {
 	system(`${RUNNER} tick now </dev/null >/dev/null 2>&1 &`);
+}
+
+/** Wi-Fi quality (#355): an access point's devices, for the sampler (router/libexec/orbo-wifiquality). */
+const devices_file = (id) => `${getenv('ORBO_WIFIQUALITY_DIR') ?? QUALITY_DIR}/ap-${id}.json`;
+
+function save_devices(id, name, devices) {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(getenv('ORBO_WIFIQUALITY_DIR') ?? QUALITY_DIR, 0700);
+	F.save(devices_file(id), { name, at: time(), devices });
 }
 
 /* ── the two sides' status ───────────────────────────────────────────── */
@@ -140,6 +150,8 @@ function m_remove(req, args) {
 	if (!F.save(FILE, s))
 		return R.fail(req, 'unknown', `cannot write ${FILE}`);
 
+	unlink(devices_file(args.id));
+
 	const r = run();
 
 	if (r.peers?.[args.id]) {
@@ -177,7 +189,8 @@ function m_pull(req) {
 			r.peers ??= {};
 			r.peers[args.id] ??= {};
 
-			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs()), rc != UBUS_STATUS_NO_DATA, time(), token);
+			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs()), rc != UBUS_STATUS_NO_DATA, time(), token,
+				(b) => { if (b.devices) save_devices(args.id, p.name, b.devices); });
 
 			save_run(r);
 			R.respond(ctx, S.seal_reply(p.key, args, nonce, reply));
@@ -247,6 +260,6 @@ return {
 		join: { args: { code: '' }, call: plain(m_join) },
 		leave: { args: {}, call: plain(m_leave) },
 		syncNow: { args: {}, call: plain(m_sync_now) },
-		pull: { args: { id: '', nonce: '', body: '', mac: '' }, call: m_pull },
+		pull: { args: { id: '', nonce: '', body: '', data: '', mac: '' }, call: m_pull },
 	},
 };

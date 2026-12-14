@@ -55,6 +55,27 @@ test('request: opened with the same key only, untouched only', () => {
 	eq(S.open_request(KEY, S.seal_request(LINK, N1, { state: 'root' })), null, 'unknown state');
 });
 
+const STA = { mac: '3C:22:FB:90:11:AE', band: '5g', ssid: 'Orbo Home', signal: -60, rx: 400, tx: 600, idle: 20 };
+
+test('request: the Wi-Fi devices are encrypted and covered by the mac', () => {
+	const r = S.seal_request(LINK, N1, { state: 'ok' }, S.pack_devices([STA, { ...STA, mac: 'AA:BB:CC:DD:EE:FF', idle: 5 }]));
+
+	eq(map(S.open_request(KEY, r).devices, (d) => d.mac), ['AA:BB:CC:DD:EE:FF', STA.mac]);
+	eq(S.open_request(KEY, r).devices[1], STA);
+	ok(index(hexdec(r.data), '3C:22') < 0 && index(r.body, '3C:22') < 0, 'not readable');
+	eq(S.open_request(KEY, { ...r, data: '00' + substr(r.data, 2) }), null);
+	eq(S.open_request(KEY, { ...r, data: '' }), null);
+	eq(S.open_request(KEY, { ...r, data: 'zz' }), null);
+
+	// Bytes moved from the data to the body: the length in the mac tells.
+	eq(S.open_request(KEY, { ...r, body: r.body + chr(ord(hexdec(r.data), 0)), data: substr(r.data, 2) }), null);
+
+	const many = map(split(sprintf('%99s', ''), ''), () => STA);
+
+	eq(length(S.pack_devices(many)), 64);
+	eq(S.unpack_devices([null, ['x'], [STA.mac, '9g', 'a', 1, 1, 1, 1], [STA.mac, '5g', 'a', '1', 1, 1, 1]]), []);
+});
+
 test('reply: encrypted, opened only as the answer to its own request', () => {
 	const req = S.seal_request(LINK, N1, { state: 'pending' });
 	const data = { token: T1, rev: T2, wifi: { n: { lan: { '2g': { p: 'maple-harbor-7319', s: 'Maison été' } } } } };
@@ -360,6 +381,8 @@ function access_point(M, cfg) {
 		switch (`${object} ${method}`) {
 		case 'orbo.mesh status': return { wpad: FULL };
 		case 'network.interface.satellite status': return { route: [{ target: '0.0.0.0', mask: 0, nexthop: F.gateway ?? '192.168.1.1' }] };
+		case 'network.wireless status': return F.wifi;
+		case 'iwinfo assoclist': return { results: F.assoc };
 		case 'session create': return { ubus_rpc_session: 'sync-sid' };
 		case 'session grant': F.granted = args.objects; return {};
 		case 'session destroy': return {};
@@ -574,6 +597,30 @@ test('a replayed request does not change what the main router shows', () => {
 	M.wall += 30;
 	eq(call(M, 'pull', old)[0], 0);
 	eq([peer(M).state, peer(M).seen], ['failed', seen]);
+});
+
+test('Wi-Fi devices (#355): reach the main router with the current token only, and go with the access point', () => {
+	const r = paired(), M = r[0], F = r[1], file = `/tmp/orbo/wifiquality/ap-${r[2].id}.json`;
+
+	F.wifi = { wifi0: { config: { band: '5g' }, interfaces: [{ ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'Orbo Home', network: ['lan'] } }] } };
+	F.assoc = [{ mac: STA.mac, signal: -60, inactive: 20, rx: { rate: 400000 }, tx: { rate: 600000 } }];
+	tick(F, true);
+	eq(json(M.files[file]), { name: 'Attic', at: M.wall, devices: [STA] });
+	eq(M.perms[`${file}.tmp`], 0600);
+
+	F.assoc = [];
+	tick(F);
+
+	const old = F.last;
+
+	F.assoc = [{ mac: STA.mac, signal: -61, inactive: 20 }];
+	tick(F);
+	eq(json(M.files[file]).devices[0].signal, -61);
+	call(M, 'pull', old);
+	eq(json(M.files[file]).devices[0].signal, -61, 'a replay changes nothing');
+
+	call(M, 'removePeer', { id: r[2].id });
+	eq(M.files[file], null);
 });
 
 test('removed on the main router: refused; leave: nothing asked any more; router mode: idle', () => {

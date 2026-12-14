@@ -4247,7 +4247,7 @@
   "clients.wifi.badge.weak": "Weak",
   "clients.wifi.badge.restless": "Keeps switching",
   "clients.wifi.say.good": "{name} had a good signal over the last 24 hours.",
-  "clients.wifi.say.fair": "{name} has a usable signal, but not its full speed. Closer to the router it would be faster.",
+  "clients.wifi.say.fair": "{name} has a usable signal, but not its full speed. Closer to the router or an access point it would be faster.",
   "clients.wifi.say.spotty": "The signal of {name} is weak part of the time, probably in some rooms.",
   "clients.wifi.say.weak": "{name} is mostly too far from the router, or behind thick walls. Move one of them, or add an access point nearby.",
   "clients.wifi.say.restless": "{name} switched many times in the last hour: it is probably at the edge of two bands. If it cuts out, give each band its own network name.",
@@ -4261,8 +4261,8 @@
   "clients.wifi.toDevice": "To the device",
   "clients.wifi.fromDevice": "From the device",
   "clients.wifi.moves": "Moves",
-  "clients.wifi.noMoves": "It stayed on the same band.",
-  "clients.wifi.scope": "Last 24 hours on this router's own Wi-Fi; other access points are not counted. Kept in memory, gone after a restart.",
+  "clients.wifi.noMoves": "It did not move to another band or access point.",
+  "clients.wifi.scope": "Last 24 hours, on this router and the Orbo access points that follow its Wi-Fi. Kept in memory, gone after a restart.",
   "wifi.quality.title": "Signal of your devices",
   "wifi.quality.day": "Last 24 hours",
   "wifi.quality.early": "No history yet. Orbo needs about a quarter of an hour.",
@@ -4271,5 +4271,9 @@
   "wifi.quality.some": "{n} of {count} devices could use a better signal.",
   "wifi.quality.more": "And {n} more.",
   "wifi.quality.hint": "If they are in the same part of the home, an access point there would help.",
-  "search.kw.wifiQuality": "weak signal, dead zone, slow Wi-Fi, quality, dBm, roaming"
+  "search.kw.wifiQuality": "weak signal, dead zone, slow Wi-Fi, quality, dBm, roaming",
+  "clients.wifi.badge.far": "Too far",
+  "clients.wifi.say.far": "{name} probably holds on to {ap}, although another access point served it better today. Turning its Wi-Fi off and on makes it choose again; fast roaming helps too.",
+  "clients.wifi.thisRouter": "This router",
+  "clients.wifi.on": "Last seen on: {link}"
 }
