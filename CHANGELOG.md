@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0 (2026-12-14)
+
+[Compare v1.5.0...v1.6.0](https://github.com/homelabki/Orbo/compare/v1.5.0...v1.6.0)
+
+New, for homes with several Orbo routers: **Guest and Smart home Wi-Fi on access points** and satellites linked by a cable, with the main router's addresses and firewall (LAN & VLANs › VLANs). **One place for the Wi-Fi name and password**: an access point or satellite can follow the main router's Wi-Fi settings within about a minute, encrypted with its own key, and goes back by itself if a change cuts it off (Wi-Fi screen). **Wi-Fi quality per device**: signal and speed over 24 hours, moves between bands and access points, and a plain sentence for weak spots. **Why isn't it working?** (Internet screen and device pages): a step-by-step check that says where the connection breaks and what to do, with ping, traceroute and DNS lookup. **Good to know:** an access point that follows the main router also takes its fast roaming setting; and the main router gets one more method reachable without a sign-in on the local network, which answers only to the key of an access point you added. **Not yet tried on real hardware:** everything that involves two routers or real Wi-Fi devices. Start with one access point. **To get it:** Settings › About › Check for updates, then Update Orbo, on the main router and on each access point.
+
+### Features
+
+- **router:** guided connection check, "Why isn't it working?" ([#357](https://github.com/homelabki/Orbo/pull/357)) ([#372](https://github.com/homelabki/Orbo/pull/372))
+- **router:** Wi-Fi quality across access points ([#355](https://github.com/homelabki/Orbo/pull/355)) ([#371](https://github.com/homelabki/Orbo/pull/371))
+- **router:** Wi-Fi quality per device on this router's own Wi-Fi ([#355](https://github.com/homelabki/Orbo/pull/355)) ([#370](https://github.com/homelabki/Orbo/pull/370))
+- **router:** access points follow the main router's Wi-Fi settings ([#354](https://github.com/homelabki/Orbo/pull/354)) ([#369](https://github.com/homelabki/Orbo/pull/369))
+- **router:** Guest and Smart home Wi-Fi on wired satellites ([#353](https://github.com/homelabki/Orbo/pull/353)) ([#368](https://github.com/homelabki/Orbo/pull/368))
+- **router:** Guest and Smart home Wi-Fi on wired access points ([#353](https://github.com/homelabki/Orbo/pull/353)) ([#366](https://github.com/homelabki/Orbo/pull/366))
+
 ## 1.5.0 (2026-12-07)
 
 [Compare v1.4.1...v1.5.0](https://github.com/homelabki/Orbo/compare/v1.4.1...v1.5.0)

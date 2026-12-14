@@ -39,6 +39,11 @@ async function open(page: Page, shot: Shot) {
     await expect(heading).not.toHaveText(before ?? '');
   }
   await expect(page.getByText(shot.ready).first()).toBeAttached();
+  // The live chart starts empty and fills in three minutes: the last hour has its line at once.
+  if (shot.path === '#/dashboard') {
+    await page.getByText('1 h', { exact: true }).first().click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
   // Live tiles and charts settle, fonts are the system's, so a short wait is enough.
   await page.waitForTimeout(1500);
 }

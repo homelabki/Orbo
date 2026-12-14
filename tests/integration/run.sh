@@ -366,6 +366,17 @@ p_st=$(free_port)
 python3 "$root/tests/integration/speedtest-server.py" "$p_st" 2>"$logs/speedtest-server.log" &
 st_pid=$!
 log "speed test server on 127.0.0.1:$p_st (10.0.2.2:$p_st in the VM)"
+# A test that ends by putting the network back (mesh.uc) can finish while SSH is still coming back: without
+# this, every test after it failed within a second. A router that stays unreachable still fails them.
+ssh_back() {
+  i=0
+  until vm true >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 30 ] || { log "SSH does not answer (30 tries)"; return 1; }
+    sleep 1
+  done
+  [ "$i" = 0 ] || log "SSH back after $i tries"
+}
 # router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
@@ -374,6 +385,7 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   tlog="$logs/router-test-${name%.*}.log"
   # No dnsmasq restart between tests (#141): Orbo makes procd always respawn it, so the dozens of
   # dhcp applies in the suite must leave DNS working on their own.
+  ssh_back || true
   t0=$(date +%s)
   if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
