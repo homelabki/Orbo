@@ -1,1 +1,0 @@
-export{i as default}from"./insights-CLJCLn_B.js";
