@@ -11,6 +11,7 @@
   import { backend, ok, type Result } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
+  import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Modal from '$lib/components/Modal.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
@@ -35,6 +36,7 @@
   import NetModal from './NetModal.svelte';
   import RadiosCard from './RadiosCard.svelte';
   import MeshCard from './MeshCard.svelte'; // mesh (#250)
+  import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
   import ShareModal from './ShareModal.svelte';
 
   let { query }: PageProps = $props();
@@ -82,6 +84,8 @@
   const advice = resource(() => backend.wifi.advise());
   // mesh (#250): what the wpad can do for fast roaming.
   const mesh = resource(() => backend.mesh.status());
+  // wi-fi sync (#354): the access points that follow this router, or the router this one follows.
+  const sync = resource(() => backend.wifiSync.status(), { poll: 10_000 });
   let rescanning = $state(false);
 
   let version = $state(0);
@@ -93,6 +97,7 @@
         void cfg.reload();
         void stations.reload();
         void mesh.reload(); // mesh (#250)
+        void sync.reload(); // wi-fi sync (#354)
         version++;
       }
       seen = k;
@@ -201,6 +206,13 @@
     <Button variant="primary" icon="plus" onclick={() => (dialog = { kind: 'edit' })}>{t('wifi.add')}</Button>
   </div>
 
+  <!-- wi-fi sync (#354): what is changed here is put back within a minute -->
+  {#if sync.data?.link}
+    <Banner tone="info">
+      {t('wifi.sync.banner', { main: sync.data.link.main ?? sync.data.link.address })}
+    </Banner>
+  {/if}
+
   <div class="grid">
     {#if !nets.length}
       <p class="muted">{t('wifi.none')}</p>
@@ -245,6 +257,12 @@
     {#if mesh.data}
       <div class="wide" id="wifi-mesh">
         {#key version}<MeshCard status={mesh.data} />{/key}
+      </div>
+    {/if}
+    <!-- wi-fi sync (#354) -->
+    {#if sync.data}
+      <div class="narrow" id="wifi-sync">
+        <SyncCard status={sync.data} onchange={(s) => (sync.data = s)} />
       </div>
     {/if}
   </div>

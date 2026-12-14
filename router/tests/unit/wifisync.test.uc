@@ -1,0 +1,614 @@
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Wi-Fi sync of access points (#354): HMAC and the messages, the code, the settings and their ops
+// (router/lib/orbo/wifisync.uc), the plugin (router/ucode/orbo-wifisync.uc), and the access point's job
+// (router/libexec/orbo-wifisync) against a main router running the real plugin, on two fake routers.
+
+'use strict';
+
+import { test, eq, ok, done } from 't';
+import { make } from 'fakerpcd';
+import * as S from 'orbo.wifisync';
+import * as U from 'orbo.uciops';
+
+for (let k, v in {
+	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_COMMAND: 1, UBUS_STATUS_INVALID_ARGUMENT: 2,
+	UBUS_STATUS_METHOD_NOT_FOUND: 3, UBUS_STATUS_NOT_FOUND: 4, UBUS_STATUS_NO_DATA: 5,
+	UBUS_STATUS_PERMISSION_DENIED: 6, UBUS_STATUS_TIMEOUT: 7, UBUS_STATUS_NOT_SUPPORTED: 8,
+	UBUS_STATUS_UNKNOWN_ERROR: 9, UBUS_STATUS_CONNECTION_FAILED: 10,
+})
+	global[k] = v;
+
+const here = sourcepath(0, true);
+const copy = (v) => json(sprintf('%J', v));
+
+/* ── messages ────────────────────────────────────────────────────────── */
+
+test('hmac: RFC 4231 vectors', () => {
+	eq(hexenc(S.hmac(hexdec('0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b'), 'Hi There')), 'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7');
+	eq(hexenc(S.hmac('Jefe', 'what do ya want for nothing?')), '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843');
+
+	let k = '';
+
+	for (let i = 0; i < 131; i++)
+		k += chr(0xaa);
+
+	eq(hexenc(S.hmac(k, 'Test Using Larger Than Block-Size Key - Hash Key First')), '60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54');
+});
+
+const hex = (c, n) => join('', map(split(sprintf('%' + n + 's', ''), ''), () => c));
+const KEY = hex('a1', 32), OTHER = hex('b2', 32);
+const LINK = { id: '0123456789abcdef', key: KEY, address: '192.168.1.1', http: 8888, https: 8889, name: 'Orbo Home' };
+const N1 = hex('11', 16), N2 = hex('22', 16), N3 = hex('33', 16), T1 = hex('44', 16), T2 = hex('55', 16);
+
+test('request: opened with the same key only, untouched only', () => {
+	const r = S.seal_request(LINK, N1, { state: 'ok', rev: T1, token: T2 });
+
+	eq(S.open_request(KEY, r), { state: 'ok', rev: T1, token: T2 });
+	eq(S.open_request(OTHER, r), null, 'another key');
+	eq(S.open_request(KEY, { ...r, body: replace(r.body, 'ok', 'no') }), null, 'changed body');
+	eq(S.open_request(KEY, { ...r, nonce: N2 }), null, 'changed nonce');
+	eq(S.open_request(KEY, { ...r, mac: substr(r.mac, 0, 62) }), null, 'short mac');
+	eq(S.open_request(KEY, { ...r, mac: null }), null);
+	eq(S.open_request(KEY, {}), null);
+	eq(S.open_request(KEY, S.seal_request(LINK, N1, { state: 'root' })), null, 'unknown state');
+});
+
+test('reply: encrypted, opened only as the answer to its own request', () => {
+	const req = S.seal_request(LINK, N1, { state: 'pending' });
+	const data = { token: T1, rev: T2, wifi: { n: { lan: { '2g': { p: 'maple-harbor-7319', s: 'Maison été' } } } } };
+	const rep = S.seal_reply(KEY, req, N2, data);
+
+	eq(S.open_reply(LINK, req, rep), data);
+	ok(index(sprintf('%J', rep), 'maple') < 0 && index(hexdec(rep.data), 'maple') < 0, 'no password in clear');
+	ok(S.seal_reply(KEY, req, N3, data).data != rep.data, 'another nonce, another keystream');
+
+	const later = S.seal_request(LINK, N3, { state: 'pending' });
+
+	eq(S.open_reply(LINK, later, rep), null, 'an old reply is refused');
+	eq(S.open_reply({ ...LINK, key: OTHER }, req, rep), null, 'another key');
+	eq(S.open_reply(LINK, req, { ...rep, data: '00' + substr(rep.data, 2) }), null, 'changed data');
+	eq(S.open_reply(LINK, req, { ...rep, nonce: N3 }), null);
+	eq(S.open_reply(LINK, req, null), null);
+	eq(S.open_reply(LINK, req, { ...rep, data: 'zz' }), null);
+});
+
+test('fingerprint: depends on the key, so it says nothing about the password', () => {
+	const d = S.digest_of({ a: 1 });
+
+	ok(S.rev_of(KEY, d) != S.rev_of(OTHER, d));
+	ok(S.rev_of(KEY, d) != S.rev_of(KEY, S.digest_of({ a: 2 })));
+	ok(S.rev_of(KEY, d) != substr(hexenc(d), 0, 32));
+});
+
+test('code: round trip and refusals; addresses to try', () => {
+	eq(S.decode_code(' ' + S.encode_code(LINK) + '\n'), LINK);
+
+	const raw = (o) => 'ORBOW1-' + b64enc(sprintf('%J', o));
+	const good = { v: 1, i: LINK.id, k: KEY, a: '192.168.1.1', p: 8888 };
+
+	eq(S.decode_code(raw(good)), { id: LINK.id, key: KEY, address: '192.168.1.1', http: 8888 });
+
+	for (let bad in [{ v: 2 }, { i: 'x' }, { k: 'abcd' }, { a: '$(reboot)' }, { p: 0 }, { p: '8888' }])
+		eq(S.decode_code(raw({ ...good, ...bad })), null, sprintf('%J', bad));
+
+	for (let bad in [null, '', 'ORBO1-abc', 'ORBOW1-%%%', 'ORBOW1-'])
+		eq(S.decode_code(bad), null);
+
+	eq(S.urls(LINK, '192.168.1.1'), ['http://192.168.1.1:8888/ubus', 'https://192.168.1.1:8889/ubus']);
+	eq(S.urls({ ...LINK, https: null }, '10.0.0.1'), ['http://192.168.1.1:8888/ubus', 'http://10.0.0.1:8888/ubus']);
+	eq(length(S.urls(LINK, "1.1.1.1'; reboot")), 2);
+});
+
+/* ── settings ────────────────────────────────────────────────────────── */
+
+const ap = (device, network, ssid, key, extra) => ({
+	'.type': 'wifi-iface', device, mode: 'ap', network, ssid, encryption: key ? 'sae-mixed' : 'none', ...(key ? { key } : {}), ...(extra ?? {}),
+});
+
+function index_sections(c) {
+	const out = {};
+
+	for (let config, secs in c) {
+		let i = 0;
+
+		out[config] = {};
+
+		for (let n, s in secs)
+			out[config][n] = { ...s, '.name': n, '.index': i++ };
+	}
+
+	return out;
+}
+
+const MAIN = {
+	network: { lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.1.1/24' } },
+	wireless: {
+		radio0: { '.type': 'wifi-device', band: '2g', channel: '6' },
+		radio1: { '.type': 'wifi-device', band: '5g', channel: '36' },
+		lan_2g: ap('radio0', 'lan', 'Orbo Home', 'maple-harbor-7319', { ieee80211r: '1', ieee80211k: '1', bss_transition: '1' }),
+		lan_5g: ap('radio1', 'lan', 'Orbo Home', 'maple-harbor-7319', { ieee80211r: '1', ieee80211k: '1', bss_transition: '1' }),
+		guest_2g: ap('radio0', 'guest', 'Visitors', null),
+		iot_2g: ap('radio0', 'iot', 'Things', 'things-things', { disabled: '1', hidden: '1' }),
+		orbo_mesh: { '.type': 'wifi-iface', device: 'radio1', mode: 'mesh', network: 'lan', key: 'mesh-secret' },
+	},
+	orbo: { main: { '.type': 'orbo' } },
+	system: { sys: { '.type': 'system', hostname: 'Orbo Home' } },
+};
+
+const AP = {
+	network: { lan: { '.type': 'interface', device: 'br-lan', proto: 'static', ipaddr: '192.168.254.1/24' } },
+	wireless: {
+		wifi0: { '.type': 'wifi-device', band: '5g', channel: '149', txpower: '20', disabled: '1' },
+		wifi1: { '.type': 'wifi-device', band: '2g', channel: '11' },
+		wifi2: { '.type': 'wifi-device', band: '6g', channel: '37' },
+		lan_5g: ap('wifi0', 'lan', 'Old', 'old-password'),
+		lan_2g: ap('wifi1', 'lan', 'Old', 'old-password'),
+		guest_5g: ap('wifi0', 'guest', 'OldGuest', 'old-guest-pw'),
+		extra: ap('wifi1', 'lan', 'Workshop', 'workshop-pw'),
+	},
+	orbo: { mesh: { '.type': 'mesh', role: 'ap', side: ['guest'] } },
+	system: { sys: { '.type': 'system', hostname: 'AP' } },
+};
+
+const FULL = { ft: true, rrm: true, wnm: true, mesh: true };
+
+function ops_of(cfg, d, wpad) {
+	const b = U.builder(index_sections(cfg));
+
+	S.sync_ops(b, d, wpad ?? FULL);
+
+	return b.ops();
+}
+
+const sets = (ops) => {
+	const out = {};
+
+	for (let o in ops)
+		out[o.section ?? `+${o.name}`] = o.values;
+
+	return out;
+};
+
+test('settings sent: names, passwords, security, on or off and roaming; never the mesh key', () => {
+	const d = S.settings_of(index_sections(MAIN));
+	const home = { on: true, s: 'Orbo Home', e: 'sae-mixed', p: 'maple-harbor-7319', r: true, k: true, w: true };
+
+	eq(d, {
+		v: 1, b: ['2g', '5g'],
+		n: {
+			lan: { '2g': home, '5g': home },
+			guest: { '2g': { on: true, s: 'Visitors', e: 'none' } },
+			iot: { '2g': { on: false, s: 'Things', e: 'sae-mixed', p: 'things-things', h: true } },
+		},
+	});
+	ok(S.valid_settings(d));
+	eq(S.unsupported(d), []);
+
+	const off = copy(MAIN);
+
+	off.wireless.radio1.disabled = '1';
+	eq(S.settings_of(index_sections(off)).n.lan['5g'].on, false, 'a radio turned off');
+
+	const odd = copy(MAIN);
+
+	odd.wireless.lan_2g.encryption = 'wpa2+ccmp';
+	odd.wireless.lan_5g.key = 'short';
+
+	const o = S.settings_of(index_sections(odd));
+
+	eq(o.n.lan, { '2g': { x: 1 }, '5g': { x: 1 } });
+	eq(S.unsupported(o), ['lan']);
+	ok(S.valid_settings(o));
+	eq(filter(keys(sets(ops_of(AP, o))), (n) => index(n, 'lan') >= 0), [], 'left alone on the access point');
+});
+
+test('settings received: refused when anything is odd', () => {
+	const d = S.settings_of(index_sections(MAIN));
+
+	for (let f in [
+		(x) => { x.v = 2; }, (x) => { x.n.wan = {}; }, (x) => { x.n.lan['9g'] = x.n.lan['2g']; },
+		(x) => { x.n.lan['2g'].e = 'wep'; }, (x) => { x.n.lan['2g'].s = "a\nb"; }, (x) => { x.n.lan['2g'].p = 'short'; },
+		(x) => { x.b = ['7g']; }, (x) => { delete x.n; },
+	]) {
+		const x = copy(d);
+
+		f(x);
+		eq(S.valid_settings(x), false);
+	}
+
+	eq(S.valid_settings(null), false);
+});
+
+test('ops: Home on every band (WPA3 on 6 GHz), the carried networks, channels and other networks untouched', () => {
+	const d = S.settings_of(index_sections(MAIN));
+	const o = sets(ops_of(AP, d));
+
+	eq(o.lan_2g, { ssid: 'Orbo Home', key: 'maple-harbor-7319', ieee80211r: '1', ft_over_ds: '0', ieee80211k: '1', bss_transition: '1' });
+	eq(o.lan_5g, o.lan_2g);
+	eq(o.wifi0, { disabled: '' }, 'the radio is turned on, its channel and power kept');
+	eq([o['+lan_6g'].encryption, o['+lan_6g'].device, o['+lan_6g'].isolate], ['sae', 'wifi2', null]);
+	eq(o.guest_5g, { disabled: '1' }, 'Guest is only on 2.4 GHz on the main router');
+	eq([o['+guest_2g'].ssid, o['+guest_2g'].encryption, o['+guest_2g'].key, o['+guest_2g'].isolate], ['Visitors', 'none', null, '1']);
+	eq(o.extra, null, 'a network of its own');
+	eq(o['+iot_2g'], null, 'the cable does not bring Smart home');
+	eq(o['+guest_6g'], null, 'no open network on 6 GHz');
+});
+
+test('ops: nothing once applied; roaming only as far as the wpad goes; off is off', () => {
+	const d = S.settings_of(index_sections(MAIN));
+	const after = copy(AP);
+
+	for (let op in ops_of(AP, d)) {
+		const s = after.wireless[op.section ?? op.name] ??= { '.type': op.type };
+
+		for (let k, v in op.values)
+			if (v == '') delete s[k]; else s[k] = v;
+	}
+
+	eq(ops_of(after, d), []);
+	eq(sets(ops_of(AP, d, { ft: true, wnm: false })).lan_2g.bss_transition, null);
+	eq(sets(ops_of(AP, d, {})).lan_2g.ieee80211r, null, 'unknown wpad: no 802.11r');
+
+	const off = copy(MAIN);
+
+	off.wireless.lan_2g.disabled = off.wireless.lan_5g.disabled = '1';
+	eq(sets(ops_of(after, S.settings_of(index_sections(off)))), { lan_5g: { disabled: '1' }, lan_2g: { disabled: '1' }, lan_6g: { disabled: '1' } });
+});
+
+test('ops: a main router without Home Wi-Fi never turns this one off', () => {
+	const wired = copy(MAIN);
+
+	wired.wireless = {};
+	eq(filter(keys(sets(ops_of(AP, S.settings_of(index_sections(wired))))), (n) => index(n, 'lan') >= 0), []);
+	eq(S.add_errors(index_sections(wired), {}, 'Attic'), { wifi: 'not-found' });
+});
+
+test('retries: later and later, at once for other settings', () => {
+	const run = {};
+
+	ok(S.may_try(run, 'a', 0));
+	S.note_failure(run, 'a', 1000);
+	eq([S.may_try(run, 'a', 1599), S.may_try(run, 'a', 1600), S.may_try(run, 'b', 1001)], [false, true, true]);
+	S.note_failure(run, 'a', 1600);
+	eq(run.failed.until, 5200);
+	S.note_failure(run, 'a', 5200);
+	S.note_failure(run, 'a', 5200);
+	eq(run.failed.until, 5200 + 86400);
+	S.note_failure(run, 'b', 0);
+	eq(run.failed.n, 1);
+});
+
+/* ── two routers ─────────────────────────────────────────────────────── */
+
+let mono = 1000, seed = 0;
+
+global.sleep = (ms) => { mono += ms / 1000; return true; };
+global.clock = () => [int(mono), 0];
+global.time = () => global.FAKE.wall;
+global.ORBO_WIFISYNC_TEST = true;
+
+function router(cfg) {
+	const F = make();
+
+	F.uciconf = { ...index_sections(copy(cfg)), uhttpd: { orbo: { '.type': 'uhttpd', listen_http: ['0.0.0.0:8888'], listen_https: ['0.0.0.0:8889'] } } };
+	F.dirs = {};
+	F.system = [];
+
+	return F;
+}
+
+global.system = (cmd) => { push(global.FAKE.system, cmd); return 0; };
+global.FAKE = router(MAIN);
+
+const api = loadfile(here + '/../../ucode/orbo-wifisync.uc')()['orbo.wifisync'];
+const job = loadfile(here + '/../../libexec/orbo-wifisync')();
+
+/** `fn()` on router `F`. */
+function on(F, fn) {
+	const was = global.FAKE;
+
+	global.FAKE = F;
+	// Other bytes for every call: ids, keys, nonces and tokens differ.
+	seed++;
+	F.files['/dev/urandom'] = sprintf('%08d%08d%08d%08d', seed, seed, seed, seed);
+
+	const r = fn();
+
+	global.FAKE = was;
+
+	return r;
+}
+
+function call(F, method, args) {
+	return on(F, () => {
+		const out = [];
+		const ret = api[method].call({ args: args ?? {}, reply: (data, code) => push(out, [code ?? 0, data]), defer: () => 'deferred' });
+
+		F.flush();
+
+		return type(ret) == 'object' ? [0, ret] : out[0];
+	});
+}
+
+/** An access point whose requests reach `M` (M.down: they do not), with the safe apply of `F.checks`. */
+function access_point(M, cfg) {
+	const F = router(cfg ?? AP);
+
+	F.requests = [];
+	F.popen = (cmd) => {
+		const url = match(cmd, /'(https?:[^']*)'/)?.[1];
+
+		push(F.requests, url);
+
+		if (M.down || !M.urls || !(url in M.urls))
+			return { out: '', rc: 4 };
+
+		const q = json(F.files['/var/run/orbo/wifisync.req']);
+
+		eq(q.params[0], '00000000000000000000000000000000');
+		ok(index(cmd, KEY) < 0 && index(cmd, 'password') < 0, 'nothing secret on the command line');
+		F.last = q.params[3];
+
+		const r = call(M, q.params[2], q.params[3]);
+
+		return { out: sprintf('%J', { jsonrpc: '2.0', id: 1, result: r }), rc: 0 };
+	};
+	F.applied = [];
+	F.call = (object, method, args) => {
+		switch (`${object} ${method}`) {
+		case 'orbo.mesh status': return { wpad: FULL };
+		case 'network.interface.satellite status': return { route: [{ target: '0.0.0.0', mask: 0, nexthop: F.gateway ?? '192.168.1.1' }] };
+		case 'session create': return { ubus_rpc_session: 'sync-sid' };
+		case 'session grant': F.granted = args.objects; return {};
+		case 'session destroy': return {};
+		case 'orbo.apply stage': F.staged = args; return { state: 'staged' };
+		case 'orbo.apply apply':
+			if (F.busy)
+				return null;
+
+			F.before = copy(F.uciconf.wireless);
+			F.t0 = mono;
+			push(F.applied, F.staged);
+
+			for (let op in F.staged.ops) {
+				const n = op.section ?? op.name, s = F.uciconf.wireless[n] ??= { '.type': op.type, '.name': n, '.index': 99 };
+
+				for (let k, v in op.values)
+					if (v == '') delete s[k]; else s[k] = v;
+			}
+
+			if (F.on_apply)
+				F.on_apply();
+
+			return { state: 'confirming' };
+		case 'orbo.apply status': return { state: 'confirming', seconds_left: 120 - (mono - F.t0), checks: [{ id: 'lan', status: 'ok' }] };
+		case 'orbo.apply keep': F.kept = (F.kept ?? 0) + 1; return { state: 'idle' };
+		case 'orbo.apply revert': F.uciconf.wireless = F.before; F.reverted = true; return { state: 'idle' };
+		}
+
+		die(`unexpected ${object} ${method}`);
+	};
+
+	return F;
+}
+
+function main_router() {
+	const M = router(MAIN);
+
+	M.urls = ['http://192.168.1.1:8888/ubus'];
+
+	return M;
+}
+
+const peer = (M) => call(M, 'status')[1].peers[0];
+const tick = (F, now) => on(F, () => job.tick(now));
+
+function paired(name) {
+	const M = main_router(), F = access_point(M);
+	const r = call(M, 'addPeer', { name: name ?? 'Attic' })[1];
+
+	eq(call(F, 'join', { code: r.code })[0], 0);
+
+	return [M, F, r];
+}
+
+test('addPeer: a code each, the key in no other reply, refusals', () => {
+	const M = main_router();
+	const a = call(M, 'addPeer', { name: ' Attic ' })[1], b = call(M, 'addPeer', { name: 'Garden' })[1];
+	const link = S.decode_code(a.code);
+
+	eq([link.address, link.http, link.https, link.name], ['192.168.1.1', 8888, 8889, 'Orbo Home']);
+	ok(link.key != S.decode_code(b.code).key && a.id != b.id);
+	eq(map(b.status.peers, (p) => [p.name, p.state]), [['Attic', 'never'], ['Garden', 'never']]);
+	ok(index(sprintf('%J', call(M, 'status')), link.key) < 0, 'no key in status');
+	eq(M.perms['/etc/orbo/wifisync.json.tmp'], 0600);
+	eq(call(M, 'addPeer', { name: 'Attic' })[1].error.fields, { name: 'exists' });
+	eq(call(M, 'addPeer', { name: ' ' })[1].error.fields, { name: 'required' });
+	eq(call(access_point(M), 'addPeer', { name: 'x' })[1].error.fields.role, 'not-allowed');
+	eq(call(M, 'removePeer', { id: 'nope' })[0], 4);
+
+	M.files['/dev/urandom'] = '';
+	eq(on(M, () => { M.files['/dev/urandom'] = 'short'; const out = []; api.addPeer.call({ args: { name: 'x' }, reply: (d, c) => push(out, c) }); return out; }), [9], 'no key out of too few random bytes');
+});
+
+test('pull: everybody but the access points gets the same refusal, and nothing is written', () => {
+	const M = main_router();
+	const link = S.decode_code(call(M, 'addPeer', { name: 'Attic' })[1].code);
+	const no = [6, { error: { kind: 'permission-denied', message: 'refused' } }];
+
+	eq(call(M, 'pull', {}), no);
+	eq(call(M, 'pull', { id: link.id }), no);
+	eq(call(M, 'pull', S.seal_request({ ...link, key: OTHER }, N1, { state: 'ok' })), no);
+	eq(call(M, 'pull', S.seal_request({ ...link, id: hex('ff', 8) }, N1, { state: 'ok' })), no);
+	eq(M.files['/var/run/orbo/wifisync.json'], null);
+	eq(call(M, 'pull', S.seal_request(link, N1, { state: 'ok' }))[0], 0);
+});
+
+test('first sync: applied through safe apply, kept, and up to date on the main router at once', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	eq(F.system, ['/usr/libexec/orbo-wifisync tick now </dev/null >/dev/null 2>&1 &']);
+	eq(call(F, 'status')[1], { role: 'follower', link: { address: '192.168.1.1', state: 'pending', main: 'Orbo Home' } });
+	tick(F, true);
+	eq(F.uciconf.wireless.lan_5g.ssid, 'Orbo Home');
+	eq([F.staged.label, F.granted], ['Wi-Fi from the main router', [['wireless', 'read'], ['wireless', 'write']]]);
+	eq([F.kept, F.reverted], [1, null]);
+	eq(peer(M).state, 'ok');
+
+	const st = call(F, 'status')[1].link;
+
+	eq([st.state, st.synced, st.error], ['ok', F.wall, null]);
+	ok(index(sprintf('%J', call(F, 'status')), 'maple') < 0 && index(sprintf('%J', call(F, 'status')), S.decode_code(r[2].code).key) < 0);
+	ok(!F.dirs['/var/run/orbo/wifisync.lock'], 'unlocked');
+	eq(F.files['/var/run/orbo/wifisync.req'], null);
+
+	F.requests = [];
+	tick(F);
+	eq([length(F.applied), length(F.requests)], [1, 1], 'nothing new: one request, no apply');
+});
+
+test('a new password follows; one waiting for Keep does not', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	tick(F, true);
+	M.uciconf.wireless.lan_2g.key = M.uciconf.wireless.lan_5g.key = 'new-password-1';
+	M.apply_sid = 'someone';
+	tick(F);
+	eq(length(F.applied), 1, 'still waiting on the main router');
+	eq(call(F, 'status')[1].link.state, 'ok');
+
+	M.apply_sid = null;
+	eq(peer(M).state, 'pending');
+	tick(F);
+	eq([length(F.applied), F.uciconf.wireless.lan_2g.key, peer(M).state], [2, 'new-password-1', 'ok']);
+});
+
+test('a change made on the access point is put back', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	tick(F, true);
+	F.uciconf.wireless.lan_2g.ssid = 'Mine';
+	F.uciconf.wireless.wifi1.channel = '1';
+	tick(F);
+	eq([F.uciconf.wireless.lan_2g.ssid, F.uciconf.wireless.wifi1.channel, length(F.applied)], ['Orbo Home', '1', 2]);
+	eq(peer(M).state, 'ok');
+});
+
+test('main router gone after the change: undone, said, tried again later', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	F.on_apply = () => { M.down = true; };
+	tick(F, true);
+	eq([F.reverted, F.kept, F.uciconf.wireless.lan_2g.ssid], [true, null, 'Old']);
+	eq(call(F, 'status')[1].link.state, 'failed');
+
+	M.down = false;
+	tick(F);
+	eq([length(F.applied), peer(M).state], [1, 'failed'], 'not tried again at once');
+
+	F.on_apply = null;
+	mono += 700;
+	tick(F);
+	eq([length(F.applied), peer(M).state, call(F, 'status')[1].link.state], [2, 'ok', 'ok']);
+});
+
+test('off for a while: away on the main router, then catches up', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	tick(F, true);
+	M.uciconf.wireless.lan_2g.ssid = 'Renamed';
+	M.wall += 600;
+	eq(peer(M).state, 'away');
+	tick(F);
+	eq([F.uciconf.wireless.lan_2g.ssid, peer(M).state], ['Renamed', 'ok']);
+
+	M.down = true;
+	tick(F);
+
+	const st = call(F, 'status')[1].link;
+
+	eq([st.state, st.error], ['offline', 'unreachable']);
+	eq(length(F.applied), 2, 'nothing is touched without the main router');
+});
+
+test('another LAN address or HTTPS only: found through the gateway and the second port', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	M.urls = ['https://10.0.0.1:8889/ubus'];
+	F.gateway = '10.0.0.1';
+	tick(F, true);
+	eq(peer(M).state, 'ok');
+	F.requests = [];
+	tick(F);
+	eq(F.requests, ['https://10.0.0.1:8889/ubus'], 'the one that answered comes first');
+});
+
+test('an impostor: its answers are refused', () => {
+	const r = paired(), F = r[1];
+	const real = F.popen;
+
+	F.popen = (cmd) => ({ out: sprintf('%J', { result: [0, S.seal_reply(OTHER, json(F.files['/var/run/orbo/wifisync.req']).params[3], N1, { token: T1, rev: T1, wifi: {} })] }), rc: 0 });
+	tick(F, true);
+	eq([call(F, 'status')[1].link.error, length(F.applied)], ['bad-reply', 0]);
+	F.popen = real;
+});
+
+test('a replayed request does not change what the main router shows', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	tick(F, true);
+
+	const old = F.last;
+
+	M.uciconf.wireless.lan_2g.key = M.uciconf.wireless.lan_5g.key = 'new-password-1';
+	F.on_apply = () => { M.down = true; };
+	tick(F);
+	M.down = false;
+	tick(F);
+	eq(peer(M).state, 'failed');
+
+	const seen = peer(M).seen;
+
+	M.wall += 30;
+	eq(call(M, 'pull', old)[0], 0);
+	eq([peer(M).state, peer(M).seen], ['failed', seen]);
+});
+
+test('removed on the main router: refused; leave: nothing asked any more; router mode: idle', () => {
+	let r = paired(), M = r[0], F = r[1];
+
+	tick(F, true);
+	eq(call(M, 'removePeer', { id: r[2].id })[1].peers, []);
+	tick(F);
+	eq([call(F, 'status')[1].link.state, call(F, 'status')[1].link.error], ['offline', 'refused']);
+	eq(F.uciconf.wireless.lan_2g.ssid, 'Orbo Home', 'the Wi-Fi stays');
+
+	eq(call(F, 'leave')[1], { role: 'follower' });
+	F.requests = [];
+	tick(F);
+	eq(F.requests, []);
+	eq(call(F, 'syncNow')[0], 4);
+
+	r = paired();
+	r[1].uciconf.orbo = {};
+	tick(r[1]);
+	eq(r[1].requests, []);
+	eq(call(r[1], 'status')[1].role, 'main');
+	eq(call(r[1], 'join', { code: r[2].code })[1].error.fields, { role: 'not-allowed' });
+	eq(call(access_point(r[0]), 'join', { code: 'ORBO1-x' })[1].error.fields, { code: 'bad-value' });
+});
+
+test('another change waiting for Keep on the access point: next time', () => {
+	const r = paired(), M = r[0], F = r[1];
+
+	F.busy = true;
+	tick(F, true);
+	eq([call(F, 'status')[1].link.state, length(F.applied)], ['busy', 0]);
+	F.busy = false;
+	tick(F);
+	eq([peer(M).state, length(F.applied)], ['ok', 1]);
+});
+
+done();

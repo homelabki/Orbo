@@ -152,8 +152,27 @@ do, a managed one must be told to. Two guests on the same access point cannot re
 access points can. Not available behind another brand's router unless it uses the same VLAN tags.
 
 **On a satellite linked by a cable**, only step 1 is needed: the pairing code then holds these networks and the
-satellite serves them. Turn the sharing on before copying the code, and paste the new code after a Wi-Fi change.
+satellite serves them. Turn the sharing on before copying the code. Later Wi-Fi changes follow with a sync code (below).
 A satellite on the Wi-Fi mesh link does not serve them.
+
+### One place for the Wi-Fi name and password
+
+Orbo access points and satellites can follow the Wi-Fi settings of the main Orbo router, so a new password is
+typed once:
+
+1. On the main router, **Wi-Fi › Access points that follow this Wi-Fi**: give the access point a name and choose
+   *Add an access point*. Orbo shows a code, once.
+2. On the access point, **Wi-Fi › Wi-Fi of the main router**: paste the code and choose *Follow*.
+
+From then on it asks the main router once a minute and copies the name, password, security, on or off and fast
+roaming of Home, and of Guest and Smart home where the cable brings them. Channels and power stay its own. An
+access point that was off catches up when it is back. If new settings cut it off from the main router, it goes
+back to the earlier ones by itself and tries again later. The card on the main router says which access points
+are up to date.
+
+A name or password changed on the access point is put back within a minute: change it on the main router. The
+passwords travel encrypted, with a key that only that access point has. Removing an access point on the main
+router stops its key; change the Wi-Fi password too if the device was lost or stolen.
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.

@@ -117,6 +117,8 @@ import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } fro
 import type { FirmwareStatus } from './types';
 // mesh (#250)
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
+// wi-fi sync (#354)
+import type { WifiSyncStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -701,6 +703,22 @@ export interface Backend {
      * (off), staged into safe apply. Apply it with the bridge timeout: the browser moves.
      */
     setSatellite(enabled: boolean, code?: string, backhaul?: MeshBackhaul): R<SatelliteChange>;
+  };
+
+  /* wi-fi sync (#354) */
+  /**
+   * Access points and satellites that follow the main router's Wi-Fi settings (`orbo.wifisync`). Written
+   * directly; each access point applies what it receives through its own safe apply.
+   */
+  wifiSync: {
+    status(): R<WifiSyncStatus>;
+    /** Main router: a new access point; `code` is shown once. `invalid` `fields`: `name`, `role`, `wifi`, `peers`. */
+    addPeer(name: string): R<{ id: string; code: string; status: WifiSyncStatus }>;
+    removePeer(id: string): R<WifiSyncStatus>;
+    /** Access point: follow the main router of this code. `invalid` `fields`: `code`, `role`. */
+    join(code: string): R<WifiSyncStatus>;
+    leave(): R<WifiSyncStatus>;
+    syncNow(): R<WifiSyncStatus>;
   };
 
   /* accounts (#257) */

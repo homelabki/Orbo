@@ -15,6 +15,17 @@ export const netName = (network: string): string =>
 
 export const securityLabel = (enc: string): string => t(`wifi.security.${enc}`);
 
+/** "3 min ago" for a unix time (wi-fi sync #354). */
+export function ago(ts: number, now: number): string {
+  const m = Math.max(0, Math.floor((now / 1000 - ts) / 60));
+  if (m < 1) return t('vpn.ago.now');
+  if (m < 60) return t('vpn.ago.min', { n: m });
+  const h = Math.floor(m / 60);
+  if (h < 24) return t(h === 1 ? 'vpn.ago.hour' : 'vpn.ago.hours', { n: h });
+  const d = Math.floor(h / 24);
+  return t(d === 1 ? 'vpn.ago.day' : 'vpn.ago.days', { n: d });
+}
+
 /** `key` with `{count}`, or `key.one` when the count is 1 and that key exists. */
 export function tn(key: string, count: number, params: Record<string, string | number> = {}): string {
   const one = `${key}.one`;

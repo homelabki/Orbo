@@ -10,6 +10,7 @@
 import { test, eq, ok, done } from 't';
 import { make } from 'fakerpcd';
 import * as H from 'orbo.homeassistant';
+import * as UA from 'orbo.unattended';
 
 for (let k, v in {
 	UBUS_STATUS_OK: 0, UBUS_STATUS_INVALID_ARGUMENT: 2, UBUS_STATUS_NOT_FOUND: 4, UBUS_STATUS_NO_DATA: 5,
@@ -219,13 +220,13 @@ test('commands: topics and payloads', () => {
 test('verdict: keep only once checks pass and the broker answers; revert on failure or time out', () => {
 	const st = (checks, left) => ({ state: 'confirming', seconds_left: left ?? 50, checks });
 
-	eq(H.verdict(st([{ id: 'lan', status: 'pending' }]), true, 6), 'wait');
-	eq(H.verdict(st([{ id: 'lan', status: 'ok' }]), true, 3), 'wait', 'not before 5 s');
-	eq(H.verdict(st([{ id: 'lan', status: 'ok' }, { id: 'wan', status: 'skipped' }]), true, 6), 'keep');
-	eq(H.verdict(st([{ id: 'lan', status: 'ok' }]), false, 20), 'wait', 'broker not answering yet');
-	eq(H.verdict(st([{ id: 'lan', status: 'ok' }], 4), false, 56), 'revert');
-	eq(H.verdict(st([{ id: 'lan', status: 'fail' }]), true, 20), 'revert');
-	eq(H.verdict({ state: 'idle' }, true, 20), 'gone');
+	eq(UA.verdict(st([{ id: 'lan', status: 'pending' }]), true, 6), 'wait');
+	eq(UA.verdict(st([{ id: 'lan', status: 'ok' }]), true, 3), 'wait', 'not before 5 s');
+	eq(UA.verdict(st([{ id: 'lan', status: 'ok' }, { id: 'wan', status: 'skipped' }]), true, 6), 'keep');
+	eq(UA.verdict(st([{ id: 'lan', status: 'ok' }]), false, 20), 'wait', 'broker not answering yet');
+	eq(UA.verdict(st([{ id: 'lan', status: 'ok' }], 4), false, 56), 'revert');
+	eq(UA.verdict(st([{ id: 'lan', status: 'fail' }]), true, 20), 'revert');
+	eq(UA.verdict({ state: 'idle' }, true, 20), 'gone');
 	ok(H.listens({ ...S, commands: true }) && !H.listens(S), 'listener only with commands');
 });
 

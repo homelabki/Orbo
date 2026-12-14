@@ -2601,6 +2601,47 @@ export interface SatelliteChange {
 }
 /* /mesh (#250) */
 
+/* wi-fi sync (#354) */
+/** An access point that follows this router's Wi-Fi settings (`orbo.wifisync`). Its key is never returned. */
+export interface WifiSyncPeer {
+  id: string;
+  name: string;
+  /** Unix seconds. */
+  added: number;
+  /** Last heard, unix seconds (absent: not since this router started). */
+  seen?: number;
+  /**
+   * `never`: nothing heard yet; `away`: silent for 3 minutes; `pending`: has not applied the current settings
+   * yet; `failed`: they did not hold there, it went back to its earlier ones.
+   */
+  state: 'never' | 'away' | 'pending' | 'failed' | 'ok';
+}
+
+/** The main router this access point follows. */
+export interface WifiSyncLink {
+  address: string;
+  /** The main router's name, from the code. */
+  main?: string;
+  /** `busy`: a change waits for Keep on this access point; `offline`: no valid answer (`error` says why). */
+  state: 'pending' | 'ok' | 'failed' | 'busy' | 'offline';
+  /** Unix seconds: up to date at, last answer at. */
+  synced?: number;
+  checked?: number;
+  error?: 'unreachable' | 'refused' | 'bad-reply';
+}
+
+export interface WifiSyncStatus {
+  /** `follower`: this router is a satellite or an access point. */
+  role: 'main' | 'follower';
+  link?: WifiSyncLink;
+  peers?: WifiSyncPeer[];
+  /** Networks (`lan`, `guest`, `iot`) whose security type or password cannot be sent. */
+  unsupported?: string[];
+  /** There is a Home Wi-Fi to follow. */
+  ready?: boolean;
+}
+/* /wi-fi sync (#354) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**

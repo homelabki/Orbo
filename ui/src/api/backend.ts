@@ -460,6 +460,16 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         call('orbo.mesh', 'setSatellite', enabled ? { enabled, code, backhaul } : { enabled }),
     },
 
+    /* wi-fi sync (#354) */
+    wifiSync: {
+      status: () => call('orbo.wifisync', 'status'),
+      addPeer: (name) => call('orbo.wifisync', 'addPeer', { name }),
+      removePeer: (id) => call('orbo.wifisync', 'removePeer', { id }),
+      join: (code) => call('orbo.wifisync', 'join', { code }),
+      leave: () => call('orbo.wifisync', 'leave'),
+      syncNow: () => call('orbo.wifisync', 'syncNow'),
+    },
+
     /* accounts (#257) */
     accounts: {
       list: async () => map(await call<{ accounts: Account[] }>('orbo.accounts', 'list'), (d) => d.accounts),

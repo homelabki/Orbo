@@ -130,6 +130,8 @@ define Package/orbo/install
 	# the settings hold secrets: INSTALL_CONF installs them 0600
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_notify $(1)/etc/config/orbo_notify
+	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -288,6 +290,10 @@ rm -rf /tmp/orbo/quality
 # (/etc/config/orbo, /etc/orbo) stay like the certificate.
 orbo_uncron '/usr/libexec/orbo-homeassistant'
 rm -rf /var/run/orbo/homeassistant
+# wi-fi sync (#354): the cron line and the RAM state go; the keys (/etc/orbo/wifisync.json) stay.
+orbo_uncron '/usr/libexec/orbo-wifisync'
+rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
+rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.

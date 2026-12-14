@@ -27,6 +27,7 @@ import { readfile, open, mkdir, rmdir, unlink, stat, access, popen, chmod } from
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as H from 'orbo.homeassistant';
+import * as UA from 'orbo.unattended';
 import { files } from 'orbo.files';
 
 const F = files({ readfile, mkdir, rmdir, stat });
@@ -254,61 +255,17 @@ function log(msg) {
 	warn(`orbo-homeassistant: ${msg}\n`);
 }
 
-/**
- * A network change from Home Assistant, through safe apply like any other: a session of its own
- * (rights on `configs` only), stage, apply with the 60 s rollback, then keep once the health checks
- * pass and the broker still answers (H.verdict), else revert. See docs/api.md for why.
- */
+const OUTCOME = {
+	kept: 'applied and kept',
+	refused: 'apply refused (another change waiting for Keep, or nothing to change)',
+	reverted: 'reverted: a health check failed or the broker stopped answering',
+	gone: 'rolled back',
+};
+
+/** A network change from Home Assistant: kept only if the broker still answers after it (orbo.unattended). */
 function safe_apply(conn, configs, stage) {
-	const sid = call(conn, 'session', 'create', { timeout: 600 })?.ubus_rpc_session;
-
-	if (!sid)
-		return log('no rpcd session');
-
-	const objects = [];
-
-	for (let c in configs)
-		push(objects, [c, 'read'], [c, 'write']);
-
-	call(conn, 'session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
-
-	const done = (msg) => {
-		call(conn, 'session', 'destroy', { ubus_rpc_session: sid });
-		log(msg);
-	};
-
-	if (!stage(sid))
-		return done(`staging refused: ${conn.error() ?? 'nothing to change'}`);
-
-	if (!call(conn, 'orbo.apply', 'apply', { ubus_rpc_session: sid, timeout: 60 }))
-		return done(`apply refused (another change waiting for Keep, or nothing to change): ${conn.error() ?? ''}`);
-
-	const t0 = clock(true)[0];
-
-	for (let i = 0; i < 40; i++) {
-		sleep(2000);
-
-		const st = call(conn, 'orbo.apply', 'status', { ubus_rpc_session: sid });
-		const elapsed = clock(true)[0] - t0;
-		const settled = st?.state == 'confirming' && elapsed >= 5 &&
-			!length(filter(st.checks ?? [], (c) => c.status == 'pending' || c.status == 'fail'));
-		const v = H.verdict(st, settled ? pub(H.topics(settings()).status, { retain: true, message: 'online' }).ok : false, elapsed);
-
-		if (v == 'keep') {
-			call(conn, 'orbo.apply', 'keep', { ubus_rpc_session: sid });
-			return done('applied and kept');
-		}
-
-		if (v == 'revert') {
-			call(conn, 'orbo.apply', 'revert', { ubus_rpc_session: sid });
-			return done('reverted: a health check failed or the broker stopped answering');
-		}
-
-		if (v == 'gone')
-			return done('rolled back');
-	}
-
-	return done('no answer from orbo.apply');
+	log(OUTCOME[UA.safe_apply((object, method, args) => call(conn, object, method, args), configs, stage,
+		() => pub(H.topics(settings()).status, { retain: true, message: 'online' }).ok)]);
 }
 
 function command(conn, s, cmd) {

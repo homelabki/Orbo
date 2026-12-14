@@ -33,6 +33,8 @@ export const entries: SearchModule['entries'] = () => [
     title: 'search.setting.channelAdvisor',
     keywords: 'search.kw.channelAdvisor',
   }),
+  // wi-fi sync (#354)
+  setting('wifi', 'wifi-sync', { title: 'search.setting.wifiSync', keywords: 'search.kw.wifiSync' }),
   {
     id: 'action.wifi.add',
     group: 'actions',
