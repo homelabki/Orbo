@@ -28,6 +28,7 @@
         "orbo.admin": ["status"],
         "orbo.system": ["status"],
         "orbo.upnp": ["status"],
+        "orbo.reflector": ["status"],
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "space", "status"],
         "orbo.tailscale": ["status"],

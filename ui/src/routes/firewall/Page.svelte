@@ -24,6 +24,7 @@
   import ForwardsCard from './ForwardsCard.svelte'; // port forwarding (#50)
   import { readDevices } from './forwards'; // port forwarding (#50)
   import DmzCard from './DmzCard.svelte'; // upnp (#51)
+  import ReflectorCard from './ReflectorCard.svelte'; // casting and printers (#362)
   import UpnpCard from './UpnpCard.svelte'; // upnp (#51)
   import {
     browserZone,
@@ -231,6 +232,11 @@
     </div>
     <div class="narrow">
       <DmzCard cfg={c} {zones} devices={targets} />
+    </div>
+
+    <!-- casting and printers (#362) -->
+    <div class="full">
+      <ReflectorCard cfg={c} {zones} />
     </div>
 
     <div class="wide top" id="firewall-zones">

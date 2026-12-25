@@ -43,6 +43,7 @@
     ddns: { icon: 'dns', route: '/internet' },
     openvpn: { icon: 'vpn', route: '/vpn' },
     upnp: { icon: 'firewall', route: '/firewall' },
+    reflector: { icon: 'smart-home', route: '/firewall' }, // casting and printers (#362)
     netifyd: { icon: 'apps', route: '/apps' }, // apps (#78)
     // storage (#77)
     storage: { icon: 'storage', route: '/storage' },

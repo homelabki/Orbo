@@ -85,6 +85,8 @@ import type {
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
 // upnp (#51)
 import type { UpnpStatus } from './types';
+// casting and printers (#362)
+import type { ReflectorStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
 // bridge mode (#232)
@@ -529,6 +531,15 @@ export interface Backend {
     status(): R<UpnpStatus>;
     /** Remove every mapping (devices open them again when needed). `not-found` without miniupnpd. */
     clear(): R<UpnpStatus>;
+  };
+
+  /* casting and printers (#362) */
+  /**
+   * mDNS reflector (`orbo.reflector`). On/off and the networks are UCI (`orbo.mdns` and the `firewall`
+   * sections `orbo_mdns_*`), staged through `apply.stage`.
+   */
+  reflector: {
+    status(): R<ReflectorStatus>;
   };
 
   /* system (#66) */

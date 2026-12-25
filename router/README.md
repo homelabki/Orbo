@@ -17,6 +17,7 @@ router/
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
+  init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on
   umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
   tests/*.uc, tests/*.sh plugin tests run inside the QEMU image (exit 0 = pass)
   tests/unit/            host unit tests with fake fs/ubus/uci and a fake rpcd (`tests/unit/run.sh <ucode>`)
@@ -142,6 +143,16 @@ Family accounts (#263): role `family` = `read 'orbo-family'` + `write 'orbo-fami
 `orbo` depends on umdns, OpenWrt's mDNS responder. umdns answers `<hostname>.local` (the kernel hostname, so `system.@system[0].hostname`; case-insensitive) on the networks in `umdns.@umdns[-1].network`, and announces the services in `/etc/umdns/*.json`: Orbo installs `/etc/umdns/orbo.json` (`_http._tcp` on 8888, `_https._tcp` on 8889, TXT `path=/`, `app=orbo`, `role=router|satellite|ap`: orbo-mdns rewrites the role from `orbo.mesh.role`, #346, so another Orbo's client list can say what this box is). Orbo has no instance to carry procd service data, hence the file; umdns's jail mounts `/etc/umdns` only when it exists at start, so the package's post-install restarts umdns.
 
 `init.d/orbo-mdns` (procd, no instance, reload trigger on `network`, `system` and `orbo`, so after apply, keep and rollback alike; also `update`, run by `uci-defaults/90-orbo`) keeps the network list: `lan` always, `wwan` (the Wi-Fi uplink) only while bridge mode is on (`network.relay` proto relay, #232), since the devices then sit on the box's network; other networks the user added stay. A routed Wi-Fi uplink (repeater) is someone else's network and is never announced on. When the list changes it reloads umdns (new interface triggers and devices), and every time it writes the hostname to the kernel (as `/etc/init.d/system` does, since procd runs the two triggers in no fixed order) and calls `ubus call umdns reload`, which reads the hostname again and re-announces. In bridge mode, a device on the box's network (its Wi-Fi or Ethernet) gets the router's address there. relayd does not carry multicast, so a device on the router's own LAN ports asks over `lan` and gets the fallback address (192.168.254.1), which only a computer with a fixed address in that subnet reaches. VM test: `tests/mdns.sh` (config, bridge toggle, hostname, announcements, and real mDNS queries from a test device on br-lan with `tests/mdns/query.uc`).
+
+## Casting and printers across networks (`orbo.reflector`, #362)
+
+`init.d/orbo-reflector` runs avahi-daemon (optional feature `reflector`, `avahi-nodbus-daemon`) as an mDNS reflector while `orbo.mdns.reflect` is 1; `libexec/orbo-reflector conf` writes its config, `/var/etc/orbo-avahi.conf` (pure logic in `lib/orbo/reflector.uc`): only the chosen `proto static` networks, never one that faces the internet (by name, by zone, or by device), casting and printer services only, nothing published. It has a procd instance, avahi's, only while turned on.
+
+Why avahi and not `mdns-repeater` (both are in the 25.12 feeds): mdns-repeater binds one socket per interface to the router's own address on port 5353 and never reads it, so questions sent straight to the router and the unicast answers of casting devices would be lost; it repeats every packet unfiltered, IPv4 only. avahi asks again in its own name, filters by service and does IPv6.
+
+Next to umdns: both bind port 5353 with `SO_REUSEADDR`. Multicast reaches both; a unicast packet goes to the socket bound last, so the service restarts umdns once avahi listens. umdns sends with multicast loopback off and avahi publishes nothing, so `<hostname>.local` and Orbo's announcement stay umdns's, on its own networks. The package's scripts are not run (its service would announce the router a second time): the service makes the `avahi` user, and turns OpenWrt's `avahi-daemon` service off when an image enabled it.
+
+Unit tests: `tests/unit/reflector.test.uc`; in the VM `tests/reflector.uc` installs avahi and checks reflection between two bridges with devices in network namespaces (`tests/mdns/peer.uc`), the firewall both ways, a revert, umdns next to it, and off.
 
 ## Mesh (`orbo.mesh`, #250)
 

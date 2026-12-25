@@ -103,6 +103,9 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-mdns $(1)/etc/init.d/orbo-mdns
 	$(INSTALL_DIR) $(1)/etc/umdns
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/umdns/orbo.json $(1)/etc/umdns/orbo.json
+	# casting and printers (#362): avahi as an mDNS reflector, only while turned on (optional package)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-reflector $(1)/etc/init.d/orbo-reflector
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-reflector $(1)/usr/libexec/orbo-reflector
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/nftables.d/ruleset-post/90-orbo-parental.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
@@ -194,6 +197,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 /etc/init.d/umdns restart
 /etc/init.d/orbo-mdns enable
 /etc/init.d/orbo-mdns restart
+# casting and printers (#362): follows orbo.mdns; no instance unless turned on.
+/etc/init.d/orbo-reflector enable
+/etc/init.d/orbo-reflector restart
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
@@ -226,6 +232,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-parental disable 2>/dev/null
 /etc/init.d/orbo-https disable 2>/dev/null
 /etc/init.d/orbo-mdns disable 2>/dev/null
+/etc/init.d/orbo-reflector stop 2>/dev/null
+/etc/init.d/orbo-reflector disable 2>/dev/null
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
@@ -333,6 +341,16 @@ rm -rf /tmp/orbo/notify
 # /etc/umdns/orbo.json with the role (#346): apk may keep that edited /etc file, so it goes here.
 rm -f /etc/umdns/orbo.json /etc/umdns/orbo.json.apk-new /etc/umdns/orbo.json.tmp
 ubus -t 5 call umdns reload >/dev/null 2>&1
+# casting and printers (#362): the reflector's setting and its firewall sections go. avahi (its own
+# package) stays installed, not running.
+uci -q delete orbo.mdns && uci commit orbo
+rm -f /var/etc/orbo-avahi.conf /var/run/orbo-reflector.fresh
+orbo_mdns_fw=$$(uci -q show firewall | sed -n 's/^firewall\.\(orbo_mdns_[A-Za-z0-9_]*\)=.*/\1/p')
+if [ -n "$$orbo_mdns_fw" ]; then
+	for s in $$orbo_mdns_fw; do uci -q delete firewall.$$s; done
+	uci commit firewall
+	/etc/init.d/firewall reload >/dev/null 2>&1
+fi
 [ "$$cron_changed" = 1 ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 exit 0
 endef

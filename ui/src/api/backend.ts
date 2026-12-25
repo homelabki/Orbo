@@ -365,6 +365,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       clear: () => call('orbo.upnp', 'clear'),
     },
 
+    /* casting and printers (#362) */
+    reflector: {
+      status: () => call('orbo.reflector', 'status'),
+    },
+
     /* storage (#77) */
     storage: {
       status: () => call('orbo.storage', 'status'),

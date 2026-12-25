@@ -9,6 +9,7 @@ export const entries: SearchModule['entries'] = () => [
     title: 'search.setting.portForwards',
     keywords: 'search.kw.portForwards',
   }),
+  setting('firewall', 'casting', { title: 'search.setting.casting', keywords: 'search.kw.casting' }),
   setting('firewall', 'firewall-reach', { title: 'search.setting.zones', keywords: 'search.kw.zones' }),
   setting('firewall', 'firewall-zones', {
     title: 'search.setting.zonePolicy',
