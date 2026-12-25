@@ -84,7 +84,13 @@ function apply(what, ops, finish) {
 		finish();
 
 	s = call('orbo.apply', finish != null ? 'revert' : 'keep');
-	return check(`${what}: ${finish != null ? 'reverted' : 'kept'}`, s?.state == 'idle', s);
+	// A reverted change set stays staged: discard it, so the next one starts clean.
+	if (finish != null) {
+		check(`${what}: reverted`, s?.last?.outcome == 'reverted', s);
+		s = call('orbo.apply', 'discard');
+	}
+
+	return check(`${what}: done`, s?.state == 'idle', s);
 }
 
 /* 1. two networks, a phone and a TV ──────────────────────────────────── */
@@ -185,6 +191,7 @@ const has_rule = () => index(sh('nft list ruleset'), 'Allow-iot-mDNS') >= 0;
 apply('Casting on, then revert', ON, () => wait_until('running before the revert', () => status()?.running, 20));
 wait_until('reverted: avahi stopped', () => sh('pidof avahi-daemon') == '', 20);
 check('reverted: no rule left', !has_rule());
+check('reverted: avahi config removed', !access(CONF));
 
 apply('Casting on', ON);
 wait_until('avahi running', () => status()?.running, 20);
@@ -201,10 +208,10 @@ check('on: the TV cannot connect to Home', peer('orbotv', `connect ${PHONE} 8010
 
 r = peer('orboph', `ask ${PHONE} _http._tcp.local 12 6`);
 check('on: other services do not cross', index(r, `"${TV}"`) < 0, r);
-check("on: Orbo is still announced at Home", index(r, 'orbo_http') >= 0, r);
+check("on: Orbo is still announced at Home", index(r, '8888') >= 0, r);
 
 r = peer('orbotv', `ask ${TV} _http._tcp.local 12 6`);
-check('on: Orbo is not announced on Smart home', index(r, 'orbo_http') < 0, r);
+check('on: Orbo is not announced on Smart home', index(r, '8888') < 0, r);
 
 const host = lc(trim(readfile('/proc/sys/kernel/hostname')));
 const named = () => peer('orboph', `ask ${PHONE} ${host}.local 1 5 192.168.1.1`);

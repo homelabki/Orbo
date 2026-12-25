@@ -28,7 +28,11 @@ orbo_reflector_user() {
 start_service() {
 	local out
 	rm -f "$FRESH"
-	[ "$(uci -q get orbo.mdns)" = mdns ] && [ -x "$PROG" ] || return 0
+	# Off: no old config left, or the next start would not see it as new (and not restart umdns).
+	[ "$(uci -q get orbo.mdns)" = mdns ] && [ -x "$PROG" ] || {
+		rm -f "$CONF"
+		return 0
+	}
 	if [ -x /etc/init.d/avahi-daemon ] && /etc/init.d/avahi-daemon enabled; then
 		/etc/init.d/avahi-daemon stop
 		/etc/init.d/avahi-daemon disable
