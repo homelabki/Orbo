@@ -29,15 +29,24 @@ export function suggestedRadio(s: MeshStatus): string | undefined {
   return (ok.find((r) => r.band === '5g') ?? ok[0])?.radio;
 }
 
-/** The main router's name in a pairing code (`h`), or undefined. The router checks the rest. */
-export function mainOfCode(code: string): string | undefined {
+/** What a pairing code says, or undefined. The router checks it. */
+function readCode(code: string): Record<string, unknown> | undefined {
   if (!isCode(code)) return undefined;
   try {
     const raw = atob(code.trim().slice(6).replace(/-/g, '+').replace(/_/g, '/'));
     const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (ch) => ch.charCodeAt(0)))) as unknown;
-    const h = p && typeof p === 'object' ? (p as { h?: unknown }).h : undefined;
-    return typeof h === 'string' ? h : undefined;
+    return p && typeof p === 'object' ? (p as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
 }
+
+/** The main router's name in a pairing code (`h`), or undefined. */
+export function mainOfCode(code: string): string | undefined {
+  const h = readCode(code)?.h;
+  return typeof h === 'string' ? h : undefined;
+}
+
+/** The main router's mesh link carries Guest or Smart home (`m`, #367): the satellite needs `vxlan` too. */
+export const carriesSide = (v: MeshSatellitePlan): boolean =>
+  v.backhaul === 'wireless' && !!readCode(v.code)?.m;

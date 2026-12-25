@@ -55,6 +55,7 @@
   import WwanPicker from '../internet/WwanPicker.svelte';
   import ModeChoice from '$lib/bridge/ModeChoice.svelte'; // bridge mode (#232)
   import SatelliteForm from '$lib/mesh/SatelliteForm.svelte'; // mesh (#250)
+  import { carriesSide } from '$lib/mesh/mesh';
   import type { MeshSatellitePlan } from '$api';
 
   let { draft, onChange, onValid, goTo, registerNext, setView }: StepProps<WizardInternet> = $props();
@@ -122,7 +123,10 @@
   const relaydMissing = $derived(mode === 'wwan' && bridged && features.get('relayd')?.installed === false);
   // mesh (#250): a Wi-Fi backhaul needs the mesh Wi-Fi package first (the form shows its install card).
   const meshMissing = $derived(
-    mode === 'satellite' && sat.backhaul === 'wireless' && features.get('mesh')?.installed === false,
+    mode === 'satellite' &&
+      sat.backhaul === 'wireless' &&
+      (features.get('mesh')?.installed === false ||
+        (carriesSide(sat) && features.get('vxlan')?.installed === false)), // #367
   );
   const valid = $derived(
     loaded &&
@@ -436,7 +440,9 @@
         value={sat}
         id={fieldId('internet.satellite.code')}
         error={err('internet.satellite.code')}
-        backhaulError={err('internet.satellite.backhaul') ?? err('internet.satellite.radio')}
+        backhaulError={err('internet.satellite.backhaul') ??
+          err('internet.satellite.radio') ??
+          err('internet.satellite.vxlan')}
         onChange={(v) => {
           sat = v;
           server = Object.fromEntries(

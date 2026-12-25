@@ -120,14 +120,85 @@ export interface Pair {
   l?: string;
   h?: string;
   /** Side networks the main router's LAN ports carry (#353). */
-  n?: Record<string, { s: string; e: string; p?: string; b: string[] }>;
+  n?: Record<string, SideWifi>;
+  /** Side networks its mesh link carries (#367); `true`: as in `n`. */
+  m?: Record<string, SideWifi | true>;
+}
+
+interface SideWifi {
+  s: string;
+  e: string;
+  p?: string;
+  b: string[];
 }
 
 const SIDE_VLAN: Record<string, string> = { guest: '40', iot: '30' };
 
-/** mesh.uc `pair_side` (#353): the code's side networks, on a cable only. */
+/** mesh.uc `pair_side`: the code's side networks for the cable (#353) or the mesh link (#367). */
 export const pairSide = (pair: Pair | null, backhaul?: MeshBackhaul): string[] =>
-  backhaul === 'wired' ? Object.keys(SIDE_VLAN).filter((n) => pair?.n?.[n]) : [];
+  Object.keys(SIDE_VLAN).filter((n) => (backhaul === 'wired' ? pair?.n : pair?.m)?.[n]);
+
+/* Guest and Smart home over the mesh link (#367): mesh.uc `vx_attach`, `vx_detach`, `host_side_ops`. */
+const VX = {
+  proto: 'vxlan6',
+  peer6addr: 'ff12::4f72:626f',
+  tunlink: 'lan',
+  port: '4789',
+  mtu: '1430',
+};
+const vxOf = (net: string) => `orbo_vx_${net}`;
+const vxNets = (cfg: Configs) => Object.keys(SIDE_VLAN).filter((n) => cfg.network?.[vxOf(n)]);
+const vxAble = (cfg: Configs) =>
+  Object.keys(SIDE_VLAN).filter((n) =>
+    [`br-${n}`, `br-lan.${SIDE_VLAN[n]}`].includes(opt(cfg.network?.[n], 'device') ?? ''),
+  );
+const sideBridge = (cfg: Configs, net: string) =>
+  sections(cfg, 'network', 'device').find((s) => opt(s, 'name') === `br-${net}`);
+const portsOf = (s: UciSection | undefined): string[] => (Array.isArray(s?.ports) ? s.ports : []);
+/** ports.uc `on_vlan`. */
+const onVlan = (cfg: Configs, net: string) => {
+  const dev = opt(cfg.network?.[net], 'device');
+  const vlan = `br-lan.${SIDE_VLAN[net]}`;
+  return dev === vlan || (dev === `br-${net}` && portsOf(sideBridge(cfg, net)).includes(vlan));
+};
+
+function vxAttach(o: BridgeBuilder, cfg: Configs, net: string, client = false) {
+  const vlan = `br-lan.${SIDE_VLAN[net]}`;
+  const br = sideBridge(cfg, net);
+  o.ensure('network', 'device', br?.['.name'] ?? `orbo_br_${net}`, {
+    name: `br-${net}`,
+    type: 'bridge',
+    bridge_empty: '1',
+    ports: [
+      ...portsOf(br).filter((p) => p !== vxOf(net) && p !== vlan),
+      ...(!client && onVlan(cfg, net) ? [vlan] : []),
+      vxOf(net),
+    ],
+  });
+  o.ensure('network', 'interface', vxOf(net), { ...VX, vid: SIDE_VLAN[net]! });
+  o.set('network', net, { device: `br-${net}` });
+}
+
+function vxDetach(o: BridgeBuilder, cfg: Configs, net: string) {
+  if (!cfg.network?.[vxOf(net)]) return;
+  const br = sideBridge(cfg, net);
+  o.remove('network', vxOf(net));
+  if (!br) return;
+  if (onVlan(cfg, net)) {
+    o.set('network', net, { device: `br-lan.${SIDE_VLAN[net]}` });
+    o.remove('network', br['.name']);
+  } else o.set('network', br['.name'], { ports: portsOf(br).filter((p) => p !== vxOf(net)) });
+}
+
+function hostSideOps(o: BridgeBuilder, cfg: Configs, on: boolean) {
+  for (const n of on ? vxAble(cfg) : vxNets(cfg)) {
+    const pool = sections(cfg, 'dhcp', 'dhcp').find((s) => opt(s, 'interface') === n);
+    const opts = Array.isArray(pool?.dhcp_option) ? pool.dhcp_option.filter((x) => x !== '26,1430') : [];
+    if (on) vxAttach(o, cfg, n);
+    else vxDetach(o, cfg, n);
+    if (pool) o.set('dhcp', pool['.name'], { dhcp_option: on ? [...opts, '26,1430'] : opts });
+  }
+}
 
 /** ports.uc `carried`: the side networks tagged on every LAN port. */
 function carried(cfg: Configs): string[] {
@@ -138,17 +209,13 @@ function carried(cfg: Configs): string[] {
   const lans = ports('1').map((e) => e.split(':')[0]);
   return Object.keys(SIDE_VLAN).filter((n) => {
     const vid = SIDE_VLAN[n]!;
-    return (
-      lans.length > 0 &&
-      opt(cfg.network?.[n], 'device') === `br-lan.${vid}` &&
-      lans.every((d) => ports(vid).includes(`${d}:t`))
-    );
+    return lans.length > 0 && onVlan(cfg, n) && lans.every((d) => ports(vid).includes(`${d}:t`));
   });
 }
 
-function sideWifi(cfg: Configs): Pick<Pair, 'n'> {
-  const n: NonNullable<Pair['n']> = {};
-  for (const net of carried(cfg)) {
+function sideWifi(cfg: Configs, nets: string[]): Record<string, SideWifi> {
+  const n: Record<string, SideWifi> = {};
+  for (const net of nets) {
     const on = apsOf(cfg, net).filter((s) => opt(s, 'disabled') !== '1');
     const main = on[0];
     if (!main) continue;
@@ -160,7 +227,16 @@ function sideWifi(cfg: Configs): Pick<Pair, 'n'> {
       b: on.map((s) => opt(cfg.wireless?.[opt(s, 'device') ?? ''], 'band') ?? '2g'),
     };
   }
-  return Object.keys(n).length ? { n } : {};
+  return n;
+}
+
+/** The code's `n` (cable, #353) and `m` (mesh link, #367). */
+function sidePair(cfg: Configs): Pick<Pair, 'n' | 'm'> {
+  const n = sideWifi(cfg, carried(cfg));
+  const m = Object.fromEntries(
+    Object.entries(sideWifi(cfg, vxNets(cfg))).map(([k, w]) => [k, n[k] ? (true as const) : w]),
+  );
+  return { ...(Object.keys(n).length ? { n } : {}), ...(Object.keys(m).length ? { m } : {}) };
 }
 
 const b64url = (s: string) =>
@@ -214,7 +290,7 @@ export function pairOf(cfg: Configs): Pair | null {
     p: opt(home, 'key') ?? '',
     ...(lan ? { l: `${lan.address}/${lan.mask}` } : {}),
     ...(opt(host, 'hostname') ? { h: opt(host, 'hostname') } : {}),
-    ...sideWifi(cfg),
+    ...sidePair(cfg),
   };
 }
 
@@ -244,7 +320,12 @@ export const SCENARIO_PEERS: MeshPeer[] = [
 /** access point mode (#345): the demo's upstream lease (the box hands out 192.168.1.x). */
 const UPSTREAM = { address: '192.168.1.57', gateway: '192.168.1.1' };
 
-export function status(cfg: Configs, meshInstalled: boolean, peers: MeshPeer[] = []): MeshStatus {
+export function status(
+  cfg: Configs,
+  meshInstalled: boolean,
+  peers: MeshPeer[] = [],
+  vxlan = false,
+): MeshStatus {
   const radios = sections(cfg, 'wireless', 'wifi-device').map((s) => ({
     radio: s['.name'],
     ...(typeof s.band === 'string' ? { band: s.band as WifiBand } : {}),
@@ -278,6 +359,8 @@ export function status(cfg: Configs, meshInstalled: boolean, peers: MeshPeer[] =
   }
   if (cfg.wireless?.orbo_mesh) out.peers = role === 'main' ? peers.map((p) => ({ ...p })) : [];
   if (isClient(cfg)) out.upstream = { ...UPSTREAM };
+  if (role === 'main') Object.assign(out, { vxlan, side_nets: vxAble(cfg) }); // #367
+  if (vxNets(cfg).length) out.side = vxNets(cfg).map((network) => ({ network, up: true }));
   return out;
 }
 
@@ -288,6 +371,7 @@ export function hostErrors(
   enabled: unknown,
   radio: string | undefined,
   meshWpad: boolean,
+  over: { side?: boolean; vxlan?: boolean } = {},
 ): Record<string, string> | null {
   const e: Record<string, string> = {};
   if (typeof enabled !== 'boolean') e.enabled = 'bad-value';
@@ -299,6 +383,8 @@ export function hostErrors(
     else if (s?.['.type'] !== 'wifi-device') e.radio = 'not-found';
     else if (!MESH_BANDS.includes(opt(s, 'band') as WifiBand)) e.radio = 'bad-value';
     else if (opt(s, 'disabled') === '1') e.radio = 'disabled';
+    if (over.side && !over.vxlan) e.vxlan = 'not-found'; // #367
+    if (over.side && !vxAble(cfg).length) e.side = 'not-found';
   }
   return Object.keys(e).length ? e : null;
 }
@@ -307,7 +393,7 @@ export function hostOps(
   o: BridgeBuilder,
   cfg: Configs,
   on: boolean,
-  opts: { radio?: string; meshId?: string; key?: string; wnm?: boolean } = {},
+  opts: { radio?: string; meshId?: string; key?: string; wnm?: boolean; side?: boolean } = {},
 ) {
   const cur = cfg.wireless?.orbo_mesh;
   const st = cfg.orbo?.mesh;
@@ -319,6 +405,7 @@ export function hostOps(
         channel: opt(st, 'channel') ?? 'auto',
         htmode: opt(st, 'htmode') ?? opt(cfg.wireless[was], 'htmode') ?? '',
       });
+    hostSideOps(o, cfg, false);
     o.remove('wireless', 'orbo_mesh');
     o.remove('orbo', 'mesh');
     return;
@@ -353,12 +440,13 @@ export function hostOps(
   });
   for (const s of apsOf(cfg, 'lan'))
     o.set('wireless', s['.name'], roamingValues(!!opts.wnm, opt(s, 'encryption')));
+  if (opts.side !== undefined) hostSideOps(o, cfg, opts.side);
 }
 
 export function satelliteErrors(
   cfg: Configs,
   args: { enabled: unknown; code?: string; backhaul?: string },
-  facts: { meshWpad: boolean; bridge?: boolean },
+  facts: { meshWpad: boolean; bridge?: boolean; vxlan?: boolean },
 ): Record<string, string> | null {
   const e: Record<string, string> = {};
   if (typeof args.enabled !== 'boolean') e.enabled = 'bad-value';
@@ -372,6 +460,7 @@ export function satelliteErrors(
     else if (args.backhaul === 'wireless') {
       if (!facts.meshWpad) e.package = 'not-found';
       if (pair && !satelliteRadio(cfg, pair)) e.radio = 'not-found';
+      if (pairSide(pair, 'wireless').length && !facts.vxlan) e.vxlan = 'not-found'; // #367
     }
   }
   return Object.keys(e).length ? e : null;
@@ -404,8 +493,10 @@ export function satelliteOps(
     const routed = parseCidr(opt(st, 'lan_ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
     if (lan) o.set('network', 'lan', { ipaddr: `${routed.address}/${routed.mask}`, netmask: '' });
     o.remove('network', 'satellite');
-    for (const n of sideOf(cfg))
+    for (const n of sideOf(cfg)) {
+      vxDetach(o, cfg, n);
       o.set('network', n, { proto: 'static', ipaddr: opt(st, `${n}_ipaddr`) ?? '' });
+    }
     if (pool)
       o.set('dhcp', 'lan', Object.fromEntries(DHCP.map((k) => [k, opt(st, `dhcp_${k}`) ?? STOCK_DHCP[k]!])));
     const off = st?.aps_off;
@@ -482,16 +573,20 @@ export function satelliteOps(
       });
     o.set('wireless', r['.name'], { disabled: '' });
   }
-  const side = ap ? (opts.side ?? []) : pairSide(pair, opts.backhaul); // Guest and Smart home from the cable (#353)
+  const side = ap ? (opts.side ?? []) : pairSide(pair, opts.backhaul); // from the cable (#353) or the mesh link (#367)
+  const overMesh = !!radio;
   const was = sideOf(cfg);
   const wasOff = Array.isArray(st?.aps_off) ? st.aps_off : [];
   const off: string[] = [];
   for (const n of ['guest', 'iot']) {
     if (side.includes(n)) {
       if (!was.includes(n)) o.set('orbo', 'mesh', { [`${n}_ipaddr`]: opt(cfg.network?.[n], 'ipaddr') ?? '' });
-      const device = n === 'guest' ? 'br-lan.40' : 'br-lan.30';
+      if (!overMesh) vxDetach(o, cfg, n);
+      const device = overMesh ? `br-${n}` : `br-lan.${SIDE_VLAN[n]}`;
       o.ensure('network', 'interface', n, { device, proto: 'none', ipaddr: '' });
-      const w = pair?.n?.[n]; // a satellite: the main router's network, on the same bands
+      if (overMesh) vxAttach(o, cfg, n, true);
+      const over = overMesh ? pair?.m?.[n] : undefined;
+      const w = typeof over === 'object' ? over : pair?.n?.[n]; // a satellite: the main router's network, on the same bands
       const v: Values = w ? { ssid: w.s, encryption: w.e, key: w.p ?? '', disabled: '' } : {};
       for (const s of apsOf(cfg, n))
         if (w && !w.b.includes(opt(cfg.wireless?.[opt(s, 'device') ?? ''], 'band') ?? ''))
@@ -516,6 +611,7 @@ export function satelliteOps(
       continue;
     }
     if (was.includes(n)) {
+      vxDetach(o, cfg, n);
       o.set('network', n, { proto: 'static', ipaddr: opt(st, `${n}_ipaddr`) ?? '' });
       o.set('orbo', 'mesh', { [`${n}_ipaddr`]: '' });
     }

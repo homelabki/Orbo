@@ -338,6 +338,7 @@ export type FeatureId =
   | /* notifications (#253) */ 'email'
   | /* bridge mode (#232) */ 'relayd'
   | /* mesh (#250) */ 'mesh'
+  | /* mesh networks (#367) */ 'vxlan'
   | /* tailscale (#209) */ 'tailscale'
   | /* backups (#255) */ 'backup-crypt'
   | 'backup-smb'
@@ -2541,6 +2542,12 @@ export interface MeshStatus {
    * and its gateway; empty while there is no lease.
    */
   upstream?: { address?: string; gateway?: string };
+  /** Role `main` (#367): the `vxlan` package is installed, which Guest and Smart home over the mesh link need. */
+  vxlan?: boolean;
+  /** Role `main` (#367): the side networks (`guest`, `iot`) the mesh link can carry. */
+  side_nets?: string[];
+  /** The side networks the mesh link carries (#367), and whether their VXLAN is up. Absent when off. */
+  side?: { network: string; up: boolean }[];
 }
 
 /**

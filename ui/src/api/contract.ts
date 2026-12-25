@@ -703,9 +703,11 @@ export interface Backend {
     /**
      * Host the backhaul for satellites on `radio` (on) or stop (off), staged into safe apply. `invalid`
      * with `fields`: `package` (the mesh wpad is missing), `radio` (`required`, `not-found`, `bad-value`
-     * for 6 GHz, `not-supported` by the driver, `disabled`), `role` (`not-allowed` on a satellite).
+     * for 6 GHz, `not-supported` by the driver, `disabled`), `role` (`not-allowed` on a satellite). `side`
+     * (#367, experimental; unchanged when absent): the link carries Guest and Smart home; `vxlan` `not-found`
+     * without the package, `side` `not-found` without such a network.
      */
-    setHost(enabled: boolean, radio?: string): R<{ status: ApplyStatus }>;
+    setHost(enabled: boolean, radio?: string, side?: boolean): R<{ status: ApplyStatus }>;
     /**
      * Make this router a satellite of the router whose pairing code this is (on) or a router again
      * (off), staged into safe apply. Apply it with the bridge timeout: the browser moves.

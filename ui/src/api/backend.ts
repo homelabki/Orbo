@@ -457,7 +457,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     /* mesh (#250) */
     mesh: {
       status: () => call('orbo.mesh', 'status'),
-      setHost: (enabled, radio) => call('orbo.mesh', 'setHost', radio ? { enabled, radio } : { enabled }),
+      setHost: (enabled, radio, side) =>
+        call('orbo.mesh', 'setHost', {
+          enabled,
+          ...(radio ? { radio } : {}),
+          ...(side === undefined ? {} : { side }),
+        }),
       setSatellite: (enabled, code, backhaul) =>
         call('orbo.mesh', 'setSatellite', enabled ? { enabled, code, backhaul } : { enabled }),
     },
