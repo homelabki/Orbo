@@ -479,4 +479,19 @@ test('spawn_flush: detached', () => {
 	eq(cmd, '/usr/libexec/orbo-notify flush </dev/null >/dev/null 2>&1 &');
 });
 
+test('device approval (#358): a waiting device says where to approve it', () => {
+	const item = { event: 'device-new', kind: 'new', ts: 1795176000, p: { mac: 'aa:bb:cc:00:00:03', name: 'phone', waiting: true } };
+	const en = N.compose(item, { lang: 'en', ui: 'http://10.0.0.1:8888/' }), fr = N.compose(item, { lang: 'fr' });
+
+	eq(en.title, 'New device waiting for approval');
+	ok(index(en.body, 'http://10.0.0.1:8888/#/clients/AA:BB:CC:00:00:03') > 0);
+	ok(index(fr.body, 'http://192.168.1.1:8888/#/clients/AA:BB:CC:00:00:03') > 0);
+	eq(N.compose({ ...item, p: { mac: 'aa:bb:cc:00:00:03' } }, { lang: 'en' }).title, 'New device on the network');
+
+	const cur = (o) => ({ get: (c, s, k) => o[k] });
+
+	eq(NQ.ui_url(cur({ ipaddr: ['192.168.7.1/24'], listen_http: ['0.0.0.0:9000', '[::]:9000'] })), 'http://192.168.7.1:9000/');
+	eq(NQ.ui_url(cur({})), 'http://192.168.1.1:8888/');
+});
+
 done();
