@@ -42,6 +42,10 @@
   import UplinkModal from './UplinkModal.svelte';
   import QualityCard from './QualityCard.svelte'; // connection quality (#254)
   import CheckCard from './CheckCard.svelte'; // guided connection check (#357)
+  // data allowance (#363)
+  import AllowanceCard from './AllowanceCard.svelte';
+  import { cutUplinks, resetDate } from './allowance';
+  import { describeError } from '$lib/states/describe';
   import type { PageProps } from '../index';
   import SpeedtestCard from './SpeedtestCard.svelte'; // speed test (#309)
   import WwanModal from './WwanModal.svelte';
@@ -69,6 +73,21 @@
   const events = resource(() => backend.events.list({ type: 'wan-failover', limit: 20 }), { poll: 60_000 });
   // connection quality (#254): one sample a minute on the router.
   const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null });
+  // data allowance (#363): counted once a minute on the router.
+  const allowance = resource(() => backend.allowance.status(), { poll: 60_000, connection: null });
+  let lifting = $state(false);
+  async function lift(id: UplinkId, lifted: boolean) {
+    lifting = true;
+    const r = await backend.allowance.lift(id, lifted);
+    lifting = false;
+    if (r.ok) allowance.data = r.data;
+    else
+      toast({
+        tone: 'danger',
+        title: t('internet.allowance.liftFailed'),
+        body: describeError(r.error).reason,
+      });
+  }
   // sign-in check (#291): the router's watch of the Wi-Fi uplink, refreshed with its once-a-minute sampler.
   const portalWatch = resource(() => backend.wan.portalWatch(), { poll: 60_000, connection: null });
   // access point mode (#345): the upstream router's address, from the LAN bridge's DHCP lease.
@@ -226,6 +245,18 @@
     </Banner>
   {/if}
 
+  <!-- data allowance (#363) -->
+  {#each cutUplinks(allowance.data) as a (a.interface)}
+    <Banner tone="warning" title={t('internet.allowance.cutTitle', { name: uplinkName(a.interface, c, ov) })}>
+      {t('internet.allowance.cutBody', { date: resetDate(a.end ?? 0) })}
+      {#snippet actions()}
+        <Button size="sm" variant="primary" disabled={lifting} onclick={() => lift(a.interface, true)}>
+          {t('internet.allowance.lift')}
+        </Button>
+      {/snippet}
+    </Banner>
+  {/each}
+
   {#if c.network?.wwan && c.wireless?.wwan}
     {@const wwan = ov.uplinks.find((u) => u.interface === 'wwan')}
     {@const ssid = opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? ''}
@@ -272,6 +303,21 @@
     <div id="speedtest">
       <SpeedtestCard cfg={c} overview={ov} order={uplinks.map((u) => u.interface)} />
     </div>
+
+    <!-- data allowance (#363) -->
+    {#if allowance.data?.uplinks.length}
+      <div id="allowance">
+        <AllowanceCard
+          status={allowance.data}
+          cfg={c}
+          overview={ov}
+          order={uplinks.map((u) => u.interface)}
+          onlift={lift}
+          onsaved={(s) => (allowance.data = s)}
+          busy={lifting}
+        />
+      </div>
+    {/if}
 
     {#if quality.data}
       <div id="quality">

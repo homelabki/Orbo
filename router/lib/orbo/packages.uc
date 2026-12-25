@@ -54,6 +54,9 @@ const FEATURES = [
 	// variants all provide `hostapd` and `wpa-supplicant` with a version, so only one can be installed).
 	// Any wpad with mesh counts as installed. The Wi-Fi restarts while it swaps (`wifi` after it).
 	{ id: 'mesh', packages: ['wpad-mesh-mbedtls'], any: ['wpad-mesh-mbedtls', 'wpad-mesh-openssl', 'wpad-mesh-wolfssl', 'wpad-mbedtls', 'wpad-openssl', 'wpad-wolfssl', 'wpad'], replaces: /^(wpad(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|hostapd(-basic|-mini)?(-(openssl|wolfssl|mbedtls))?|wpa-supplicant(-basic|-mini|-p2p|-mesh)?(-(openssl|wolfssl|mbedtls))?)$/, after: '/sbin/wifi' },
+	// mesh networks (#367): optional. Guest and Smart home over the Wi-Fi mesh link (netifd proto vxlan6, with
+	// kmod-vxlan). netifd loads protocol handlers only when it starts: the network restarts after it.
+	{ id: 'vxlan', packages: ['vxlan'], after: '/etc/init.d/network restart' },
 	// backups (#255): optional tools for remote copies, not dependencies of orbo. ccrypt encrypts them
 	// (about 40 KB); mount.cifs sends them to an SMB share; OpenSSH's sftp (with its ssh and
 	// ssh-keygen, which need libopenssl) to an SFTP server. WebDAV needs nothing: uclient-fetch.

@@ -153,7 +153,18 @@ access points can. Not available behind another brand's router unless it uses th
 
 **On a satellite linked by a cable**, only step 1 is needed: the pairing code then holds these networks and the
 satellite serves them. Turn the sharing on before copying the code. Later Wi-Fi changes follow with a sync code (below).
-A satellite on the Wi-Fi mesh link does not serve them.
+
+**On a satellite on the Wi-Fi mesh link** (experimental: not confirmed on real routers yet, off by default):
+
+1. On the main router, **Wi-Fi › Satellites (mesh)**: install the `vxlan` package when asked (the network restarts
+   for a few seconds), then turn on *Guest and Smart home on mesh satellites*.
+2. On each satellite, install the same package and pair it again with the new code (**Internet › Make this router a
+   satellite**).
+
+The main router still gives the addresses and applies its firewall. Home needs IPv6 on (it is by default; an Internet
+provider with IPv6 is not needed). Packets are a little smaller on these networks (1430 bytes): most devices adapt by
+themselves. As with VLAN tags on a cable, a device on your Home network could reach into Guest or Smart home, never
+the other way round. If something does not work, turn the switch off: everything goes back to how it was.
 
 ### Wi-Fi schedules
 
@@ -218,6 +229,20 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
+
+## Data allowance for 4G and metered lines
+
+**Internet › Data allowance** counts what each Internet line uses per month, download and upload together. Set the
+allowance and the day your plan starts again (the last day in shorter months). Orbo tells you at 80 % and at 100 %
+through your notifications, and in **Logs**.
+
+*Cut off at 100 %* (off by default) stops the line until the reset day. With dual WAN, traffic moves to the other
+line. Orbo and your home network keep working, but remote access through that line stops. *Allow until the reset* on
+the Internet screen lifts it at once; it also ends by itself on the reset day.
+
+Your operator's count is the one that is billed and it can differ: rounding, other devices on the same plan, another
+reset hour. Type its figure in *Used so far this period* to match it. The count survives restarts; a power cut can
+lose up to the last hour. The cut-off comes a minute or two after 100 %, so leave a margin on expensive plans.
 
 ## Approving new devices
 

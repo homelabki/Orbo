@@ -13,6 +13,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import Select from '$lib/components/Select.svelte';
+  import Toggle from '$lib/components/Toggle.svelte';
   import { radioBlocker, suggestedRadio } from '$lib/mesh/mesh';
   import { describeError } from '$lib/states/describe';
   import { features } from '$lib/states/features.svelte';
@@ -35,11 +36,16 @@
   // Installed since the status was read: the feature list says so first.
   const missing = $derived(!s.wpad.mesh && features.get('mesh')?.installed !== true);
 
-  async function set(on: boolean) {
+  // Guest and Smart home over the mesh link (#367, experimental)
+  const noVxlan = $derived(!s.vxlan && features.get('vxlan')?.installed !== true);
+  const carried = $derived(s.side ?? []);
+  const down = $derived(carried.filter((n) => !n.up).map((n) => t(`mesh.side.${n.network}`)));
+
+  async function set(on: boolean, side?: boolean) {
     failure = null;
     busy = true;
     const r = await apply.stageVia(
-      () => backend.mesh.setHost(on, on ? radio : undefined),
+      () => backend.mesh.setHost(on, on ? (s.host?.radio ?? radio) : undefined, side),
       (d) => d.status,
     );
     busy = false;
@@ -57,6 +63,9 @@
         {t('mesh.host.isSatellite', { main: s.satellite?.main ?? t('mesh.theMain') })}
         <a href={href('/internet')}>{t('mesh.host.toInternet')}</a>
       </p>
+      {#if down.length}<Banner tone="warning" flat>
+          {t('mesh.side.down', { networks: down.join(', ') })}
+        </Banner>{/if}
     {:else if s.role === 'ap'}
       <!-- access point mode (#345): no backhaul to host -->
       <p>
@@ -72,6 +81,26 @@
           <code>{h.code}</code>
           <p class="muted small">{t('mesh.host.codeHint')}</p>
         </details>
+      {/if}
+      {#if s.side_nets?.length}
+        {#if noVxlan && !carried.length}
+          <details>
+            <summary>{t('mesh.side.label')}</summary>
+            <p class="muted small">{t('mesh.side.text')}</p>
+            <InstallCard feature="vxlan" />
+          </details>
+        {:else}
+          <Toggle
+            label={t('mesh.side.label')}
+            description={t('mesh.side.text')}
+            checked={carried.length > 0}
+            disabled={busy}
+            onchange={(e) => void set(true, e.currentTarget.checked)}
+          />
+        {/if}
+        {#if down.length}<Banner tone="warning" flat>
+            {t('mesh.side.down', { networks: down.join(', ') })}
+          </Banner>{/if}
       {/if}
       <div>
         <Button variant="danger-quiet" onclick={() => void set(false)} disabled={busy}>

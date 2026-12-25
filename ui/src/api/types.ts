@@ -340,6 +340,7 @@ export type FeatureId =
   | /* notifications (#253) */ 'email'
   | /* bridge mode (#232) */ 'relayd'
   | /* mesh (#250) */ 'mesh'
+  | /* mesh networks (#367) */ 'vxlan'
   | /* tailscale (#209) */ 'tailscale'
   | /* backups (#255) */ 'backup-crypt'
   | 'backup-smb'
@@ -2279,7 +2280,7 @@ export interface TailscaleStatus {
 /* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
 
 export type NotifyEvent =
-  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback';
+  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback' | 'allowance'; // data allowance (#363)
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
@@ -2621,6 +2622,12 @@ export interface MeshStatus {
    * and its gateway; empty while there is no lease.
    */
   upstream?: { address?: string; gateway?: string };
+  /** Role `main` (#367): the `vxlan` package is installed, which Guest and Smart home over the mesh link need. */
+  vxlan?: boolean;
+  /** Role `main` (#367): the side networks (`guest`, `iot`) the mesh link can carry. */
+  side_nets?: string[];
+  /** The side networks the mesh link carries (#367), and whether their VXLAN is up. Absent when off. */
+  side?: { network: string; up: boolean }[];
 }
 
 /**
@@ -3067,4 +3074,49 @@ export interface CheckStatus {
   /** The site asked for (DNS, web page). */
   host?: string;
   tool?: { kind: CheckTool; host: string; started: number; running: boolean; output: string };
+}
+
+/* ── data allowance (#363) ───────────────────────────────────────────── */
+
+/**
+ * The cut-off of an uplink: `open` (nothing cut), `cutting` (100 % reached, cut within a minute or two),
+ * `cut`, `lifted` (over 100 % or not, let through until the reset).
+ */
+export type AllowanceState = 'open' | 'cutting' | 'cut' | 'lifted';
+
+/** The monthly data allowance of one uplink (`orbo.allowance`). Only `interface` and `enabled` when it has none. */
+export interface UplinkAllowance {
+  interface: UplinkId;
+  enabled: boolean;
+  /** Bytes a month, download and upload together. */
+  limit?: number;
+  /** 1–31; the last day in a shorter month. */
+  reset_day?: number;
+  /** Cut the uplink at 100 % until the reset. */
+  cutoff?: boolean;
+  /** Bytes since `start`. */
+  used?: number;
+  /** This period, Unix seconds (local midnights on the router); `end` is the next reset. */
+  start?: number;
+  end?: number;
+  state?: AllowanceState;
+}
+
+export interface AllowanceStatus {
+  now: number;
+  /** False until a time server set the router's clock after a restart: no alert, cut or reset before. */
+  clock: boolean;
+  uplinks: UplinkAllowance[];
+}
+
+export interface AllowanceInput {
+  uplink: UplinkId;
+  enabled: boolean;
+  /** 1 MB = 1 000 000 bytes. */
+  limit_mb?: number;
+  reset_day?: number;
+  cutoff?: boolean;
+  /** With `correct`: the usage so far, as the operator counts it. */
+  correct?: boolean;
+  used_mb?: number;
 }

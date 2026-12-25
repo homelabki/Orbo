@@ -339,6 +339,8 @@ export interface PlanContext {
   wwan?: Cidr;
   /** mesh (#250): the mesh wpad is installed. */
   meshWpad?: boolean;
+  /** mesh networks (#367): the vxlan package is installed. */
+  vxlan?: boolean;
 }
 
 /** bridge mode (#232): the plan relays the upstream Wi-Fi to the LAN ports. */
@@ -496,7 +498,7 @@ export function validatePlan(
         const bad = meshMock.satelliteErrors(
           cfg,
           { enabled: true, code: sat.code, backhaul: sat.backhaul },
-          { meshWpad: !!ctx.meshWpad },
+          { meshWpad: !!ctx.meshWpad, vxlan: !!ctx.vxlan },
         );
         for (const [k, code] of Object.entries(bad ?? {}))
           if (k === 'package')

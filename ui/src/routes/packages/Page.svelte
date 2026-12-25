@@ -56,6 +56,7 @@
     email: { icon: 'bell', route: '/notifications' }, // notifications (#253)
     relayd: { icon: 'wifi', route: '/internet' }, // bridge mode (#232)
     mesh: { icon: 'mesh', route: '/wifi' }, // mesh (#250)
+    vxlan: { icon: 'mesh', route: '/wifi' }, // mesh networks (#367)
     tailscale: { icon: 'mesh', route: '/tailscale' }, // tailscale (#209)
     // home assistant (#258)
     mqtt: { icon: 'home', route: '/integrations' },

@@ -21,6 +21,7 @@ export const EVENTS: NotifyEvent[] = [
   'temperature',
   'update',
   'rollback',
+  'allowance', // data allowance (#363)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 
@@ -59,6 +60,7 @@ export function demoNotify(nowSec: number): MockNotify {
       temperature: true,
       update: true,
       rollback: true,
+      allowance: true,
     },
     quiet: { enabled: true, start: '22:00', end: '07:00' },
     rate_limit: 10,

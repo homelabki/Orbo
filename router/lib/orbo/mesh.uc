@@ -11,7 +11,8 @@
 //              cable into a LAN port): the LAN bridge gets its address by DHCP from the main router
 //              (`network.satellite`, proto dhcp), `network.lan` keeps a fallback address so Orbo stays
 //              reachable, no DHCP of its own, the Home Wi-Fi of the main router with fast roaming (and, on
-//              a cable, its Guest and Smart home when the code has them, #353)
+//              a cable, its Guest and Smart home when the code has them, #353; over the mesh link when the
+//              main router turned that on, #367, experimental: a VXLAN per network, see vx_attach)
 //   ap         access point mode (#345): a wired satellite behind any router, without a pairing code:
 //              the same LAN and DHCP changes, but the Home Wi-Fi stays this device's own (fast roaming
 //              on, so several access points with the same name hand clients over). Guest and Smart home
@@ -198,6 +199,15 @@ const SAT_NET = 'satellite';
 const STATE = 'mesh';
 const SIDE = ['guest', 'iot'];
 
+/**
+ * Guest and Smart home over the mesh link (#367): one VXLAN per network between the routers' LANs, with
+ * their IPv6 link-local addresses. That is plain IP traffic, so it does not depend on what the Wi-Fi driver
+ * does with VLAN tags, needs no address known beforehand (the multicast group finds the others, then
+ * learning) and works before the DHCP lease. MTU: 1500 less 70 (IPv6 40, UDP 8, VXLAN 8, Ethernet 14).
+ */
+const VX = { proto: 'vxlan6', peer6addr: 'ff12::4f72:626f', tunlink: 'lan', port: '4789', mtu: '1430' };
+const VX_DHCP = `26,${VX.mtu}`;
+
 const LABEL = { host_on: 'Mesh for satellites', host_off: 'Mesh off', sat_on: 'Satellite mode', sat_off: 'Router mode', ap_on: 'Access point mode' };
 
 /** Bands Orbo meshes on. 6 GHz is left out: few drivers mesh there. */
@@ -304,10 +314,18 @@ function encode_code(pair) {
 	return CODE_PREFIX + b64url(sprintf('%J', pair));
 }
 
+/** Whether `w` is a side network of a pairing code: { s, e, p?, b: bands }. */
+function valid_side(w) {
+	return type(w) == 'object' && is_str(w.s) && length(w.s) >= 1 && length(w.s) <= 32 &&
+		type(w.b) == 'array' && length(w.b) > 0 && !length(filter(w.b, (x) => !(x in ['2g', '5g', '6g']))) &&
+		(w.e == 'none' ? w.p == null : (w.e in ENC && is_str(w.p) && length(w.p) >= 8 && length(w.p) <= 64));
+}
+
 /**
  * A pairing code → { v, id (mesh id), k (mesh key), b (band), c (channel), w (width), s (Home SSID),
  * e (encryption), p (Wi-Fi password), l (the main router's LAN, CIDR), h (its hostname), n (#353: the side
- * networks its LAN ports carry, { guest?: { s, e, p?, b: bands }, iot? }) }, or null.
+ * networks its LAN ports carry, { guest?: { s, e, p?, b: bands }, iot? }), m (#367: those its mesh link carries,
+ * the same, or `true` for the one in `n`) }, or null.
  */
 function decode_code(code) {
 	if (!is_str(code))
@@ -346,9 +364,14 @@ function decode_code(code) {
 		return null;
 
 	for (let net, w in p.n ?? {})
-		if (!(net in SIDE) || type(w) != 'object' || !is_str(w.s) || length(w.s) < 1 || length(w.s) > 32 ||
-		    type(w.b) != 'array' || !length(w.b) || length(filter(w.b, (x) => !(x in ['2g', '5g', '6g']))) ||
-		    !(w.e == 'none' ? w.p == null : (w.e in ENC && is_str(w.p) && length(w.p) >= 8 && length(w.p) <= 64)))
+		if (!(net in SIDE) || !valid_side(w))
+			return null;
+
+	if (p.m != null && type(p.m) != 'object')
+		return null;
+
+	for (let net, w in p.m ?? {})
+		if (!(net in SIDE) || !(w === true ? p.n?.[net] != null : valid_side(w)))
 			return null;
 
 	return p;
@@ -368,6 +391,122 @@ function radios_of(cfg) {
 /** The fast roaming options (the Wi-Fi screen's, ui/src/routes/wifi/model.ts roamingValues). */
 function roaming_values(wnm, enc) {
 	return { ieee80211r: '1', ft_over_ds: '0', ft_psk_generate_local: enc == 'psk2' ? '1' : '', ieee80211k: '1', bss_transition: wnm ? '1' : '' };
+}
+
+/* ── Guest and Smart home over the mesh link (#367) ──────────────────── */
+
+/** The VXLAN interface of a side network (also its device name: 15 characters at most). */
+function vx_of(net) {
+	return `orbo_vx_${net}`;
+}
+
+/** The side networks with a VXLAN here. */
+function vx_nets(cfg) {
+	return filter(SIDE, (n) => type(cfg?.network?.[vx_of(n)]) == 'object');
+}
+
+/** The side networks the mesh link can carry: on their own bridge or on Orbo's VLAN of the LAN bridge. */
+function vx_able(cfg) {
+	return filter(SIDE, (n) => U.opt(cfg?.network?.[n], 'device') in [`br-${n}`, `${BRIDGE}.${VLAN[n]}`]);
+}
+
+function vx_bridge(b, net) {
+	return filter(b.sections('network', 'device'), (s) => U.opt(s, 'name') == `br-${net}`)[0];
+}
+
+/**
+ * Side network `net` joins its VXLAN. The VXLAN runs over the LAN bridge, so it cannot be a port of it: the
+ * network gets (or keeps) a bridge of its own, `br-<net>`, with, on a main router where the network has a
+ * VLAN of the LAN bridge, that VLAN as a port. A satellite (`client`) never joins the two: with a cable next
+ * to the mesh link that would be a loop. The VXLAN joins the bridge from router/hotplug/iface/20-orbo-mesh,
+ * never as a port in UCI: netifd would not create it again after a LAN restart.
+ */
+function vx_attach(b, net, client) {
+	const vlan = `${BRIDGE}.${VLAN[net]}`, br = vx_bridge(b, net), vx = vx_of(net);
+	const ports = filter(U.list(br, 'ports'), (p) => p != vlan);
+
+	if (!client && (U.opt(b.now('network', net), 'device') == vlan || vlan in U.list(br, 'ports')))
+		push(ports, vlan);
+
+	b.ensure('network', 'device', br?.['.name'] ?? `orbo_br_${net}`, { name: `br-${net}`, type: 'bridge', bridge_empty: '1', ports });
+	b.ensure('network', 'interface', vx, { ...VX, vid: VLAN[net] });
+	b.set('network', net, { device: `br-${net}` });
+}
+
+/** The reverse of vx_attach. */
+function vx_detach(b, net) {
+	const vlan = `${BRIDGE}.${VLAN[net]}`, br = vx_bridge(b, net), vx = vx_of(net);
+
+	if (!b.has('network', vx))
+		return;
+
+	b.remove('network', vx);
+
+	if (vlan in U.list(br, 'ports')) {
+		b.set('network', net, { device: vlan });
+		b.remove('network', br['.name']);
+	}
+}
+
+/**
+ * Main router: the mesh link carries its side networks, or no longer. Their devices are told the smaller MTU
+ * (DHCP option 26; odhcpd announces the bridge's by itself) and their zone clamps TCP to it, for the devices
+ * that ignore the option.
+ */
+function host_side_ops(b, on) {
+	const nets = on ? vx_able(b.cfg) : vx_nets(b.cfg), had = vx_nets(b.cfg), st = b.section('orbo', STATE);
+
+	for (let n in nets) {
+		const pool = filter(b.sections('dhcp', 'dhcp'), (s) => U.opt(s, 'interface') == n)[0];
+		const zone = filter(b.sections('firewall', 'zone'), (s) => n in U.list(s, 'network'))[0];
+		const others = filter(U.list(pool, 'dhcp_option'), (o) => o != VX_DHCP);
+
+		if (on)
+			vx_attach(b, n);
+		else
+			vx_detach(b, n);
+
+		if (pool)
+			b.set('dhcp', pool['.name'], { dhcp_option: on ? [...others, VX_DHCP] : others });
+
+		if (zone && on && !(n in had) && U.opt(zone, 'mtu_fix') != '1') {
+			b.set('firewall', zone['.name'], { mtu_fix: '1' });
+			b.set('orbo', STATE, { [`${n}_mtu_fix`]: '1' });
+		}
+		else if (!on && U.opt(st, `${n}_mtu_fix`) == '1') {
+			if (zone)
+				b.set('firewall', zone['.name'], { mtu_fix: '' });
+
+			b.set('orbo', STATE, { [`${n}_mtu_fix`]: '' });
+		}
+	}
+}
+
+/** The Wi-Fi of a side network for the pairing code, { s, e, p?, b: bands }, or null when it is off. */
+function side_wifi(cfg, net) {
+	const w = { b: [] };
+
+	for (let s in aps_of(cfg, net)) {
+		const b = U.opt(cfg?.wireless?.[U.opt(s, 'device')], 'band'), e = U.opt(s, 'encryption') ?? 'none';
+
+		if (U.opt(s, 'disabled') == '1' || !(b in ['2g', '5g', '6g']) || !(e == 'none' || e in ENC))
+			continue;
+
+		if (b != '6g' || w.s == null) {
+			w.s = U.opt(s, 'ssid') ?? '';
+			w.e = e;
+
+			if (e != 'none')
+				w.p = U.opt(s, 'key') ?? '';
+			else
+				delete w.p;
+		}
+
+		if (!(b in w.b))
+			push(w.b, b);
+	}
+
+	return length(w.b) ? w : null;
 }
 
 /** The pairing code of a main router (null when it hosts no backhaul). */
@@ -409,29 +548,9 @@ function pair_of(cfg) {
 	const n = {};
 
 	for (let net in carried(cfg?.network)) {
-		const w = { b: [] };
+		const w = side_wifi(cfg, net);
 
-		for (let s in aps_of(cfg, net)) {
-			const b = U.opt(cfg?.wireless?.[U.opt(s, 'device')], 'band'), e = U.opt(s, 'encryption') ?? 'none';
-
-			if (U.opt(s, 'disabled') == '1' || !(b in ['2g', '5g', '6g']) || !(e == 'none' || e in ENC))
-				continue;
-
-			if (b != '6g' || w.s == null) {
-				w.s = U.opt(s, 'ssid') ?? '';
-				w.e = e;
-
-				if (e != 'none')
-					w.p = U.opt(s, 'key') ?? '';
-				else
-					delete w.p;
-			}
-
-			if (!(b in w.b))
-				push(w.b, b);
-		}
-
-		if (length(w.b))
+		if (w)
 			n[net] = w;
 	}
 
@@ -439,19 +558,34 @@ function pair_of(cfg) {
 	if (length(n) && decode_code(encode_code({ ...p, n })))
 		p.n = n;
 
+	// The same over the mesh link (#367), for a satellite without a cable.
+	const over = {};
+
+	for (let net in vx_nets(cfg)) {
+		const w = p.n?.[net] ? true : side_wifi(cfg, net);
+
+		if (w)
+			over[net] = w;
+	}
+
+	if (length(over) && decode_code(encode_code({ ...p, m: over })))
+		p.m = over;
+
 	return p;
 }
 
-/** The side networks a satellite takes from the cable (#353): those of the code, never over the mesh link. */
+/** The side networks a satellite serves: those of the code for the cable (#353) or for the mesh link (#367). */
 function pair_side(pair, backhaul) {
-	return backhaul == 'wired' ? filter(SIDE, (n) => pair?.n?.[n] != null) : [];
+	const w = backhaul == 'wired' ? pair?.n : pair?.m;
+
+	return filter(SIDE, (n) => w?.[n] != null);
 }
 
 /* ── main router: the backhaul ───────────────────────────────────────── */
 
 /**
- * Field errors of `setHost` args ({ enabled, radio? }), or null. `facts`: { wpad: features_of(), radios:
- * [{ radio, band, mesh?, mesh_ap? }] }.
+ * Field errors of `setHost` args ({ enabled, radio?, side? }), or null. `facts`: { wpad: features_of(), radios:
+ * [{ radio, band, mesh?, mesh_ap? }], vxlan (its package is installed, #367) }.
  */
 function host_errors(cfg, args, facts) {
 	const e = {};
@@ -483,14 +617,25 @@ function host_errors(cfg, args, facts) {
 
 		if (U.opt(s, 'disabled') == '1' && !e.radio)
 			e.radio = 'disabled';
+
+		// Guest and Smart home over the mesh link (#367)
+		if (args.side != null && type(args.side) != 'bool')
+			e.side = 'bad-value';
+		else if (args.side) {
+			if (!facts?.vxlan)
+				e.vxlan = 'not-found';
+
+			if (!length(vx_able(cfg)))
+				e.side = 'not-found';
+		}
 	}
 
 	return length(keys(e)) ? e : null;
 }
 
 /**
- * The backhaul on or off. `opts`: { radio, mesh_id, key, wnm } (on; mesh_id and key are kept from the
- * current `orbo_mesh` when there is one). On: the radio gets a fixed channel (backhaul_channel), the
+ * The backhaul on or off. `opts`: { radio, mesh_id, key, wnm, side? } (on; mesh_id and key are kept from the
+ * current `orbo_mesh` when there is one; `side`: Guest and Smart home over the link, #367, unchanged when null). On: the radio gets a fixed channel (backhaul_channel), the
  * Home access points fast roaming. Off: `orbo_mesh` removed, the radio's channel and width put back.
  */
 function host_ops(b, on, opts) {
@@ -506,6 +651,7 @@ function host_ops(b, on, opts) {
 		if (was && b.has('wireless', was))
 			b.set('wireless', was, { channel: U.opt(st, 'channel') ?? 'auto', htmode: U.opt(st, 'htmode') ?? U.opt(b.section('wireless', was), 'htmode') });
 
+		host_side_ops(b, false);
 		b.remove('wireless', MESH_IFACE);
 		b.remove('orbo', STATE);
 		return;
@@ -539,6 +685,9 @@ function host_ops(b, on, opts) {
 
 	for (let s in aps_of(b.cfg, 'lan'))
 		b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+
+	if (opts.side != null)
+		host_side_ops(b, opts.side);
 }
 
 /* ── satellite ───────────────────────────────────────────────────────── */
@@ -565,7 +714,7 @@ function satellite_radio(cfg, pair) {
 
 /**
  * Field errors of `setSatellite` args ({ enabled, code?, backhaul? }), or null. `facts`: { wpad, radios
- * (as host_errors), bridge (bridge mode is on) }.
+ * (as host_errors), bridge (bridge mode is on), vxlan (as host_errors) }.
  */
 function satellite_errors(cfg, args, facts) {
 	const e = {};
@@ -591,6 +740,9 @@ function satellite_errors(cfg, args, facts) {
 		else if (args.backhaul == 'wireless') {
 			if (!facts?.wpad?.mesh)
 				e.package = 'not-found';
+
+			if (length(pair_side(pair, 'wireless')) && !facts?.vxlan)
+				e.vxlan = 'not-found';
 
 			if (pair) {
 				const r = satellite_radio(cfg, pair);
@@ -631,14 +783,19 @@ function ap_errors(cfg, args, facts) {
  * Access point (#353): the side networks `side` come tagged on the cable and have no address here: the
  * main router hands out theirs and filters them, and their devices cannot reach this one. Networks in
  * `was` but not in `side` become routed ones again. Returns the networks carried (those this router has).
+ * `mesh`: a satellite takes them from the mesh link instead (#367), and no LAN port carries them.
  */
-function side_ops(b, side, was) {
+function side_ops(b, side, was, mesh) {
 	const st = b.section('orbo', STATE);
 
 	side = filter(side, (n) => b.has('network', n));
 
+	for (let n in was)
+		if (!mesh || !(n in side))
+			vx_detach(b, n);
+
 	if (length(side) || length(was))
-		if (!carry_ops(b, side))
+		if (!carry_ops(b, mesh ? [] : side) && !mesh)
 			side = [];
 
 	for (let n in SIDE) {
@@ -654,11 +811,16 @@ function side_ops(b, side, was) {
 					[`${n}_ipaddr`]: c ? `${c.address}/${c.mask}` : '',
 					[`${n}_ip6assign`]: U.opt(cur, 'ip6assign') ?? '',
 					[`${n}_ignore`]: pool ? (U.opt(b.section('dhcp', pool), 'ignore') ?? '') : '',
+					[`${n}_device`]: mesh ? (U.opt(cur, 'device') ?? '') : '',
 				});
 			}
 
-			b.set('network', n, { device: `${BRIDGE}.${VLAN[n]}`, proto: 'none', ipaddr: '', netmask: '', ip6assign: '' });
-			b.remove('network', `orbo_br_${n}`);
+			b.set('network', n, { ...(mesh ? {} : { device: `${BRIDGE}.${VLAN[n]}` }), proto: 'none', ipaddr: '', netmask: '', ip6assign: '' });
+
+			if (mesh)
+				vx_attach(b, n, true);
+			else
+				b.remove('network', `orbo_br_${n}`);
 
 			if (pool)
 				b.set('dhcp', pool, { ignore: '1' });
@@ -666,10 +828,17 @@ function side_ops(b, side, was) {
 		else if (n in was) {
 			b.set('network', n, { proto: 'static', ipaddr: U.opt(st, `${n}_ipaddr`) ?? '', netmask: '', ip6assign: U.opt(st, `${n}_ip6assign`) ?? '' });
 
+			const dev = U.opt(st, `${n}_device`);	// before the mesh link (#367)
+
+			if (dev && dev != `br-${n}`) {
+				b.set('network', n, { device: dev });
+				b.remove('network', `orbo_br_${n}`);
+			}
+
 			if (pool)
 				b.set('dhcp', pool, { ignore: U.opt(st, `${n}_ignore`) ?? '' });
 
-			b.set('orbo', STATE, { [`${n}_ipaddr`]: '', [`${n}_ip6assign`]: '', [`${n}_ignore`]: '' });
+			b.set('orbo', STATE, { [`${n}_ipaddr`]: '', [`${n}_ip6assign`]: '', [`${n}_ignore`]: '', [`${n}_device`]: '' });
 		}
 	}
 
@@ -759,8 +928,8 @@ function satellite_ops(b, on, opts) {
 
 	b.set('orbo', STATE, { role: ap ? 'ap' : 'satellite', backhaul: ap ? 'wired' : opts.backhaul, code: ap ? '' : encode_code(pair) });
 
-	// Side networks on the cable (#353), before `satellite` takes the LAN's device (VLAN filtering moves it).
-	const side = side_ops(b, ap ? arr(opts.side) : pair_side(pair, opts.backhaul), is_sat ? side_of(b.cfg) : []);
+	// Side networks on the cable (#353) or the mesh link (#367), before `satellite` takes the LAN's device (VLAN filtering moves it).
+	const side = side_ops(b, ap ? arr(opts.side) : pair_side(pair, opts.backhaul), is_sat ? side_of(b.cfg) : [], radio != null);
 
 	b.set('orbo', STATE, { side });
 
@@ -803,7 +972,7 @@ function satellite_ops(b, on, opts) {
 	}
 
 	// Guest and Smart home Wi-Fi stay on the main router (their networks are routed there), unless the
-	// cable brings them (#353). The access points turned off are saved, to turn on again in router mode.
+	// cable (#353) or the mesh link (#367) brings them. The access points turned off are saved, to turn on again in router mode.
 	const was_off = is_sat ? U.list(st, 'aps_off') : [], off = [];
 
 	for (let net in side) {
@@ -817,7 +986,7 @@ function satellite_ops(b, on, opts) {
 		}
 
 		// A satellite (#353): the main router's network, on the same bands.
-		const w = pair.n[net];
+		const w = opts.backhaul == 'wired' || pair.m[net] === true ? pair.n[net] : pair.m[net];
 
 		for (let r in radios_of(b.cfg)) {
 			const here = filter(mine, (s) => U.opt(s, 'device') == r.name);
@@ -1042,6 +1211,12 @@ export {
 	side_of,
 	side_cidr,
 	pair_side,
+	VX,
+	vx_of,
+	vx_nets,
+	vx_able,
+	vx_attach,
+	host_side_ops,
 	satellite_ops,
 	parse_stations,
 	parse_mpaths,

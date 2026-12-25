@@ -285,6 +285,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 307_200,
     version: '2025.08.26~ced4f5c4-r1',
   },
+  /* mesh networks (#367): optional, with kmod-vxlan and its tunnel modules. */
+  {
+    id: 'vxlan',
+    installed: false,
+    packages: ['vxlan'],
+    size: 52_000,
+    installed_size: 145_408,
+    version: '7',
+  },
   // backups (#255): optional tools for remote copies; none in the demo home (WebDAV needs nothing).
   {
     id: 'backup-crypt',

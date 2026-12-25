@@ -12,6 +12,7 @@
   import TextField from '$lib/components/TextField.svelte';
   import { features as globalFeatures, type FeatureStore } from '$lib/states/features.svelte';
   import InstallCard from '$lib/states/InstallCard.svelte';
+  import { carriesSide } from './mesh';
 
   interface Props {
     value: MeshSatellitePlan;
@@ -30,6 +31,8 @@
     void store.ensure();
   });
   const missing = $derived(value.backhaul === 'wireless' && store.get('mesh')?.installed === false);
+  // Guest and Smart home over the mesh link (#367)
+  const noVxlan = $derived(carriesSide(value) && store.get('vxlan')?.installed === false);
   const BACKHAULS: MeshBackhaul[] = ['wireless', 'wired'];
 </script>
 
@@ -56,6 +59,8 @@
   <p class="muted">{t('mesh.form.what')}</p>
   {#if missing}
     <InstallCard feature="mesh" {store} />
+  {:else if noVxlan}
+    <InstallCard feature="vxlan" {store} />
   {/if}
 </div>
 

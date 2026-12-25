@@ -852,7 +852,7 @@ function validate_plan(plan, ctx) {
 			if (type(sat) != 'object')
 				e('internet.satellite', 'required');
 			else {
-				const bad = M.satellite_errors(cfg, { enabled: true, code: sat.code, backhaul: sat.backhaul }, { wpad: ctx.mesh?.wpad, radios: ctx.mesh?.radios, bridge: false });
+				const bad = M.satellite_errors(cfg, { enabled: true, code: sat.code, backhaul: sat.backhaul }, { wpad: ctx.mesh?.wpad, radios: ctx.mesh?.radios, bridge: false, vxlan: ctx.mesh?.vxlan });
 
 				for (let k, code in bad ?? {})
 					if (k == 'package')

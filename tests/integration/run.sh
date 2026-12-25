@@ -377,6 +377,24 @@ ssh_back() {
   done
   [ "$i" = 0 ] || log "SSH back after $i tries"
 }
+# mesh networks (#367), for meshnet.uc: the VXLAN package the way the UI installs it. netifd must know the
+# protocol afterwards (the job restarts the network, so poll through new sessions). ip-full and kmod-veth are
+# only for the test's network namespace.
+deadline=$(( $(date +%s) + 420 ))
+until vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
+  [ "$(date +%s)" -lt "$deadline" ] || break
+  # Started again when it failed (a download): refused while the job runs.
+  vm "[ -e /lib/netifd/proto/vxlan.sh ] || ubus call orbo.packages install '{\"feature\":\"vxlan\"}'" >/dev/null 2>&1 || true
+  sleep 10
+done
+vm 'for d in /tmp/orbo/packages/jobs/*/; do echo "== $d rc=$(cat "$d/rc" 2>&1)"; cat "$d/meta.json" "$d/log"; done; ls -l /lib/netifd/proto/; lsmod | grep vxlan' >"$logs/apk-vxlan.log" 2>&1 || true
+vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"'" 2>/dev/null &&
+  pass "feature vxlan: installed, netifd knows vxlan6" || fail "feature vxlan: installed, netifd knows vxlan6 (see apk-vxlan.log)"
+deadline=$(( $(date +%s) + 180 ))
+until vm 'apk add ip-full kmod-veth' >"$logs/apk-netns.log" 2>&1; do
+  [ "$(date +%s)" -lt "$deadline" ] || { fail "cannot install ip-full and kmod-veth (see apk-netns.log)"; break; }
+  sleep 10
+done
 # router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
@@ -446,6 +464,10 @@ vm "[ ! -e /etc/hotplug.d/ntp/90-orbo-clock ]" && pass "ntpd hook removed" || fa
 vm "grep -q orbo-wifischedule /etc/crontabs/root" && fail "wifischedule cron line removed" || pass "wifischedule cron line removed"
 # wi-fi quality (#355): removal takes the cron line with it.
 vm "grep -q orbo-wifiquality /etc/crontabs/root" && fail "wifiquality cron line removed" || pass "wifiquality cron line removed"
+# data allowance (#363): removal takes the cron line, the cut-off table and the boot link with it.
+vm "grep -q orbo-allowance /etc/crontabs/root" && fail "allowance cron line removed" || pass "allowance cron line removed"
+vm "nft list table inet orbo_allowance" >/dev/null 2>&1 && fail "nft table inet orbo_allowance removed" || pass "nft table inet orbo_allowance removed"
+vm "ls /etc/rc.d/*orbo-allowance" >/dev/null 2>&1 && fail "allowance boot link removed" || pass "allowance boot link removed"
 # dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
 vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
 vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"

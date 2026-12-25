@@ -110,8 +110,22 @@ test('host satellites: install the mesh Wi-Fi package, turn mesh on, show the pa
   await card.getByRole('button', { name: 'Turn mesh on' }).click();
   await applyAndKeep(page);
   await expect(card.getByText('Mesh link on 5 GHz, channel 44, 80 MHz.')).toBeVisible();
-  await card.getByText('Pairing code').click();
+  await card.getByText('Pairing code', { exact: true }).click();
   await expect(card.getByText(/^ORBO1-/)).toBeVisible();
+
+  // Guest and Smart home over the mesh link (#367): off, experimental, its package first.
+  const label = 'Guest and Smart home on mesh satellites (experimental)';
+  await card.getByText(label).click();
+  await card.getByRole('button', { name: /Install vxlan/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Install vxlan?' })
+    .getByRole('button', { name: 'Install', exact: true })
+    .click();
+  const side = card.getByLabel(label);
+  await expect(side).not.toBeChecked({ timeout: 15_000 });
+  await side.click();
+  await applyAndKeep(page);
+  await expect(side).toBeChecked();
 });
 
 // wi-fi sync (#354)

@@ -168,7 +168,7 @@ const call = (method, args, sid) => invoke(api, method, args, sid).data;
 const diff = () => invoke(apply, 'diff', {}, A).data.changes;
 
 test('signatures', () => {
-	eq(api.setHost.args, { enabled: false, radio: '' });
+	eq(api.setHost.args, { enabled: false, radio: '', side: false });
 	eq(api.setSatellite.args, { enabled: false, code: '', backhaul: '' });
 });
 
@@ -317,6 +317,29 @@ test('setSatellite on (wireless) with the mesh wpad, then off', () => {
 
 	reset();
 	eq(call('setSatellite', { enabled: false }, A).status.state, 'idle', 'not a satellite: nothing to stage');
+});
+
+test('setHost with side networks (#367): needs the vxlan package; status says what the link carries', () => {
+	reset('wpad-mesh-mbedtls');
+
+	const F = global.FAKE, args = { enabled: true, radio: 'radio1', side: true };
+
+	eq(call('setHost', args, A).error.fields, { vxlan: 'not-found', side: 'not-found' });
+
+	F.files['/lib/netifd/proto/vxlan.sh'] = '';
+	F.committed.network.guest = { '.type': 'interface', device: 'br-guest', proto: 'static', ipaddr: '192.168.40.1/24' };
+	eq(call('setHost', args, A).status.state, 'staged');
+	ok(length(filter(diff(), (c) => c.section == 'orbo_vx_guest' && c.option == 'proto' && c.value == 'vxlan6')) == 1, 'the VXLAN');
+
+	F.uciconf.orbo = { mesh: { '.type': 'mesh', role: 'main', radio: 'radio1' } };
+	F.uciconf.network = { ...F.committed.network, orbo_vx_guest: { '.type': 'interface', proto: 'vxlan6' } };
+	F.uciconf.wireless.orbo_mesh = { '.type': 'wifi-iface', device: 'radio1', mode: 'mesh', mesh_id: 'orbo-1' };
+
+	let s = call('status');
+
+	eq([s.vxlan, s.side_nets, s.side], [true, ['guest'], [{ network: 'guest', up: false }]]);
+	F.objects['network.interface.orbo_vx_guest.status'] = () => ({ up: true });
+	eq(call('status').side, [{ network: 'guest', up: true }]);
 });
 
 test('access point (#345): status gives the role and the upstream lease; setSatellite off ends it', () => {

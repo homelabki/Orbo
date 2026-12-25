@@ -12,6 +12,8 @@ export const entries: SearchModule['entries'] = () => [
   setting('internet', 'mode', { title: 'search.setting.mode', keywords: 'search.kw.mode' }),
   // connection quality (#254)
   setting('internet', 'quality', { title: 'search.setting.quality', keywords: 'search.kw.quality' }),
+  // data allowance (#363)
+  setting('internet', 'allowance', { title: 'internet.allowance.title', keywords: 'search.kw.allowance' }),
   // guided connection check (#357)
   {
     id: 'action.internet.check',

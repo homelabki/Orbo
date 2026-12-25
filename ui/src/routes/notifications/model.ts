@@ -21,6 +21,7 @@ export const EVENTS: NotifyEvent[] = [
   'temperature',
   'update',
   'rollback',
+  'allowance', // data allowance (#363)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 export const RATE_CHOICES = [1, 3, 6, 10, 20, 30, 60];

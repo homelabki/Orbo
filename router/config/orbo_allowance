@@ -1,0 +1,8 @@
+# Data allowance per uplink (#363), set from Orbo › Internet › Data allowance. No section: nothing is
+# counted. Written directly by orbo.allowance, never part of a change set. See docs/api.md.
+#
+# config uplink 'wwan'             # wan, wan2 or wwan
+#	option enabled '1'
+#	option limit_mb '50000'        # 1 MB = 1 000 000 bytes, download + upload
+#	option reset_day '15'          # 1-31, local midnight; the last day in a shorter month
+#	option cutoff '0'              # 1: cut the uplink at 100 % until the reset

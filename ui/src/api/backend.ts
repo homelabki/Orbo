@@ -474,7 +474,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     /* mesh (#250) */
     mesh: {
       status: () => call('orbo.mesh', 'status'),
-      setHost: (enabled, radio) => call('orbo.mesh', 'setHost', radio ? { enabled, radio } : { enabled }),
+      setHost: (enabled, radio, side) =>
+        call('orbo.mesh', 'setHost', {
+          enabled,
+          ...(radio ? { radio } : {}),
+          ...(side === undefined ? {} : { side }),
+        }),
       setSatellite: (enabled, code, backhaul) =>
         call('orbo.mesh', 'setSatellite', enabled ? { enabled, code, backhaul } : { enabled }),
     },
@@ -544,6 +549,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       configure: (input) => call('orbo.homeassistant', 'configure', { ...input }),
       // A broker that does not answer: mosquitto_pub is stopped after 8 s on the router.
       test: (input) => call('orbo.homeassistant', 'test', { ...input }, { timeoutMs: 20_000 }),
+    },
+
+    /* data allowance (#363) */
+    allowance: {
+      status: () => call('orbo.allowance', 'status'),
+      set: (input) => call('orbo.allowance', 'set', { ...input }),
+      lift: (uplink, lifted) => call('orbo.allowance', 'lift', { uplink, lifted }),
     },
   };
 }

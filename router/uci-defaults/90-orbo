@@ -276,6 +276,14 @@ orbo_wifisync() {
 	orbo_cron '/usr/libexec/orbo-wifisync' "$ORBO_WIFISYNC_CRON"
 }
 
+# data allowance (#363): the cron line of /usr/libexec/orbo-allowance (once a minute, never twice;
+# postrm removes it). It exits at once while no uplink has an allowance.
+ORBO_ALLOWANCE_CRON='* * * * * /usr/libexec/orbo-allowance tick'
+
+orbo_allowance() {
+	orbo_cron '/usr/libexec/orbo-allowance' "$ORBO_ALLOWANCE_CRON"
+}
+
 # banip (#364): the cron line of /usr/libexec/orbo-banip (every 5 minutes, never twice; postrm removes
 # it). It exits at once unless banIP (optional) is installed and turned on.
 ORBO_BANIP_CRON='*/5 * * * * /usr/libexec/orbo-banip tick'
@@ -321,6 +329,7 @@ orbo_quality
 orbo_wifiquality
 orbo_homeassistant
 orbo_wifisync
+orbo_allowance
 orbo_banip
 orbo_guestpass
 orbo_wifischedule

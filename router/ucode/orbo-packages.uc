@@ -183,9 +183,11 @@ function start_job(action, packages, args, after) {
 	unlink(`${DIR}/upgradable.json`);
 
 	// mesh (#250): `after` runs once apk succeeded (`wifi` after a wpad swap); the job's code stays apk's.
+	// The braces below matter: without them the redirections would only cover `after`, and apk stops
+	// at once (exit 4, no log) because its progress descriptor is closed.
 	const cmd = `${APK} --progress-fd 3 ${args}${after ? ` && { ${after} >/dev/null 2>&1; true; }` : ''}`;
 
-	system(`sh -c ${sh_quote(`echo $$ >"$0/pid"; ${cmd} 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
+	system(`sh -c ${sh_quote(`echo $$ >"$0/pid"; { ${cmd}; } 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
 
 	return job_view(id);
 }

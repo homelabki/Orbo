@@ -215,3 +215,65 @@ describe('access point mode (#345)', () => {
     expect(unwrap(await b.uci.section('wireless', 'guest_2g')).disabled).toBeUndefined();
   });
 });
+
+describe('Guest and Smart home over the mesh link (#367)', () => {
+  const install = async (id: 'mesh' | 'vxlan') => {
+    unwrap(await b.features.install(id));
+    clock.advance(60_000);
+    unwrap(await b.features.list());
+  };
+
+  it('needs the package; on: a VXLAN each and `m` in the code; off puts everything back', async () => {
+    await install('mesh');
+    unwrap(await b.mesh.setHost(true, 'radio1'));
+    await applyKeep();
+    const network = unwrap(await b.uci.get('network'));
+    const dhcp = unwrap(await b.uci.get('dhcp'));
+    const r = await b.mesh.setHost(true, 'radio1', true);
+    expect(!r.ok && r.error.fields).toEqual({ vxlan: 'not-found' });
+
+    await install('vxlan');
+    unwrap(await b.mesh.setHost(true, 'radio1', true));
+    await applyKeep();
+    const st = unwrap(await b.mesh.status());
+    expect(st.side).toEqual([
+      { network: 'guest', up: true },
+      { network: 'iot', up: true },
+    ]);
+    expect(Object.keys(decodeCode(st.host!.code)!.m!)).toEqual(expect.arrayContaining(['guest']));
+    expect(unwrap(await b.uci.section('network', 'orbo_vx_guest'))).toMatchObject({
+      proto: 'vxlan6',
+      vid: '40',
+    });
+    expect(unwrap(await b.wizard.defaults()).lan?.guest?.address).toBeDefined();
+
+    unwrap(await b.mesh.setHost(true, 'radio1', false));
+    await applyKeep();
+    expect(unwrap(await b.uci.get('network'))).toEqual(network);
+    expect(unwrap(await b.uci.get('dhcp'))).toEqual(dhcp);
+    expect(unwrap(await b.mesh.status()).side).toBeUndefined();
+  });
+
+  it('a satellite serves Guest from the mesh link without an address', async () => {
+    await install('mesh');
+    const code = encodeCode({
+      ...decodeCode(CODE)!,
+      m: { guest: { s: 'Main-Guest', e: 'psk2', p: 'main-guest-pass', b: ['2g'] } },
+    });
+    const r = await b.mesh.setSatellite(true, code, 'wireless');
+    expect(!r.ok && r.error.fields).toEqual({ vxlan: 'not-found' });
+    await install('vxlan');
+    unwrap(await b.mesh.setSatellite(true, code, 'wireless'));
+    await applyKeep();
+    expect(unwrap(await b.uci.section('network', 'guest'))).toMatchObject({
+      device: 'br-guest',
+      proto: 'none',
+    });
+    expect(unwrap(await b.uci.section('network', 'orbo_br_guest'))).toMatchObject({ name: 'br-guest' });
+    expect(unwrap(await b.uci.section('wireless', 'guest_2g'))).toMatchObject({ ssid: 'Main-Guest' });
+    unwrap(await b.mesh.setSatellite(false));
+    await applyKeep();
+    expect(unwrap(await b.uci.section('network', 'guest')).proto).toBe('static');
+    expect((await b.uci.section('network', 'orbo_vx_guest')).ok).toBe(false);
+  });
+});
