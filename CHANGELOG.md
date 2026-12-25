@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.0 (2026-12-26)
+
+[Compare v1.6.0...v1.7.0](https://github.com/homelabki/Orbo/compare/v1.6.0...v1.7.0)
+
+New, and off until you turn it on unless noted. **Wi-Fi:** temporary guest access with a QR code that ends by itself; schedules that turn a network off at night; a channel plan across your own access points. **Devices:** approve new devices before they get Internet (Clients); find Chromecast, AirPlay and printers on the Smart home network from Home (Firewall); local names such as `nas.lan` (DNS). **Internet:** a monthly data allowance per connection, with alerts at 80% and 100% and an optional cut-off; blocking of known malicious addresses with banIP, installed on demand (Firewall). **Dashboard:** the router's temperature, always shown when the hardware has a sensor. **Experimental:** Guest and Smart home on satellites over the Wi-Fi mesh link. **Fixed:** installing the mesh package from Orbo very likely failed since 1.2.0; a port given the Guest or Smart home role could stay cut off; bridge mode could relay nothing right after its package was installed. **Good to know:** update every access point too, one still on 1.6.0 shows "No answer" in the channel plan; if you use notifications, the new data allowance and temperature alerts are on until you turn them off; the casting feature opens Smart home to Home by default (not the other way), with a switch; banIP downloads its lists from their publishers, and most of them are free for private use only. **Not yet tried on real hardware:** everything that involves real radios, two routers, a 4G modem or casting devices, and approval of new devices with hardware flow offloading. **To get it:** Settings › About › Check for updates, then Update Orbo, on the main router and on each access point.
+
+### Features
+
+- **router:** find casting devices and printers across networks ([#362](https://github.com/homelabki/Orbo/pull/362)) ([#379](https://github.com/homelabki/Orbo/pull/379))
+- **router:** Guest and Smart home over the Wi-Fi mesh link, experimental ([#367](https://github.com/homelabki/Orbo/pull/367)) ([#378](https://github.com/homelabki/Orbo/pull/378))
+- **router:** monthly data allowance per uplink, with alerts and an optional cut-off ([#363](https://github.com/homelabki/Orbo/pull/363)) ([#385](https://github.com/homelabki/Orbo/pull/385))
+- **router:** channel plan across your own access points ([#356](https://github.com/homelabki/Orbo/pull/356)) ([#383](https://github.com/homelabki/Orbo/pull/383))
+- **router:** block known malicious addresses with banIP, optional ([#364](https://github.com/homelabki/Orbo/pull/364)) ([#384](https://github.com/homelabki/Orbo/pull/384))
+- **router:** approve new devices before they get Internet ([#358](https://github.com/homelabki/Orbo/pull/358)) ([#382](https://github.com/homelabki/Orbo/pull/382))
+- **router:** Wi-Fi schedules, turn a network off at night ([#360](https://github.com/homelabki/Orbo/pull/360)) ([#381](https://github.com/homelabki/Orbo/pull/381))
+- **router:** local names, nas.lan and printer.lan ([#361](https://github.com/homelabki/Orbo/pull/361)) ([#377](https://github.com/homelabki/Orbo/pull/377))
+- **router:** temporary guest access with an expiring QR code ([#359](https://github.com/homelabki/Orbo/pull/359)) ([#380](https://github.com/homelabki/Orbo/pull/380))
+- **router:** router temperature in the health card ([#365](https://github.com/homelabki/Orbo/pull/365)) ([#375](https://github.com/homelabki/Orbo/pull/375))
+
+### Fixes
+
+- **router:** guest ports on their own bridge, bridge mode right after installing relayd ([#387](https://github.com/homelabki/Orbo/issues/387), [#388](https://github.com/homelabki/Orbo/issues/388)) ([#389](https://github.com/homelabki/Orbo/pull/389))
+
+### Other
+
+- **ui:** npm audit fix (cross-spawn, minimatch) ([#386](https://github.com/homelabki/Orbo/pull/386))
+- **ui:** bump the dev-dependencies group (9 updates) ([#376](https://github.com/homelabki/Orbo/pull/376))
+
 ## 1.6.0 (2026-12-14)
 
 [Compare v1.5.0...v1.6.0](https://github.com/homelabki/Orbo/compare/v1.5.0...v1.6.0)
