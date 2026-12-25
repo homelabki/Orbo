@@ -214,3 +214,29 @@ test('casting and printers: install, choose the networks, on and off through saf
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+// banip (#364)
+test('known malicious addresses: install, turn on, allow an address, turn off', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#banip');
+  await card.getByRole('button', { name: /^Install/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Install/ })
+    .click();
+  const sw = card.getByRole('switch', { name: 'Block known malicious addresses' });
+  await expect(sw).toBeVisible({ timeout: 20_000 });
+  await expect(sw).not.toBeChecked();
+  await expect(card.getByRole('checkbox', { name: /Spamhaus DROP/ })).toBeChecked();
+  await sw.click();
+  await expect(card.getByText(/Loading the lists/)).toBeVisible();
+  await expect(card.getByText('1,881')).toBeVisible({ timeout: 15_000 });
+  await card.getByLabel('Address or network').fill('203.0.113.7');
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(card.getByRole('list', { name: 'Always allowed' })).toContainText('203.0.113.7');
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await sw.click();
+  await expect(sw).not.toBeChecked();
+  await expect(card.getByText('1,881')).toBeHidden();
+});

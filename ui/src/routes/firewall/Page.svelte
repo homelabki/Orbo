@@ -26,6 +26,7 @@
   import DmzCard from './DmzCard.svelte'; // upnp (#51)
   import ReflectorCard from './ReflectorCard.svelte'; // casting and printers (#362)
   import UpnpCard from './UpnpCard.svelte'; // upnp (#51)
+  import BanipCard from './BanipCard.svelte'; // banip (#364)
   import {
     browserZone,
     flows,
@@ -237,6 +238,11 @@
     <!-- casting and printers (#362) -->
     <div class="full">
       <ReflectorCard cfg={c} {zones} />
+    </div>
+
+    <!-- banip (#364) -->
+    <div class="full">
+      <BanipCard />
     </div>
 
     <div class="wide top" id="firewall-zones">

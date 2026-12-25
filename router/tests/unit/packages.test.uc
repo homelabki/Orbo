@@ -246,7 +246,8 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* mesh (#250) */ ['mesh', false, null],
 			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null],
-			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null]]);
+			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null],
+			/* banip (#364) */ ['banip', false, null]]);
 });
 
 test('list: installed, upgradable, search', () => {

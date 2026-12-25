@@ -179,6 +179,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 430_080,
     version: '0.9_rc5-r1',
   },
+  // banip (#364): optional, not installed, so the Firewall screen shows the install step. With gawk.
+  {
+    id: 'banip',
+    installed: false,
+    packages: ['banip'],
+    size: 322_000,
+    installed_size: 942_080,
+    version: '1.9.2-r6',
+  },
   // apps (#78): netifyd is optional; the demo home has it on, so the Apps screen shows data.
   {
     id: 'netifyd',

@@ -10,6 +10,7 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.portForwards',
   }),
   setting('firewall', 'casting', { title: 'search.setting.casting', keywords: 'search.kw.casting' }),
+  setting('firewall', 'banip', { title: 'search.setting.banip', keywords: 'search.kw.banip' }), // banip (#364)
   setting('firewall', 'firewall-reach', { title: 'search.setting.zones', keywords: 'search.kw.zones' }),
   setting('firewall', 'firewall-zones', {
     title: 'search.setting.zonePolicy',

@@ -12,7 +12,7 @@
   import Select from '$lib/components/Select.svelte';
   import { stage } from '../internet/stage';
   import { bandLabel, tn } from './format';
-  import { radioOps, widthsFor, type Configs, type Radio } from './model';
+  import { fullPowerOps, radioOps, widthsFor, type Configs, type Radio } from './model';
 
   interface Props {
     cfg: Configs;
@@ -63,6 +63,13 @@
     return parts.join(' · ');
   }
 
+  /** channel plan (#356): undoes a lowered power. */
+  async function fullPower(r: Radio) {
+    busy = true;
+    failure = await stage(fullPowerOps(cfg, r), t('wifi.label.fullPower', { band: bandLabel(r.band) }));
+    busy = false;
+  }
+
   async function save() {
     busy = true;
     failure = await stage(ops, t('wifi.label.radios'));
@@ -80,6 +87,19 @@
             <span class="muted num">{tn('wifi.devices', devices[r.section] ?? 0)}</span>
           </span>
           <span class="muted small num">{r.disabled ? t('wifi.radio.off') : summary(r)}</span>
+          {#if r.txpower && !r.disabled}
+            <span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                aria-label={t('wifi.radio.fullPowerOf', { band: bandLabel(r.band) })}
+                onclick={() => fullPower(r)}
+              >
+                {t('wifi.radio.fullPower')}
+              </Button>
+            </span>
+          {/if}
         </div>
         <Select
           class="sel"

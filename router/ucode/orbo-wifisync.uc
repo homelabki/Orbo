@@ -11,6 +11,9 @@
 //   join        access point: follows the main router of this code
 //   leave       access point: stops following, keeps its Wi-Fi as it is
 //   syncNow     access point: asks the main router now (the cron job does once a minute)
+//   plan        main router: the channel plan across its access points (#356, orbo.chanplan): suggestions only
+//   planLook    main router: looks around, and asks the access points to, for a new plan
+//   planSend    main router: what the user chose to apply on one access point; it fetches it and applies it itself
 //   pull        main router, open to rpcd's `unauthenticated` group: what an access point asks, with its key
 //
 // Messages, keys and op generators in router/lib/orbo/wifisync.uc; the access point's cron job is
@@ -23,6 +26,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
 import { DIR as QUALITY_DIR } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
+import * as P from 'orbo.chanplan'; // channel plan (#356)
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
 import { listen_ports } from 'orbo.safeapply';
@@ -40,6 +44,12 @@ const F = files({ readfile, open, rename, mkdir, stat, rmdir, popen });
 const plain = R.guard('orbo.wifisync');
 const attempt = R.attempt('orbo.wifisync');
 const C = R.caller(connect, 10, attempt);
+
+// channel plan (#356)
+const PLAN = getenv('ORBO_WIFIPLAN_FILE') ?? P.FILE;
+const deferred = R.deferred('orbo.wifisync');
+/** Looking around takes a few seconds per radio. */
+const L = R.caller(connect, 60, attempt);
 
 const store = () => F.load(FILE) ?? {};
 const run = () => F.load(RUN) ?? {};
@@ -105,6 +115,91 @@ function view(cfg) {
 
 const m_status = () => view(configs());
 
+/* ── channel plan (#356) ─────────────────────────────────────────────── */
+
+const plan_state = () => P.state_of(F.load(PLAN));
+
+function save_plan(s) {
+	mkdir('/var/run/orbo', 0700);
+	return F.save(PLAN, s);
+}
+
+function forget_plan(id) {
+	const s = plan_state();
+
+	if (s.reports[id] || s.orders[id]) {
+		delete s.reports[id];
+		delete s.orders[id];
+		save_plan(s);
+	}
+}
+
+/** Answers with the plan; `scan`: this router looks around first. */
+function reply_plan(ctx, scan) {
+	const s = plan_state(), now = time();
+
+	// Nobody asked lately: nothing to compute.
+	if (!s.ask || now - s.ask.at >= P.TTL)
+		return R.respond(ctx, P.view(s, null, [], now));
+
+	(scan ? L : C).acall(ctx, 'orbo.wifi', 'survey', { scan }, (rc, data) => {
+		const cfg = configs(), r = run(), t = time(), peers = [];
+
+		for (let id, p in store().peers ?? {}) {
+			const seen = r.peers?.[id]?.at;
+
+			push(peers, { id, name: p.name, away: seen == null || t - seen > S.AWAY });
+		}
+
+		R.respond(ctx, P.view(plan_state(), {
+			name: U.opt(U.sections(cfg, 'system', 'system')[0], 'hostname') ?? 'OpenWrt',
+			radios: rc == UBUS_STATUS_OK ? (data?.radios ?? []) : [],
+		}, peers, t));
+	});
+}
+
+const m_plan = (ctx) => reply_plan(ctx, false);
+
+function m_plan_look(ctx) {
+	if (is_client(configs()))
+		return R.fail(ctx, 'invalid', 'the plan is made on the main router', { role: 'not-allowed' });
+
+	const s = plan_state(), id = random_hex(8);
+
+	if (!id)
+		return R.fail(ctx, 'unknown', 'no random bytes');
+
+	P.ask(s, id, time());
+
+	if (!save_plan(s))
+		return R.fail(ctx, 'unknown', `cannot write ${PLAN}`);
+
+	reply_plan(ctx, true);
+}
+
+function m_plan_send(ctx, args) {
+	if (type(args.id) != 'string' || store().peers?.[args.id] == null)
+		return R.fail(ctx, 'not-found', 'no such access point', { id: 'not-found' });
+
+	const s = plan_state(), report = s.reports[args.id];
+	const bad = report ? P.problem(args.radios, report.radios) : 'no-report';
+
+	if (bad)
+		return R.fail(ctx, 'invalid', 'nothing was sent', { radios: bad });
+
+	const id = random_hex(8);
+
+	if (!id)
+		return R.fail(ctx, 'unknown', 'no random bytes');
+
+	s.orders[args.id] = { id, at: time(), radios: P.order_of(args.radios) };
+
+	if (!save_plan(s))
+		return R.fail(ctx, 'unknown', `cannot write ${PLAN}`);
+
+	reply_plan(ctx, false);
+}
+
 /* ── main router ─────────────────────────────────────────────────────── */
 
 function m_add(req, args) {
@@ -151,6 +246,7 @@ function m_remove(req, args) {
 		return R.fail(req, 'unknown', `cannot write ${FILE}`);
 
 	unlink(devices_file(args.id));
+	forget_plan(args.id);
 
 	const r = run();
 
@@ -190,7 +286,23 @@ function m_pull(req) {
 			r.peers[args.id] ??= {};
 
 			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs()), rc != UBUS_STATUS_NO_DATA, time(), token,
-				(b) => { if (b.devices) save_devices(args.id, p.name, b.devices); });
+				(b) => {
+					if (b.devices)
+						save_devices(args.id, p.name, b.devices);
+
+					// channel plan (#356)
+					if (b.report || b.order) {
+						const s = plan_state();
+
+						if (P.heard_from(s, args.id, b, time()))
+							save_plan(s);
+					}
+				});
+
+			// channel plan (#356): not while a change waits for Keep here.
+			if (!reply.wait)
+				for (let k, v in P.to_send(plan_state(), args.id, time()))
+					reply[k] = v;
 
 			save_run(r);
 			R.respond(ctx, S.seal_reply(p.key, args, nonce, reply));
@@ -260,6 +372,10 @@ return {
 		join: { args: { code: '' }, call: plain(m_join) },
 		leave: { args: {}, call: plain(m_leave) },
 		syncNow: { args: {}, call: plain(m_sync_now) },
+		// channel plan (#356)
+		plan: { args: {}, call: deferred(m_plan) },
+		planLook: { args: {}, call: deferred(m_plan_look) },
+		planSend: { args: { id: '', radios: [] }, call: deferred(m_plan_send) },
 		pull: { args: { id: '', nonce: '', body: '', data: '', mac: '' }, call: m_pull },
 	},
 };

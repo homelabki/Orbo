@@ -153,6 +153,8 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'netifyd',
   }),
+  // banip (#364)
+  p('banip', '1.9.2-r6', 920, 'Blocks addresses found on public lists', { world: true, feature: 'banip' }),
   // storage (#77)
   p('block-mount', '2025.10.06-r1', 30, 'Mounts USB drives when they are plugged in', {
     world: true,

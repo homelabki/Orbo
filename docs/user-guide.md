@@ -47,7 +47,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
-| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
+| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. Names for your devices: `nas.lan`, `printer.lan` or a second name for either, and the names DHCP already gives. |
 | **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |
@@ -183,6 +183,14 @@ are up to date.
 A name or password changed on the access point is put back within a minute: change it on the main router. The
 passwords travel encrypted, with a key that only that access point has. Removing an access point on the main
 router stops its key; change the Wi-Fi password too if the device was lost or stolen.
+
+**Channel plan.** With at least one access point that follows this Wi-Fi, **Wi-Fi › Channel plan** suggests channels,
+widths and transmit power so that your routers do not disturb each other. *Make a plan* has each of them look around
+for a few seconds; the answers take about two minutes. Then apply the suggestions one router at a time, or all at
+once. Nothing changes before that. An access point goes back to its earlier channel by itself if the new one does not
+work. Only channels, widths and powers that your country and the hardware allow are suggested. A radio that carries a
+mesh link is left alone, and so is an access point with an Orbo older than this feature: update it first. Power is only
+ever lowered; **Wi-Fi › Radios › Use full power**, on the router concerned, undoes that.
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.

@@ -79,6 +79,7 @@ import * as fwm from './firmware'; // firmware (#252)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
+import * as banipMock from './banip'; // banip (#364)
 import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
@@ -88,6 +89,7 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
+import * as planMock from './wifiplan'; // channel plan (#356)
 import * as passMock from './guestpass'; // guest access (#359)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as acc from './accounts'; // accounts (#257)
@@ -169,10 +171,14 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** banip (#364): on/off, lists and allow list in this demo. */
+  banip?: banipMock.MockBanip;
   /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** channel plan (#356): when it was asked for, the access points' radios, what was sent. */
+  wifiPlan?: planMock.MockWifiPlan;
   /** device approval (#358): the approved devices while it is on. */
   approval?: approvalMock.MockApproval;
   /** guest access (#359): when its end was asked for. */
@@ -624,6 +630,22 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         return !v.cached && !v.skipped;
       });
     return base + (any ? opts.scanLatency : 0);
+  }
+
+  /* channel plan (#356) */
+  function wifiPlan(t: number) {
+    const cfg = running();
+    const host = Object.values(cfg.system ?? {}).find((x) => x['.type'] === 'system')?.hostname;
+    const radios = wifiAll().map((r) => ({
+      ...r,
+      power: r.ifname ? rt.iwinfo(ctx(), r.ifname)?.txpower : undefined,
+    }));
+    return planMock.plan(
+      (state.wifiPlan ??= {}),
+      { name: String(host ?? 'OpenWrt'), radios },
+      state.wifiSync?.peers ?? [],
+      t,
+    );
   }
 
   /* traffic (#41) */
@@ -2109,6 +2131,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         }),
     },
 
+    /* banip (#364): optional, not installed in the demo home; see mock/banip.ts. */
+    banip: (() => {
+      const st = () => (state.banip ??= banipMock.fresh());
+      const run = (method: string, change: (t: number) => banipMock.Issue | null) =>
+        call(`orbo.banip.${method}`, (t) => {
+          const bad: banipMock.Issue | null = state.installed.banip
+            ? change(t)
+            : { kind: 'not-found', message: 'banIP is not installed', fields: { package: 'not-found' } };
+          if (bad)
+            return err(bad.kind, bad.message, { call: `orbo.banip.${method}`, fields: bad.fields ?? {} });
+          return ok(banipMock.status(st(), true, t));
+        });
+      return {
+        status: () =>
+          call('orbo.banip.status', (t) => ok(banipMock.status(st(), !!state.installed.banip, t))),
+        setEnabled: (enabled, lists) =>
+          run('setEnabled', (t) => banipMock.setEnabled(st(), enabled, lists, t)),
+        setLists: (lists) => run('setLists', (t) => banipMock.setLists(st(), lists, t)),
+        addAllow: (address, name) => run('addAllow', () => banipMock.addAllow(st(), address, name)),
+        removeAllow: (address) => run('removeAllow', () => banipMock.removeAllow(st(), address)),
+        update: () => run('update', (t) => banipMock.update(st(), t)),
+      } satisfies Backend['banip'];
+    })(),
+
     /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
     apps: {
       status: () =>
@@ -2515,6 +2561,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+        // channel plan (#356): see mock/wifiplan.ts.
+        plan: () => call('orbo.wifisync.plan', (t) => ok(wifiPlan(t))),
+        planLook: () =>
+          call('orbo.wifisync.planLook', (t) => {
+            if (meshMock.isClient(running()))
+              return err('invalid', 'the plan is made on the main router', {
+                call: 'orbo.wifisync.planLook',
+                fields: { role: 'not-allowed' },
+              });
+            planMock.look((state.wifiPlan ??= {}), t);
+            return ok(wifiPlan(t));
+          }),
+        planSend: (id, radios) =>
+          call('orbo.wifisync.planSend', (t) => {
+            const name = 'orbo.wifisync.planSend';
+            if (!state.wifiSync?.peers?.some((p) => p.id === id))
+              return err('not-found', 'no such access point', { call: name, fields: { id: 'not-found' } });
+            const known = wifiPlan(t).routers.find((r) => r.id === id)?.radios ?? [];
+            if (!radios.length || radios.some((r) => !known.some((k) => k.radio === r.radio)))
+              return err('invalid', 'nothing was sent', { call: name, fields: { radios: 'radio' } });
+            ((state.wifiPlan ??= {}).orders ??= {})[id] = { at: t, radios };
+            return ok(wifiPlan(t));
+          }),
       };
     })(),
 

@@ -22,9 +22,11 @@
     advice: WifiAdvice[] | undefined;
     loading: boolean;
     onrescan: () => void;
+    /** channel plan (#356): this router has access points, which the advisor does not look at. */
+    several?: boolean;
   }
 
-  let { cfg, radios, advice, loading, onrescan }: Props = $props();
+  let { cfg, radios, advice, loading, onrescan, several = false }: Props = $props();
 
   const bands = $derived((advice ?? []).filter((a) => a.band && a.band !== '60g'));
   let pick = $state<string>('');
@@ -154,6 +156,7 @@
         </Button>
       </div>
     {/each}
+    {#if several}<p class="muted small">{t('wifi.plan.advisor')}</p>{/if}
     {#if failure}<Banner tone="danger">{failure}</Banner>{/if}
   {/if}
 </Card>

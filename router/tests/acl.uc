@@ -93,7 +93,7 @@ for (let fn in ['status', 'keep', 'revert', 'reconnectToken', 'apply'])
 
 // wi-fi sync (#354): an access point asks without a session; its key is checked by the method.
 check('unauthenticated: orbo.wifisync pull', anon('orbo.wifisync', 'pull'));
-for (let fn in ['status', 'addPeer', 'removePeer', 'join', 'leave', 'syncNow'])
+for (let fn in ['status', 'addPeer', 'removePeer', 'join', 'leave', 'syncNow', 'plan', 'planLook', 'planSend'])
 	check(`unauthenticated denied: orbo.wifisync ${fn}`, !anon('orbo.wifisync', fn));
 
 uci.delete('rpcd', SECTION);

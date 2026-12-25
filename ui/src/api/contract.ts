@@ -89,6 +89,8 @@ import type { UpnpStatus } from './types';
 import type { ReflectorStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
+// banip (#364)
+import type { BanipStatus } from './types';
 // bridge mode (#232)
 import type { BridgeChange } from './types';
 // storage (#77)
@@ -127,6 +129,8 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+// channel plan (#356)
+import type { WifiPlan, WifiPlanChange } from './types';
 // guest access (#359)
 import type { GuestPassInput, GuestPassStatus } from './types';
 import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
@@ -611,6 +615,23 @@ export interface Backend {
     reset(): R<AppsStatus>;
   };
 
+  /* banip (#364) */
+  /**
+   * Known malicious addresses (`orbo.banip`), blocked by banIP (feature `banip`). Not staged: banIP only
+   * filters what comes from or goes to the Internet. Each change answers at once; poll `status` while `loading`.
+   */
+  banip: {
+    status(): R<BanipStatus>;
+    /** `invalid` with `lists` (`required`, `not-found`) or `memory` (`too-low`, `unsupported`). */
+    setEnabled(enabled: boolean, lists?: string[]): R<BanipStatus>;
+    setLists(lists: string[]): R<BanipStatus>;
+    /** `invalid` with `address`: `required`, `bad-address`, `too-wide`, `exists`, `too-many`. */
+    addAllow(address: string, name?: string): R<BanipStatus>;
+    removeAllow(address: string): R<BanipStatus>;
+    /** Downloads the lists again. */
+    update(): R<BanipStatus>;
+  };
+
   /* storage (#77) */
   /**
    * USB drives (`orbo.storage`). Shares are UCI (`ksmbd` sections `share`, `minidlna.config`),
@@ -745,6 +766,15 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+    /** #356, main router: the channel plan across its access points. Suggestions only; never scans. */
+    plan(): R<WifiPlan>;
+    /** #356: looks around for a new plan, and asks the access points to at their next request (a minute). */
+    planLook(): R<WifiPlan>;
+    /**
+     * #356: what to change on one access point, which fetches it, checks it and applies it through its own safe
+     * apply. This router's own radios go through `apply.stage`. `invalid` `fields`: `radios`; `not-found`: `id`.
+     */
+    planSend(id: string, radios: ({ radio: string } & WifiPlanChange)[]): R<WifiPlan>;
   };
 
   /* device approval (#358) */

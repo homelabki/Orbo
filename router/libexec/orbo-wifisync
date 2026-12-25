@@ -11,6 +11,9 @@
 //   tick now    the same without the random wait, and tries settings again that did not hold (the plugin,
 //               after `join` and `syncNow`)
 //
+// The same request brings what the user asked for in the main router's channel plan (#356): to look around
+// and describe this device's radios, or to change their channel, width or power (a safe apply of its own).
+//
 // A change goes through safe apply and is kept only if the main router still answers after it, with its
 // key; otherwise it is undone and tried again later (S.may_try).
 
@@ -20,6 +23,7 @@ import { readfile, open, rename, mkdir, rmdir, stat, unlink, popen } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
+import * as P from 'orbo.chanplan'; // channel plan (#356)
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
 import { stations_of } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
@@ -39,6 +43,8 @@ const APK_DB = '/lib/apk/db/installed';
 const LOCK_STALE = 400;
 /** Seconds before the change is undone: a satellite's mesh link needs time to come back. */
 const TIMEOUT = 120;
+/** Seconds to wait for a ubus answer: looking around takes a few seconds per radio (#356). */
+const CALL_TIMEOUT = 60;
 
 const NULL_SID = '00000000000000000000000000000000';
 
@@ -46,7 +52,7 @@ let conn = null;
 
 function call(object, method, args) {
 	try {
-		conn ??= connect(null, 30);
+		conn ??= connect(null, CALL_TIMEOUT);
 		return conn.call(object, method, args ?? {});
 	}
 	catch (e) {
@@ -171,6 +177,78 @@ function wpad(run) {
 	return run.wpad;
 }
 
+/* ── channel plan (#356) ─────────────────────────────────────────────── */
+
+const survey = (scan) => call('orbo.wifi', 'survey', { scan })?.radios;
+
+/** Applies an order of the main router: 'ok', 'failed' (undone), 'refused' (not possible here) or null (later). */
+function carry_out(link, run, order) {
+	const radios = survey(false);
+
+	if (radios == null)
+		return null;
+
+	const bad = P.problem(order, radios);
+
+	if (bad) {
+		log(`channel plan refused: ${bad}`);
+		return 'refused';
+	}
+
+	const b = U.builder({ wireless: cursor().get_all('wireless') ?? {} });
+
+	P.order_ops(b, order);
+
+	const ops = b.ops();
+
+	if (!length(ops))
+		return 'ok';
+
+	// Kept once every radio is back on its channel (a radar check takes a minute) and the main router answers.
+	const r = safe_apply(call, ['wireless'],
+		(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops, label: P.LABEL }) != null,
+		() => P.settled(order, survey(false)) && pull(link, run, 'ok') != null, TIMEOUT);
+
+	log(`channel plan: ${r}`);
+
+	return r == 'kept' ? 'ok' : r == 'refused' ? null : 'failed';
+}
+
+/** What the last reply asks for, then the answer. Done at most once per order, whatever is lost on the way. */
+function follow_plan(link, run, rep, save) {
+	const order = rep.plan;
+	let report = null;
+
+	if (type(order) == 'object' && type(order.id) == 'string' && run.order?.id != order.id) {
+		const state = carry_out(link, run, order.radios);
+
+		if (state) {
+			run.order = { id: order.id, state };
+			save();
+		}
+	}
+
+	const done = order && run.order?.id == order.id;
+
+	if (type(rep.look) == 'string') {
+		// Once per ask; a slow scan answers from its cache the next time.
+		const scan = run.look != rep.look;
+
+		run.look = rep.look;
+		save();
+		report = survey(scan);
+	}
+	else if (done && run.look) {
+		report = survey(false);
+	}
+
+	if (report || done)
+		pull(link, run, 'ok', S.pack(devices(), {
+			report: report ? { ask: run.look, radios: report } : null,
+			order: done ? run.order : null,
+		}));
+}
+
 /** Ops that bring this device to `settings` from its committed config (none: it has them). */
 function ops_for(settings, run) {
 	const c = cursor(), cfg = {};
@@ -275,6 +353,7 @@ function sync(now) {
 	if (!told)
 		pull(link, run, 'ok');	// the main router shows it at once
 
+	follow_plan(link, run, rep, save); // channel plan (#356)
 	save();
 }
 

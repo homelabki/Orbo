@@ -415,6 +415,17 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       cancel: () => call('orbo.firmware', 'cancel'),
     },
 
+    /* banip (#364) */
+    banip: {
+      status: () => call('orbo.banip', 'status'),
+      setEnabled: (enabled, lists) =>
+        call('orbo.banip', 'setEnabled', { enabled, ...(lists ? { lists } : {}) }),
+      setLists: (lists) => call('orbo.banip', 'setLists', { lists }),
+      addAllow: (address, name) => call('orbo.banip', 'addAllow', { address, ...(name ? { name } : {}) }),
+      removeAllow: (address) => call('orbo.banip', 'removeAllow', { address }),
+      update: () => call('orbo.banip', 'update'),
+    },
+
     /* apps (#78) */
     apps: {
       status: () => call('orbo.apps', 'status'),
@@ -476,6 +487,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       join: (code) => call('orbo.wifisync', 'join', { code }),
       leave: () => call('orbo.wifisync', 'leave'),
       syncNow: () => call('orbo.wifisync', 'syncNow'),
+      // channel plan (#356)
+      plan: () => call('orbo.wifisync', 'plan'),
+      planLook: () => call('orbo.wifisync', 'planLook', {}, { timeoutMs: WIFI_SCAN_TIMEOUT_MS }),
+      planSend: (id, radios) => call('orbo.wifisync', 'planSend', { id, radios }),
     },
 
     /* device approval (#358) */
