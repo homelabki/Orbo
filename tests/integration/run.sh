@@ -377,6 +377,22 @@ ssh_back() {
   done
   [ "$i" = 0 ] || log "SSH back after $i tries"
 }
+# mesh networks (#367), for meshnet.uc: the VXLAN package the way the UI installs it. netifd must know the
+# protocol afterwards (the job restarts the network, so poll through new sessions). ip-full and kmod-veth are
+# only for the test's network namespace.
+vm "ubus call orbo.packages install '{\"feature\":\"vxlan\"}'" >"$logs/apk-vxlan.log" 2>&1 || true
+deadline=$(( $(date +%s) + 300 ))
+until vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
+  [ "$(date +%s)" -lt "$deadline" ] || break
+  sleep 3
+done
+vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"'" 2>/dev/null &&
+  pass "feature vxlan: installed, netifd knows vxlan6" || fail "feature vxlan: installed, netifd knows vxlan6 (see apk-vxlan.log)"
+deadline=$(( $(date +%s) + 180 ))
+until vm 'apk add ip-full kmod-veth' >"$logs/apk-netns.log" 2>&1; do
+  [ "$(date +%s)" -lt "$deadline" ] || { fail "cannot install ip-full and kmod-veth (see apk-netns.log)"; break; }
+  sleep 10
+done
 # router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue

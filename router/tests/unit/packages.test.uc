@@ -244,6 +244,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* notifications (#253) */ ['email', false, null],
 			/* bridge (#232) */ ['relayd', false, null],
 			/* mesh (#250) */ ['mesh', false, null],
+			/* mesh networks (#367) */ ['vxlan', false, null],
 			/* backups (#255) */ ['backup-crypt', false, null], ['backup-smb', false, null], ['backup-sftp', false, null],
 			/* tailscale (#209) */ ['tailscale', false, null],
 			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null]]);
