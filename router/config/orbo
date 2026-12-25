@@ -59,6 +59,11 @@ config portal 'portal'
 # The password and a custom CA certificate are kept in /etc/orbo/homeassistant.secret and
 # /etc/orbo/homeassistant-ca.pem (0600), never here. Outbound connections go only to that broker.
 
+# wi-fi schedules (#360): `config wifi_schedule '<id>'`, written by the Wi-Fi screen: hours when a network is
+# off. `list iface` (its access points in /etc/config/wireless; one is enough), `list day` (sun…sat, the day the
+# off time starts), start and stop (HH:MM; a stop not after the start is the next day), enabled.
+# See docs/api.md › orbo.wifischedule.
+
 # backups (#255): `config backup 'backup'`, created by /etc/uci-defaults/90-orbo and changed from
 # Maintenance › Automatic backups (orbo.backup configure). schedule 'off'|'daily'|'weekly', day
 # (sun…sat), time (HH:MM): a full `sysupgrade -b` copy, by busybox crond (`# orbo-backup` line).
