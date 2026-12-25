@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.7.0 (2026-12-25)
+## 1.7.0 (2026-12-26)
 
 [Compare v1.6.0...v1.7.0](https://github.com/homelabki/Orbo/compare/v1.6.0...v1.7.0)
+
+New, and off until you turn it on unless noted. **Wi-Fi:** temporary guest access with a QR code that ends by itself; schedules that turn a network off at night; a channel plan across your own access points. **Devices:** approve new devices before they get Internet (Clients); find Chromecast, AirPlay and printers on the Smart home network from Home (Firewall); local names such as `nas.lan` (DNS). **Internet:** a monthly data allowance per connection, with alerts at 80% and 100% and an optional cut-off; blocking of known malicious addresses with banIP, installed on demand (Firewall). **Dashboard:** the router's temperature, always shown when the hardware has a sensor. **Experimental:** Guest and Smart home on satellites over the Wi-Fi mesh link. **Fixed:** installing the mesh package from Orbo very likely failed since 1.2.0; a port given the Guest or Smart home role could stay cut off; bridge mode could relay nothing right after its package was installed. **Good to know:** update every access point too, one still on 1.6.0 shows "No answer" in the channel plan; if you use notifications, the new data allowance and temperature alerts are on until you turn them off; the casting feature opens Smart home to Home by default (not the other way), with a switch; banIP downloads its lists from their publishers, and most of them are free for private use only. **Not yet tried on real hardware:** everything that involves real radios, two routers, a 4G modem or casting devices, and approval of new devices with hardware flow offloading. **To get it:** Settings › About › Check for updates, then Update Orbo, on the main router and on each access point.
 
 ### Features
 
@@ -19,7 +21,7 @@
 
 ### Fixes
 
-- **router:** guest ports on their own bridge, bridge mode right after installing relayd (#387, #388) ([#389](https://github.com/homelabki/Orbo/pull/389))
+- **router:** guest ports on their own bridge, bridge mode right after installing relayd ([#387](https://github.com/homelabki/Orbo/issues/387), [#388](https://github.com/homelabki/Orbo/issues/388)) ([#389](https://github.com/homelabki/Orbo/pull/389))
 
 ### Other
 
