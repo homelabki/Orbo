@@ -492,6 +492,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       end: () => call('orbo.guestpass', 'end'),
     },
 
+    /* wi-fi schedules (#360) */
+    wifiSchedule: {
+      status: () => call('orbo.wifischedule', 'status'),
+      override: (iface, on) => call('orbo.wifischedule', 'override', { iface, on }),
+    },
+
     /* guided connection check (#357) */
     check: {
       status: () => call('orbo.check', 'status'),

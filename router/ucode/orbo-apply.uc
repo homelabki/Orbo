@@ -522,7 +522,9 @@ function m_apply(ctx, args) {
 				return done('invalid', 'nothing staged', { changes: 'none' });
 
 			// backups (#255): /etc/config as it is before this change set, into the history.
-			snapshot(L.backup_label(s, sid));
+			// Not for a routine one (#360): twice a day, it would push the useful copies out.
+			if (!args.routine)
+				snapshot(L.backup_label(s, sid));
 
 			const baseline = observe();
 
@@ -647,7 +649,7 @@ return {
 		stage: { args: { ops: [], label: '' }, call: handler(m_stage) },
 		diff: { args: {}, call: handler(m_diff) },
 		discard: { args: {}, call: handler(m_discard) },
-		apply: { args: { timeout: 60 }, call: handler(m_apply) },
+		apply: { args: { timeout: 60, routine: false }, call: handler(m_apply) },
 		status: { args: {}, call: handler(m_status) },
 		keep: { args: {}, call: handler(finisher('confirm', 'kept')) },
 		revert: { args: {}, call: handler(finisher('rollback', 'reverted')) },

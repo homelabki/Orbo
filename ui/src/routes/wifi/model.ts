@@ -272,6 +272,9 @@ export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet, caps?: Roaming
 export function removeNetOps(cfg: Configs, n: WifiNet): ChangeOp[] {
   const o = new Ops(cfg);
   for (const i of n.ifaces) o.remove('wireless', i.section);
+  // Its schedules (#360) too: a later network could get the same section names.
+  for (const s of o.sections('orbo', 'wifi_schedule'))
+    if (list(s, 'iface').every((i) => n.ifaces.some((x) => x.section === i))) o.remove('orbo', s['.name']);
   return o.ops;
 }
 
