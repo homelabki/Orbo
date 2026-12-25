@@ -1,0 +1,63 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Casting and printers across networks (#362), installed as /usr/libexec/orbo-reflector. Not a daemon:
+// `conf` writes avahi's config from orbo.mdns and exits; /etc/init.d/orbo-reflector runs it.
+// Exit 0: written, prints "changed" when it differs from the one there; 1: nothing to reflect (off, or
+// fewer than two networks), the config is removed.
+
+'use strict';
+
+import { readfile, open, rename, unlink, mkdir, access } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as R from 'orbo.reflector';
+
+function conf() {
+	const c = cursor(), cfg = {};
+
+	for (let n in ['orbo', 'network', 'firewall'])
+		cfg[n] = c.get_all(n) ?? {};
+
+	const bus = connect();
+	const nets = R.enabled(cfg)
+		? R.networks(cfg, (n) => bus?.call(`network.interface.${n}`, 'status', {})?.l3_device) : [];
+
+	if (length(nets) < 2) {
+		unlink(R.CONF);
+		return 1;
+	}
+
+	const text = R.conf_text(nets, !!access('/etc/dbus-1/system.d/avahi-dbus.conf'));
+
+	if (readfile(R.CONF) == text)
+		return 0;
+
+	mkdir('/var/etc', 0755);
+
+	const tmp = `${R.CONF}.tmp`, f = open(tmp, 'w', 0644);
+
+	if (!f) {
+		warn(`orbo-reflector: cannot write ${R.CONF}\n`);
+		return 1;
+	}
+
+	f.write(text);
+	f.close();
+	rename(tmp, R.CONF);
+	print('changed\n');
+
+	return 0;
+}
+
+// router/tests/unit/reflector.test.uc loads this file and calls conf() itself.
+if (global.ORBO_REFLECTOR_TEST)
+	return { conf };
+
+if (ARGV[0] != 'conf') {
+	warn('usage: orbo-reflector conf\n');
+	exit(2);
+}
+
+exit(conf());

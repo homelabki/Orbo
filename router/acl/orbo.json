@@ -28,6 +28,7 @@
         "orbo.admin": ["status"],
         "orbo.system": ["sensors", "status"],
         "orbo.upnp": ["status"],
+        "orbo.reflector": ["status"],
         "orbo.banip": ["status"],
         "orbo.apps": ["status"],
         "orbo.storage": ["folders", "space", "status"],

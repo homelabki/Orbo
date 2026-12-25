@@ -328,6 +328,7 @@ export type FeatureId =
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
   | /* upnp (#51) */ 'upnp'
+  | /* casting and printers (#362) */ 'reflector'
   | /* apps (#78) */ 'netifyd'
   | /* banip (#364) */ 'banip'
   | /* storage (#77) */ 'storage'
@@ -1805,6 +1806,18 @@ export interface UpnpStatus {
   mappings: UpnpMapping[];
   /** `clear` only: how many mappings it removed. */
   cleared?: number;
+}
+
+/* ── casting and printers across networks (#362): orbo.reflector ─────── */
+
+export interface ReflectorStatus {
+  /** avahi-daemon (package avahi-nodbus-daemon) is installed. */
+  installed: boolean;
+  /** `orbo.mdns.reflect` is 1 in the committed config. */
+  enabled: boolean;
+  running: boolean;
+  /** Networks it reflects between (those that face the internet are never in it). */
+  networks: string[];
 }
 
 /* ── system (#66): backup, uploads, sysupgrade, scheduled reboot (orbo.system) ── */

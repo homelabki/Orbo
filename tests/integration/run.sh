@@ -434,6 +434,12 @@ vm '/etc/init.d/dnsmasq restart' >/dev/null 2>&1 || true
 feed_check "before removal"
 cert_before=$(vm 'md5sum /etc/orbo/orbo.crt' 2>/dev/null | cut -d' ' -f1)
 luci_before=$(vm 'uci show uhttpd.main')
+# casting and printers (#362): what Orbo adds when the reflector is on, to check that removal takes it.
+vm "uci set orbo.mdns=mdns; uci set orbo.mdns.reflect=1; uci commit orbo
+  uci set firewall.orbo_mdns_iot=rule; uci set firewall.orbo_mdns_iot.src=iot; uci set firewall.orbo_mdns_iot.dest_port=5353
+  uci set firewall.orbo_mdns_iot.proto=udp; uci set firewall.orbo_mdns_iot.target=ACCEPT
+  uci set firewall.orbo_mdns_iot_fwd=forwarding; uci set firewall.orbo_mdns_iot_fwd.src=lan; uci set firewall.orbo_mdns_iot_fwd.dest=iot
+  uci commit firewall" >/dev/null 2>&1 || true
 vm 'apk del orbo' >"$logs/apk-del.log" 2>&1 && pass "apk del orbo" || fail "apk del orbo (see apk-del.log)"
 installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after apk del orbo" || fail "wpad-basic-mbedtls still installed after apk del orbo"
 [ -z "$(vm 'uci -q get uhttpd.orbo' || true)" ] && pass "uhttpd.orbo removed" || fail "uhttpd.orbo removed"
@@ -478,6 +484,10 @@ vm "ls /etc/rc.d/*orbo-smb-users" >/dev/null 2>&1 && fail "SMB users boot link r
 # mdns (#317): the sync service's boot link and Orbo's umdns services go with the package.
 vm "ls /etc/rc.d/*orbo-mdns" >/dev/null 2>&1 && fail "mdns boot link removed" || pass "mdns boot link removed"
 vm "[ ! -e /etc/umdns/orbo.json ]" && pass "umdns services of Orbo removed" || fail "umdns services of Orbo removed"
+# casting and printers (#362): the boot link, the setting, avahi's config and the firewall sections go.
+vm "ls /etc/rc.d/*orbo-reflector" >/dev/null 2>&1 && fail "reflector boot link removed" || pass "reflector boot link removed"
+vm "[ ! -e /var/etc/orbo-avahi.conf ] && ! uci -q get orbo.mdns" >/dev/null 2>&1 && pass "reflector setting removed" || fail "reflector setting removed"
+vm "uci show firewall | grep -q orbo_mdns_" && fail "reflector firewall sections removed" || pass "reflector firewall sections removed"
 vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.
