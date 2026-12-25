@@ -60,6 +60,8 @@ test('Wi-Fi quality: a sentence, signal and link rate over a day, moves; not on 
 
 // guided connection check (#357)
 test('why isn’t it working, for a device: what explains it, then the Internet check', async ({ page }) => {
+  // The demo pauses the Kids at night: Sunday 14:02 in Paris, and the clock runs from there.
+  await page.clock.install({ time: Date.UTC(2026, 10, 22, 13, 2) });
   await start(page);
   const card = page.getByRole('region', { name: "Why isn't it working?" });
   await expect(card.getByText(/nothing here limits it|works now, but/)).toBeVisible();
