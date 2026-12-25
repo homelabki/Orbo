@@ -198,7 +198,17 @@ echo $! >$W/slow.pid
 sleep 4
 a=$(cat $W/count 2>/dev/null); sleep 2; b=$(cat $W/count 2>/dev/null)
 check "a download runs ($a, $b) $(cat $W/slow.err)" [ "${b:-0}" -gt "${a:-0}" ]
-if grep "src=$IP4 " /proc/net/nf_conntrack | grep -q OFFLOAD; then
+# A flow leaves the fast path now and then (a retransmission) and comes back: look for up to 10 s.
+offloaded() {
+	local i=0
+	while [ $i -lt 20 ]; do
+		grep "src=$IP4 " /proc/net/nf_conntrack | grep -q OFFLOAD && return 0
+		i=$((i + 1))
+		usleep 500000 2>/dev/null || sleep 1
+	done
+	return 1
+}
+if offloaded; then
 	ok "the download is offloaded"
 else
 	no "the download is offloaded"
