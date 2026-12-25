@@ -335,7 +335,7 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 	sed -i '/\/usr\/libexec\/orbo-wifisync/d' /etc/crontabs/root
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
-rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
+rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
 if grep -qs '/usr/libexec/orbo-banip' /etc/crontabs/root; then

@@ -184,6 +184,14 @@ A name or password changed on the access point is put back within a minute: chan
 passwords travel encrypted, with a key that only that access point has. Removing an access point on the main
 router stops its key; change the Wi-Fi password too if the device was lost or stolen.
 
+**Channel plan.** With at least one access point that follows this Wi-Fi, **Wi-Fi › Channel plan** suggests channels,
+widths and transmit power so that your routers do not disturb each other. *Make a plan* has each of them look around
+for a few seconds; the answers take about two minutes. Then apply the suggestions one router at a time, or all at
+once. Nothing changes before that. An access point goes back to its earlier channel by itself if the new one does not
+work. Only channels, widths and powers that your country and the hardware allow are suggested. A radio that carries a
+mesh link is left alone, and so is an access point with an Orbo older than this feature: update it first. Power is only
+ever lowered; **Wi-Fi › Radios › Use full power**, on the router concerned, undoes that.
+
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
 

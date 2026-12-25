@@ -326,7 +326,7 @@ orbo_uncron '/usr/libexec/orbo-homeassistant'
 rm -rf /var/run/orbo/homeassistant
 # wi-fi sync (#354): the cron line and the RAM state go; the keys (/etc/orbo/wifisync.json) stay.
 orbo_uncron '/usr/libexec/orbo-wifisync'
-rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
+rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
 orbo_uncron '/usr/libexec/orbo-banip'

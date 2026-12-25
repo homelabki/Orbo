@@ -85,6 +85,8 @@ function fake(wireless) {
 				return cb(0, { results: F.scans[args.device] ?? [] });
 			case 'freqlist':
 				return cb(0, { results: F.freq[args.device] ?? [] });
+			case 'txpowerlist':
+				return cb(0, { results: F.power ?? [] });
 			}
 
 			cb(UBUS_STATUS_METHOD_NOT_FOUND, null);
@@ -156,7 +158,7 @@ function one(r) {
 }
 
 test('signature: methods and argument types', () => {
-	eq(sort(keys(api)), ['advise', 'quality', 'scan']);
+	eq(sort(keys(api)), ['advise', 'quality', 'scan', 'survey']);
 	eq(api.scan.args, { radio: '', force: false });
 	eq(api.advise.args, { radio: '', force: false });
 });
@@ -356,6 +358,34 @@ test('advise: a skipped radio without results has no recommendation', () => {
 	const a = one(call('advise'));
 
 	eq([a.skipped, a.channels, a.recommended, a.networks], ['dfs', [], null, 0]);
+});
+
+test('survey (#356): what the channel plan needs; looks around only when asked', () => {
+	reset(HOME);
+	push(global.FAKE.wireless.radio1.interfaces, { section: 'orbo_mesh', ifname: 'phy1-mesh0', config: { mode: 'mesh' } });
+	global.FAKE.info['phy1-ap0'] = { ...global.FAKE.info['phy1-ap0'], bssid: '02:00:00:00:00:01', txpower: 20, htmodes: ['HE20', 'HE40', 'HE80'] };
+	global.FAKE.info['phy1-mesh0'] = { bssid: '02:00:00:00:00:02' };
+	global.FAKE.power = [{ dbm: 10 }, { dbm: 20 }];
+
+	let r = call('survey').data.radios;
+
+	eq(length(scans()), 0);
+	eq(map(r, (x) => [x.radio, x.channel, x.age, x.nets]), [['radio0', 6, null, []], ['radio1', 44, null, []]]);
+	eq([r[1].pinned, r[1].own, r[1].widths, r[1].powers], ['mesh', ['02:00:00:00:00:01', '02:00:00:00:00:02'], [20, 40, 80], [10, 20]]);
+	eq(map(r[1].chans, (c) => c[0]), [36, 40, 44, 48], 'the restricted ones are left out');
+
+	r = call('survey', { scan: true }).data.radios;
+	eq(length(scans()), 2);
+	eq(map(r, (x) => [x.age, length(x.nets)]), [[0, 14], [0, 40]]);
+	pop(HOME.radio1.interfaces);
+});
+
+test('survey: never a scan on a radar channel, nor anything of a radio that is off', () => {
+	reset({ radio0: radio('2g', 6, 'HE20', 'phy0-ap0', false), radio1: radio('5g', 100, 'HE80', 'phy1-ap0') });
+
+	const r = call('survey', { scan: true }).data.radios;
+
+	eq([length(scans()), map(r, (x) => [x.radio, x.age])], [0, [['radio1', null]]]);
 });
 
 done();

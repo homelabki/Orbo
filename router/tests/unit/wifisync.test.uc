@@ -316,6 +316,9 @@ function router(cfg) {
 	F.uciconf = { ...index_sections(copy(cfg)), uhttpd: { orbo: { '.type': 'uhttpd', listen_http: ['0.0.0.0:8888'], listen_https: ['0.0.0.0:8889'] } } };
 	F.dirs = {};
 	F.system = [];
+	// channel plan (#356)
+	F.surveys = [];
+	F.deferred = { 'orbo.wifi': (method, args, cb) => { push(F.surveys, args.scan); cb(0, { radios: F.survey ?? [] }); } };
 
 	return F;
 }
@@ -382,6 +385,7 @@ function access_point(M, cfg) {
 		case 'orbo.mesh status': return { wpad: FULL };
 		case 'network.interface.satellite status': return { route: [{ target: '0.0.0.0', mask: 0, nexthop: F.gateway ?? '192.168.1.1' }] };
 		case 'network.wireless status': return F.wifi;
+		case 'orbo.wifi survey': push(F.surveys, args.scan); return F.survey ? { radios: F.survey(F) } : null;
 		case 'iwinfo assoclist': return { results: F.assoc };
 		case 'session create': return { ubus_rpc_session: 'sync-sid' };
 		case 'session grant': F.granted = args.objects; return {};
@@ -621,6 +625,138 @@ test('Wi-Fi devices (#355): reach the main router with the current token only, a
 
 	call(M, 'removePeer', { id: r[2].id });
 	eq(M.files[file], null);
+});
+
+/* ── channel plan (#356) ─────────────────────────────────────────────── */
+
+const BSSID = { main: '02:00:00:00:00:01', ap: '02:00:00:00:00:02' };
+
+/** A 5 GHz radio on `channel`, hearing the other router at -60 dBm. */
+const radio5 = (name, own, other, channel, width) => ({
+	radio: name, band: '5g', channel, width, widths: [20, 40, 80], chans: map([36, 40, 44, 48], (c) => [c, 80]),
+	power: 20, powers: [10, 14, 17, 20], own: [own], nets: [[other, 36, 80, 0, -60]], age: 3,
+});
+
+function planned() {
+	const r = paired(), M = r[0], F = r[1];
+
+	M.survey = [radio5('radio1', BSSID.main, BSSID.ap, 36, 80)];
+	F.uciconf.wireless.wifi0.channel = '36';
+	F.uciconf.wireless.wifi0.htmode = 'HE80';
+	// Runs as configured.
+	F.survey = () => [radio5('wifi0', BSSID.ap, BSSID.main, +F.uciconf.wireless.wifi0.channel, +substr(F.uciconf.wireless.wifi0.htmode, 2))];
+	tick(F, true);
+
+	return [M, F, r[2].id];
+}
+
+test('plan: nothing before a click; then both look around, and suggestions come', () => {
+	const r = planned(), M = r[0], F = r[1];
+
+	eq(call(M, 'plan'), [0, { waiting: false, routers: [] }]);
+	eq([M.surveys, F.surveys], [[], []], 'nobody is asked to look around');
+
+	const v = call(M, 'planLook')[1];
+
+	eq([M.surveys, v.waiting, map(v.routers, (x) => [x.name, x.state])], [[true], true, [['Orbo Home', 'ok'], ['Attic', 'waiting']]]);
+	tick(F);
+	eq(F.surveys, [true]);
+
+	const p = call(M, 'plan')[1];
+
+	eq([p.waiting, map(p.routers, (x) => x.state), M.surveys], [false, ['ok', 'ok'], [true, false]]);
+	eq(map(p.routers, (x) => x.radios[0].with), [['Attic'], ['Orbo Home']]);
+	eq(sort(map(p.routers, (x) => x.radios[0].to.channel > 40 ? 'high' : 'low')), ['high', 'low']);
+	tick(F);
+	eq([F.surveys, length(F.applied)], [[true], 1], 'looks once, applies nothing by itself');
+	ok(index(sprintf('%J', F.last), BSSID.main) < 0, 'encrypted');
+});
+
+test('plan: an order is fetched, checked, applied through safe apply, and reported', () => {
+	const r = planned(), M = r[0], F = r[1], id = r[2];
+	const order = [{ radio: 'wifi0', channel: 44, width: 40, power: 14 }];
+
+	eq(call(M, 'planSend', { id, radios: order })[1].error.fields, { radios: 'no-report' });
+	call(M, 'planLook');
+	tick(F);
+	eq(call(M, 'planSend', { id: 'nope', radios: order })[0], 4);
+	eq(call(M, 'planSend', { id, radios: [{ radio: 'wifi0', channel: 100, width: 40 }] })[1].error.fields, { radios: 'channel' });
+	eq(call(M, 'planSend', { id, radios: order })[1].routers[1].order, 'sent');
+	eq(length(F.applied), 1, 'nothing until the access point asks');
+	tick(F);
+	eq([length(F.applied), F.staged.label, F.kept], [2, 'Channel plan from the main router', 2]);
+	eq([F.uciconf.wireless.wifi0.channel, F.uciconf.wireless.wifi0.htmode, F.uciconf.wireless.wifi0.txpower], ['44', 'HE40', '14']);
+
+	const a = call(M, 'plan')[1].routers[1];
+
+	eq([a.order, a.radios[0].channel, a.radios[0].width], ['ok', 44, 40], 'the main router knows at once');
+	tick(F);
+	eq([length(F.applied), peer(M).state], [2, 'ok']);
+	eq(M.uciconf.wireless.radio1.channel, '36', 'nothing changed on the main router');
+});
+
+test('plan: a radio that does not come back on its channel, or a lost main router: undone, said once', () => {
+	const r = planned(), M = r[0], F = r[1], id = r[2], real = F.survey;
+
+	call(M, 'planLook');
+	tick(F);
+	call(M, 'planSend', { id, radios: [{ radio: 'wifi0', channel: 44, width: 40 }] });
+	F.on_apply = () => { F.survey = () => []; };
+	tick(F);
+	eq([F.reverted, F.uciconf.wireless.wifi0.channel], [true, '36']);
+	F.survey = real;
+	F.on_apply = null;
+	tick(F);
+	eq([length(F.applied), call(M, 'plan')[1].routers[1].order], [2, 'failed'], 'not tried again by itself');
+});
+
+test('plan: an order the driver no longer allows is refused on the access point too', () => {
+	const r = planned(), M = r[0], F = r[1], id = r[2], real = F.survey;
+
+	call(M, 'planLook');
+	tick(F);
+	call(M, 'planSend', { id, radios: [{ radio: 'wifi0', channel: 44, width: 40 }] });
+	F.survey = () => map(real(), (x) => ({ ...x, chans: [[36, 80], [40, 80]] }));
+	tick(F);
+	eq([length(F.applied), call(M, 'plan')[1].routers[1].order], [1, 'refused']);
+});
+
+test('plan: a replayed or late report changes nothing; an access point that never answers does not block', () => {
+	const r = planned(), M = r[0], F = r[1];
+
+	call(M, 'planLook');
+	tick(F);
+
+	const old = F.last, before = M.files['/var/run/orbo/wifiplan.json'];
+
+	call(M, 'pull', old);
+	eq(M.files['/var/run/orbo/wifiplan.json'], before);
+
+	M.wall += 40;
+	call(M, 'planLook');
+	call(M, 'pull', old);
+	eq(call(M, 'plan')[1].routers[1].state, 'waiting');
+	M.wall += 151;
+
+	const v = call(M, 'plan')[1];
+
+	eq([v.waiting, v.routers[1].state, v.routers[1].radios], [false, 'silent', []]);
+	call(M, 'removePeer', { id: r[2] });
+	eq(length(call(M, 'plan')[1].routers), 1);
+	eq(call(F, 'planLook')[1].error.fields, { role: 'not-allowed' });
+});
+
+test('plan: a request too long leaves the devices out, never the report', () => {
+	const many = map(split(sprintf('%64s', ''), ''), () => [STA.mac, '5g', 'a name of thirty-two characters!', -60, 1000, 1000, 100000]);
+	const big = { ask: 'x', radios: [sprintf('%14000s', 'x')] };
+
+	eq(S.pack(many, null), many);
+	eq(length(S.pack(many, { order: { id: 'a', state: 'ok' } }).s), 64);
+	eq([S.pack(many, { report: big }).s, S.pack(many, { report: big }).r.ask], [[], 'x']);
+
+	const o = S.open_request(KEY, S.seal_request(LINK, N1, { state: 'ok' }, S.pack(null, { report: { ask: 'x', radios: [] }, order: { id: 'a', state: 'ok' } })));
+
+	eq(o, { state: 'ok', rev: null, token: null, devices: [], report: { ask: 'x', radios: [] }, order: { id: 'a', state: 'ok' } });
 });
 
 test('removed on the main router: refused; leave: nothing asked any more; router mode: idle', () => {

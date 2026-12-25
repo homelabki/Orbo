@@ -12,7 +12,8 @@
 //
 //   request  { id, nonce, body, data, mac }   mac = H(K, "req" id nonce |body| body data): nothing is
 //            answered without it. `data` (#355): the access point's Wi-Fi devices, encrypted like the reply
-//            with S = H(K, "sta" id nonce), the access point's nonce being random.
+//            with S = H(K, "sta" id nonce), the access point's nonce being random. It also carries what the
+//            channel plan (#356, orbo.chanplan) asked for: this access point's radios, how an order went.
 //            The body is readable (state, the settings' fingerprint, the last token); it holds no secret:
 //            the fingerprint is H(K, "rev" SHA256(settings)), so a password cannot be guessed from it.
 //   reply    { nonce, data, mac }       data = JSON xor keystream, then mac = H(K, "rep" id nonces data).
@@ -155,6 +156,23 @@ function unpack_devices(list) {
 	return out;
 }
 
+/**
+ * What goes in a request's `data`: the Wi-Fi devices alone, or with what the channel plan (#356) adds:
+ * { s: devices, r?: report, o?: order result }. That form only answers a main router that asked, so one with
+ * an earlier Orbo never gets it. The devices are left out when all of it would be too long.
+ */
+function pack(devices, extra) {
+	if (!extra)
+		return devices;
+
+	const out = { s: devices ?? [], ...(extra.report ? { r: extra.report } : {}), ...(extra.order ? { o: extra.order } : {}) };
+
+	if (length(sprintf('%J', out)) > MAX_DATA)
+		out.s = [];
+
+	return out;
+}
+
 /** Main router: the request's body, or null (malformed, or not made with this key). */
 function open_request(key, args) {
 	if (!is_hex(args?.id, 16) || !is_hex(args?.nonce, 32) || !is_str(args?.body, 2, MAX_BODY) || !is_hex(args?.mac, 64))
@@ -170,13 +188,23 @@ function open_request(key, args) {
 	if (!same(hexenc(tag(key, 'req', request_parts(args.id, args.nonce, args.body, data))), args.mac))
 		return null;
 
-	let b = null, devices = null;
+	let b = null, devices = null, extra = {};
 
 	try {
 		b = json(args.body);
 
-		if (length(data))
-			devices = unpack_devices(json(crypt(tag(key, 'sta', [args.id, args.nonce]), data)));
+		if (length(data)) {
+			const d = json(crypt(tag(key, 'sta', [args.id, args.nonce]), data)), o = type(d) == 'object';
+
+			devices = unpack_devices(o ? d.s : d);
+
+			// channel plan (#356): checked by orbo.chanplan heard_from.
+			if (o && type(d.r) == 'object')
+				extra.report = d.r;
+
+			if (o && type(d.o) == 'object')
+				extra.order = d.o;
+		}
 	}
 	catch (e) {
 		b = null;
@@ -190,6 +218,7 @@ function open_request(key, args) {
 		rev: is_hex(b.rev, 32) ? b.rev : null,
 		token: is_hex(b.token, 32) ? b.token : null,
 		...(devices ? { devices } : {}),
+		...extra,
 	};
 }
 
@@ -622,7 +651,7 @@ function link_view(link, run) {
 
 export {
 	FILE, RUN, LABEL, MAX_PEERS, AWAY,
-	hmac, same, crypt, pack_devices, unpack_devices, seal_request, open_request, seal_reply, open_reply, digest_of, rev_of,
+	hmac, same, crypt, pack, pack_devices, unpack_devices, seal_request, open_request, seal_reply, open_reply, digest_of, rev_of,
 	encode_code, decode_code, urls,
 	settings_of, valid_settings, pick, sync_ops, unsupported,
 	clean_name, add_errors, answer, peer_view,

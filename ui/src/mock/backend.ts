@@ -88,6 +88,7 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
+import * as planMock from './wifiplan'; // channel plan (#356)
 import * as passMock from './guestpass'; // guest access (#359)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as acc from './accounts'; // accounts (#257)
@@ -175,6 +176,8 @@ export interface MockState {
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** channel plan (#356): when it was asked for, the access points' radios, what was sent. */
+  wifiPlan?: planMock.MockWifiPlan;
   /** device approval (#358): the approved devices while it is on. */
   approval?: approvalMock.MockApproval;
   /** guest access (#359): when its end was asked for. */
@@ -617,6 +620,22 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         return !v.cached && !v.skipped;
       });
     return base + (any ? opts.scanLatency : 0);
+  }
+
+  /* channel plan (#356) */
+  function wifiPlan(t: number) {
+    const cfg = running();
+    const host = Object.values(cfg.system ?? {}).find((x) => x['.type'] === 'system')?.hostname;
+    const radios = wifiAll().map((r) => ({
+      ...r,
+      power: r.ifname ? rt.iwinfo(ctx(), r.ifname)?.txpower : undefined,
+    }));
+    return planMock.plan(
+      (state.wifiPlan ??= {}),
+      { name: String(host ?? 'OpenWrt'), radios },
+      state.wifiSync?.peers ?? [],
+      t,
+    );
   }
 
   /* traffic (#41) */
@@ -2527,6 +2546,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+        // channel plan (#356): see mock/wifiplan.ts.
+        plan: () => call('orbo.wifisync.plan', (t) => ok(wifiPlan(t))),
+        planLook: () =>
+          call('orbo.wifisync.planLook', (t) => {
+            if (meshMock.isClient(running()))
+              return err('invalid', 'the plan is made on the main router', {
+                call: 'orbo.wifisync.planLook',
+                fields: { role: 'not-allowed' },
+              });
+            planMock.look((state.wifiPlan ??= {}), t);
+            return ok(wifiPlan(t));
+          }),
+        planSend: (id, radios) =>
+          call('orbo.wifisync.planSend', (t) => {
+            const name = 'orbo.wifisync.planSend';
+            if (!state.wifiSync?.peers?.some((p) => p.id === id))
+              return err('not-found', 'no such access point', { call: name, fields: { id: 'not-found' } });
+            const known = wifiPlan(t).routers.find((r) => r.id === id)?.radios ?? [];
+            if (!radios.length || radios.some((r) => !known.some((k) => k.radio === r.radio)))
+              return err('invalid', 'nothing was sent', { call: name, fields: { radios: 'radio' } });
+            ((state.wifiPlan ??= {}).orders ??= {})[id] = { at: t, radios };
+            return ok(wifiPlan(t));
+          }),
       };
     })(),
 

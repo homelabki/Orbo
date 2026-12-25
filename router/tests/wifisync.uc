@@ -102,12 +102,46 @@ for (let i = 0; i < 5 && !dev; i++) {
 
 check('a device of the access point is known here', dev?.link?.ap == 'QEMU access point' && dev?.signal == -60, dev);
 
+// Channel plan (#356): asked on the main router, the access point's answer, an order and its result.
+check('no plan before it is asked for', length(call('orbo.wifisync', 'plan')?.routers ?? [1]) == 0, call('orbo.wifisync', 'plan'));
+
+let plan = call('orbo.wifisync', 'planLook');
+
+check('planLook waits for the access point', plan?.waiting === true && plan?.routers?.[1]?.state == 'waiting', plan ?? conn.error());
+
+const exchange = (extra) => {
+	const q = S.seal_request(link, N, { state: 'ok', rev: rep?.rev, token: rep?.token }, S.pack([STA], extra));
+	const a = post(HTTP, 'pull', q);
+
+	rep = a?.result?.[0] == 0 ? S.open_reply(link, q, a.result[1]) : null;
+
+	return rep;
+};
+const RADIO = { radio: 'radio0', band: '5g', channel: 36, width: 80, widths: [20, 40, 80], chans: [[36, 80], [40, 80], [44, 80], [48, 80]], powers: [14, 20], own: ['02:00:00:00:00:02'], nets: [], power: 20, age: 1 };
+const asked = exchange()?.look;
+
+check('the access point is asked to look around', type(asked) == 'string', rep);
+exchange({ report: { ask: asked, radios: [RADIO] } });
+plan = call('orbo.wifisync', 'plan');
+check('its radios are in the plan', plan?.waiting === false && plan?.routers?.[1]?.radios?.[0]?.channel == 36, plan);
+check('a channel its driver does not list is refused', call('orbo.wifisync', 'planSend', { id: link.id, radios: [{ radio: 'radio0', channel: 100, width: 80 }] })?.routers == null);
+plan = call('orbo.wifisync', 'planSend', { id: link.id, radios: [{ radio: 'radio0', channel: 44, width: 40 }] });
+check('planSend', plan?.routers?.[1]?.order == 'sent', plan ?? conn.error());
+
+const order = exchange()?.plan;
+
+check('the order reaches the access point', order?.radios?.[0]?.channel == 44, rep);
+exchange({ order: { id: order?.id, state: 'ok' } });
+plan = call('orbo.wifisync', 'plan');
+check('and its result comes back', plan?.routers?.[1]?.order == 'ok', plan);
+check('the job\'s survey answers', type(call('orbo.wifi', 'survey', { scan: false })?.radios) == 'array');
+
 h = post(HTTP, 'pull', { ...req, mac: replace(req.mac, /^./, substr(req.mac, 0, 1) == '0' ? '1' : '0') });
 check('a bad mac is refused', h?.result?.[0] == 6, h);
 h = post(HTTP, 'pull', {});
 check('an empty request is refused', h?.result?.[0] == 6, h);
 
-for (let m in ['status', 'addPeer', 'join']) {
+for (let m in ['status', 'addPeer', 'join', 'plan', 'planLook', 'planSend']) {
 	h = post(HTTP, m, {});
 	check(`${m} needs a sign-in`, h?.error != null && h?.result == null, h);
 }
@@ -169,6 +203,7 @@ else
 	unlink(S.FILE);
 
 unlink(S.RUN);
+unlink('/var/run/orbo/wifiplan.json');
 unlink(`/tmp/orbo/wifiquality/ap-${link?.id}.json`);
 unlink('/tmp/orbo/wifiquality/ring.json');
 

@@ -38,6 +38,7 @@
   import MeshCard from './MeshCard.svelte'; // mesh (#250)
   import QualityCard from './QualityCard.svelte'; // Wi-Fi quality per device (#355)
   import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
+  import PlanCard from './PlanCard.svelte'; // channel plan (#356)
   import GuestPassCard from './GuestPassCard.svelte'; // guest access (#359)
   import ScheduleCard from './ScheduleCard.svelte'; // wi-fi schedules (#360)
   import { when } from '../parental/model';
@@ -306,9 +307,16 @@
         {radios}
         advice={advice.data}
         loading={rescanning || advice.status === 'loading'}
+        several={!!sync.data?.peers?.length}
         onrescan={rescan}
       />
     </div>
+    <!-- channel plan (#356): with access points that follow this router -->
+    {#if sync.data?.peers?.length}
+      <div id="wifi-plan">
+        {#key version}<PlanCard cfg={c} />{/key}
+      </div>
+    {/if}
     <!-- Wi-Fi quality per device (#355) -->
     {#if quality.data}
       <div class="wide" id="wifi-quality">

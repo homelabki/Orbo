@@ -19,6 +19,7 @@ import { open, readfile, rename, mkdir } from 'fs';
 import { connect } from 'ubus';
 import * as W from 'orbo.wifi';
 import * as Q from 'orbo.wifiquality'; // Wi-Fi quality per device (#355)
+import { radio_of } from 'orbo.chanplan'; // channel plan (#356)
 import { norm_mac } from 'orbo.clients';
 import * as R from 'orbo.rpc';
 
@@ -83,12 +84,15 @@ function radios() {
 
 	for (let name, r in (type(st) == 'object' ? st : {})) {
 		let ifname = null, ap = null;
+		const ifnames = [], modes = []; // channel plan (#356)
 
 		for (let i in r?.interfaces ?? []) {
 			if (type(i?.ifname) != 'string')
 				continue;
 
 			ifname ??= i.ifname;
+			push(ifnames, i.ifname);
+			push(modes, i?.config?.mode ?? 'ap');
 
 			if (i?.config?.mode == 'ap')
 				ap ??= i.ifname;
@@ -101,6 +105,8 @@ function radios() {
 			htmode: r?.config?.htmode,
 			country: r?.config?.country,
 			ifname: ap ?? ifname,
+			ifnames,
+			modes,
 		});
 	}
 
@@ -165,7 +171,7 @@ function view(radio, info, entry, cached, skipped) {
 	return v;
 }
 
-/** Scans (or reads the cache for) one radio; done(view, info). */
+/** Scans (or reads the cache for) one radio; done(view, info). `force` null (#356): never scans, only the cache. */
 function scan_radio(ctx, radio, force, done) {
 	let entry = load()[radio.name];
 
@@ -187,6 +193,7 @@ function scan_radio(ctx, radio, force, done) {
 			channel: type(data.channel) == 'int' ? data.channel : null,
 			width: W.width_of(data.htmode ?? radio.htmode),
 			country: (type(data.country) == 'string' && data.country != '00') ? data.country : radio.country,
+			raw: data, // channel plan (#356)
 		};
 
 		// Without the operating channel the DFS guard cannot decide: do not scan.
@@ -201,8 +208,8 @@ function scan_radio(ctx, radio, force, done) {
 		if (blocker)
 			return done(view(radio, info, entry, !!entry, blocker), info);
 
-		if (W.decide(entry, time(), force) == 'cache')
-			return done(view(radio, info, entry, true), info);
+		if (force == null || W.decide(entry, time(), force) == 'cache')
+			return done(view(radio, info, entry, !!entry), info);
 
 		const waiting = inflight[radio.name];
 		const finish = (v) => done(v, info);
@@ -336,10 +343,59 @@ function m_quality(ctx, args) {
 	respond(ctx, { now, step: Q.STEP, [mac ? 'device' : 'devices']: Q.answer(Q.ring_check(ring), mac, now) });
 }
 
+/**
+ * survey (#356): this router's radios for the channel plan (orbo.chanplan radio_of): what they do, what the
+ * driver lists, and who is around. `scan`: looks around first, like `scan` with `force`; else from the cache.
+ * For root (orbo.wifisync and its job): not in the ACL.
+ */
+function m_survey(ctx, args) {
+	const list = radios();
+
+	scan_all(ctx, list, args.scan ? true : null, (views, infos) => {
+		const cache = load(), out = [];
+
+		function next(i) {
+			if (i >= length(list))
+				return respond(ctx, { radios: out });
+
+			const r = list[i], info = infos[i], entry = cache[r.name];
+
+			if (!info)
+				return next(i + 1);
+
+			icall(ctx, 'freqlist', { device: r.ifname }, (rc, freq) => {
+				icall(ctx, 'txpowerlist', { device: r.ifname }, (rc2, power) => {
+					const bssids = [info.raw.bssid], others = filter(r.ifnames, (n) => n != r.ifname);
+
+					function bssid(k) {
+						if (k < length(others))
+							return icall(ctx, 'info', { device: others[k] }, (rc3, d) => {
+								push(bssids, d?.bssid);
+								bssid(k + 1);
+							});
+
+						const v = radio_of(r, info.raw, { freq: freq?.results, power: power?.results }, bssids, entry, W.age(entry, time()));
+
+						if (v)
+							push(out, v);
+
+						next(i + 1);
+					}
+
+					bssid(0);
+				});
+			});
+		}
+
+		next(0);
+	});
+}
+
 return {
 	'orbo.wifi': {
 		scan: { args: { radio: '', force: false }, call: handler(m_scan) },
 		advise: { args: { radio: '', force: false }, call: handler(m_advise) },
 		quality: { args: { mac: '' }, call: handler(m_quality) }, // #355
+		survey: { args: { scan: false }, call: handler(m_survey) }, // #356
 	},
 };
