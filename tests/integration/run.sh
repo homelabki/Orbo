@@ -440,6 +440,10 @@ vm "[ ! -e /etc/hotplug.d/ntp/90-orbo-clock ]" && pass "ntpd hook removed" || fa
 vm "grep -q orbo-wifischedule /etc/crontabs/root" && fail "wifischedule cron line removed" || pass "wifischedule cron line removed"
 # wi-fi quality (#355): removal takes the cron line with it.
 vm "grep -q orbo-wifiquality /etc/crontabs/root" && fail "wifiquality cron line removed" || pass "wifiquality cron line removed"
+# data allowance (#363): removal takes the cron line, the cut-off table and the boot link with it.
+vm "grep -q orbo-allowance /etc/crontabs/root" && fail "allowance cron line removed" || pass "allowance cron line removed"
+vm "nft list table inet orbo_allowance" >/dev/null 2>&1 && fail "nft table inet orbo_allowance removed" || pass "nft table inet orbo_allowance removed"
+vm "ls /etc/rc.d/*orbo-allowance" >/dev/null 2>&1 && fail "allowance boot link removed" || pass "allowance boot link removed"
 # dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
 vm "grep -q orbo-dns /etc/crontabs/root" && fail "dns cron line removed" || pass "dns cron line removed"
 vm "[ ! -e /tmp/orbo/dns ]" && pass "dns RAM data removed" || fail "dns RAM data removed"

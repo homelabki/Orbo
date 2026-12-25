@@ -219,6 +219,20 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
 
+## Data allowance for 4G and metered lines
+
+**Internet › Data allowance** counts what each Internet line uses per month, download and upload together. Set the
+allowance and the day your plan starts again (the last day in shorter months). Orbo tells you at 80 % and at 100 %
+through your notifications, and in **Logs**.
+
+*Cut off at 100 %* (off by default) stops the line until the reset day. With dual WAN, traffic moves to the other
+line. Orbo and your home network keep working, but remote access through that line stops. *Allow until the reset* on
+the Internet screen lifts it at once; it also ends by itself on the reset day.
+
+Your operator's count is the one that is billed and it can differ: rounding, other devices on the same plan, another
+reset hour. Type its figure in *Used so far this period* to match it. The count survives restarts; a power cut can
+lose up to the last hour. The cut-off comes a minute or two after 100 %, so leave a margin on expensive plans.
+
 ## Approving new devices
 
 **Clients › Approve new devices** (off by default): a device that joins your network for the first time has no Internet

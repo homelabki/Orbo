@@ -398,3 +398,33 @@ test('why isn’t it working: checks step by step, then a sentence; a ping of a 
   await card.getByRole('button', { name: 'Run' }).click();
   await expect(card.getByText(/0% packet loss/)).toBeVisible({ timeout: 10_000 });
 });
+
+// data allowance (#363)
+test('data allowance: set a limit already used up with the cut-off, then allow until the reset', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.locator('#allowance');
+  await expect(card).toContainText('124 GB of 200 GB used (62 %)');
+  await expect(card).toContainText('Your operator may count differently');
+  await card.getByRole('button', { name: 'Edit the data allowance of Cable' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Data allowance of Cable' });
+  await dialog.getByLabel('Monthly allowance').fill('lots');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('Type a number of GB')).toBeVisible();
+  await dialog.getByLabel('Monthly allowance').fill('100');
+  await dialog.getByLabel('Reset day of the month').selectOption('31');
+  await expect(dialog.getByText('In shorter months, on the last day.')).toBeVisible();
+  await expect(dialog.getByRole('switch', { name: 'Cut off at 100 %' })).not.toBeChecked();
+  await dialog.getByText('Cut off at 100 %').click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+
+  await expect(page.getByText('Cable is cut off: its data allowance is used up')).toBeVisible();
+  // Not a pending change: nothing to apply or keep.
+  await expect(page.getByText(/pending changes?:/)).toBeHidden();
+  await card.getByRole('button', { name: 'Allow until the reset' }).click();
+  await expect(page.getByText('Cable is cut off: its data allowance is used up')).toBeHidden();
+  await expect(card).toContainText('Allowed until the reset');
+  await card.getByRole('button', { name: 'Cut off again' }).click();
+  await expect(card.getByText('Cut off', { exact: true })).toBeVisible();
+});

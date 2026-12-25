@@ -58,6 +58,7 @@ define Package/orbo/conffiles
 /etc/config/orbo
 /etc/config/orbo_parental
 /etc/config/orbo_notify
+/etc/config/orbo_allowance
 /etc/orbo/
 /etc/apk/keys/orbo.pem
 /etc/apk/repositories.d/orbo.list
@@ -136,6 +137,11 @@ define Package/orbo/install
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# data allowance (#363): counted once a minute by busybox crond (no daemon), saved on a clean
+	# restart by its init script
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-allowance $(1)/usr/libexec/orbo-allowance
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-allowance $(1)/etc/init.d/orbo-allowance
+	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_allowance $(1)/etc/config/orbo_allowance
 	# banip (#364): runs banIP for orbo.banip, by busybox crond and hotplug too (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-banip $(1)/usr/libexec/orbo-banip
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/95-orbo-banip $(1)/etc/hotplug.d/iface/95-orbo-banip
@@ -217,6 +223,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # home assistant (#258): boot start of the commands listener (no instance unless turned on).
 /etc/init.d/orbo-homeassistant enable
 /etc/init.d/orbo-homeassistant restart
+# data allowance (#363): count at boot, save on a clean restart.
+/etc/init.d/orbo-allowance enable
+/etc/init.d/orbo-allowance restart
 # device approval (#358): boot sync and reload triggers; nothing is enforced unless turned on.
 /etc/init.d/orbo-approval enable
 /etc/init.d/orbo-approval restart
@@ -250,6 +259,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
+/etc/init.d/orbo-allowance stop 2>/dev/null
+/etc/init.d/orbo-allowance disable 2>/dev/null
 # wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
 [ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
 exit 0
@@ -328,6 +339,11 @@ rm -rf /var/run/orbo/homeassistant
 orbo_uncron '/usr/libexec/orbo-wifisync'
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# data allowance (#363): the cron line, the cut-off and the RAM count go; the settings and the saved
+# count (/etc/orbo/allowance.json) stay.
+orbo_uncron '/usr/libexec/orbo-allowance'
+nft delete table inet orbo_allowance 2>/dev/null
+rm -rf /tmp/orbo/allowance
 # banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
 orbo_uncron '/usr/libexec/orbo-banip'
 rm -rf /var/run/orbo/banip

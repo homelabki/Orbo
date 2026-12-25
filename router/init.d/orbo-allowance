@@ -1,0 +1,19 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Data allowance per uplink (#363). No daemon: a procd service without an instance. At boot it runs
+# one count (which also puts a cut-off back); on a clean restart it saves the count to flash first.
+# In between, busybox crond runs the script once a minute.
+
+START=99
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/orbo-allowance tick
+}
+
+stop_service() {
+	/usr/libexec/orbo-allowance save
+}
