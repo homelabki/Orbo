@@ -17,7 +17,7 @@ import * as P from 'orbo.parental';
 import { sh_quote } from 'orbo.files';
 
 /** What can be notified. `internet`: down and back up; `failover`: one uplink of two (dual WAN). */
-const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback', /* data allowance (#363) */ 'allowance'];
+const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'temperature', 'update', 'rollback', /* data allowance (#363) */ 'allowance'];
 
 /**
  * The events a saved list knew about when it has no `events_known` (saved before #363): an event added
@@ -646,6 +646,7 @@ const TEXT = {
 		'failover.down': ['Switched to the backup Internet', '{iface} went down at {time}. Traffic now uses {other}.'],
 		'failover.up': ['{iface} is back', '{iface} works again since {time}.'],
 		storage: ['Router storage almost full', 'The flash is {pct}% full ({free} free). Remove packages you do not use in Orbo › Packages.'],
+		temperature: ['The router is too hot', 'The sensor {sensor} reads {c} °C; its limit is {crit} °C. Give the router more air or move it to a cooler place.'],
 		'update.orbo': ['Orbo update available', 'Orbo {version} is available. Install it from Orbo › Settings › About.'],
 		'update.packages': ['Package updates available', '{count} package updates are available in Orbo › Packages.'],
 		'update.both': ['Orbo update available', 'Orbo {version} and {count} other package updates are available.'],
@@ -668,6 +669,7 @@ const TEXT = {
 		'failover.down': ['Bascule sur l’accès de secours', '{iface} est tombé à {time}. Le trafic passe maintenant par {other}.'],
 		'failover.up': ['{iface} est revenu', '{iface} fonctionne de nouveau depuis {time}.'],
 		storage: ['Stockage du routeur presque plein', 'La mémoire flash est pleine à {pct} % ({free} libres). Supprimez les paquets inutiles dans Orbo › Paquets.'],
+		temperature: ['Le routeur est trop chaud', 'Le capteur {sensor} indique {c} °C ; sa limite est de {crit} °C. Aérez le routeur ou placez-le dans un endroit plus frais.'],
 		'update.orbo': ['Mise à jour d’Orbo disponible', 'Orbo {version} est disponible. Installez-la depuis Orbo › Réglages › À propos.'],
 		'update.packages': ['Mises à jour disponibles', '{count} mises à jour de paquets sont disponibles dans Orbo › Paquets.'],
 		'update.both': ['Mise à jour d’Orbo disponible', 'Orbo {version} et {count} autres mises à jour de paquets sont disponibles.'],
@@ -768,6 +770,11 @@ function compose(item, ctx) {
 		p.free = size(p.free ?? 0);
 		prio = 4;
 		tags = 'floppy_disk';
+		break;
+
+	case 'temperature':
+		prio = 5;
+		tags = 'thermometer';
 		break;
 
 	case 'update':

@@ -207,7 +207,7 @@ function run(hold, change) {
 		const obs = {
 			now, mono: mono(), tz,
 			boot: trim(readfile('/proc/sys/kernel/random/boot_id') ?? ''),
-			synced: !!stat(`${DIR}/synced`),
+			synced: !!stat(A.CLOCK),
 			hold: hold || waiting(),
 			devs: seen.devs, names: seen.names,
 		};

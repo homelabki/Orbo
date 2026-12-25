@@ -18,6 +18,7 @@ export const EVENTS: NotifyEvent[] = [
   'internet',
   'failover',
   'storage',
+  'temperature',
   'update',
   'rollback',
   'allowance', // data allowance (#363)
@@ -56,6 +57,7 @@ export function demoNotify(nowSec: number): MockNotify {
       internet: true,
       failover: true,
       storage: true,
+      temperature: true,
       update: true,
       rollback: true,
       allowance: true,

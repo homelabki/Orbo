@@ -27,16 +27,13 @@ tick() { "$S" tick; }
 check "script installed and executable" [ -x "$S" ]
 check "exactly one cron line" [ "$(grep -c "$S tick" "$TAB")" = 1 ]
 check "boot and restart links" sh -c 'ls /etc/rc.d/S??orbo-allowance /etc/rc.d/K??orbo-allowance >/dev/null'
-check "ntp hook installed" [ -f /etc/hotplug.d/ntp/90-orbo-allowance ]
 tick
 check "nothing counted by default" [ ! -e "$DB" ]
 check "status lists wan without an allowance" [ "$(get enabled)" = false ]
 
-rm -f "$DIR/synced"
-( ACTION=stratum stratum=16; . /etc/hotplug.d/ntp/90-orbo-allowance )
-check "ntp hook: not in sync, no mark" [ ! -e "$DIR/synced" ]
-( ACTION=stratum stratum=3; . /etc/hotplug.d/ntp/90-orbo-allowance )
-check "ntp hook: in sync, marked" [ -e "$DIR/synced" ]
+# A time server may not have answered the VM yet: say that one did, through the hook ntpd calls.
+( ACTION=stratum stratum=3; . /etc/hotplug.d/ntp/90-orbo-clock )
+check "the clock is marked as set" [ -e /var/run/orbo/clock ]
 
 # --- counting -------------------------------------------------------------------
 

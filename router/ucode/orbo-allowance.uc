@@ -48,7 +48,7 @@ function view() {
 
 	return A.view(
 		A.check_state(load(`${DIR}/state.json`) ?? load(DB)), A.config(c.get_all(A.CONFIG)), uplinks(c),
-		P.parse_tz(zone ?? 'UTC0'), time(), !!stat(`${DIR}/synced`), clock(true)[0]
+		P.parse_tz(zone ?? 'UTC0'), time(), !!stat(A.CLOCK), clock(true)[0]
 	);
 }
 

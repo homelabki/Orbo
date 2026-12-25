@@ -432,7 +432,7 @@ function router() {
 	F.files['/proc/sys/kernel/random/boot_id'] = 'boot-1\n';
 	F.files['/sys/class/net/wwan0/ifindex'] = '7\n';
 	F.files['/proc/net/nf_conntrack'] = '';
-	F.files['/tmp/orbo/allowance/synced'] = '';
+	F.files['/var/run/orbo/clock'] = '';
 	F.call = (o, m) => m == 'dump' ? { interface: [
 		{ interface: 'lan', up: true, l3_device: 'br-lan' },
 		{ interface: 'wwan', up: true, l3_device: 'wwan0', 'ipv4-address': [{ address: '100.70.1.2', mask: 30 }] },
@@ -518,7 +518,7 @@ test('from setting it to the cut-off, and back', () => {
 	// A restart: cut again from the first run, before the clock is set, and DNS open for the time servers.
 	delete global.FAKE.files[RAM];
 	delete global.FAKE.files[NFT];
-	delete global.FAKE.files['/tmp/orbo/allowance/synced'];
+	delete global.FAKE.files['/var/run/orbo/clock'];
 	global.FAKE.files['/proc/sys/kernel/random/boot_id'] = 'boot-2\n';
 	nft_loaded = false;
 	mono = 40;

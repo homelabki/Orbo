@@ -35,6 +35,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-allowance` | cron, every minute; `init.d/orbo-allowance` (boot, clean restart) | monthly data allowance per uplink: count, alerts, cut-off (#363) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |
+| `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-event` | hotplug | writer of the RAM event log (#63) |
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |

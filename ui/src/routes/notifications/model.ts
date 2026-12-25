@@ -18,6 +18,7 @@ export const EVENTS: NotifyEvent[] = [
   'internet',
   'failover',
   'storage',
+  'temperature',
   'update',
   'rollback',
   'allowance', // data allowance (#363)

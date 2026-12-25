@@ -138,12 +138,15 @@ define Package/orbo/install
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
 	# data allowance (#363): counted once a minute by busybox crond (no daemon), saved on a clean
-	# restart by its init script; the ntp hook notes that the clock was set
+	# restart by its init script
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-allowance $(1)/usr/libexec/orbo-allowance
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-allowance $(1)/etc/init.d/orbo-allowance
-	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
-	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/ntp/90-orbo-allowance $(1)/etc/hotplug.d/ntp/90-orbo-allowance
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_allowance $(1)/etc/config/orbo_allowance
+	# guest access (#359): its end, checked by busybox crond once a minute (no daemon), and the ntpd hook that
+	# says when the clock can be trusted
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-guestpass $(1)/usr/libexec/orbo-guestpass
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -319,6 +322,12 @@ rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 orbo_uncron '/usr/libexec/orbo-allowance'
 nft delete table inet orbo_allowance 2>/dev/null
 rm -rf /tmp/orbo/allowance
+# guest access (#359): the cron line and the RAM state go. A pass still running (orbo.guest_pass) stays:
+# without Orbo nothing ends it, a reinstall does.
+orbo_uncron '/usr/libexec/orbo-guestpass'
+rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock
+rm -rf /var/run/orbo/guestpass-direct
+rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

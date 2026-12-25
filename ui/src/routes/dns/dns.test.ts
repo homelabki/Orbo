@@ -139,4 +139,46 @@ describe('DNS screen', () => {
     await fireEvent.click(screen.getByRole('radio', { name: '7 days' }));
     expect(await screen.findByText('Last 7 days')).toBeTruthy();
   });
+
+  it('names an address from a suggestion, and refuses a name already used (#361)', async () => {
+    render(Page);
+    const names = await screen.findByRole('list', { name: 'Names you gave' });
+    expect(within(names).getByText('printer.home.lan')).toBeTruthy();
+    expect(within(names).getByText('Other name of nas.home.lan')).toBeTruthy();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Name Smart-home hub smart-home-hub' }));
+    const form = screen.getByRole('form', { name: 'Add a name' });
+    const name = within(form).getByLabelText('Name');
+    await fireEvent.input(name, { target: { value: 'nas' } });
+    await fireEvent.submit(form);
+    expect(within(form).getByText('nas.home.lan is already used by 192.168.1.10.')).toBeTruthy();
+    expect(await staged()).toEqual([]);
+    await fireEvent.input(name, { target: { value: 'hue' } });
+    await fireEvent.submit(form);
+    await waitFor(async () => expect((await staged()).length).toBeGreaterThan(0));
+    expect(await staged()).toContainEqual(
+      expect.objectContaining({
+        config: 'dhcp',
+        section: 'orbo_name_hue',
+        option: 'ip',
+        value: '192.168.30.5',
+      }),
+    );
+    expect(await within(names).findByText('hue.home.lan')).toBeTruthy();
+  });
+
+  it('edits a name, and keeps one an alias needs (#361)', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit printer.home.lan' }));
+    const form = screen.getByRole('form', { name: 'Change printer.home.lan' });
+    await fireEvent.input(within(form).getByLabelText('IP address'), { target: { value: '192.168.1.21' } });
+    await fireEvent.submit(form);
+    await waitFor(async () =>
+      expect(await staged()).toEqual([
+        expect.objectContaining({ section: 'orbo_name_printer', option: 'ip', value: '192.168.1.21' }),
+      ]),
+    );
+    expect(await screen.findByRole('form', { name: 'Add a name' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove photos.home.lan' }));
+    await waitFor(() => expect(screen.queryByText('photos.home.lan')).toBeNull());
+  });
 });

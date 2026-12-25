@@ -25,6 +25,8 @@ const UPLINKS = ['wan', 'wan2', 'wwan'];
 const CONFIG = 'orbo_allowance';
 const DIR = '/tmp/orbo/allowance';
 const DB = '/etc/orbo/allowance.json';
+/** Made by the ntp hotplug hook (90-orbo-clock) once a time server set the clock since boot. */
+const CLOCK = '/var/run/orbo/clock';
 const SCRIPT = '/usr/libexec/orbo-allowance';
 const TABLE = 'orbo_allowance';
 
@@ -516,7 +518,7 @@ function view(st, cfg, ids, tz, now, synced, mono) {
 }
 
 export {
-	UPLINKS, CONFIG, DIR, DB, SCRIPT, TABLE, MB, MAX_MB, SAVE_EVERY, SAVE_MIN, CUT_DELAY, CLOCK_GIVE_UP,
+	UPLINKS, CONFIG, DIR, DB, CLOCK, SCRIPT, TABLE, MB, MAX_MB, SAVE_EVERY, SAVE_MIN, CUT_DELAY, CLOCK_GIVE_UP,
 	config, period, bounds, clock_ok, parse_net_dev, delta, check_state, step, correct, lift,
 	snapshot, save_due, saved, cut_devices, ruleset, check_set, view
 };
