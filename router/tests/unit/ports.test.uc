@@ -604,6 +604,28 @@ test('role_ops: a new LAN port carries what every LAN port shares with access po
 	eq([entries(off, '1', 'lan4'), entries(off, '30', 'lan4'), entries(off, '40', 'lan4')], [[], ['lan4:u*'], []]);
 });
 
+test('role_ops: a port joins a side network that has its own bridge (#387)', () => {
+	const ports = P.board_ports(BOARDS.home.board), cfgs = clone(BOARDS.home.cfg);
+	const roles = P.roles_of(ports, cfgs.network);
+
+	cfgs.network.orbo_br_guest = { '.type': 'device', '.name': 'orbo_br_guest', name: 'br-guest', type: 'bridge', bridge_empty: '1' };
+	cfgs.network.guest = { '.type': 'interface', '.name': 'guest', device: 'br-guest', proto: 'static', ipaddr: '192.168.40.1/24' };
+
+	const free = filter(keys(roles), (d) => roles[d] == 'lan')[0];
+	const all_lan = apply(cfgs, P.role_ops(ports, cfgs, { ...roles, ...(length(filter(values(roles), (r) => r == 'guest')) ? { [filter(keys(roles), (d) => roles[d] == 'guest')[0]]: 'lan' } : {}) }));
+	const on = apply(all_lan, P.role_ops(ports, all_lan, { ...P.roles_of(ports, all_lan.network), [free]: 'guest' }));
+
+	eq(on.network.orbo_br_guest.ports, ['br-lan.40']);
+	eq(on.network.guest.device, 'br-guest', 'the Wi-Fi keeps its bridge');
+	eq(P.roles_of(ports, on.network)[free], 'guest');
+
+	// A second port adds nothing more to the bridge.
+	const other = filter(keys(roles), (d) => P.roles_of(ports, on.network)[d] == 'lan')[0];
+	const two = apply(on, P.role_ops(ports, on, { ...P.roles_of(ports, on.network), [other]: 'guest' }));
+
+	eq(two.network.orbo_br_guest.ports, ['br-lan.40']);
+});
+
 test('tcp_peers: established connections to Orbo ports only', () => {
 	eq(P.tcp_peers(TCP, [8888, 8889]), [{ inode: 2001, ip: '192.168.1.100' }, { inode: 2005, ip: '192.168.1.101' }]);
 	eq(P.tcp_peers(TCP6, [8888, 8889]), [

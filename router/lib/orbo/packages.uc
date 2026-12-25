@@ -44,7 +44,8 @@ const FEATURES = [
 	// notifications (#253): optional, not a dependency of orbo. msmtp sends the e-mail channel.
 	{ id: 'email', packages: ['msmtp'] },
 	// bridge mode (#232): optional, not a dependency of orbo. The relayd pseudo-bridge (netifd proto relay).
-	{ id: 'relayd', packages: ['relayd'] },
+	// The network restarts after it: netifd loads protocol handlers only when it starts (#388).
+	{ id: 'relayd', packages: ['relayd'], after: '/etc/init.d/network restart' },
 	// mesh (#250): optional, orbo never depends on a wpad variant. wpad-mesh-mbedtls (802.11s with SAE,
 	// and 802.11v) replaces the stock wpad-basic-mbedtls in one apk transaction (`!<old>`: the wpad
 	// variants all provide `hostapd` and `wpa-supplicant` with a version, so only one can be installed).
