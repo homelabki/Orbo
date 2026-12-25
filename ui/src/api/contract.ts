@@ -115,6 +115,8 @@ import type { AdminStatus } from './types';
 import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
 // firmware (#252)
 import type { FirmwareStatus } from './types';
+// device approval (#358)
+import type { ApprovalStatus } from './types';
 // guided connection check (#357)
 import type { CheckStatus, CheckTool } from './types';
 // Wi-Fi quality per device (#355)
@@ -727,6 +729,24 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+  };
+
+  /* device approval (#358) */
+  /**
+   * New devices get no Internet until approved (`orbo.approval`). Turning it on or off is staged into safe
+   * apply; the rest takes effect at once and never touches access to the router or the local network.
+   * Waiting devices have `waiting` in `clients.list`.
+   */
+  approval: {
+    status(): R<ApprovalStatus>;
+    /** Every device known when the change is applied is approved. `invalid` `fields.enabled`: `not-allowed` on an access point. */
+    setEnabled(enabled: boolean, label?: string): R<ApplyStatus>;
+    /** `conflict` while the list is missing (`restart` first). */
+    approve(mac: string): R<ApprovalStatus>;
+    /** Takes the approval back and cuts its open connections. `invalid` `fields.mac`: `last`. */
+    revoke(mac: string): R<ApprovalStatus>;
+    /** After a lost list: approves every device known now and enforces again. */
+    restart(): R<ApprovalStatus>;
   };
 
   /* guided connection check (#357) */

@@ -42,11 +42,32 @@
     type SortKey,
     type Speed,
   } from './model';
+  // device approval (#358)
+  import { untrack } from 'svelte';
+  import { apply } from '$lib/apply/apply.svelte';
+  import ApprovalCard from './ApprovalCard.svelte';
+  import Waiting from './Waiting.svelte';
 
   const POLL = 5000;
   const clients = resource(() => backend.clients.list(), { poll: POLL });
   const traffic = resource(() => backend.traffic.summary({ limit: 0 }), { poll: 10_000, connection: null });
   const ports = resource(() => backend.ports.list(), { poll: 30_000, connection: null });
+
+  // device approval (#358): read again after every safe-apply step.
+  const approval = resource(() => backend.approval.status(), { poll: 30_000, connection: null });
+  let seen: string | null = null;
+  $effect(() => {
+    const k = apply.step;
+    untrack(() => {
+      if (seen !== null && k !== seen) reloadApproval();
+      if (apply.state === 'staged') void apply.loadChanges();
+      seen = k;
+    });
+  });
+  function reloadApproval() {
+    void approval.reload();
+    void clients.reload();
+  }
 
   const phone = new MediaQuery('max-width: 639.98px');
 
@@ -167,6 +188,7 @@
 {#snippet badges(r: Row)}
   {#if r.isNew}<Badge tone="info">{t('clients.badge.new')}</Badge>{/if}
   {#if r.blocked}<Badge tone="danger">{t('clients.badge.blocked')}</Badge>{/if}
+  {#if r.waiting}<Badge tone="warning">{t('approval.badge')}</Badge>{/if}
   {#if r.ap}<Badge tone="neutral">{t('clients.badge.ap')}</Badge>{/if}
 {/snippet}
 
@@ -225,6 +247,8 @@
     <h2 class="title">{headline}</h2>
     <span class="muted small live">{t('clients.live')}</span>
   </div>
+
+  <Waiting clients={clients.data} status={approval.data} onChange={reloadApproval} />
 
   <div class="toolbar" role="toolbar" aria-label={t('clients.toolbar')}>
     <SearchBar
@@ -353,6 +377,8 @@
     <span>{footer}</span>
     <span class="legend">{t('clients.footer.legend')}</span>
   </div>
+
+  {#if approval.data}<ApprovalCard status={approval.data} />{/if}
 {/if}
 
 <style>

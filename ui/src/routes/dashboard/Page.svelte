@@ -53,6 +53,7 @@
   import { buckets, lines as qualityLines, stats as qualityStats, within } from '../internet/quality';
   import { ifaceName } from '$lib/uplinks';
   import { upstreamOf } from '../internet/mode'; // access point mode (#345)
+  import Waiting from '../clients/Waiting.svelte'; // device approval (#358)
 
   const LIVE = 2000;
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
@@ -84,6 +85,8 @@
   const quality = resource(() => backend.wan.quality(), { poll: 60_000, connection: null }); // #254
   // access point mode (#345): the role, and the upstream router from the LAN bridge's lease.
   const orbo = resource(() => backend.uci.get('orbo'), { connection: null });
+
+  const approval = resource(() => backend.approval.status(), { poll: 60_000, connection: null }); // #358
 
   // ── live rate ──
   const meter = new RateMeter();
@@ -329,6 +332,15 @@
     />
   </div>
 </section>
+
+<Waiting
+  clients={clients.data}
+  status={approval.data}
+  onChange={() => {
+    void clients.reload();
+    void approval.reload();
+  }}
+/>
 
 <QuickControls clients={clients.data} />
 

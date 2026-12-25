@@ -652,7 +652,7 @@ const TEXT = {
 	fr: {
 		test: ['Notification de test', 'Les notifications de {host} fonctionnent. Vous recevrez les événements choisis dans Orbo.'],
 		'device-new': ['Nouvel appareil sur le réseau', '{who} s’est connecté ({details}).'],
-		'device-new.waiting': ['Nouvel appareil à approuver', '{who} s’est connecté ({details}). Il n’a pas Internet tant que vous ne l’approuvez pas dans Orbo › Appareils : {url}'],
+		'device-new.waiting': ['Nouvel appareil à approuver', '{who} s’est connecté ({details}). Il n’a pas Internet tant que vous ne l’approuvez pas dans Orbo › Clients : {url}'],
 		'internet.down': ['Internet est coupé', '{iface} a perdu la connexion à {time}.'],
 		'internet.up': ['Internet est revenu', 'Internet fonctionne de nouveau depuis {time} ({iface}).'],
 		'internet.up.since': ['Internet est revenu', 'Internet a été coupé pendant {duration}, de {since} à {time}.'],
