@@ -483,6 +483,16 @@ function builder(cfgs) {
 	return o;
 }
 
+/**
+ * A side network sits on its VLAN of the LAN bridge: directly (`br-lan.40`), or through its own bridge with
+ * that VLAN as a port, when the mesh link carries it too (#367, orbo.mesh vx_attach).
+ */
+function on_vlan(network, r) {
+	const dev = opt(network?.[r], 'device'), vlan = `${BRIDGE}.${VLAN[r]}`;
+
+	return dev == vlan || (dev == `br-${r}` && vlan in list(find(network, 'device', (s) => opt(s, 'name') == dev), 'ports'));
+}
+
 /** Interface, DHCP pool and firewall zone of guest or iot, added only when missing. */
 function isolated_net(o, role, device) {
 	const network = o.cfgs.network, dhcp = o.cfgs.dhcp, fw = o.cfgs.firewall;
@@ -593,6 +603,13 @@ function role_ops(ports, cfgs, roles) {
 		for (let d in changed)
 			if (roles[d] == r) {
 				isolated_net(o, r);
+
+				// The network may sit on its own bridge (the wizard's, for Wi-Fi only): the VLAN joins it (#387).
+				const own = opt(network[r], 'device') == `br-${r}` ? find(network, 'device', (s) => opt(s, 'name') == `br-${r}`) : null;
+
+				if (own && !on_vlan(network, r))
+					o.set('network', own['.name'], { ports: [...list(own, 'ports'), `${BRIDGE}.${VLAN[r]}`] });
+
 				break;
 			}
 
@@ -657,16 +674,6 @@ function role_ops(ports, cfgs, roles) {
 	}
 
 	return o.ops;
-}
-
-/**
- * A side network sits on its VLAN of the LAN bridge: directly (`br-lan.40`), or through its own bridge with
- * that VLAN as a port, when the mesh link carries it too (#367, orbo.mesh vx_attach).
- */
-function on_vlan(network, r) {
-	const dev = opt(network?.[r], 'device'), vlan = `${BRIDGE}.${VLAN[r]}`;
-
-	return dev == vlan || (dev == `br-${r}` && vlan in list(find(network, 'device', (s) => opt(s, 'name') == dev), 'ports'));
 }
 
 /** The side networks (['guest', 'iot']) tagged on every LAN port: shared with access points (#353). */

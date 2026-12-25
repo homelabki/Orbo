@@ -3709,6 +3709,7 @@
   "internet.wwan.bridgeNote": "Next, Orbo switches to bridge mode, with 5 minutes to keep it.",
   "feature.relayd.name": "Bridge mode",
   "feature.relayd.about": "relayd relays the Wi-Fi uplink to the Ethernet ports: wired devices get addresses from the box.",
+  "feature.relayd.note": "The network restarts for a few seconds after the install.",
   "pkg.feature.relayd": "Wi-Fi to Ethernet bridge",
   "nav.tailscale": "Tailscale",
   "feature.tailscale.name": "Tailscale",

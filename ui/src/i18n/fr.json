@@ -3709,6 +3709,7 @@
   "internet.wwan.bridgeNote": "Ensuite, Orbo passe en mode pont, avec 5 minutes pour le garder.",
   "feature.relayd.name": "Mode pont",
   "feature.relayd.about": "relayd relaie la liaison Wi-Fi vers les ports Ethernet : les appareils filaires reçoivent leur adresse de la box.",
+  "feature.relayd.note": "Le réseau redémarre quelques secondes après l'installation.",
   "pkg.feature.relayd": "Pont Wi-Fi vers Ethernet",
   "nav.tailscale": "Tailscale",
   "feature.tailscale.name": "Tailscale",
