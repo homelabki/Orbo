@@ -37,12 +37,12 @@ export const SCHEDULES: DnsSchedule[] = ['daily', 'weekly', 'manual'];
 const n = (v: number) => v.toLocaleString('en-US');
 export const num = n;
 
-const opt = (s: UciSection | undefined, o: string): string | undefined => {
+export const opt = (s: UciSection | undefined, o: string): string | undefined => {
   const v = s?.[o];
   return typeof v === 'string' ? v : undefined;
 };
 
-const sectionsOf = (cfg: UciConfig | undefined, type?: string): UciSection[] =>
+export const sectionsOf = (cfg: UciConfig | undefined, type?: string): UciSection[] =>
   Object.values(cfg ?? {})
     .filter((s) => !type || s['.type'] === type)
     .sort((a, b) => (a['.index'] ?? 0) - (b['.index'] ?? 0));
@@ -273,10 +273,12 @@ export function advanced(cfg: Configs): { path: string; text: string }[] {
         ...Object.fromEntries(DNSMASQ_KEYS.filter((k) => sec[k] !== undefined).map((k) => [k, sec[k]])),
       } as UciSection)
     : undefined;
+  // local names (#361)
+  const names = sectionsOf(cfg.dhcp).filter((s) => ['domain', 'cname'].includes(s['.type']));
   const orbo = sectionsOf(cfg.orbo).filter((s) => ['dns', 'dns_list', 'dns_group'].includes(s['.type']));
   const doh = sectionsOf(cfg['https-dns-proxy']);
   return [
-    { path: '/etc/config/dhcp', text: uciText([dhcp]) },
+    { path: '/etc/config/dhcp', text: uciText([dhcp, ...names]) },
     { path: '/etc/config/orbo', text: uciText(orbo) },
     { path: '/etc/config/https-dns-proxy', text: uciText(doh) },
   ].filter((f) => f.text);

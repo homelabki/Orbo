@@ -101,3 +101,26 @@ test('statistics (#294): top lists, 7 days, a device opens its own figures, Allo
   await dialog.getByRole('button', { name: 'Allow ads.tracker-cdn.net' }).click();
   await expect(page.getByText(/pending changes?:/)).toBeVisible();
 });
+
+test('local names (#361): add from a suggestion → review → apply → keep, names from DHCP are shown', async ({
+  page,
+}) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Name Smart-home hub smart-home-hub' }).click();
+  const form = page.getByRole('form', { name: 'Add a name' });
+  await expect(form.getByLabel('Name')).toBeFocused();
+  await expect(form.getByText('Answers as smart-home-hub.home.lan')).toBeVisible();
+  await form.getByLabel('Name').fill('hue');
+  await form.getByRole('button', { name: 'Add name' }).click();
+  const names = page.getByRole('list', { name: 'Names you gave' });
+  await expect(names).toContainText('hue.home.lan');
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(names).toContainText('hue.home.lan');
+  await page.getByText(/^Names your network already gives/).click();
+  await expect(page.getByRole('table', { name: /From DHCP/ })).toContainText('nas.home.lan');
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

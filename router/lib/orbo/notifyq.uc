@@ -9,7 +9,7 @@
 // Layout (RAM, /tmp/orbo/notify, mode 0700; nothing survives a reboot):
 //   queue.json   notifications waiting to be sent: [{ id, event, kind, ts, p }]
 //   state.json   { seq, sent: [Unix s of the last hour], fails, retry_at, last, uplinks, online,
-//                  down_since, storage_low, update_sig, update_at }
+//                  down_since, storage_low, hot, update_sig, update_at }
 //   lock         flock(2) for queue.json and state.json (held briefly, never while sending)
 //   send.lock    flock(2) held by the one process that sends (others leave the queue to it)
 //   body, msmtprc  the message and msmtp's config while sending (0600, removed after)

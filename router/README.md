@@ -11,7 +11,7 @@ router/
   lib/orbo/files.uc      JSON files, commands, mkdir locks and shell quoting shared by the plugins and libexec scripts
   libexec/orbo-*         one-shot and cron scripts (/usr/libexec/), see below
   init.d/orbo-*          procd services without a long-running instance, except orbo-homeassistant
-  hotplug/<sub>/*        iface, dhcp and net hotplug hooks
+  hotplug/<sub>/*        iface, dhcp, net and ntp hotplug hooks
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
   config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
@@ -35,6 +35,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |
+| `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-approval` | `init.d/orbo-approval`, `hotplug/iface/95-orbo-approval`, `orbo.approval` | device approval: the list of approved devices, the nft table and events (#358) |
 | `orbo-event` | hotplug | writer of the RAM event log (#63) |

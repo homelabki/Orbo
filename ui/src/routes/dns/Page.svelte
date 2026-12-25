@@ -2,7 +2,7 @@
   @component
   DNS & filtering (#55): where lookups go (DNS-over-HTTPS providers), blocklists with their counts and
   update schedule, statistics (#294: lookups over 24 h / 7 days, most looked-up, most blocked, busiest devices) and recent lookups (with the query log on), the allowlist,
-  rebind protection and the local domain. Lists are downloaded by the router's cron job, never in the
+  rebind protection, the local domain and names for addresses (#361). Lists are downloaded by the router's cron job, never in the
   browser. Every change is staged into safe apply (pending banner, apply with rollback, Keep / Revert).
 -->
 <script lang="ts">
@@ -22,6 +22,7 @@
   import { resource } from '$lib/states/resource.svelte';
   import AllowCard from './AllowCard.svelte';
   import ListsCard from './ListsCard.svelte';
+  import NamesCard from './NamesCard.svelte'; // local names (#361)
   import { advanced, clock, deviceNames, headline, num, stats, type Configs } from './model';
   import SafetyCard from './SafetyCard.svelte';
   import StatsCard from './StatsCard.svelte'; // statistics (#294)
@@ -29,7 +30,7 @@
   import UpstreamCard from './UpstreamCard.svelte';
 
   /** Configs this screen reads; https-dns-proxy may be missing on a hand-made install. */
-  const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy'];
+  const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy', 'system'];
 
   const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'dhcp');
 
@@ -38,6 +39,7 @@
   const log = resource(() => backend.dns.log({ limit: LOOKUPS }), { poll: 10_000 });
   const cfg = resource(loadConfigs);
   const leases = resource(() => backend.hosts.leases(), { poll: 60_000 });
+  const clients = resource(() => backend.clients.list()); // device names for local names (#361)
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
@@ -208,6 +210,12 @@
     <div class="wide" id="dns-local">
       {#if cfg.data}
         <SafetyCard rebind={s.rebind_protection} cfg={cfg.data} />
+      {/if}
+    </div>
+    <!-- local names (#361) -->
+    <div class="full" id="dns-names">
+      {#if cfg.data && leases.status !== 'loading'}
+        <NamesCard cfg={cfg.data} leases={leases.data} clients={clients.data ?? []} />
       {/if}
     </div>
   </div>

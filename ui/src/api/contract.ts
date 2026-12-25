@@ -100,7 +100,7 @@ import type { NotifyChanges, NotifyChannelId, NotifySettings } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
-import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
+import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload, TemperatureSensor } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
 // self-update (#225)
@@ -125,6 +125,8 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+// guest access (#359)
+import type { GuestPassInput, GuestPassStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -540,6 +542,8 @@ export interface Backend {
    */
   maintenance: {
     status(): R<SystemStatus>;
+    /** temperature (#365): empty when the hardware has no sensor. */
+    sensors(): R<{ sensors: TemperatureSensor[] }>;
     /** A fresh `sysupgrade -b` archive, to save as a file. */
     backup(): R<SystemBackup>;
     /** `invalid` with `fields.size: "too-long"` (and `params.max`) above free RAM. */
@@ -747,6 +751,19 @@ export interface Backend {
     revoke(mac: string): R<ApprovalStatus>;
     /** After a lost list: approves every device known now and enforces again. */
     restart(): R<ApprovalStatus>;
+  };
+
+  /* guest access (#359) */
+  /** Guest Wi-Fi access that ends by itself (`orbo.guestpass`). */
+  guestPass: {
+    status(): R<GuestPassStatus>;
+    /**
+     * A new guest password and the pass, staged into safe apply. `invalid` `fields`: `duration` (`clock`: the
+     * weekend needs the right time), `end`, `guest`, `role`.
+     */
+    start(pass: GuestPassInput): R<ApplyStatus>;
+    /** Ends it now, in the background, without Keep. */
+    end(): R<GuestPassStatus>;
   };
 
   /* guided connection check (#357) */
