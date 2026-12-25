@@ -109,7 +109,7 @@ function lease() {
 }
 
 function diag() {
-	print(sh(`${IP} -d link show type vxlan; bridge vlan show; ${IP} addr show br-guest; ${IP} netns exec ${NS} ${IP} -d addr; nft list chain inet fw4 input_guest; logread | grep -v dropbear | tail -n 30`).out, '\n');
+	print(sh(`${IP} -d link show type vxlan; ls /sys/class/net/br-guest/brif; ${IP} addr show br-guest; ${IP} netns exec ${NS} ${IP} -d addr; nft list chain inet fw4 input_guest; logread | grep -v dropbear | tail -n 30`).out, '\n');
 }
 
 function traffic(when) {
@@ -131,6 +131,15 @@ function traffic(when) {
 
 	for (let a in ['192.168.40.1', '192.168.1.1'])
 		check(`${when}: a guest cannot open Orbo at ${a}`, sat(`uclient-fetch -q -T 5 -O /dev/null http://${a}:8888/`).rc != 0);
+
+	// The kernel deletes the VXLAN with the LAN bridge: it must come back into br-guest by itself.
+	system('ifdown lan; sleep 2; ifup lan; sleep 3');
+	check(`${when}: after a LAN restart it is a port of br-guest again`, wait_for(() => iface('lan')?.up == true && access('/sys/class/net/br-guest/brif/orbo_vx_guest')));
+
+	const again = lease();
+
+	if (!check(`${when}: after a LAN restart a device still gets an address`, again != null && index(again[0], '192.168.40.') == 0, again))
+		diag();
 }
 
 const before = {};
@@ -170,6 +179,9 @@ try {
 
 	check('the satellite VXLAN', vx.rc == 0 && sat(`${IP} link set vxsat up`).rc == 0, vx.out);
 	traffic('own bridge');
+
+	// ip-full is only in this VM: the hotplug script must work with busybox's ip.
+	check("busybox's ip can do it", sh(`${IP} link set orbo_vx_guest nomaster && ACTION=ifup INTERFACE=orbo_vx_guest sh -c 'ip() { busybox ip "$@"; }; . /etc/hotplug.d/iface/20-orbo-mesh'`).rc == 0 && access('/sys/class/net/br-guest/brif/orbo_vx_guest'));
 
 	/* Guest on its VLAN, tagged on the LAN ports too (#353) */
 

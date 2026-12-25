@@ -461,7 +461,7 @@ export function shareOps(cfg: Configs, nets: Network[], on: boolean): ChangeOp[]
     });
     if (n.vlan !== undefined) continue;
     const own = ownBridge(cfg, n.id);
-    if (own.section && own.ports.length) {
+    if (own.section && (own.ports.length || cfg.network?.[`orbo_vx_${n.id}`])) {
       // The mesh link carries it too (#367): its bridge stays and gets the VLAN as a port.
       o.set('network', own.section, { ports: [`${BRIDGE}.${vid}`, ...own.ports] });
       continue;

@@ -416,18 +416,19 @@ function vx_bridge(b, net) {
 
 /**
  * Side network `net` joins its VXLAN. The VXLAN runs over the LAN bridge, so it cannot be a port of it: the
- * network gets (or keeps) a bridge of its own, `br-<net>`, with the VXLAN as a port and, on a main router
- * where the network has a VLAN of the LAN bridge, that VLAN too. A satellite (`client`) never joins the two:
- * with a cable next to the mesh link that would be a loop.
+ * network gets (or keeps) a bridge of its own, `br-<net>`, with, on a main router where the network has a
+ * VLAN of the LAN bridge, that VLAN as a port. A satellite (`client`) never joins the two: with a cable next
+ * to the mesh link that would be a loop. The VXLAN joins the bridge from router/hotplug/iface/20-orbo-mesh,
+ * never as a port in UCI: netifd would not create it again after a LAN restart.
  */
 function vx_attach(b, net, client) {
 	const vlan = `${BRIDGE}.${VLAN[net]}`, br = vx_bridge(b, net), vx = vx_of(net);
-	const ports = filter(U.list(br, 'ports'), (p) => p != vx && p != vlan);
+	const ports = filter(U.list(br, 'ports'), (p) => p != vlan);
 
 	if (!client && (U.opt(b.now('network', net), 'device') == vlan || vlan in U.list(br, 'ports')))
 		push(ports, vlan);
 
-	b.ensure('network', 'device', br?.['.name'] ?? `orbo_br_${net}`, { name: `br-${net}`, type: 'bridge', bridge_empty: '1', ports: [...ports, vx] });
+	b.ensure('network', 'device', br?.['.name'] ?? `orbo_br_${net}`, { name: `br-${net}`, type: 'bridge', bridge_empty: '1', ports });
 	b.ensure('network', 'interface', vx, { ...VX, vid: VLAN[net] });
 	b.set('network', net, { device: `br-${net}` });
 }
@@ -441,15 +442,10 @@ function vx_detach(b, net) {
 
 	b.remove('network', vx);
 
-	if (!br)
-		return;
-
 	if (vlan in U.list(br, 'ports')) {
 		b.set('network', net, { device: vlan });
 		b.remove('network', br['.name']);
 	}
-	else
-		b.set('network', br['.name'], { ports: filter(U.list(br, 'ports'), (p) => p != vx) });
 }
 
 /**

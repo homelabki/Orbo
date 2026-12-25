@@ -257,10 +257,10 @@ describe('VLANs', () => {
     expect(isShared(on, readNetworks(on))).toBe(true);
 
     // Over the mesh link too (#367): its bridge stays, with the VLAN as a port.
-    c.network!.orbo_br_guest = { ...c.network!.orbo_br_guest!, ports: ['orbo_vx_guest'] };
+    c.network!.orbo_vx_guest = { ...c.network!.guest!, '.name': 'orbo_vx_guest', proto: 'vxlan6' };
     const both = run(c, shareOps(c, readNetworks(c), true));
     expect(both.network!.guest!.device).toBe('br-guest');
-    expect(both.network!.orbo_br_guest!.ports).toEqual(['br-lan.40', 'orbo_vx_guest']);
+    expect(both.network!.orbo_br_guest!.ports).toEqual(['br-lan.40']);
     expect(isShared(both, readNetworks(both))).toBe(true);
     expect(shareOps(both, readNetworks(both), true)).toEqual([]);
   });

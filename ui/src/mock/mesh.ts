@@ -169,11 +169,7 @@ function vxAttach(o: BridgeBuilder, cfg: Configs, net: string, client = false) {
     name: `br-${net}`,
     type: 'bridge',
     bridge_empty: '1',
-    ports: [
-      ...portsOf(br).filter((p) => p !== vxOf(net) && p !== vlan),
-      ...(!client && onVlan(cfg, net) ? [vlan] : []),
-      vxOf(net),
-    ],
+    ports: [...portsOf(br).filter((p) => p !== vlan), ...(!client && onVlan(cfg, net) ? [vlan] : [])],
   });
   o.ensure('network', 'interface', vxOf(net), { ...VX, vid: SIDE_VLAN[net]! });
   o.set('network', net, { device: `br-${net}` });
@@ -183,11 +179,10 @@ function vxDetach(o: BridgeBuilder, cfg: Configs, net: string) {
   if (!cfg.network?.[vxOf(net)]) return;
   const br = sideBridge(cfg, net);
   o.remove('network', vxOf(net));
-  if (!br) return;
-  if (onVlan(cfg, net)) {
+  if (br && onVlan(cfg, net)) {
     o.set('network', net, { device: `br-lan.${SIDE_VLAN[net]}` });
     o.remove('network', br['.name']);
-  } else o.set('network', br['.name'], { ports: portsOf(br).filter((p) => p !== vxOf(net)) });
+  }
 }
 
 function hostSideOps(o: BridgeBuilder, cfg: Configs, on: boolean) {

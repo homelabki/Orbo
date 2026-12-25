@@ -593,7 +593,7 @@ test('main router: Guest over the mesh link on, off, and off with mesh; nothing 
 
 	eq(on.network.orbo_vx_guest, vx_guest);
 	eq(on.network.guest, c.network.guest, 'the network keeps its address and bridge');
-	eq([on.network.orbo_br_guest.name, on.network.orbo_br_guest.ports], ['br-guest', ['orbo_vx_guest']]);
+	eq([on.network.orbo_br_guest.name, on.network.orbo_br_guest.ports], ['br-guest', null], 'the VXLAN joins it from hotplug');
 	eq(on.dhcp.orbo_guest.dhcp_option, ['42,192.168.40.1', '26,1430']);
 	eq(on.firewall.orbo_guest.mtu_fix, '1');
 	eq(M.pair_of(on).m, { guest: { b: ['2g'], s: 'Orbo-Guest', e: 'psk2', p: 'sunny-guest-2026' } });
@@ -620,7 +620,7 @@ test('main router: a network on its VLAN gets a bridge of its own, and goes back
 	const c = sharing(), on = host(c, true, true);
 
 	eq(on.network.guest.device, 'br-guest');
-	eq(on.network.orbo_br_guest.ports, ['br-lan.40', 'orbo_vx_guest']);
+	eq(on.network.orbo_br_guest.ports, ['br-lan.40']);
 	eq(on.network.v40, c.network.v40);
 
 	const p = M.pair_of(on);
@@ -674,7 +674,7 @@ test('satellite on the mesh link serves Guest without an address; cable and back
 		const on = sat(c, true, pair, 'wireless');
 
 		eq(on.network.orbo_vx_guest, vx_guest);
-		eq(on.network.orbo_br_guest.ports, ['orbo_vx_guest'], 'never the VLAN too: a cable would make a loop');
+		eq(on.network.orbo_br_guest.ports, null, 'never the VLAN too: a cable would make a loop');
 		eq([on.network.guest.device, on.network.guest.proto, on.network.guest.ipaddr], ['br-guest', 'none', null]);
 		eq(on.dhcp.orbo_guest.ignore, '1');
 		eq([on.network.lan.device, on.orbo.mesh.side], ['br-lan', ['guest']], 'no VLAN filtering');
@@ -688,7 +688,7 @@ test('satellite on the mesh link serves Guest without an address; cable and back
 
 		const air = sat(wired, true, both, 'wireless');
 
-		eq([air.network.guest.device, air.network.orbo_br_guest.ports, air.network.orbo_vlan_guest.ports], ['br-guest', ['orbo_vx_guest'], null]);
+		eq([air.network.guest.device, air.network.orbo_br_guest.ports, air.network.orbo_vlan_guest.ports], ['br-guest', null, null]);
 
 		const off = sat(on, false);
 

@@ -269,7 +269,7 @@ describe('Guest and Smart home over the mesh link (#367)', () => {
       device: 'br-guest',
       proto: 'none',
     });
-    expect(unwrap(await b.uci.section('network', 'orbo_br_guest')).ports).toEqual(['orbo_vx_guest']);
+    expect(unwrap(await b.uci.section('network', 'orbo_br_guest'))).toMatchObject({ name: 'br-guest' });
     expect(unwrap(await b.uci.section('wireless', 'guest_2g'))).toMatchObject({ ssid: 'Main-Guest' });
     unwrap(await b.mesh.setSatellite(false));
     await applyKeep();
