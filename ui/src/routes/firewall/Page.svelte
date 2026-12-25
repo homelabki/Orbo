@@ -25,6 +25,7 @@
   import { readDevices } from './forwards'; // port forwarding (#50)
   import DmzCard from './DmzCard.svelte'; // upnp (#51)
   import UpnpCard from './UpnpCard.svelte'; // upnp (#51)
+  import BanipCard from './BanipCard.svelte'; // banip (#364)
   import {
     browserZone,
     flows,
@@ -231,6 +232,11 @@
     </div>
     <div class="narrow">
       <DmzCard cfg={c} {zones} devices={targets} />
+    </div>
+
+    <!-- banip (#364) -->
+    <div class="full">
+      <BanipCard />
     </div>
 
     <div class="wide top" id="firewall-zones">
