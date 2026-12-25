@@ -1,0 +1,1 @@
+export{t as default}from"./setup-coqpv-8Q.js";
