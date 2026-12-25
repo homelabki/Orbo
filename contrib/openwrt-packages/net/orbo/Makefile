@@ -321,7 +321,7 @@ if grep -qs '/usr/libexec/orbo-guestpass' /etc/crontabs/root; then
 	sed -i '/\/usr\/libexec\/orbo-guestpass/d' /etc/crontabs/root
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
-rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock-synced
+rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock
 rm -rf /var/run/orbo/guestpass-direct
 rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.

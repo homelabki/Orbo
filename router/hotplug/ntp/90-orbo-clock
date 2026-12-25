@@ -1,11 +1,12 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Guest access (#359): ntpd says the clock is right (it reached a server: stratum below 16). Until this
-# file exists, orbo-guestpass counts the time the router has been running instead of reading the clock.
-# In RAM: gone at the next boot, when the clock is wrong again.
+# The clock was set by NTP since the router started (guest access #359, Wi-Fi schedules #360): ntpd reached a
+# server, its stratum is below 16. Until then it may be hours off (most routers have no clock that runs
+# without power). The file is in RAM: gone at the next start.
 
-[ "${stratum:-16}" -lt 16 ] 2>/dev/null || exit 0
-[ -e /var/run/orbo/clock-synced ] && exit 0
-mkdir -p -m 0700 /var/run/orbo
-: > /var/run/orbo/clock-synced
+case "$ACTION" in
+	stratum|periodic)
+		[ "${stratum:-16}" -lt 16 ] 2>/dev/null && mkdir -p -m 0700 /var/run/orbo && touch /var/run/orbo/clock
+		;;
+esac

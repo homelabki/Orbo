@@ -309,7 +309,7 @@ rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # guest access (#359): the cron line and the RAM state go. A pass still running (orbo.guest_pass) stays:
 # without Orbo nothing ends it, a reinstall does.
 orbo_uncron '/usr/libexec/orbo-guestpass'
-rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock-synced
+rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock
 rm -rf /var/run/orbo/guestpass-direct
 rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.

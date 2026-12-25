@@ -313,7 +313,7 @@ function router(cfg) {
 	F.log_ops = [];
 	F.wall = 1800000000;
 	F.files['/proc/sys/kernel/random/boot_id'] = "boot-1\n";
-	F.files['/var/run/orbo/clock-synced'] = '';
+	F.files['/var/run/orbo/clock'] = '';
 	F.sessions = {};
 	F.checks = [{ id: 'lan', status: 'ok' }];
 	F.deferred = {

@@ -35,7 +35,7 @@ const END = '/etc/orbo/guestpass.end';
 /** Why the end waits, in RAM: { id, wait?, since?, failed? }. */
 const RUN = '/var/run/orbo/guestpass.json';
 /** Files that exist once ntpd set the clock since the last boot: Orbo's hook, and dnsmasq's. */
-const CLOCK = ['/var/run/orbo/clock-synced', '/var/state/dnsmasqsec'];
+const CLOCK = ['/var/run/orbo/clock', '/var/state/dnsmasqsec'];
 
 const LABEL_END = 'Guest access ended';
 
@@ -91,7 +91,7 @@ function guest_aps(cfg) {
 	return filter(all, (s) => U.opt(s, 'ssid') == U.opt(first, 'ssid'));
 }
 
-/** The access points of a pass: those it opened, and those that share their name since (a band added). */
+/** The access points of a pass (they stay on while it runs, whatever a schedule says): those it opened, and those that share their name since (a band added). */
 function pass_aps(cfg, p) {
 	const all = aps_of(cfg, 'guest'), mine = U.list(p, 'iface');
 	const names = map(filter(all, (s) => s['.name'] in mine), (s) => U.opt(s, 'ssid'));
@@ -288,6 +288,6 @@ function view(cfg, st, env, run, asked) {
 
 export {
 	SECTION, STATE, END, RUN, CLOCK, LABEL_END, STAGED_WAIT,
-	password, guest_aps, pass_of, stays_off, mark_done, weekend_end, start_errors, start_ops, end_ops,
+	password, guest_aps, pass_aps, pass_of, stays_off, mark_done, weekend_end, start_errors, start_ops, end_ops,
 	advance, left, staging, may_try, note_failure, view
 };
