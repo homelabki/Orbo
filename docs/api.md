@@ -596,6 +596,15 @@ config dns_group 'dnsg_kids'
 
 dnsmasq cannot filter per client or per DHCP tag: `dhcp-option` tags only change DHCP answers. A group is a set of extra lists for the devices that parental controls tag `<tag>`. The job compiles each group's lists (downloaded even when disabled globally) with the allowlist into `/tmp/orbo/dns/groups/<tag>.servers` (same format, same caps; the file 0644 and `/tmp/orbo`, `/tmp/orbo/dns` and `groups` 0755, so an instance running as user `dnsmasq` can read it, #142) and sends SIGHUP to every dnsmasq instance when one changes. To apply it, #58 runs a second dnsmasq instance for the tag, `dhcp.orbo_<tag>` with `serversfile '/tmp/orbo/dns/groups/<tag>.servers'`, `noresolv '1'`, `server '127.0.0.1#53'` (so the main instance's filtering and upstream still apply), its own `port`, and no DHCP (the `dhcp` sections need `instance` set to the main one); the tagged devices' DNS is steered to it (a firewall `redirect` of port 53 by `src_mac` to that port). `setGroup` and `group_path(tag)` / `groups_of()` in `orbo.dns` are the hook; the instance and redirect belong to #58.
 
+### Local names (#361)
+
+The DNS screen names addresses without a method of its own: `ui/src/routes/dns/names.ts` builds UCI ops on `dhcp` from `uci get` (`dhcp`, `system`) and `luci-rpc getDHCPLeases`, and stages them with `orbo.apply stage`.
+
+- An address is a `domain` section (`name`, `ip`), new ones named `orbo_name_<name>`. The name is written without the local domain when dnsmasq has `expandhosts` (it then follows a change of the local domain), in full otherwise. One IPv4 and one IPv6 section may share a name.
+- Another name is a `cname` section (`cname`, `target`), both in full because dnsmasq does not expand them. The target must be a name with an address.
+- Refused: the router's `system.hostname` and `localhost`, names outside the local domain, names already in a `domain`, `cname`, `hostrecord` or dnsmasq `address` entry, and names of a static or DHCP lease with another address (the same address is accepted while the device has no lease).
+- Sections made by hand or in LuCI are listed too. An edit writes only the changed option; sections with several names, a wildcard or an invalid address are read-only.
+
 ## `orbo.parental` (parental controls, #58)
 
 File `router/ucode/orbo-parental.uc`, sync `router/libexec/orbo-parental` (installed as `/usr/libexec/orbo-parental`), init script `router/init.d/orbo-parental`, fw4 include `router/nftables.d/ruleset-post/90-orbo-parental.nft`, pure logic in `router/lib/orbo/parental.uc`. Config `/etc/config/orbo_parental` (staged through `orbo.apply` like every other config, kept across sysupgrade). Types `ParentalStatus`, `ParentalGroup`, `ParentalSchedule`, `ParentalDevice`, `ParentalState`, `ParentalGroupInput`, `ParentalScheduleInput`, `ParentalTarget`.
