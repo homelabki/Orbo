@@ -741,8 +741,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   /* device approval (#358): the list follows the running config, as the router's sync does. */
   function approvalStatus() {
     const st = (state.approval ??= {});
-    const all = clients.list(ctx(), state.clientNames ?? {}, state.clientAps ?? {});
-    approvalMock.sync(st, approvalMock.enabled(running().orbo), all);
+    approvalMock.sync(st, approvalMock.enabled(running().orbo), () =>
+      clients.list(ctx(), state.clientNames ?? {}, state.clientAps ?? {}),
+    );
     return approvalMock.status(st, running());
   }
   function approvalMark() {

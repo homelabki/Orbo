@@ -18,9 +18,9 @@ export function modeOf(cfg: Record<string, UciConfig | undefined>): ApprovalStat
 }
 
 /** What the sync does when the config changes: make the list when on, forget it when off. */
-export function sync(st: MockApproval, on: boolean, clients: Client[]): void {
+export function sync(st: MockApproval, on: boolean, known: () => Client[]): void {
   if (!on) delete st.approved;
-  else st.approved ??= clients.map((c) => c.mac);
+  else st.approved ??= known().map((c) => c.mac);
 }
 
 export function status(st: MockApproval, cfg: Record<string, UciConfig | undefined>): ApprovalStatus {
