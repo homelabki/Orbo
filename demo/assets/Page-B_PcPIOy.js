@@ -1,1 +1,0 @@
-export{i as default}from"./insights-yiP-r1Su.js";
