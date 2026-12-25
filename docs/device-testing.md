@@ -71,7 +71,7 @@ Mark each OK / issue. Use real devices for clients.
 - [ ] **Wi-Fi**: change the password and join again with the QR code; turn a band off and on; run the channel advisor (scan finds the neighbours) and apply its advice; guest network isolates guests (a guest cannot reach `R:8888`).
 - [ ] **Firewall**: add a port forward to the laptop and test it from outside; toggle UPnP; LuCI-made rules are shown read-only.
 - [ ] **VPN**: enable the WireGuard server, add the phone by QR code, connect over mobile data, reach the LAN; remove the peer.
-- [ ] **DNS & filtering**: turn on DNS-over-HTTPS (check `nslookup example.com R` works and queries go to 127.0.0.1#5053); add a blocklist, turn filtering on: a known ad domain is blocked; allowlist it; recent lookups show up.
+- [ ] **DNS & filtering**: turn on DNS-over-HTTPS (check `nslookup example.com R` works and queries go to 127.0.0.1#5053); add a blocklist, turn filtering on: a known ad domain is blocked; allowlist it; recent lookups show up. Give a name to a device with a fixed address: `nslookup <name>.lan R` answers from another device.
 - [ ] **Parental**: put the phone in a group, Pause now (it loses Internet within seconds), resume; a schedule in the next few minutes takes effect with the browser closed.
 - [ ] **Traffic**: after an hour, per-device usage is plausible; turn on persistence, reboot, history kept.
 - [ ] **QoS & speed test**: run the speed test (numbers close to the line), turn on SQM, bufferbloat grade improves.
