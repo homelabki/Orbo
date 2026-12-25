@@ -142,7 +142,7 @@ export function parse(raw: UciConfig | undefined): Cfg {
   return out;
 }
 
-function windows(s: ParentalSchedule): [number, number][] {
+function windows(s: Pick<ParentalSchedule, 'days' | 'start' | 'stop'>): [number, number][] {
   const a = minutes(s.start)!;
   const b = minutes(s.stop)!;
   const len = b > a ? b - a : b + 1440 - a;
@@ -153,7 +153,10 @@ const inside = (w: [number, number], x: number) =>
   (x >= w[0] && x < w[1]) || (x + WEEK >= w[0] && x + WEEK < w[1]);
 
 /** Schedule state at week minute x: active schedule, minutes to the end of the block and to the next start. */
-function scheduleState(scheds: ParentalSchedule[], x: number) {
+export function scheduleState<S extends Pick<ParentalSchedule, 'days' | 'start' | 'stop'>>(
+  scheds: S[],
+  x: number,
+) {
   const ws = scheds.flatMap((s) => windows(s).map((w) => ({ w, s })));
   if (!ws.length) return { active: null, end: null, next: null };
   const active = ws.find((e) => inside(e.w, x))?.s ?? null;

@@ -85,6 +85,7 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
+import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -168,6 +169,8 @@ export interface MockState {
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** wi-fi schedules (#360): networks off by schedule, or kept on. */
+  wifiSchedule?: schedMock.MockWifiSchedule;
   /** guided connection check (#357): when it was started, the last tool. */
   check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
@@ -2453,6 +2456,31 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+      };
+    })(),
+
+    /* wi-fi schedules (#360): see mock/wifischedule.ts. The cron job runs with each status. */
+    wifiSchedule: (() => {
+      const view = (t: number) => {
+        const s = (state.wifiSchedule ??= {});
+        if (!busyApply()) {
+          const ops = schedMock.tick(s, state.committed, t);
+          if (ops.length) state.committed = replay(state.committed, [{ ops }]);
+        }
+        return ok(schedMock.status(s, running(), t));
+      };
+      return {
+        status: () => call('orbo.wifischedule.status', view),
+        override: (iface, on) =>
+          call('orbo.wifischedule.override', (t) => {
+            const bad = schedMock.override((state.wifiSchedule ??= {}), running(), iface, on, t);
+            return bad
+              ? err(bad.kind, 'nothing was changed', {
+                  call: 'orbo.wifischedule.override',
+                  fields: bad.fields,
+                })
+              : view(t);
+          }),
       };
     })(),
 

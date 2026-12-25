@@ -106,7 +106,7 @@ test('signature: methods and argument types', () => {
 	eq(sort(keys(api)), ['apply', 'diff', 'discard', 'keep', 'reconnect', 'reconnectToken', 'revert', 'stage', 'status']);
 	eq(api.reconnect.args, { token: '', action: '' });
 	eq(api.stage.args, { ops: [], label: '' });
-	eq(api.apply.args, { timeout: 60 });
+	eq(api.apply.args, { timeout: 60, routine: false });
 });
 
 test('idle status, with and without a session', () => {
@@ -352,6 +352,23 @@ test('apply: validation', () => {
 	eq(call('apply', { timeout: 10 }, A).data.error.fields, { timeout: 'out-of-range' });
 	eq(call('apply', { timeout: 301 }, A).code, 2);
 	eq(call('apply', {}, A).data.error, { kind: 'invalid', message: 'nothing staged', fields: { changes: 'none' } });
+});
+
+test('apply: a copy of the config first, not for a routine change (#360)', () => {
+	const was = global.system;
+
+	for (let routine in [false, true]) {
+		const cmds = [];
+
+		reset();
+		global.FAKE.files['/usr/libexec/orbo-backup'] = '';
+		global.system = (cmd) => { push(cmds, cmd); return 0; };
+		call('stage', { ops: WIFI, label: 'Wi-Fi channel' }, A);
+		eq(call('apply', { routine }, A).data.state, 'confirming');
+		eq(length(cmds), routine ? 0 : 1);
+	}
+
+	global.system = was;
 });
 
 test('apply → confirming → keep', () => {

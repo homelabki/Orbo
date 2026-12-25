@@ -17,12 +17,14 @@
     net: WifiNet;
     devices: number;
     busy?: boolean;
+    /** Off by schedule (#360): the text of its chip. */
+    offText?: string;
     ontoggle: (on: boolean) => unknown;
     onshare: () => void;
     onedit: () => void;
   }
 
-  let { net: n, devices, busy = false, ontoggle, onshare, onedit }: Props = $props();
+  let { net: n, devices, busy = false, offText, ontoggle, onshare, onedit }: Props = $props();
   let show = $state(false);
   /** Redraws the switch from `net.enabled` after a toggle (staged, refused or asked first). */
   let tick = $state(0);
@@ -51,7 +53,7 @@
     <div class="line">
       {#each n.bands as b (b)}<span class="chip">{bandLabel(b)}</span>{/each}
       {#if n.roaming}<span class="chip">{t('wifi.net.roamingChip')}</span>{/if}
-      {#if !n.enabled}<span class="chip off-chip">{t('wifi.net.offChip')}</span>{/if}
+      {#if !n.enabled}<span class="chip off-chip">{offText ?? t('wifi.net.offChip')}</span>{/if}
     </div>
     <div class={['body', !n.enabled && 'dim']}>
       <dl class="facts">

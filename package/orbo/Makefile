@@ -136,6 +136,11 @@ define Package/orbo/install
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon), and the NTP hook that
+	# says the clock is right
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -229,6 +234,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
+# wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
+[ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
 exit 0
 endef
 
@@ -301,6 +308,10 @@ rm -rf /var/run/orbo/homeassistant
 orbo_uncron '/usr/libexec/orbo-wifisync'
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# wi-fi schedules (#360): the cron line and the RAM state go (prerm turned the networks on again).
+orbo_uncron '/usr/libexec/orbo-wifischedule'
+rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req /var/run/orbo/clock
+rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

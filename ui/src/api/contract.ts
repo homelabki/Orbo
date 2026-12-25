@@ -123,6 +123,7 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 
 export type R<T> = Promise<Result<T>>;
 
@@ -727,6 +728,20 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+  };
+
+  /* wi-fi schedules (#360) */
+  /**
+   * Hours when a Wi-Fi network is off (`orbo.wifischedule`). The schedules are `wifi_schedule` sections of
+   * `orbo`, staged like any setting; the router turns the networks off and on by itself.
+   */
+  wifiSchedule: {
+    status(): R<WifiScheduleStatus>;
+    /**
+     * Keep the network of this access point on through the current or next off time ("On until tomorrow"),
+     * or follow its schedule again. `not-found` without a schedule; `invalid` `fields`: `iface`, `role`.
+     */
+    override(iface: string, on: boolean): R<WifiScheduleStatus>;
   };
 
   /* guided connection check (#357) */

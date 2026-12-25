@@ -36,6 +36,8 @@ export const entries: SearchModule['entries'] = () => [
   // Wi-Fi quality per device (#355)
   setting('wifi', 'wifi-quality', { title: 'wifi.quality.title', keywords: 'search.kw.wifiQuality' }),
   // wi-fi sync (#354)
+  // wi-fi schedules (#360)
+  setting('wifi', 'wifi-schedule', { title: 'wifi.schedule.title', keywords: 'search.kw.wifiSchedule' }),
   setting('wifi', 'wifi-sync', { title: 'search.setting.wifiSync', keywords: 'search.kw.wifiSync' }),
   {
     id: 'action.wifi.add',

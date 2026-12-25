@@ -46,7 +46,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
-| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
+| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. |
@@ -154,6 +154,15 @@ access points can. Not available behind another brand's router unless it uses th
 **On a satellite linked by a cable**, only step 1 is needed: the pairing code then holds these networks and the
 satellite serves them. Turn the sharing on before copying the code. Later Wi-Fi changes follow with a sync code (below).
 A satellite on the Wi-Fi mesh link does not serve them.
+
+### Wi-Fi schedules
+
+**Wi-Fi › Wi-Fi schedules** turns a network off at the hours and days you choose, for example the guest Wi-Fi at
+night. The router does it by itself, in its own time zone. **On until tomorrow** skips the current or next off time once.
+A network you turned off yourself stays off, and one you turn on during its off time stays on until that ends. Orbo
+warns when a schedule leaves no Home Wi-Fi: it can then be reached only by cable. After a power cut the networks are on
+until the router has set its clock from the internet. Access points that follow the main router's Wi-Fi settings
+(below) follow its schedules too; if the main router is away in the morning, they turn the network on once it is back.
 
 ### One place for the Wi-Fi name and password
 

@@ -1,0 +1,169 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Wi-Fi schedules (#360), installed as /usr/libexec/orbo-wifischedule. Pure logic in
+// router/lib/orbo/wifischedule.uc; see docs/api.md "orbo.wifischedule". Not a daemon.
+//
+//   tick        busybox crond, once a minute (line added by uci-defaults/90-orbo): turns off the networks
+//               whose off time started and on those whose off time ended, through safe apply. Exits at once
+//               without a schedule. Does nothing while a change waits for Keep: it may still be undone.
+//   tick now    the same, waiting for a run already going on (the plugin, after `override`)
+//   release     package removal: turns on what the schedules turned off, nothing will do it later
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, stat, unlink, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as S from 'orbo.wifischedule';
+import { parse_tz } from 'orbo.parental';
+import { safe_apply } from 'orbo.unattended';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat, popen });
+const LOCK = '/var/run/orbo/wifischedule.lock';
+/** Longer than the longest run (a safe apply). */
+const LOCK_STALE = 200;
+/** Never a real session: `uci confirm` with it says whether any change waits for Keep (as orbo-apply.uc). */
+const PROBE_SID = 'orbo-wifischedule-probe';
+const NO_DATA = 5;
+
+let conn = null;
+
+function call(object, method, args) {
+	try {
+		conn ??= connect(null, 30);
+		return conn.call(object, method, args ?? {});
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** Whether a change (Orbo's or LuCI's) waits for Keep, or rpcd does not say. */
+function waiting() {
+	call('uci', 'confirm', { ubus_rpc_session: PROBE_SID });
+
+	return conn?.error(true) != NO_DATA;
+}
+
+function configs() {
+	const c = cursor(), cfg = {};
+
+	for (let n in ['orbo', 'wireless', 'system'])
+		cfg[n] = c.get_all(n) ?? {};
+
+	return cfg;
+}
+
+const zone_of = (cfg) => filter(values(cfg.system), (s) => s['.type'] == 'system')[0]?.timezone;
+
+function run(cfg) {
+	const state = F.load(S.FILE) ?? {}, ram = F.load(S.RUN) ?? {}, requests = F.load(S.REQUEST);
+	const mono = clock(true)[0];
+
+	if (requests) {
+		unlink(S.REQUEST);
+		delete ram.failed;
+	}
+
+	const p = S.plan(cfg, state, {
+		now: time(), tz: parse_tz(zone_of(cfg)), uptime: mono, requests,
+		clock: length(filter(S.CLOCK_FILES, (f) => stat(f))) > 0,
+	});
+
+	// Flash is written only when something changed.
+	const save = (s, was) => sprintf('%J', s) == sprintf('%J', was) || F.save(S.FILE, s);
+	const had = { off: state.off ?? {}, skip: state.skip ?? {} };
+
+	if (!length(p.set)) {
+		save(p.state, had);
+
+		if (ram.failed != null) {
+			delete ram.failed;
+			F.save(S.RUN, ram);
+		}
+
+		return;
+	}
+
+	if (ram.failed != null && mono < ram.failed)
+		return;
+
+	// Before the change: networks turned off without a trace would never come back.
+	if (!save(p.state, had))
+		return warn(`orbo-wifischedule: cannot write ${S.FILE}\n`);
+
+	const r = safe_apply(call, ['wireless'],
+		(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops: S.ops_of(p.set), label: S.label_of(p) }) != null,
+		() => true, 60, true);
+
+	warn(`orbo-wifischedule: ${S.label_of(p)}: ${r}\n`);
+	save(S.settle(configs(), p.state), p.state);
+
+	// Refused: another change came first, next minute.
+	if (r in ['kept', 'refused'])
+		delete ram.failed;
+	else
+		ram.failed = clock(true)[0] + S.RETRY;
+
+	F.save(S.RUN, ram);
+}
+
+function tick(now) {
+	const cfg = configs();
+
+	if (!length(S.schedules(cfg)) && !stat(S.FILE))
+		return 0;
+
+	mkdir('/var/run/orbo', 0700);
+
+	if (!F.lock(LOCK, LOCK_STALE, now ? 90 : 1, 1000))
+		return 0;
+
+	try {
+		if (!waiting())
+			run(configs());
+	}
+	catch (e) {
+		warn(`orbo-wifischedule: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(LOCK);
+
+	return 0;
+}
+
+function release() {
+	const c = cursor(), off = F.load(S.FILE)?.off ?? {};
+	let n = 0;
+
+	for (let i in keys(off))
+		if (c.get('wireless', i, 'disabled') == '1') {
+			c.delete('wireless', i, 'disabled');
+			n++;
+		}
+
+	if (n) {
+		c.commit('wireless');
+		system('/sbin/wifi reload </dev/null >/dev/null 2>&1');
+	}
+
+	unlink(S.FILE);
+
+	return 0;
+}
+
+// router/tests/unit/wifischedule.test.uc loads this file and calls the functions itself.
+if (global.ORBO_WIFISCHEDULE_TEST)
+	return { tick, release };
+
+if (ARGV[0] == 'tick')
+	exit(tick(ARGV[1] == 'now'));
+
+if (ARGV[0] == 'release')
+	exit(release());
+
+warn('usage: orbo-wifischedule tick [now] | release\n');
+exit(2);
