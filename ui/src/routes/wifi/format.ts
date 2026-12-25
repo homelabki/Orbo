@@ -31,3 +31,11 @@ export function tn(key: string, count: number, params: Record<string, string | n
   const one = `${key}.one`;
   return count === 1 && t(one) !== one ? t(one, { count, ...params }) : t(key, { count, ...params });
 }
+
+/** "3 h 12 min left" for seconds (guest access #359), rounded up to the minute. */
+export function timeLeft(seconds: number): string {
+  const m = Math.ceil(seconds / 60);
+  const h = Math.floor(m / 60);
+  if (h >= 24) return t('wifi.pass.left.day', { d: Math.floor(h / 24), h: h % 24 });
+  return h ? t('wifi.pass.left.hour', { h, m: m % 60 }) : t('wifi.pass.left.min', { m });
+}

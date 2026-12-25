@@ -310,6 +310,9 @@ const dhcp: Def[] = [
   ],
   ...HOSTS.map(([section, name, mac, ip]): Def => ['host', section, { name, mac, ip }]),
   ...VPN_DHCP,
+  // local names (#361): one made on the DNS screen, one in LuCI
+  ['domain', 'orbo_name_printer', { name: 'printer', ip: '192.168.1.20' }],
+  ['cname', null, { cname: 'photos.home.lan', target: 'nas.home.lan' }],
 ];
 
 const kids = CLIENTS.filter((c) => c.name === 'Kids iPad' || c.name === 'Kids laptop').map((c) => c.mac);
