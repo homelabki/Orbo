@@ -10,6 +10,7 @@ import type {
   IwinfoInfo,
   NetworkInterface,
   SystemInfo,
+  TemperatureSensor,
   UciSection,
   WirelessRadio,
   WirelessStatus,
@@ -488,6 +489,16 @@ export function parisOffset(ms: number): number {
 export function board(ctx: RuntimeCtx): BoardInfo {
   const sys = sections(ctx, 'system', 'system')[0];
   return { ...BOARD, hostname: opt(sys, 'hostname') ?? 'OpenWrt', release: { ...BOARD.release } };
+}
+
+/** temperature (#365): the demo router's sensors. */
+export function temperatures(ctx: RuntimeCtx): TemperatureSensor[] {
+  const b = Math.floor(ctx.now / 10_000);
+  const c = (base: number, k: string) => Math.round((base + noise(k, ctx.seed, b) * 2) * 10) / 10;
+  return [
+    { id: 'thermal_zone0', name: 'cpu-thermal', kind: 'cpu', c: c(51, 't-cpu'), crit: 110, level: 'ok' },
+    { id: 'hwmon1.temp1', name: 'ath11k_hwmon', kind: 'wifi', c: c(57, 't-wifi'), level: 'ok' },
+  ];
 }
 
 export function systemInfo(ctx: RuntimeCtx): SystemInfo {

@@ -1848,6 +1848,19 @@ export interface SystemUpload {
   source?: 'asu';
 }
 
+/** temperature (#365): one sensor of the router, in degrees Celsius. */
+export interface TemperatureSensor {
+  id: string;
+  /** The kernel's name (`cpu-thermal`, `ath11k_hwmon`, …). */
+  name: string;
+  kind: 'cpu' | 'wifi' | 'sfp' | 'disk' | 'other';
+  c: number;
+  /** The sensor's own critical threshold, when it gives one. */
+  crit?: number;
+  /** Against `crit` only: always `ok` without one. `warm` within 10 degrees of it. */
+  level: 'ok' | 'warm' | 'critical';
+}
+
 export interface SystemStatus {
   /** Largest upload RAM allows now (bytes). */
   upload_max: number;
@@ -2212,7 +2225,8 @@ export interface TailscaleStatus {
 
 /* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
 
-export type NotifyEvent = 'device-new' | 'internet' | 'failover' | 'storage' | 'update' | 'rollback';
+export type NotifyEvent =
+  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback';
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
@@ -2654,6 +2668,39 @@ export interface WifiSyncStatus {
   ready?: boolean;
 }
 /* /wi-fi sync (#354) */
+
+/* guest access (#359) */
+/** `password`: a new guest password at the end; `off`: that, and the guest Wi-Fi goes off. */
+export type GuestPassEnd = 'password' | 'off';
+
+/** `hours` (1–168) or `weekend` (until midnight after Sunday). */
+export interface GuestPassInput {
+  hours?: number;
+  weekend?: boolean;
+  end: GuestPassEnd;
+}
+
+/** Guest Wi-Fi access that ends by itself (`orbo.guestpass`). Its password is in the Wi-Fi settings only. */
+export interface GuestPassStatus {
+  /** A guest access can be made; else `reason`. */
+  ready: boolean;
+  reason?: 'no-guest' | 'unsupported' | 'follower';
+  /** The router's clock was set by NTP since it started (the weekend needs it). */
+  clock: boolean;
+  pass?: {
+    /** `ending`: over, being removed. */
+    state: 'active' | 'ending';
+    ssid: string;
+    /** Its first access point (`wireless` section). */
+    section: string;
+    end: GuestPassEnd;
+    /** Seconds. */
+    left: number;
+    /** Why an ending one is still there: a change waits for Keep, Wi-Fi changes are staged, it was undone. */
+    wait?: 'busy' | 'staged' | 'failed';
+  };
+}
+/* /guest access (#359) */
 
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 

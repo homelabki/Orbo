@@ -56,6 +56,14 @@ function upload(kind, data, n) {
 }
 
 // Over a local ubus connection a non-zero status comes without the error body: check the codes.
+/* ── temperature (#365): whatever the VM exposes, never an error ─────── */
+{
+	const r = api('sensors');
+
+	check('sensors answers a list', r[0] == 0 && type(r[1]?.sensors) == 'array', r);
+	check('every sensor has a sensible reading', !length(filter(r[1]?.sensors ?? [], (s) => !(s.c > -31 && s.c < 131) || !s.name || !s.level)), r[1]);
+}
+
 /* ── the object, status ──────────────────────────────────────────────── */
 
 let rc, st, backup, sch, res;
