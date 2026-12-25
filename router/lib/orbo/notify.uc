@@ -17,7 +17,13 @@ import * as P from 'orbo.parental';
 import { sh_quote } from 'orbo.files';
 
 /** What can be notified. `internet`: down and back up; `failover`: one uplink of two (dual WAN). */
-const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
+const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback', /* data allowance (#363) */ 'allowance'];
+
+/**
+ * The events a saved list knew about when it has no `events_known` (saved before #363): an event added
+ * since is on until the user turns it off, instead of silently missing from their list.
+ */
+const FIRST_EVENTS = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
 
 const CHANNELS = ['ntfy', 'telegram', 'email'];
 
@@ -166,10 +172,11 @@ function section(raw, name) {
 function config(raw) {
 	const m = section(raw, 'main');
 	const evs = list(m.events);
+	const known = m.events_known == null ? FIRST_EVENTS : list(m.events_known);
 	const events = {};
 
 	for (let e in EVENTS)
-		events[e] = m.events == null ? true : (e in evs);
+		events[e] = m.events == null ? true : (e in evs || (!(e in known) && !('none' in evs)));
 
 	const n = section(raw, 'ntfy'), t = section(raw, 'telegram'), e = section(raw, 'email');
 	const server = rtrim(str(n.server) || DEFAULTS.ntfy_server, '/');
@@ -378,6 +385,7 @@ function check_set(cfg, a, has_email) {
 			}
 
 			push(sets, ['main', 'events', filter(EVENTS, (e) => next.events[e])]);
+			push(sets, ['main', 'events_known', [...EVENTS]]);
 		}
 	}
 
@@ -641,6 +649,9 @@ const TEXT = {
 		'update.orbo': ['Orbo update available', 'Orbo {version} is available. Install it from Orbo › Settings › About.'],
 		'update.packages': ['Package updates available', '{count} package updates are available in Orbo › Packages.'],
 		'update.both': ['Orbo update available', 'Orbo {version} and {count} other package updates are available.'],
+		'allowance.warn': ['Data allowance: {pct}% used', '{iface} has used {used} of {limit}. The count starts again on {reset}.'],
+		'allowance.full': ['Data allowance used up', '{iface} has used {used} of {limit}. The count starts again on {reset}.'],
+		'allowance.cut': ['Data allowance used up', '{iface} has used {used} of {limit} and is being cut off until {reset}. To lift this: Orbo › Internet › Data allowance.'],
 		rollback: ['A change was undone', '{what} was not kept in time, so the router went back to the previous settings at {time}.'],
 		digest: ['{count} notifications', ''],
 		unknown: 'An unknown device',
@@ -660,6 +671,9 @@ const TEXT = {
 		'update.orbo': ['Mise à jour d’Orbo disponible', 'Orbo {version} est disponible. Installez-la depuis Orbo › Réglages › À propos.'],
 		'update.packages': ['Mises à jour disponibles', '{count} mises à jour de paquets sont disponibles dans Orbo › Paquets.'],
 		'update.both': ['Mise à jour d’Orbo disponible', 'Orbo {version} et {count} autres mises à jour de paquets sont disponibles.'],
+		'allowance.warn': ['Forfait de données : {pct} % utilisés', '{iface} a utilisé {used} sur {limit}. Le compteur repart de zéro le {reset}.'],
+		'allowance.full': ['Forfait de données épuisé', '{iface} a utilisé {used} sur {limit}. Le compteur repart de zéro le {reset}.'],
+		'allowance.cut': ['Forfait de données épuisé', '{iface} a utilisé {used} sur {limit} et va être coupé jusqu’au {reset}. Pour rétablir : Orbo › Internet › Forfait de données.'],
 		rollback: ['Une modification a été annulée', '{what} n’a pas été confirmé à temps : le routeur est revenu aux réglages précédents à {time}.'],
 		digest: ['{count} notifications', ''],
 		unknown: 'Un appareil inconnu',
@@ -690,6 +704,18 @@ function size(bytes) {
 		return sprintf('%.1f MB', bytes / 1048576.0);
 
 	return sprintf('%d KB', int(bytes / 1024));
+}
+
+/** Decimal gigabytes, as operators count them (#363). */
+function gigabytes(bytes, lang) {
+	return sprintf(lang == 'fr' ? '%.1f Go' : '%.1f GB', bytes / 1000000000.0);
+}
+
+/** Local date at `ts`, YYYY-MM-DD (French: DD/MM/YYYY). */
+function date(tz, ts, lang) {
+	const l = P.local(tz ?? { std: 0 }, ts);
+
+	return lang == 'fr' ? sprintf('%02d/%02d/%d', l.mday, l.mon, l.year) : sprintf('%d-%02d-%02d', l.year, l.mon, l.mday);
 }
 
 /**
@@ -747,6 +773,16 @@ function compose(item, ctx) {
 	case 'update':
 		key = p.version && p.count ? 'update.both' : (p.version ? 'update.orbo' : 'update.packages');
 		tags = 'arrow_up';
+		break;
+
+	case 'allowance':
+		key = item.kind == 'warn' ? 'allowance.warn' : (p.cut ? 'allowance.cut' : 'allowance.full');
+		p.pct = p.limit ? int(p.used * 100 / p.limit) : 0;
+		p.used = gigabytes(p.used ?? 0, ctx?.lang);
+		p.limit = gigabytes(p.limit ?? 0, ctx?.lang);
+		p.reset = date(ctx?.tz, p.reset ?? 0, ctx?.lang);
+		prio = 4;
+		tags = 'bar_chart';
 		break;
 
 	case 'rollback':

@@ -71,7 +71,7 @@ test('set: saves, keeps the file root-only, seeds the known devices, answers wit
 
 	eq(r.code, 0);
 	eq(global.FAKE.uciconf.orbo_notify.ntfy.topic, 'orbo-secret-topic');
-	eq(global.FAKE.uciconf.orbo_notify.main.events, ['device-new', 'internet', 'failover', 'storage', 'rollback']);
+	eq(global.FAKE.uciconf.orbo_notify.main.events, ['device-new', 'internet', 'failover', 'storage', 'rollback', 'allowance']);
 	eq(global.FAKE.commits, ['orbo_notify']);
 	eq(global.FAKE.modes['/etc/config/orbo_notify'], 0600);
 	eq([r.data.enabled, r.data.lang, r.data.channels.ntfy.topic_set, r.data.channels.ntfy.token_set, r.data.events.update], [true, 'fr', true, true, false]);
@@ -80,7 +80,7 @@ test('set: saves, keeps the file root-only, seeds the known devices, answers wit
 });
 
 test('set: every event off is stored as none, not as the default', () => {
-	call('set', { events: { 'device-new': false, internet: false, failover: false, storage: false, update: false, rollback: false } });
+	call('set', { events: { 'device-new': false, internet: false, failover: false, storage: false, update: false, rollback: false, allowance: false } });
 	eq(global.FAKE.uciconf.orbo_notify.main.events, ['none']);
 	eq(call('get').data.events.internet, false);
 	call('set', { events: { internet: true, 'device-new': true, rollback: true, storage: true, failover: true } });

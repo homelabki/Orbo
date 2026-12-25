@@ -124,6 +124,9 @@ import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
 
+// data allowance (#363)
+import type { AllowanceInput, AllowanceStatus, UplinkId } from './types';
+
 export type R<T> = Promise<Result<T>>;
 
 export interface Backend {
@@ -768,5 +771,18 @@ export interface Backend {
     configure(input: HomeAssistantInput): R<HomeAssistantStatus>;
     /** One test message with these settings (stored ones for what is absent); nothing is saved. */
     test(input: HomeAssistantInput): R<HomeAssistantTest>;
+  };
+
+  /* data allowance (#363) */
+  /**
+   * Monthly data allowance per uplink (`orbo.allowance`), written directly: a config of its own, never
+   * part of a change set. Every method answers the whole status.
+   */
+  allowance: {
+    status(): R<AllowanceStatus>;
+    /** `invalid` with `fields` (`limit_mb`, `reset_day`, `used_mb`: "out-of-range"), `not-found` (no such uplink). */
+    set(input: AllowanceInput): R<AllowanceStatus>;
+    /** Lets a cut uplink through until the reset (true), or cuts it again (false). */
+    lift(uplink: UplinkId, lifted: boolean): R<AllowanceStatus>;
   };
 }

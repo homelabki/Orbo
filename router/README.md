@@ -11,9 +11,9 @@ router/
   lib/orbo/files.uc      JSON files, commands, mkdir locks and shell quoting shared by the plugins and libexec scripts
   libexec/orbo-*         one-shot and cron scripts (/usr/libexec/), see below
   init.d/orbo-*          procd services without a long-running instance, except orbo-homeassistant
-  hotplug/<sub>/*        iface, dhcp and net hotplug hooks
+  hotplug/<sub>/*        iface, dhcp, net and ntp hotplug hooks
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
-  config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify
+  config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify, orbo_allowance
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
@@ -32,6 +32,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
 | `orbo-wifiquality` | cron, every minute | signal, link rate and moves of each Wi-Fi device → `/tmp/orbo/wifiquality`, 24 h in RAM (#355) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
+| `orbo-allowance` | cron, every minute; `init.d/orbo-allowance` (boot, clean restart) | monthly data allowance per uplink: count, alerts, cut-off (#363) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |

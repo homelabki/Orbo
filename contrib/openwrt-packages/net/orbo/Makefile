@@ -55,6 +55,7 @@ define Package/orbo/conffiles
 /etc/config/orbo
 /etc/config/orbo_parental
 /etc/config/orbo_notify
+/etc/config/orbo_allowance
 /etc/orbo/
 /etc/apk/keys/orbo.pem
 /etc/apk/repositories.d/orbo.list
@@ -133,6 +134,13 @@ define Package/orbo/install
 	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# data allowance (#363): counted once a minute by busybox crond (no daemon), saved on a clean
+	# restart by its init script; the ntp hook notes that the clock was set
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-allowance $(1)/usr/libexec/orbo-allowance
+	$(INSTALL_BIN) ./files/init.d/orbo-allowance $(1)/etc/init.d/orbo-allowance
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) ./files/hotplug/ntp/90-orbo-allowance $(1)/etc/hotplug.d/ntp/90-orbo-allowance
+	$(INSTALL_CONF) ./files/config/orbo_allowance $(1)/etc/config/orbo_allowance
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -195,6 +203,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # home assistant (#258): boot start of the commands listener (no instance unless turned on).
 /etc/init.d/orbo-homeassistant enable
 /etc/init.d/orbo-homeassistant restart
+# data allowance (#363): count at boot, save on a clean restart.
+/etc/init.d/orbo-allowance enable
+/etc/init.d/orbo-allowance restart
 # self-update (#225): the package adds Orbo's feed in repositories.d/orbo.list. When another feed
 # list already has it (customfeeds.list from the manual install steps), comment ours out so apk
 # does not read the feed twice.
@@ -224,6 +235,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
+/etc/init.d/orbo-allowance stop 2>/dev/null
+/etc/init.d/orbo-allowance disable 2>/dev/null
 exit 0
 endef
 
@@ -310,6 +323,11 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# data allowance (#363): the cron line, the cut-off and the RAM count go; the settings and the saved
+# count (/etc/orbo/allowance.json) stay.
+orbo_uncron '/usr/libexec/orbo-allowance'
+nft delete table inet orbo_allowance 2>/dev/null
+rm -rf /tmp/orbo/allowance
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

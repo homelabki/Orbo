@@ -82,6 +82,7 @@ import * as bridgeMock from './bridge'; // bridge mode (#232)
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
+import * as allowanceMock from './allowance'; // data allowance (#363)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
@@ -178,6 +179,8 @@ export interface MockState {
   homeassistant?: haMock.MockHomeAssistant;
   /** notifications (#253): the settings (secrets included, never answered back). */
   notify?: notifyMock.MockNotify;
+  /** data allowance (#363): the limits set, with the usage at a moment of the demo's clock. */
+  allowance?: allowanceMock.MockAllowance;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
   // events (#63)
@@ -2529,6 +2532,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             },
             { delay: (opts.latency ?? 0) + 600 },
           ),
+      };
+    })(),
+
+    /* data allowance (#363): see mock/allowance.ts. */
+    allowance: (() => {
+      const st = (t: number) => (state.allowance ??= allowanceMock.demoAllowance(t));
+      const ids = () => wz.wanOverview(running(), 0).uplinks.map((u) => u.interface);
+      return {
+        status: () => call('orbo.allowance.status', (t) => ok(allowanceMock.view(st(t), ids(), t))),
+        set: (input) =>
+          call('orbo.allowance.set', (t) => {
+            const bad = allowanceMock.set(st(t), input, ids(), t);
+            return bad
+              ? err(bad.kind, bad.message, { call: 'orbo.allowance.set', fields: bad.fields })
+              : ok(allowanceMock.view(st(t), ids(), t));
+          }),
+        lift: (uplink, lifted) =>
+          call('orbo.allowance.lift', (t) => {
+            const a = st(t)[uplink];
+            if (!a)
+              return err('not-found', `no data allowance on ${uplink}`, { call: 'orbo.allowance.lift' });
+            a.lifted = lifted;
+            return ok(allowanceMock.view(st(t), ids(), t));
+          }),
       };
     })(),
   };

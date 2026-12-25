@@ -13,7 +13,15 @@ import type {
   NotifySettings,
 } from '../api/types';
 
-export const EVENTS: NotifyEvent[] = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
+export const EVENTS: NotifyEvent[] = [
+  'device-new',
+  'internet',
+  'failover',
+  'storage',
+  'update',
+  'rollback',
+  'allowance', // data allowance (#363)
+];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 
 /** What the router keeps (secrets included: the mock never returns them either). */
@@ -50,6 +58,7 @@ export function demoNotify(nowSec: number): MockNotify {
       storage: true,
       update: true,
       rollback: true,
+      allowance: true,
     },
     quiet: { enabled: true, start: '22:00', end: '07:00' },
     rate_limit: 10,

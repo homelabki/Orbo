@@ -500,6 +500,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       // A broker that does not answer: mosquitto_pub is stopped after 8 s on the router.
       test: (input) => call('orbo.homeassistant', 'test', { ...input }, { timeoutMs: 20_000 }),
     },
+
+    /* data allowance (#363) */
+    allowance: {
+      status: () => call('orbo.allowance', 'status'),
+      set: (input) => call('orbo.allowance', 'set', { ...input }),
+      lift: (uplink, lifted) => call('orbo.allowance', 'lift', { uplink, lifted }),
+    },
   };
 }
 

@@ -1,0 +1,292 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Data allowance per uplink (#363), installed as /usr/libexec/orbo-allowance. Not a daemon:
+//   tick                     busybox crond, once a minute, and once at boot: count, alert at 80 % and
+//                            100 %, start a new period, cut or let through
+//   refresh                  the same, but never starts a cut (after a change in Orbo: the next tick does)
+//   correct <uplink> <bytes> usage so far, then refresh
+//   lift|unlift <uplink>     let an uplink through until the reset, or not any more, then refresh
+//   save                     copy the count to flash (clean restart, /etc/init.d/orbo-allowance stop)
+// Exits at once while no uplink has an allowance. RAM: /tmp/orbo/allowance. Flash:
+// /etc/orbo/allowance.json, once an hour at most (see save_due in allowance.uc) plus the rare moments
+// something happens (alert, cut, new period, setting), so a power cut loses an hour of counting at most.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } from 'fs';
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as A from 'orbo.allowance';
+import * as P from 'orbo.parental';
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
+import * as EL from 'orbo.eventlog';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen, mkdir, rmdir, stat });
+
+const DIR = getenv('ORBO_ALLOWANCE_DIR') ?? A.DIR;
+const DB = getenv('ORBO_ALLOWANCE_DB') ?? A.DB;
+const APPLY = `${getenv('ORBO_STATE_DIR') ?? '/var/run/orbo'}/apply.json`;
+const CONNTRACK = '/proc/net/nf_conntrack';
+const NFT = '/usr/sbin/nft';
+const RULES = `${DIR}/cut.nft`;
+const LOCK_STALE = 60;
+
+const mono = () => clock(true)[0];
+
+/** A change set waits for Keep: nothing else may cut the Internet meanwhile. */
+function waiting() {
+	const s = F.load(APPLY);
+
+	return s?.state == 'confirming' && mono() < (s.deadline ?? 0) + 5;
+}
+
+/** The devices and addresses of the uplinks that are up, and the counters of every network device. */
+function observe() {
+	const conn = connect(null, 5);
+	const dump = conn ? conn.call('network.interface', 'dump') : null;
+	const all = A.parse_net_dev(readfile('/proc/net/dev'));
+	const devs = {}, addr = {};
+	let lan = null;
+
+	for (let i in dump?.interface ?? [])
+		if (i?.interface == 'lan')
+			lan = i.l3_device ?? i.device;
+
+	for (let i in dump?.interface ?? []) {
+		const dev = i?.l3_device;
+
+		if (!(i?.interface in A.UPLINKS) || !i.up || !dev || !all[dev])
+			continue;
+
+		const idx = readfile(`/sys/class/net/${dev}/ifindex`);
+
+		devs[i.interface] = { dev, idx: idx == null ? dev : +trim(idx), ...all[dev], lan: dev == lan };
+		addr[i.interface] = filter(map(i['ipv4-address'] ?? [], (a) => a?.address), (a) => a != null);
+	}
+
+	return { devs, addr, names: keys(all) };
+}
+
+/**
+ * Connections that were already open would go on where the firewall no longer looks at them (flow
+ * offloading): the kernel forgets those of the uplink's address, or all of them with offloading on.
+ */
+function forget_connections(cur, addresses) {
+	if (!access(CONNTRACK))
+		return;
+
+	let offload = false;
+
+	cur.foreach('firewall', 'defaults', (s) => {
+		offload ||= s.flow_offloading == '1';
+	});
+
+	for (let what in (offload ? ['f'] : addresses)) {
+		const f = open(CONNTRACK, 'w');
+
+		if (f) {
+			f.write(`${what}\n`);
+			f.close();
+		}
+	}
+}
+
+/** Loads, replaces or removes the nftables table so that it cuts exactly the uplinks marked `cut`. */
+function enforce(st, need_clock) {
+	const devs = A.cut_devices(st);
+	const old = readfile(RULES);
+
+	if (!length(devs)) {
+		if (old != null) {
+			F.run(`${NFT} delete table inet ${A.TABLE} 2>/dev/null`);
+			unlink(RULES);
+		}
+
+		return true;
+	}
+
+	const text = A.ruleset(devs, need_clock);
+
+	if (old == text && F.run(`${NFT} list table inet ${A.TABLE} >/dev/null 2>&1`)[1] == 0)
+		return true;
+
+	const f = open(RULES, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	f.write(text);
+	f.close();
+
+	const r = F.run(`${NFT} -f ${RULES} 2>&1`);
+
+	if (r[1] != 0) {
+		warn(`orbo-allowance: cannot load the cut-off: ${r[0]}\n`);
+		return false;
+	}
+
+	return true;
+}
+
+/** Alerts to the notification queue, everything to the event log. */
+function tell(cur, cfg, st, r, tz, now) {
+	const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
+	const gb = (n) => sprintf('%.1f', n / 1000000000.0);
+
+	for (let e in [...r.alerts, ...r.events])
+		log.record({
+			type: 'interface',
+			severity: e.kind in ['warn', 'full', 'cut'] ? 'warning' : 'info',
+			key: `events.allowance.${e.kind}`,
+			params: { iface: e.id, used: gb(st.uplinks[e.id]?.used ?? 0), limit: gb(cfg[e.id]?.limit ?? 0) },
+			iface: e.id,
+		}, now);
+
+	if (!length(r.alerts) || !N.wants(NQ.settings(cur), 'allowance', !!access(NQ.MSMTP)))
+		return;
+
+	const items = map(r.alerts, (a) => {
+		const c = cfg[a.id], u = st.uplinks[a.id];
+
+		return {
+			event: 'allowance', kind: a.kind, ts: now,
+			p: {
+				iface: cur.get('orbo', a.id, 'name') ?? a.id,
+				used: u.used, limit: c.limit, reset: A.bounds(u.key, c.day, tz).end,
+				cut: a.kind == 'full' && u.cut_at != null,
+			},
+		};
+	});
+
+	if (NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR }).enqueue(items))
+		NQ.spawn_flush();
+}
+
+/** One run under the lock. `hold`: do not start a cut. `change(st, cfg)`: edits the count, true when it could. */
+function run(hold, change) {
+	const cur = cursor();
+	const cfg = A.config(cur.get_all(A.CONFIG));
+
+	// Nothing to count and nothing left from before.
+	if (!length(cfg) && !stat(DB) && !stat(`${DIR}/state.json`))
+		return 0;
+
+	mkdir('/tmp/orbo', 0755);
+	mkdir(DIR, 0700);
+
+	if (!F.lock(`${DIR}/lock`, LOCK_STALE, 50, 100))
+		return 1;
+
+	let rc = 0;
+
+	try {
+		const now = time();
+		let zone = null;
+
+		cur.foreach('system', 'system', (s) => {
+			zone ??= s.timezone;
+		});
+
+		const tz = P.parse_tz(zone ?? 'UTC0');
+		const ram = F.load(`${DIR}/state.json`);
+		const st = A.check_state(ram ?? F.load(DB));
+
+		// Fresh RAM: what is on flash was saved before this boot began (or RAM was cleared since).
+		if (!ram) {
+			st.mono ??= mono();
+			A.saved(st);
+			st.saved.mono = mono();
+		}
+
+		const seen = observe();
+		const obs = {
+			now, mono: mono(), tz,
+			boot: trim(readfile('/proc/sys/kernel/random/boot_id') ?? ''),
+			synced: !!stat(`${DIR}/synced`),
+			hold: hold || waiting(),
+			devs: seen.devs, names: seen.names,
+		};
+		let first = null;
+
+		// Count up to now, make the change, then decide (nothing is counted twice).
+		if (change) {
+			first = A.step(st, cfg, { ...obs, count_only: true });
+
+			if (!change(st, cfg))
+				rc = 1;
+		}
+
+		const r = A.step(st, cfg, obs);
+
+		if (first) {
+			r.events = [...first.events, ...r.events];
+			r.urgent = true;
+		}
+
+		if (!enforce(st, !A.clock_ok(obs.synced, obs.mono, now)))
+			rc = 1;
+
+		for (let e in r.events)
+			if (e.kind == 'cut')
+				forget_connections(cur, seen.addr[e.id] ?? []);
+
+		if (!length(cfg)) {
+			unlink(DB);
+			unlink(`${DIR}/state.json`);
+		}
+		else {
+			if (A.save_due(st, r.urgent)) {
+				mkdir('/etc/orbo', 0700);
+
+				if (F.save(DB, A.snapshot(st)))
+					A.saved(st);
+			}
+
+			F.save(`${DIR}/state.json`, st);
+		}
+
+		tell(cur, cfg, st, r, tz, now);
+	}
+	catch (e) {
+		warn(`orbo-allowance: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+		rc = 1;
+	}
+
+	rmdir(`${DIR}/lock`);
+
+	return rc;
+}
+
+function main(cmd, id, value) {
+	switch (cmd) {
+	case 'tick':
+		return run(false);
+
+	case 'refresh':
+		return run(true);
+
+	case 'save':
+		return run(true, () => true);
+
+	case 'correct':
+		return run(true, (st, cfg) => A.correct(st, cfg, id, +value));
+
+	case 'lift':
+	case 'unlift':
+		return run(true, (st) => A.lift(st, id, cmd == 'lift'));
+	}
+
+	warn('usage: orbo-allowance tick | refresh | save | correct <uplink> <bytes> | lift <uplink> | unlift <uplink>\n');
+	return 2;
+}
+
+// router/tests/unit/allowance.test.uc loads this file and calls main() itself.
+if (global.ORBO_ALLOWANCE_TEST)
+	return { main };
+
+exit(main(...ARGV));

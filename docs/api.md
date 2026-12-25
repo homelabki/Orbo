@@ -1037,7 +1037,7 @@ File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, q
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `get` | | `NotifySettings` `{ enabled, lang, events, quiet: { enabled, start, end }, rate_limit, storage_pct, channels: { ntfy: { enabled, server, topic_set, token_set, ready }, telegram: { enabled, chat_id, token_set, ready }, email: { enabled, host, port, security, user, from, to, password_set, ready, installed } }, queued, last? }`. `events` has every id of `device-new`, `internet`, `failover`, `storage`, `update`, `rollback` (true/false). Secrets are never answered: `topic_set`, `token_set`, `password_set` say whether one is saved. `ready`: everything needed to send is saved; `installed`: `/usr/bin/msmtp` exists. `queued`: notifications waiting; `last`: `{ at, ok?, test?, channels: { <id>: "ok" \| reason } }` of the last send or test. |
+| `get` | | `NotifySettings` `{ enabled, lang, events, quiet: { enabled, start, end }, rate_limit, storage_pct, channels: { ntfy: { enabled, server, topic_set, token_set, ready }, telegram: { enabled, chat_id, token_set, ready }, email: { enabled, host, port, security, user, from, to, password_set, ready, installed } }, queued, last? }`. `events` has every id of `device-new`, `internet`, `failover`, `storage`, `update`, `rollback`, `allowance` (#363) (true/false); an event Orbo added after the list was saved (`events_known`) is on until it is turned off. Secrets are never answered: `topic_set`, `token_set`, `password_set` say whether one is saved. `ready`: everything needed to send is saved; `installed`: `/usr/bin/msmtp` exists. `queued`: notifications waiting; `last`: `{ at, ok?, test?, channels: { <id>: "ok" \| reason } }` of the last send or test. |
 | `set` | `NotifyChanges`: any of `enabled`, `lang` (`en`, `fr`: the language of the messages; the UI sends its own), `events: { <id>: boolean }`, `quiet: { enabled?, start?, end? }` (`HH:MM` local time), `rate_limit` (1–60 messages per hour), `storage_pct` (50–99), `channels: { ntfy?: { enabled?, server?, topic?, token? }, telegram?: { enabled?, token?, chat_id? }, email?: { enabled?, host?, port?, security? (starttls, tls, none), user?, password?, from?, to? } }` | `NotifySettings`. Saved at once (`uci commit orbo_notify`, then `chmod 0600`): not network-affecting, so no safe apply. A secret left out keeps its value, `""` removes it. `invalid` with `fields` keyed by path (`channels.ntfy.topic`, `quiet.end`…): `required` (a channel turned on without its values: ntfy `topic`; Telegram `token`, `chat_id`; e-mail `host`, `from`, `to`), `bad-value` (ntfy topic `[A-Za-z0-9_-]{1,64}`; server `http(s)://host[:port][/path]`; ntfy token `[A-Za-z0-9_.-]{1,128}`; Telegram token `<digits>:<20–64 of [A-Za-z0-9_-]>`; chat id a number or `@channel`; any control character; quiet hours that start and end at the same time), `out-of-range`, `too-many` (more than 5 recipients), `too-long`, `not-allowed` (unknown key), `not-found` on `channels.email.enabled` without msmtp. The first time `device-new` can fire, the devices already there are remembered (dnsmasq's leases, ARP, static leases, Orbo's client names) so only later ones count. Turning notifications off empties the queue. |
 | `test` | `channel` (`ntfy`, `telegram`, `email`) | `{ sent: true, channel }`: a test message sent now through that saved channel, on or off, whatever the quiet hours and the rate limit (the UI saves first). `invalid` with `channel: "bad-value"` or `"required"` (not set up), `not-found` with `package: "not-found"` (e-mail without msmtp), `unknown` with `fields: { channel: <reason> }`: `auth` (HTTP 401/403, msmtp 77 or an authentication error), `not-found` (404), `rate-limited` (429), `network` (no connection, DNS), `tls` (certificate, TLS), `rejected` (any other refusal, e.g. Telegram's 400 for a wrong chat id), `missing` (no such program). Only the code comes back, never the command's output (Telegram's token is in its URL). Blocks the call for up to 15 s (the send timeout). |
 
@@ -1047,6 +1047,7 @@ File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, q
 config notify 'main'
 	option enabled '0'
 	list events 'device-new'            # … no list = every event; 'none' = none
+	list events_known 'device-new'      # … every event Orbo had when `events` was saved
 	option lang 'en'
 	option quiet '0'
 	option quiet_start '22:00'
@@ -1069,6 +1070,7 @@ config channel 'email'                  # enabled, host, port (587), security (s
 | WAN failover (`failover`) | the same hotplug calls with dual WAN (an mwan3 policy over two uplinks, `orbo.events` `is_dual`): one uplink down while the other carries the traffic, and its return. |
 | Storage almost full (`storage`) | `orbo-notify tick` (busybox cron, every minute): `df /overlay` at or over `storage_pct`; once, again only after it dropped 5 points under. |
 | Update available (`update`) | `orbo-notify tick`, once a day (the first an hour after boot): `apk update` then `apk list --upgradable`: Orbo's new version and how many other packages can be upgraded; again only when that changes (or after a reboot). This is the only request besides the messages, made only while `update` is chosen and a channel is set up. |
+| Data allowance (`allowance`, #363) | `/usr/libexec/orbo-allowance` (busybox cron, every minute): an uplink reaches 80 %, then 100 % of its monthly allowance; each once per period. See `orbo.allowance`. |
 | Change rolled back (`rollback`) | `orbo.apply`, when it records a rolled-back change set (`events.apply.rolled-back*`, #63), i.e. at the next status read after rpcd's rollback. |
 
 - Hotplug and `orbo.apply` only queue (`/tmp/orbo/notify/queue.json`, RAM, under a lock) and start `orbo-notify flush` detached; the sending never holds up hotplug or rpcd. `orbo-notify tick` runs every minute and flushes too: retries, the end of quiet hours, the rate limit. It does nothing while notifications are off.
@@ -1082,6 +1084,44 @@ config channel 'email'                  # enabled, host, port (587), security (s
 Like the speed test and the captive portal check, notifications are an exception to "no runtime external requests": nothing is contacted until notifications are on and a channel is set up, and then only the router contacts only the servers configured here (plus `apk update` once a day for `update`). The UI bundle never makes any of these requests.
 
 <!-- /notifications (#253) -->
+
+## `orbo.allowance` (monthly data allowance per uplink, #363)
+
+<!-- data allowance (#363) -->
+
+File `router/ucode/orbo-allowance.uc`, pure logic in `router/lib/orbo/allowance.uc`, the count in `router/libexec/orbo-allowance` (installed as `/usr/libexec/orbo-allowance`), `router/init.d/orbo-allowance`, `router/hotplug/ntp/90-orbo-allowance`. Types `AllowanceStatus`, `UplinkAllowance`, `AllowanceInput`. Card "Data allowance" of the Internet screen. `status` is in the ACL **read** scope, `set` and `lift` in **write**.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `AllowanceStatus` `{ now, clock, uplinks: [{ interface, enabled, limit, reset_day, cutoff, used, start, end, state }] }`: every configured uplink (`wan`, `wan2`, `wwan`); only `interface` and `enabled: false` without an allowance. `limit` and `used` in bytes (download + upload), `start` and `end` (the next reset) in Unix seconds. `state`: `open`, `cutting` (100 % reached, cut at the next run), `cut`, `lifted` (let through until the reset). `clock`: false until the clock can be trusted after a restart (below). At most a minute old. |
+| `set` | `uplink`, `enabled`, `limit_mb` (1 to 10^9; 1 MB = 1 000 000 bytes), `reset_day` (1–31), `cutoff`, `correct`, `used_mb` | `AllowanceStatus`. `enabled: false` removes the allowance and its count. `correct: true` sets the usage so far to `used_mb` (0 to 10^9), otherwise the count goes on: another limit or reset day never changes it. `invalid` with `fields` (`uplink`, `limit_mb`, `reset_day`, `used_mb`), `not-found` when the router has no such uplink. |
+| `lift` | `uplink`, `lifted` | `AllowanceStatus`. True: no cut-off on this uplink until the reset. False: it applies again, from the next run. `not-found` without an allowance there. |
+
+**Settings** are in `/etc/config/orbo_allowance` (`config uplink '<id>'`: `enabled`, `limit_mb`, `reset_day`, `cutoff`), a conffile, written and committed at once. No safe apply: a cut-off never touches the LAN, Wi-Fi or this UI. The config is Orbo's own, not in `orbo.apply`'s list nor in the UI's UCI scope, so saving it neither takes along nor is undone by a change set that is staged or waiting for Keep.
+
+**Counting.** busybox crond runs `orbo-allowance tick` once a minute (it exits at once without an allowance): one `network.interface dump`, `/proc/net/dev` and the ifindex of each uplink's layer 3 device.
+
+- The same ifindex (whatever the device is called now): the difference; a counter that went back counts from zero. A device created since the last run, or a restart of the router: its whole counter, which started at zero. An uplink moved to a device that already existed: counting starts there. More than 10 Gbit/s each way is a glitch and is left out.
+- What passes between the last run and the moment a device disappears (PPPoE or modem reconnection) is not counted: less than a minute.
+- The operator's count can differ (rounding, protocol overhead, other devices on the plan, its own reset hour). The card says so, and the usage can be corrected.
+
+**Flash.** The state lives in `/tmp/orbo/allowance/state.json`. `/etc/orbo/allowance.json` (0600, about 500 bytes) is written at most once an hour and only when something was counted; sooner, but never within 10 minutes of the last write, once 1 % of a limit was used since; and at once for an alert, a cut or its end, a new period or a setting. `/etc/init.d/orbo-allowance stop` writes it on a clean restart, which loses less than a minute. **A power cut loses at most the last hour, or in heavy use 10 minutes or 1 % of the limit, whichever is more.**
+
+**Periods** run from local midnight (`system.@system[0].timezone`) of the reset day to the next; 29, 30 and 31 fall on the last day of a shorter month. A period only ends on a clock that can be trusted: a time server answered since the router started (busybox ntpd's hotplug, `/tmp/orbo/allowance/synced`), or the router has been up for an hour without one, and never before 2025. Until then usage is added to the saved period, no alert is given and no new cut starts; what was counted meanwhile goes to the new period if one began. A clock that was ahead and is set right again takes the earlier period up where it was.
+
+**Alerts** at 80 % and at 100 %, once each per period (a higher limit or a corrected usage arms them again), through `orbo.notify` (event `allowance`) and always in the event log (`events.allowance.warn`, `full`, `cut`, `lifted`, `reset`).
+
+**Cut-off** (off by default). At 100 % the notification is queued first and the uplink is cut at the next run at least 45 s later, so that it can still leave through a single line; not while a change set waits for Keep. It is one nftables table in RAM, `inet orbo_allowance`, keyed by device name; nothing in `network`, `firewall` or `mwan3` changes, and the minute run puts it back if it is gone.
+
+- `forward`: nothing out (TCP reset, or ICMP admin-prohibited) or in, except private addresses right behind the uplink (a modem's page, the network joined in bridge mode).
+- `output`: the router's own requests are dropped. Pings too, even to private addresses: mwan3track then sees the uplink offline and moves traffic to the other one, after its usual `down` × `interval`. Still allowed: answers to connections made to the router, DHCP, NTP, IPv6 neighbour discovery, private addresses except DNS, and DNS until the clock is set.
+- There is no `input` rule and a device the LAN also uses is never cut: Orbo and SSH answer from the LAN and, where the firewall lets them, from outside. Remote access the router itself starts (Tailscale, a WireGuard client) through that uplink stops.
+- Open connections of the uplink are forgotten (`/proc/net/nf_conntrack`: its IPv4 address, or everything when `flow_offloading` is on, since offloaded flows skip nftables).
+- It ends at the reset day, with "Allow until the reset", with a higher limit or a corrected usage, or when the allowance or its cut-off is turned off. After a restart it is put back at boot.
+- While cut, the uplink reads as offline elsewhere (mwan3 state, connection quality, "Internet is down" or failover notifications).
+- Without dual WAN (mwan3) there is no other line to move to, even when a second uplink is up.
+
+<!-- /data allowance (#363) -->
 
 <!-- mesh (#250) -->
 ## `orbo.mesh` (fast roaming and mesh satellites, #250)
