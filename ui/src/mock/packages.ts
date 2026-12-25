@@ -200,6 +200,8 @@ export const FEATURE_PKGS: Pkg[] = [
       feature: 'mesh',
     },
   ),
+  // mesh networks (#367)
+  p('vxlan', '7', 142, 'Virtual eXtensible LAN config support', { world: true, feature: 'vxlan' }),
   // backups (#255)
   p('ccrypt', '1.11-r4', 40, 'Encrypt and decrypt files with a passphrase', {
     world: true,

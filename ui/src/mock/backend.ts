@@ -732,6 +732,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     passwordSet: state.wizard.passwordSet,
     relayd: !!state.installed.relayd, // bridge mode (#232)
     meshWpad: !!state.installed.mesh, // mesh (#250)
+    vxlan: !!state.installed.vxlan, // mesh networks (#367)
     ...(wwanAddress() ? { wwan: wwanAddress() } : {}),
   });
 
@@ -2462,13 +2463,23 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     mesh: {
       status: () =>
         call('orbo.mesh.status', () =>
-          ok(meshMock.status(running(), !!state.installed.mesh, state.meshPeers ?? [])),
+          ok(
+            meshMock.status(
+              running(),
+              !!state.installed.mesh,
+              state.meshPeers ?? [],
+              !!state.installed.vxlan,
+            ),
+          ),
         ),
-      setHost: (enabled, radio) =>
+      setHost: (enabled, radio, side) =>
         call('orbo.mesh.setHost', (t) => {
           const name = 'orbo.mesh.setHost';
           const cfg = current();
-          const fields = meshMock.hostErrors(cfg, enabled, radio, !!state.installed.mesh);
+          const fields = meshMock.hostErrors(cfg, enabled, radio, !!state.installed.mesh, {
+            side,
+            vxlan: !!state.installed.vxlan,
+          });
           if (fields)
             return err('invalid', 'mesh cannot be changed, nothing was staged', { call: name, fields });
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
@@ -2478,6 +2489,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             meshId: 'orbo-7c3e91a2',
             key: '4f1d0b6e9a2c58e7d3b1a0f96c4e2d18',
             wnm: !!state.installed.mesh,
+            side,
           });
           if (o.ops.length) {
             const e = stageSet(name, o.ops, meshMock.MESH_LABEL[enabled ? 'hostOn' : 'hostOff']);
@@ -2493,7 +2505,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const fields = meshMock.satelliteErrors(
             cfg,
             { enabled, code, backhaul },
-            { meshWpad: !!state.installed.mesh, bridge: bridgeMock.isBridge(cfg) },
+            {
+              meshWpad: !!state.installed.mesh,
+              bridge: bridgeMock.isBridge(cfg),
+              vxlan: !!state.installed.vxlan,
+            },
           );
           if (fields)
             return err('invalid', 'satellite mode cannot be changed, nothing was staged', {

@@ -132,6 +132,11 @@ function phy_of(s) {
 	return sort(lsdir(`${ROOT}/sys/devices/${m[1]}/ieee80211`) ?? [])[+(m[3] ?? 0)];
 }
 
+/** mesh networks (#367): netifd's VXLAN protocol is installed (package `vxlan`). */
+function vxlan() {
+	return !!access(`${ROOT}/lib/netifd/proto/vxlan.sh`);
+}
+
 /** Radios (`wifi-device` sections) with what the driver says about mesh: [{ radio, band, mesh?, mesh_ap? }]. */
 function radios(wireless) {
 	let wiphys = null;
@@ -326,6 +331,15 @@ function peers() {
 	return M.peers_of(M.parse_stations(command_out(`iw dev ${ifname} station dump`)), M.parse_mpaths(command_out(`iw dev ${ifname} mpath dump`)));
 }
 
+function iface_up(name) {
+	try {
+		return bus().call(`network.interface.${name}`, 'status', {})?.up === true;
+	}
+	catch (e) {
+		return false;
+	}
+}
+
 function m_status() {
 	const c = cursor();
 	const cfg = {};
@@ -341,6 +355,17 @@ function m_status() {
 	if (M.is_client(cfg))
 		out.upstream = upstream();
 
+	// Guest and Smart home over the mesh link (#367)
+	if (out.role == 'main') {
+		out.vxlan = vxlan();
+		out.side_nets = M.vx_able(cfg);
+	}
+
+	const vx = M.vx_nets(cfg);
+
+	if (length(vx))
+		out.side = map(vx, (n) => ({ network: n, up: iface_up(M.vx_of(n)) }));
+
 	return out;
 }
 
@@ -350,14 +375,14 @@ function m_set_host(ctx, args) {
 
 	session_configs(ctx, CONFIGS, (cfg) => {
 		const w = wpad();
-		const bad = M.host_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless) });
+		const bad = M.host_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless), vxlan: vxlan() });
 
 		if (bad)
 			return fail(ctx, 'invalid', 'mesh cannot be changed, nothing was staged', bad);
 
 		const b = U.builder(cfg);
 
-		M.host_ops(b, args.enabled, { radio: args.radio, mesh_id: `orbo-${random_hex(4)}`, key: random_hex(16), wnm: w.wnm });
+		M.host_ops(b, args.enabled, { radio: args.radio, mesh_id: `orbo-${random_hex(4)}`, key: random_hex(16), wnm: w.wnm, side: args.side });
 		stage(ctx, b.ops(), M.LABEL[args.enabled ? 'host_on' : 'host_off']);
 	});
 }
@@ -368,7 +393,7 @@ function m_set_satellite(ctx, args) {
 
 	session_configs(ctx, CONFIGS, (cfg) => {
 		const w = wpad();
-		const bad = M.satellite_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless), bridge: is_bridge(cfg) });
+		const bad = M.satellite_errors(cfg, args, { wpad: w, radios: radios(cfg.wireless), bridge: is_bridge(cfg), vxlan: vxlan() });
 
 		if (bad)
 			return fail(ctx, 'invalid', 'satellite mode cannot be changed, nothing was staged', bad);
@@ -385,7 +410,7 @@ function m_set_satellite(ctx, args) {
 			for (let p in ports)
 				roles[p.device] = 'lan';
 
-			// Guest and Smart home of the code (#353) need their network, pool and zone here.
+			// Guest and Smart home of the code (#353, #367) need their network, pool and zone here.
 			const used = {};
 
 			for (let n in M.pair_side(pair, args.backhaul))
@@ -417,7 +442,7 @@ function m_set_satellite(ctx, args) {
 return {
 	'orbo.mesh': {
 		status: { args: {}, call: handler(m_status) },
-		setHost: { args: { enabled: false, radio: '' }, call: handler(m_set_host) },
+		setHost: { args: { enabled: false, radio: '', side: false }, call: handler(m_set_host) },
 		setSatellite: { args: { enabled: false, code: '', backhaul: '' }, call: handler(m_set_satellite) },
 	},
 };

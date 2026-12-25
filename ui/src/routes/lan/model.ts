@@ -47,7 +47,7 @@ export interface Network {
   device: string;
   address: string;
   mask: number;
-  /** Bridge VLAN id, when the network sits on `br-lan.<vid>`. */
+  /** Bridge VLAN id, when the network sits on `br-lan.<vid>` (or its own bridge has it as a port, #367). */
   vlan?: number;
   /** `dhcp` section serving it. */
   dhcpSection?: string;
@@ -74,6 +74,12 @@ function maskOf(s: UciSection): { address: string; mask: number } | null {
 
 const ROLES_BY_ID: Record<string, PortRole> = { lan: 'lan', guest: 'guest', iot: 'iot' };
 
+/** Ports of a network's own bridge `br-<id>` (Wi-Fi only, or shared over the mesh link, #367), and its section. */
+function ownBridge(cfg: Configs, id: string) {
+  const s = sections(cfg, 'network', 'device').find((d) => opt(d, 'name') === `br-${id}`);
+  return { section: s?.['.name'], ports: s ? list(s, 'ports') : [] };
+}
+
 /** Static local networks, Home first, then by VLAN id. */
 export function readNetworks(cfg: Configs): Network[] {
   const out: Network[] = [];
@@ -83,7 +89,8 @@ export function readNetworks(cfg: Configs): Network[] {
     if (opt(s, 'proto') !== 'static' || !/^br-/.test(device) || opt(s, 'disabled') === '1') continue;
     const ip = maskOf(s);
     if (!ip) continue;
-    const vm = /^br-lan\.(\d+)$/.exec(device);
+    const own = device === `br-${id}` ? ownBridge(cfg, id).ports : [];
+    const vm = /^br-lan\.(\d+)$/.exec(own.find((p) => p.startsWith(`${BRIDGE}.`)) ?? device);
     const pool = sections(cfg, 'dhcp', 'dhcp').find((d) => opt(d, 'interface') === id);
     const net = netOf(ip.address, ip.mask);
     const start = net + (Number(opt(pool, 'start') ?? 100) || 100);
@@ -452,8 +459,15 @@ export function shareOps(cfg: Configs, nets: Network[], on: boolean): ChangeOp[]
       vlan: String(vid),
       ports: [...keep, ...ports.map((d) => `${d}:t`)],
     });
+    if (n.vlan !== undefined) continue;
+    const own = ownBridge(cfg, n.id);
+    if (own.section && (own.ports.length || cfg.network?.[`orbo_vx_${n.id}`])) {
+      // The mesh link carries it too (#367): its bridge stays and gets the VLAN as a port.
+      o.set('network', own.section, { ports: [`${BRIDGE}.${vid}`, ...own.ports] });
+      continue;
+    }
     o.set('network', n.id, { device: `${BRIDGE}.${vid}` });
-    if (n.vlan === undefined) o.remove('network', `orbo_br_${n.id}`);
+    o.remove('network', `orbo_br_${n.id}`);
   }
   return o.ops;
 }

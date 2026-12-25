@@ -560,4 +560,141 @@ test('satellite on a cable serves Guest from the code; not over the mesh link; o
 	eq([air.wireless.guest_2g.disabled, air.network.guest.proto, air.orbo.mesh.side], ['1', 'static', null], 'off over the mesh link');
 });
 
+/* ── Guest and Smart home over the mesh link (#367) ──────────────────── */
+
+const vx_guest = { '.type': 'interface', '.name': 'orbo_vx_guest', proto: 'vxlan6', peer6addr: 'ff12::4f72:626f', tunlink: 'lan', port: '4789', mtu: '1430', vid: '40' };
+
+/** home() with a pool and a zone for Guest. */
+function hosting() {
+	const c = home();
+
+	c.dhcp.orbo_guest = { '.type': 'dhcp', '.name': 'orbo_guest', interface: 'guest', dhcp_option: ['42,192.168.40.1'] };
+	c.firewall = { orbo_guest: { '.type': 'zone', '.name': 'orbo_guest', name: 'guest', network: ['guest'], input: 'REJECT' } };
+	return c;
+}
+
+const HOST = { radio: 'radio1', mesh_id: 'orbo-1a2b3c4d', key: 'secret-mesh-key-0123', wnm: true };
+
+function host(c, on, side) {
+	const b = U.builder(c);
+
+	M.host_ops(b, on, { ...HOST, side });
+	return after(c, b.ops());
+}
+
+test('main router: Guest over the mesh link on, off, and off with mesh; nothing without asking', () => {
+	const c = hosting();
+	const plain = host(c, true, null);
+
+	eq([plain.network, plain.firewall, plain.dhcp], [c.network, c.firewall, c.dhcp], 'mesh alone changes no network');
+	eq(M.pair_of(plain).m, null);
+
+	const on = host(plain, true, true);
+
+	eq(on.network.orbo_vx_guest, vx_guest);
+	eq(on.network.guest, c.network.guest, 'the network keeps its address and bridge');
+	eq([on.network.orbo_br_guest.name, on.network.orbo_br_guest.ports], ['br-guest', null], 'the VXLAN joins it from hotplug');
+	eq(on.dhcp.orbo_guest.dhcp_option, ['42,192.168.40.1', '26,1430']);
+	eq(on.firewall.orbo_guest.mtu_fix, '1');
+	eq(M.pair_of(on).m, { guest: { b: ['2g'], s: 'Orbo-Guest', e: 'psk2', p: 'sunny-guest-2026' } });
+	eq(M.pair_of(on).n, null, 'not on the cable');
+	eq(M.decode_code(M.encode_code(M.pair_of(on))), M.pair_of(on), 'round trip');
+
+	for (let side in [true, null]) {
+		const b = U.builder(on);
+
+		M.host_ops(b, true, { ...HOST, side });
+		eq(b.ops(), [], 'again: nothing to do');
+	}
+
+	for (let off in [host(on, true, false), host(on, false, null)]) {
+		eq([off.network.orbo_vx_guest, off.network.orbo_br_guest.ports], [null, null]);
+		eq([off.dhcp.orbo_guest.dhcp_option, off.firewall.orbo_guest.mtu_fix], [['42,192.168.40.1'], null]);
+	}
+
+	c.firewall.orbo_guest.mtu_fix = '1';
+	eq(host(host(c, true, true), true, false).firewall.orbo_guest.mtu_fix, '1', "the user's own is kept");
+});
+
+test('main router: a network on its VLAN gets a bridge of its own, and goes back; the cable keeps it', () => {
+	const c = sharing(), on = host(c, true, true);
+
+	eq(on.network.guest.device, 'br-guest');
+	eq(on.network.orbo_br_guest.ports, ['br-lan.40']);
+	eq(on.network.v40, c.network.v40);
+
+	const p = M.pair_of(on);
+
+	eq([p.n.guest.s, p.m], ['Orbo-Guest', { guest: true }], 'both, the passwords once');
+	eq(M.decode_code(M.encode_code(p)), p);
+
+	const off = host(on, true, false);
+
+	eq(off.network, c.network);
+
+	for (let m in [{ guest: true, iot: true }, { lan: p.n.guest }, { guest: false }, { guest: 'x' }, 'x'])
+		eq(M.decode_code(M.encode_code({ ...p, m })), null, sprintf('refused: %J', m));
+});
+
+test('setHost and setSatellite errors: the VXLAN package, a network to carry', () => {
+	const c = hosting(), facts = { wpad: FULL, radios: CAPS };
+	const args = { enabled: true, radio: 'radio1', side: true };
+
+	eq(M.host_errors(c, args, { ...facts, vxlan: true }), null);
+	eq(M.host_errors(c, args, facts), { vxlan: 'not-found' });
+	eq(M.host_errors(c, { ...args, side: 'yes' }, facts), { side: 'bad-value' });
+	delete c.network.guest;
+	eq(M.host_errors(c, args, { ...facts, vxlan: true }), { side: 'not-found' });
+
+	const over = M.encode_code(M.pair_of(host(hosting(), true, true)));
+
+	eq(M.satellite_errors(home(), { enabled: true, code: over, backhaul: 'wireless' }, facts), { vxlan: 'not-found' });
+	eq(M.satellite_errors(home(), { enabled: true, code: over, backhaul: 'wireless' }, { ...facts, vxlan: true }), null);
+	eq(M.satellite_errors(home(), { enabled: true, code: over, backhaul: 'wired' }, facts), null, 'not on a cable');
+	eq(M.satellite_errors(home(), { enabled: true, code: code(), backhaul: 'wireless' }, facts), null, 'not with a plain code');
+});
+
+test('satellite on the mesh link serves Guest without an address; cable and back; off restores', () => {
+	const pair = M.decode_code(M.encode_code(M.pair_of(host(hosting(), true, true))));
+	const both = M.pair_of(host(sharing(), true, true));
+
+	for (let device in ['br-guest', 'br-lan.40']) {
+		const c = hosting();
+
+		c.network.br = { '.type': 'device', '.name': 'br', name: 'br-lan', type: 'bridge', ports: ['lan1', 'wan'] };
+		c.network.guest.device = device;
+		c.wireless.guest_2g.ssid = 'Old-Guest';
+
+		const sat = (cfg, on, p, backhaul) => {
+			const b = U.builder(cfg);
+
+			M.satellite_ops(b, on, { pair: p, backhaul, wnm: true });
+			return after(cfg, b.ops());
+		};
+		const on = sat(c, true, pair, 'wireless');
+
+		eq(on.network.orbo_vx_guest, vx_guest);
+		eq(on.network.orbo_br_guest.ports, null, 'never the VLAN too: a cable would make a loop');
+		eq([on.network.guest.device, on.network.guest.proto, on.network.guest.ipaddr], ['br-guest', 'none', null]);
+		eq(on.dhcp.orbo_guest.ignore, '1');
+		eq([on.network.lan.device, on.orbo.mesh.side], ['br-lan', ['guest']], 'no VLAN filtering');
+		eq([on.wireless.guest_2g.ssid, on.wireless.guest_2g.disabled], ['Orbo-Guest', null]);
+		eq(sat(on, true, pair, 'wireless'), on, 'again: the same');
+
+		const wired = sat(on, true, both, 'wired');
+
+		eq([wired.network.orbo_vx_guest, wired.network.orbo_br_guest, wired.network.guest.device], [null, null, 'br-lan.40'], 'one path only');
+		eq(wired.network.orbo_vlan_guest.ports, ['lan1:t', 'wan:t']);
+
+		const air = sat(wired, true, both, 'wireless');
+
+		eq([air.network.guest.device, air.network.orbo_br_guest.ports, air.network.orbo_vlan_guest.ports], ['br-guest', null, null]);
+
+		const off = sat(on, false);
+
+		eq([off.network.guest.device, off.network.guest.proto, off.network.guest.ipaddr], [device, 'static', '192.168.40.1/24']);
+		eq([off.network.orbo_vx_guest, off.dhcp.orbo_guest.ignore, off.orbo.mesh], [null, null, null]);
+	}
+});
+
 done();

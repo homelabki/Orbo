@@ -1,0 +1,23 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Guest and Smart home over the mesh link (#367): put the VXLAN of a network in its bridge, each time one
+# of the two comes up. Not a port in /etc/config/network: the kernel deletes a VXLAN together with the LAN
+# bridge it runs over (any LAN restart), and netifd does not create it again while a bridge holds it.
+
+[ "$ACTION" = ifup ] || exit 0
+
+case "$INTERFACE" in
+	orbo_vx_guest | orbo_vx_iot) net="${INTERFACE#orbo_vx_}" ;;
+	guest | iot) net="$INTERFACE" ;;
+	*) exit 0 ;;
+esac
+
+vx="orbo_vx_$net"
+br="br-$net"
+
+[ -e "/sys/class/net/$vx" ] && [ -e "/sys/class/net/$br/bridge" ] && [ ! -e "/sys/class/net/$br/brif/$vx" ] || exit 0
+
+# As netifd does for its ports: no address of the router on the port itself.
+echo 1 >"/proc/sys/net/ipv6/conf/$vx/disable_ipv6" 2>/dev/null
+ip link set dev "$vx" master "$br"

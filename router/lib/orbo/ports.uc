@@ -659,6 +659,16 @@ function role_ops(ports, cfgs, roles) {
 	return o.ops;
 }
 
+/**
+ * A side network sits on its VLAN of the LAN bridge: directly (`br-lan.40`), or through its own bridge with
+ * that VLAN as a port, when the mesh link carries it too (#367, orbo.mesh vx_attach).
+ */
+function on_vlan(network, r) {
+	const dev = opt(network?.[r], 'device'), vlan = `${BRIDGE}.${VLAN[r]}`;
+
+	return dev == vlan || (dev == `br-${r}` && vlan in list(find(network, 'device', (s) => opt(s, 'name') == dev), 'ports'));
+}
+
 /** The side networks (['guest', 'iot']) tagged on every LAN port: shared with access points (#353). */
 function carried(network) {
 	const of = (r) => filter(vlans_of(network), (v) => opt(v, 'vlan') == VLAN[r])[0];
@@ -667,7 +677,7 @@ function carried(network) {
 	return filter(['guest', 'iot'], (r) => {
 		const tags = map(filter(vlan_entries(of(r)), (e) => index(e.flags, 'u') < 0), (e) => e.dev);
 
-		return length(lans) > 0 && opt(network?.[r], 'device') == `${BRIDGE}.${VLAN[r]}` && !length(filter(lans, (d) => !(d in tags)));
+		return length(lans) > 0 && on_vlan(network, r) && !length(filter(lans, (d) => !(d in tags)));
 	});
 }
 

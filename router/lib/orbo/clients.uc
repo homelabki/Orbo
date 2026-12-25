@@ -652,7 +652,7 @@ function merge(src) {
 			c._online = true;
 
 		if (!conn && c._online)
-			conn = port?.device && !wireless[port.device] ? { type: 'wired', device: port.device } : { type: 'unknown' };
+			conn = port?.device && !wireless[port.device] && index(port.device, 'orbo_vx_') != 0 /* behind a mesh satellite (#367) */ ? { type: 'wired', device: port.device } : { type: 'unknown' };
 
 		const net = (c.ipv4 ? network_of(nets, c.ipv4)?.name : null) ?? c._wifi_net;
 		const v = src.vendor ? src.vendor(mac) : null;

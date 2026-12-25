@@ -153,7 +153,18 @@ access points can. Not available behind another brand's router unless it uses th
 
 **On a satellite linked by a cable**, only step 1 is needed: the pairing code then holds these networks and the
 satellite serves them. Turn the sharing on before copying the code. Later Wi-Fi changes follow with a sync code (below).
-A satellite on the Wi-Fi mesh link does not serve them.
+
+**On a satellite on the Wi-Fi mesh link** (experimental: not confirmed on real routers yet, off by default):
+
+1. On the main router, **Wi-Fi › Satellites (mesh)**: install the `vxlan` package when asked (the network restarts
+   for a few seconds), then turn on *Guest and Smart home on mesh satellites*.
+2. On each satellite, install the same package and pair it again with the new code (**Internet › Make this router a
+   satellite**).
+
+The main router still gives the addresses and applies its firewall. Home needs IPv6 on (it is by default; an Internet
+provider with IPv6 is not needed). Packets are a little smaller on these networks (1430 bytes): most devices adapt by
+themselves. As with VLAN tags on a cable, a device on your Home network could reach into Guest or Smart home, never
+the other way round. If something does not work, turn the switch off: everything goes back to how it was.
 
 ### Wi-Fi schedules
 

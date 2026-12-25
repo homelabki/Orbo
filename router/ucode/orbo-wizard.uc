@@ -269,7 +269,7 @@ function plan_ctx() {
 		wwan: wwan_address(),
 		ui_port: ui_port(),
 		// mesh (#250): the driver's own mesh support is checked on the Wi-Fi screen (orbo.mesh status).
-		mesh: { wpad: wpad_features(), radios: [] },
+		mesh: { wpad: wpad_features(), radios: [], vxlan: !!access(`${ROOT}/lib/netifd/proto/vxlan.sh`) },
 	};
 }
 

@@ -83,6 +83,8 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/90-orbo-events $(1)/etc/hotplug.d/iface/90-orbo-events
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/dhcp/90-orbo-events $(1)/etc/hotplug.d/dhcp/90-orbo-events
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/net/90-orbo-events $(1)/etc/hotplug.d/net/90-orbo-events
+	# mesh networks (#367): the VXLAN of Guest and Smart home joins its bridge
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/20-orbo-mesh $(1)/etc/hotplug.d/iface/20-orbo-mesh
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
