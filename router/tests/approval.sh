@@ -206,8 +206,8 @@ else
 fi
 ubus call orbo.approval revoke "{\"mac\":\"$NEW\"}" >/dev/null
 sleep 3
-a=$(cat $W/count); sleep 4; b=$(cat $W/count)
-check "revoke: the offloaded download stops ($a, $b)" [ "$a" = "$b" ]
+a=$(cat $W/count 2>/dev/null); sleep 4; b=$(cat $W/count 2>/dev/null)
+check "revoke: the offloaded download stops ($a, $b)" [ "${a:-0}" -gt 0 -a "$a" = "$b" ]
 kill "$(cat $W/slow.pid)" 2>/dev/null
 rm -f $W/slow.pid
 checkn "revoke: off the list" in_list $NEW

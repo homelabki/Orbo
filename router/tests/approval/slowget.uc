@@ -16,7 +16,7 @@ let n = 0;
 
 s.setopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192);
 
-if (!s.connect(m[1], m[2])) {
+if (!s.connect(m[1], int(m[2]))) {
 	warn(`connect: ${socket.error()}\n`);
 	exit(1);
 }
