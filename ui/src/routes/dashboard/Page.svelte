@@ -8,7 +8,7 @@
 <script lang="ts">
   import { dayMonth } from '$lib/dates';
   import { untrack } from 'svelte';
-  import { backend, type WanStatus } from '$api';
+  import { backend, type TemperatureSensor, type WanStatus } from '$api';
   import { t } from '$i18n';
   import AreaChart from '$lib/components/AreaChart.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -35,6 +35,7 @@
     duration,
     eventText,
     health as readHealth,
+    hottest,
     hourLabels,
     linkLine,
     mbpsPair,
@@ -77,6 +78,7 @@
   });
   const ports = resource(() => backend.ports.list(), { poll: 10_000, connection: null });
   const system = resource(() => backend.system.info(), { poll: LIVE * 5, connection: null });
+  const temps = resource(() => backend.maintenance.sensors(), { poll: 30_000, connection: null }); // #365
   const board = resource(() => backend.system.board(), { connection: null });
   const events = resource(() => backend.events.summary(), { poll: 60_000, connection: null });
   const mwan3 = resource(() => backend.uci.get('mwan3'), { connection: null });
@@ -294,6 +296,11 @@
       ...(m.swap ? [{ key: 'swap', value: m.swap.used, total: m.swap.total, tone: toneOf(m.swap.pct) }] : []),
     ];
   };
+  // temperature (#365): nothing is shown on a router without a sensor.
+  const hot = $derived(hottest(temps.data?.sensors));
+  const degrees = (c: number) => t('dashboard.router.degrees', { n: Math.round(c) });
+  const tempTone = (l: TemperatureSensor['level']): Tone =>
+    l === 'critical' ? 'danger' : l === 'warm' ? 'warning' : undefined;
   const sinceDate = dayMonth;
 </script>
 
@@ -560,6 +567,15 @@
           value={h ? duration(h.uptime).split(' ').slice(0, 2).join(' ') : '—'}
           sub={h ? t('dashboard.router.since', { date: sinceDate(h.since) }) : ' '}
         />
+        {#if hot}
+          <Stat
+            class="wide"
+            label={t('dashboard.router.temp')}
+            value={degrees(hot.c)}
+            tone={tempTone(hot.level)}
+            sub={t(`dashboard.router.temp.${hot.level}`)}
+          />
+        {/if}
       </div>
       {#if h}
         <div class="usage">
@@ -572,6 +588,17 @@
           {#each memRows(h) as r (r.key)}
             {@render use(t(`dashboard.router.mem.${r.key}`), r.value, r.total, r.tone)}
           {/each}
+          {#if (temps.data?.sensors.length ?? 0) > 1}
+            <h3 class="h3">{t('dashboard.router.temp')}</h3>
+            {#each temps.data!.sensors as s (s.id)}
+              <div class="row small">
+                <span>{t(`dashboard.router.temp.kind.${s.kind}`)} <span class="muted">{s.name}</span></span>
+                <span class="num push" style:color={tempTone(s.level) && `var(--${tempTone(s.level)})`}>
+                  {degrees(s.c)}
+                </span>
+              </div>
+            {/each}
+          {/if}
           {#if h.disks.length}
             <h3 class="h3">{t('dashboard.router.storage')}</h3>
             {#each h.disks as d (d.key)}
@@ -913,6 +940,9 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .tiles > :global(.wide) {
+    grid-column: 1 / -1;
   }
   .usage {
     display: flex;

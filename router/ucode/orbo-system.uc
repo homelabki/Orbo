@@ -14,9 +14,11 @@
 
 'use strict';
 
+import * as fs from 'fs';
 import { readfile, open, rename, mkdir, unlink, popen, stat } from 'fs';
 import { cursor } from 'uci';
 import * as S from 'orbo.system';
+import * as SE from 'orbo.sensors';
 import * as R from 'orbo.rpc';
 import { files, sh_quote } from 'orbo.files';
 
@@ -98,6 +100,11 @@ function view_status() {
 
 function m_status(req) {
 	return view_status();
+}
+
+/** Temperatures (#365), read from sysfs on demand; an empty list when the hardware has no sensor. */
+function m_sensors(req) {
+	return { sensors: SE.read(fs) };
 }
 
 function m_backup(req) {
@@ -331,6 +338,7 @@ function m_factory_reset(req, args) {
 return {
 	'orbo.system': {
 		status: { args: {}, call: guard(m_status) },
+		sensors: { args: {}, call: guard(m_sensors) },
 		backup: { args: {}, call: guard(m_backup) },
 		uploadStart: { args: { kind: '', size: 0 }, call: guard(m_upload_start) },
 		uploadChunk: { args: { offset: 0, data: '' }, call: guard(m_upload_chunk) },

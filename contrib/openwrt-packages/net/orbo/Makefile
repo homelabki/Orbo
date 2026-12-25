@@ -133,6 +133,11 @@ define Package/orbo/install
 	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# guest access (#359): its end, checked by busybox crond once a minute (no daemon), and the ntpd hook that
+	# says when the clock can be trusted
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-guestpass $(1)/usr/libexec/orbo-guestpass
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -310,6 +315,15 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# guest access (#359): the cron line and the RAM state go. A pass still running (orbo.guest_pass) stays:
+# without Orbo nothing ends it, a reinstall does.
+if grep -qs '/usr/libexec/orbo-guestpass' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-guestpass/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock
+rm -rf /var/run/orbo/guestpass-direct
+rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

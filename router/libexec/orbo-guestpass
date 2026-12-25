@@ -1,0 +1,194 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The end of guest access (#359), installed as /usr/libexec/orbo-guestpass. Pure logic in
+// router/lib/orbo/guestpass.uc; see docs/api.md "orbo.guestpass".
+//
+//   tick        busybox crond, once a minute (line added by uci-defaults/90-orbo): counts the time of the
+//               pass and ends it. Exits at once when there is none.
+//   tick now    the same without waiting for earlier failures (the plugin, after `end`)
+//
+// The end goes through safe apply: a new password, and off if chosen, in one change set with the removal of
+// the pass, so it is done entirely or tried again. While another change waits for Keep nothing is done; for
+// Wi-Fi changes somebody staged it waits 15 minutes at most (they stay staged).
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, stat, unlink, access } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as G from 'orbo.guestpass';
+import * as U from 'orbo.uciops';
+import { safe_apply } from 'orbo.unattended';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat });
+
+const DIR = '/var/run/orbo';
+const LOCK = `${DIR}/guestpass.lock`;
+const APPLY = `${DIR}/apply.json`;
+/** Longer than a safe apply and its waits. */
+const LOCK_STALE = 400;
+/** libuci's uncommitted changes of our own direct commit, so that nobody's `uci set` goes with it. */
+const DELTA = `${DIR}/guestpass-direct`;
+
+let conn = null;
+
+function call(object, method, args) {
+	try {
+		conn ??= connect(null, 30);
+		return conn.call(object, method, args ?? {});
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function log(msg) {
+	warn(`orbo-guestpass: ${msg}\n`);
+}
+
+const mono = () => clock(true)[0];
+
+function configs() {
+	const c = cursor(), cfg = {};
+
+	for (let n in ['wireless', 'orbo'])
+		cfg[n] = c.get_all(n) ?? {};
+
+	return cfg;
+}
+
+function env() {
+	return {
+		boot: trim(readfile('/proc/sys/kernel/random/boot_id') ?? ''), mono: mono(), now: time(),
+		synced: length(filter(G.CLOCK, (f) => access(f))) > 0,
+	};
+}
+
+/** Whether a session that is still open has Wi-Fi changes staged. */
+function somebody_staged() {
+	for (let sid in G.staging(F.load(APPLY)))
+		if (call('session', 'list', { ubus_rpc_session: sid }))
+			return true;
+
+	return false;
+}
+
+/** Somebody turned the guest Wi-Fi on after a pass turned it off: schedules may act on it again. */
+function drop_mark() {
+	if (call('orbo.apply', 'status')?.state == 'confirming')
+		return;
+
+	mkdir(DELTA, 0700);
+
+	const c = cursor(null, DELTA);
+
+	c.delete('orbo', G.SECTION, 'off');
+	c.commit('orbo');
+}
+
+function finish(p, forced) {
+	const run = F.load(G.RUN);
+	const r = run?.id == p.id ? run : { id: p.id };
+
+	const wait = (why) => {
+		r.wait = why;
+		F.save(G.RUN, r);
+	};
+
+	if (!forced && !G.may_try(r, mono()))
+		return;
+
+	// Asked for by somebody: their own staged changes are no reason to wait.
+	if (readfile(G.END) != p.id && somebody_staged()) {
+		r.since ??= mono();
+
+		if (mono() - r.since < G.STAGED_WAIT)
+			return wait('staged');
+	}
+
+	const key = G.password(readfile('/dev/urandom', 64));
+
+	if (!key)
+		return log('no random bytes');
+
+	const b = U.builder(configs());
+
+	// Replaced by another pass, or undone, since this run started.
+	if (G.pass_of(b.cfg)?.id != p.id)
+		return;
+
+	G.end_ops(b, key);
+
+	const out = safe_apply(call, ['wireless', 'orbo'],
+		(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops: b.ops(), label: G.LABEL_END }) != null,
+		() => true, 60);
+
+	log(`end of guest access: ${out}`);
+
+	if (out == 'kept') {
+		for (let f in [G.STATE, G.END, G.RUN])
+			unlink(f);
+
+		return;
+	}
+
+	if (out == 'refused')
+		return wait('busy');
+
+	G.note_failure(r, mono());
+	wait('failed');
+}
+
+function tick(now) {
+	const cfg = configs(), p = G.pass_of(cfg);
+
+	if (!p) {
+		if (stat(G.STATE))
+			unlink(G.STATE);
+
+		if (stat(G.END))
+			unlink(G.END);
+
+		if (G.mark_done(cfg))
+			drop_mark();
+
+		return 0;
+	}
+
+	mkdir(DIR, 0700);
+
+	if (!F.lock(LOCK, LOCK_STALE, now ? 10 : 1, 1000))
+		return 0;
+
+	try {
+		const e = env(), a = G.advance(F.load(G.STATE), p, e);
+
+		if (a[1]) {
+			mkdir('/etc/orbo', 0700);
+			F.save(G.STATE, a[0]);
+		}
+
+		if (readfile(G.END) == p.id || G.left(p, a[0], e) == 0)
+			finish(p, now);
+	}
+	catch (e) {
+		warn(`orbo-guestpass: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(LOCK);
+
+	return 0;
+}
+
+// router/tests/unit/guestpass.test.uc loads this file and calls the function itself.
+if (global.ORBO_GUESTPASS_TEST)
+	return { tick };
+
+if (ARGV[0] == 'tick')
+	exit(tick(ARGV[1] == 'now'));
+
+warn('usage: orbo-guestpass tick [now]\n');
+exit(2);
