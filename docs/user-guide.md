@@ -47,7 +47,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
-| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
+| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. |
 | **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |

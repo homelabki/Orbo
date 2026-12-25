@@ -329,6 +329,7 @@ export type FeatureId =
   | /* vpn clients (#53) */ 'openvpn'
   | /* upnp (#51) */ 'upnp'
   | /* apps (#78) */ 'netifyd'
+  | /* banip (#364) */ 'banip'
   | /* storage (#77) */ 'storage'
   | 'smb'
   | 'dlna'
@@ -1937,6 +1938,56 @@ export interface AppsStatus {
   apps: AppUsage[];
   /** Last 7 days, oldest first, today last. */
   days: AppDay[];
+}
+
+/* ── banip (#364): known malicious addresses (orbo.banip) ───────────────── */
+
+/** One of banIP's lists. */
+export interface BanipList {
+  /** banIP's feed name, e.g. `spamhaus`. */
+  id: string;
+  /** One Orbo offers and describes; `false`: chosen in LuCI. */
+  known: boolean;
+  selected: boolean;
+  recommended: boolean;
+  /** In force now. `false` while selected and active: not downloaded, or empty. */
+  loaded: boolean;
+  /** MB of free memory needed to load it. */
+  memory: number;
+  /** Packets dropped from / to its addresses since the lists were loaded. */
+  inbound: number;
+  outbound: number;
+  /** banIP's own description, for an unknown list. */
+  description?: string;
+}
+
+export interface BanipAllow {
+  /** An address or network; a MAC address or a domain when added in LuCI. */
+  address: string;
+  kind: 'ip' | 'mac' | 'domain';
+  name?: string;
+}
+
+export interface BanipStatus {
+  installed: boolean;
+  enabled: boolean;
+  state: 'off' | 'loading' | 'active' | 'error';
+  /** With `error`: no Internet interface, none of the lists could be loaded, banIP is not running. */
+  reason?: 'no-wan' | 'no-list' | 'stopped';
+  /** Set up in LuCI: Orbo changes only the lists and the allow list. */
+  custom: boolean;
+  lists: BanipList[];
+  allow: BanipAllow[];
+  /** Always allowed, kept up to date by Orbo: private ranges, the router, its gateway and DNS servers. */
+  automatic: string[];
+  /** Packets dropped since the lists were loaded. */
+  blocked: number;
+  /** Addresses and networks loaded. */
+  entries?: number;
+  /** Unix seconds: when the lists were loaded. */
+  loaded_at?: number;
+  /** MB. `base`: what must be available besides the lists. */
+  memory?: { total: number; available: number; base: number };
 }
 
 /* ── storage (#77): USB drives and sharing (orbo.storage) ─────────────── */

@@ -76,6 +76,7 @@ import * as fwm from './firmware'; // firmware (#252)
 import * as pk from './packages'; // packages (#68)
 import * as logsMock from './logs'; // logs (#62)
 import * as appsMock from './apps'; // apps (#78)
+import * as banipMock from './banip'; // banip (#364)
 import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
@@ -164,6 +165,8 @@ export interface MockState {
   packages?: pk.MockPackages;
   /** apps (#78): netifyd on/off and counter resets in this demo. */
   apps?: appsMock.MockApps;
+  /** banip (#364): on/off, lists and allow list in this demo. */
+  banip?: banipMock.MockBanip;
   /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
@@ -2046,6 +2049,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return ok(fwStatus(t));
         }),
     },
+
+    /* banip (#364): optional, not installed in the demo home; see mock/banip.ts. */
+    banip: (() => {
+      const st = () => (state.banip ??= banipMock.fresh());
+      const run = (method: string, change: (t: number) => banipMock.Issue | null) =>
+        call(`orbo.banip.${method}`, (t) => {
+          const bad: banipMock.Issue | null = state.installed.banip
+            ? change(t)
+            : { kind: 'not-found', message: 'banIP is not installed', fields: { package: 'not-found' } };
+          if (bad)
+            return err(bad.kind, bad.message, { call: `orbo.banip.${method}`, fields: bad.fields ?? {} });
+          return ok(banipMock.status(st(), true, t));
+        });
+      return {
+        status: () =>
+          call('orbo.banip.status', (t) => ok(banipMock.status(st(), !!state.installed.banip, t))),
+        setEnabled: (enabled, lists) =>
+          run('setEnabled', (t) => banipMock.setEnabled(st(), enabled, lists, t)),
+        setLists: (lists) => run('setLists', (t) => banipMock.setLists(st(), lists, t)),
+        addAllow: (address, name) => run('addAllow', () => banipMock.addAllow(st(), address, name)),
+        removeAllow: (address) => run('removeAllow', () => banipMock.removeAllow(st(), address)),
+        update: () => run('update', (t) => banipMock.update(st(), t)),
+      } satisfies Backend['banip'];
+    })(),
 
     /* apps (#78): netifyd is on in the demo home; see mock/apps.ts. */
     apps: {

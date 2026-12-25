@@ -1,0 +1,9 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# banIP (#364): an interface came up, so the router may have a new address, gateway, DNS server or
+# uplink device: update what is never blocked. Does nothing unless banIP is on; detached so hotplug is
+# never held up.
+
+[ "$ACTION" = ifup ] && [ -x /etc/init.d/banip ] && [ "$(uci -q get banip.global.ban_enabled)" = 1 ] && \
+	( /usr/libexec/orbo-banip event </dev/null >/dev/null 2>&1 & )

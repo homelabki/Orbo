@@ -133,6 +133,9 @@ define Package/orbo/install
 	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# banip (#364): runs banIP for orbo.banip, by busybox crond and hotplug too (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-banip $(1)/usr/libexec/orbo-banip
+	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-banip $(1)/etc/hotplug.d/iface/95-orbo-banip
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -310,6 +313,12 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
+if grep -qs '/usr/libexec/orbo-banip' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-banip/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /var/run/orbo/banip
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.
