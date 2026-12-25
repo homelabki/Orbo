@@ -41,8 +41,9 @@ function verdict(st, proof, elapsed) {
  * args)` is a ubus call answering null on error; `proof()` is asked once the checks pass.
  * Returns 'kept', 'refused' (nothing applied: nothing staged, or another change waiting for Keep),
  * 'reverted' or 'gone' (rolled back by rpcd, or no answer).
+ * `routine` (#360): a change that comes back every day, not worth a copy of /etc/config each time.
  */
-function safe_apply(call, configs, stage, proof, timeout) {
+function safe_apply(call, configs, stage, proof, timeout, routine) {
 	timeout ??= 60;
 
 	const sid = call('session', 'create', { timeout: 600 })?.ubus_rpc_session;
@@ -62,7 +63,7 @@ function safe_apply(call, configs, stage, proof, timeout) {
 		return r;
 	};
 
-	if (!stage(sid) || !call('orbo.apply', 'apply', { ubus_rpc_session: sid, timeout }))
+	if (!stage(sid) || !call('orbo.apply', 'apply', { ubus_rpc_session: sid, timeout, ...(routine ? { routine } : {}) }))
 		return done('refused');
 
 	const t0 = clock(true)[0];

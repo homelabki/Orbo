@@ -199,3 +199,29 @@ test('temporary guest access ends by itself', async ({ page }) => {
   await expect(card.getByRole('button', { name: 'Create guest access' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('switch', { name: 'Orbo-Guest on' })).toBeChecked();
 });
+
+// wi-fi schedules (#360)
+test('schedule a network: warning, off by schedule, on until tomorrow', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Add a schedule' }).click();
+  const add = page.getByRole('dialog', { name: 'Add a Wi-Fi schedule' });
+  await add.getByLabel('Wi-Fi network').selectOption({ label: 'Orbo-Home' });
+  await expect(add.getByText('No Home Wi-Fi at those times')).toBeVisible();
+  await add.getByLabel('Wi-Fi network').selectOption({ label: 'Orbo-Guest' });
+  await expect(add.getByText('No Home Wi-Fi at those times')).toBeHidden();
+  // The same time twice: all day, so the test does not depend on the hour.
+  await add.getByLabel('Wi-Fi off from').fill('00:00');
+  await add.getByLabel('Back on at').fill('00:00');
+  await add.getByRole('button', { name: 'Add schedule' }).click();
+  await expect(add).toBeHidden();
+  await applyAndKeep(page);
+
+  const guest = page.getByRole('switch', { name: 'Orbo-Guest on' });
+  await expect(page.getByText('Off by schedule, all week')).toBeVisible({ timeout: 15_000 });
+  await expect(guest).not.toBeChecked();
+  await page.getByRole('button', { name: 'Keep Orbo-Guest on until tomorrow' }).click();
+  await expect(page.getByText(/^Kept on, the schedule is back tomorrow/)).toBeVisible();
+  await expect(guest).toBeChecked();
+  await page.getByRole('button', { name: 'Follow the schedule again' }).click();
+  await expect(guest).not.toBeChecked();
+});
