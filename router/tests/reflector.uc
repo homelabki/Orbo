@@ -141,17 +141,18 @@ wait_until('br-orbotv has its address', () => index(sh('ip -4 addr show dev br-o
 
 device('orboph', 'br-lan', PHONE, '192.168.1.1');
 device('orbotv', 'br-orbotv', TV, '192.168.77.1');
-system(`ip netns exec orbotv ucode ${HERE}/mdns/peer.uc serve ${TV} 8009 >/tmp/orbo-tv.log 2>&1 &`);
-system(`ip netns exec orboph ucode ${HERE}/mdns/peer.uc serve ${PHONE} 8010 >/tmp/orbo-phone.log 2>&1 &`);
+system(`ip netns exec orbotv ucode ${HERE}/mdns/peer.uc serve ${TV} 8009 orbo-tv >/tmp/orbo-tv.log 2>&1 &`);
+system(`ip netns exec orboph ucode ${HERE}/mdns/peer.uc serve ${PHONE} 8010 orbo-phone >/tmp/orbo-phone.log 2>&1 &`);
 sleep(2000);
 
-let r = peer('orbotv', `ask ${TV} _googlecast._tcp.local 12 5 orbo-cast._googlecast`);
-check('the TV answers on its own network', index(r, 'orbo-cast._googlecast._tcp.local') >= 0, [r, readfile('/tmp/orbo-tv.log')]);
+let r = peer('orbotv', `ask ${TV} _googlecast._tcp.local 12 5 orbo-tv._googlecast`);
+check('the TV answers on its own network', index(r, 'orbo-tv._googlecast._tcp.local') >= 0, [r, readfile('/tmp/orbo-tv.log')]);
 
 /* 2. before, and the package ─────────────────────────────────────────── */
 
-// The phone's own responder also answers _googlecast on Home: the TV is told by its address.
-const finds_tv = (seconds) => index(peer('orboph', `ask ${PHONE} _googlecast._tcp.local 12 ${seconds} "${TV}"`), `"${TV}"`) >= 0;
+/** The service and, in the same answer or a later one, the address to connect to. */
+const finds_tv = (seconds) => index(peer('orboph', `ask ${PHONE} _googlecast._tcp.local 12 ${seconds} orbo-tv._googlecast`), 'orbo-tv._googlecast._tcp.local') >= 0
+	&& index(peer('orboph', `ask ${PHONE} orbo-tv.local 1 ${seconds} ${TV}`), `"${TV}"`) >= 0;
 
 check('off: the phone does not find the TV', !finds_tv(4));
 check('off: the phone cannot connect to the TV', peer('orboph', `connect ${TV} 8009`) == 'closed');
@@ -190,14 +191,14 @@ const has_rule = () => index(sh('nft list ruleset'), 'Allow-iot-mDNS') >= 0;
 
 apply('Casting on, then revert', ON, () => wait_until('running before the revert', () => status()?.running, 20));
 wait_until('reverted: avahi stopped', () => sh('pidof avahi-daemon') == '', 20);
-check('reverted: no rule left', !has_rule());
+wait_until('reverted: no rule left', () => !has_rule(), 20);
 check('reverted: avahi config removed', !access(CONF));
 
 apply('Casting on', ON);
 wait_until('avahi running', () => status()?.running, 20);
 st = status();
 check('status: Home and Smart home', sprintf('%J', st?.networks) == '[ "lan", "iot" ]', st);
-check('the firewall lets mDNS in', has_rule());
+wait_until('the firewall lets mDNS in', has_rule, 20);
 // The service restarts umdns once avahi listens.
 sleep(8000);
 note(sh('grep ":14E9 " /proc/net/udp; logread | grep -i avahi | tail -n 12'));
@@ -207,7 +208,8 @@ check('on: the phone connects to the TV', peer('orboph', `connect ${TV} 8009`) =
 check('on: the TV cannot connect to Home', peer('orbotv', `connect ${PHONE} 8010`) == 'closed');
 
 r = peer('orboph', `ask ${PHONE} _http._tcp.local 12 6`);
-check('on: other services do not cross', index(r, `"${TV}"`) < 0, r);
+// Names and addresses do cross (avahi filters services only).
+check('on: other services do not cross', index(r, 'orbo-tv-web') < 0 && index(r, 'orbo-phone-web') >= 0, r);
 check("on: Orbo is still announced at Home", index(r, '8888') >= 0, r);
 
 r = peer('orbotv', `ask ${TV} _http._tcp.local 12 6`);
@@ -239,7 +241,7 @@ apply('Casting off', [
 	{ op: 'delete', config: 'firewall', section: 'orbo_mdns_iot_fwd' },
 ]);
 wait_until('off: avahi stopped', () => sh('pidof avahi-daemon') == '', 20);
-check('off: no rule left', !has_rule());
+wait_until('off: no rule left', () => !has_rule(), 20);
 check('off: avahi config removed', !access(CONF));
 check('off: the phone does not find the TV any more', !finds_tv(4));
 r = named();

@@ -3,8 +3,8 @@
 //
 // casting and printers (#362): a device that speaks multicast DNS from port 5353, as phones and casting
 // devices do (tests/reflector.uc runs it in network namespaces behind two bridges).
-//   ucode peer.uc serve <own ip> <tcp port>
-//     answers _googlecast._tcp ("orbo-cast", <tcp port>), _http._tcp ("orbo-web") and orbo-cast.local by
+//   ucode peer.uc serve <own ip> <tcp port> <name>
+//     answers _googlecast._tcp ("<name>", <tcp port>), _http._tcp ("<name>-web") and <name>.local by
 //     multicast, and accepts TCP connections on <tcp port>. Runs until killed.
 //   ucode peer.uc ask <own ip> <name> <type: 1 = A, 12 = PTR> <seconds> [text]
 //     asks by multicast once a second and prints the records heard, as JSON; stops early at one whose
@@ -44,17 +44,17 @@ function rr(name, rtype, data) {
 function service(kind, name, port) {
 	return [
 		rr(kind, 12, encode(`${name}.${kind}`)),
-		rr(`${name}.${kind}`, 33, u16(0) + u16(0) + u16(port) + encode('orbo-cast.local')),
+		rr(`${name}.${kind}`, 33, u16(0) + u16(0) + u16(port) + encode(`${ARGV[3]}.local`)),
 		rr(`${name}.${kind}`, 16, chr(4) + 'id=1'),
 	];
 }
 
-function serve(port) {
-	const addr = rr('orbo-cast.local', 1, chr(...map(split(ip, '.'), (x) => +x)));
+function serve(port, host) {
+	const addr = rr(`${host}.local`, 1, chr(...map(split(ip, '.'), (x) => +x)));
 	const zone = {
-		'_googlecast._tcp.local': [...service('_googlecast._tcp.local', 'orbo-cast', port), addr],
-		'_http._tcp.local': [...service('_http._tcp.local', 'orbo-web', 80), addr],
-		'orbo-cast.local': [addr],
+		'_googlecast._tcp.local': [...service('_googlecast._tcp.local', host, port), addr],
+		'_http._tcp.local': [...service('_http._tcp.local', `${host}-web`, 80), addr],
+		[`${host}.local`]: [addr],
 	};
 	const s = mdns();
 	const t = socket.listen('0.0.0.0', port, { family: socket.AF_INET, socktype: socket.SOCK_STREAM }, 8, true);
@@ -129,7 +129,7 @@ function ask(name, qtype, seconds, text) {
 
 switch (mode) {
 case 'serve':
-	serve(+ARGV[2]);
+	serve(+ARGV[2], ARGV[3]);
 	break;
 
 case 'ask':
