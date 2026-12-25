@@ -472,6 +472,14 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       syncNow: () => call('orbo.wifisync', 'syncNow'),
     },
 
+    /* guest access (#359) */
+    guestPass: {
+      status: () => call('orbo.guestpass', 'status'),
+      start: ({ hours, weekend, end }) =>
+        call('orbo.guestpass', 'start', weekend ? { weekend, end } : { hours, end }),
+      end: () => call('orbo.guestpass', 'end'),
+    },
+
     /* guided connection check (#357) */
     check: {
       status: () => call('orbo.check', 'status'),

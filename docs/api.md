@@ -1144,6 +1144,28 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->
 
+<!-- guest access (#359) -->
+## `orbo.guestpass` (guest Wi-Fi access that ends by itself, #359)
+
+Files `router/ucode/orbo-guestpass.uc`, pure logic in `router/lib/orbo/guestpass.uc`, the job `router/libexec/orbo-guestpass` (installed as `/usr/libexec/orbo-guestpass`). Backend namespace `guestPass`. The password is never in an answer, a log, an event or a command line: the QR code is made from the Wi-Fi settings (`uci.get('wireless')`).
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `GuestPassStatus`, from the committed config: `ready` (a guest access can be made), else `reason` `no-guest` (no guest Wi-Fi), `unsupported` (a security type Orbo does not set) or `follower` (this access point copies the main router's Wi-Fi, #354: make it there); `clock` (NTP set the clock since the last boot); `pass?: { state, ssid, section, end, left, wait? }`: `state` `active` or `ending` (over, being removed), `section` the first access point, `left` seconds, `wait` why an ending one is still there: `busy` (a change waits for Keep), `staged` (Wi-Fi changes not applied yet), `failed` (undone by a health check, tried again after 5 minutes, 30, then every hour). |
+| `start` | `hours` (1–168) or `weekend: true`, `end` (`password` or `off`) | `ApplyStatus`. Stages, in the caller's session, a new random password on every band of the guest Wi-Fi, turned on, and the pass. It counts from this call. The weekend ends at midnight after Sunday, local time. A pass already running is replaced. `invalid` with `fields`: `duration` `required` / `out-of-range` / `clock` (the weekend needs the right time), `end` `bad-value`, `guest` `not-found` / `unsupported`, `role` `not-allowed`. |
+| `end` | | `GuestPassStatus`. Ends the pass now, in the background, without Keep. `not-found` when there is none. |
+
+- **UCI**: `orbo.guest_pass` (`id`, `iface`, `seconds`, `until`, `end`, `off`), in the same change set as the password, so a rollback takes both back. After the end the section stays, empty, or with `off 1` when the pass turned the guest Wi-Fi off: until somebody turns it on, nothing automatic may (`stays_off`, for schedules). The job removes `off` once the guest Wi-Fi is on.
+- **Password**: 12 characters of `a-z2-9` without look-alikes, drawn evenly from `/dev/urandom` (59 bits). An open guest network gets WPA2/WPA3.
+- **Job**: busybox crond runs `orbo-guestpass tick` once a minute (line added by `uci-defaults/90-orbo`, removed by `apk del orbo`); it exits at once without a pass.
+- **End**: always a new password, also with `off`, so that earlier guests stay out when the guest Wi-Fi is turned on again. One unattended safe apply (`router/lib/orbo/unattended.uc`, 60 s rollback) changes the password, turns the Wi-Fi off if chosen and removes the pass: done entirely, or tried again. While another change waits for Keep, it waits. For Wi-Fi changes staged by a session that is still open it waits 15 minutes at most, then ends the pass; they stay staged. `end` does not wait for staged changes.
+- **Time**: after a boot the clock is read only once ntpd reached a server (`/etc/hotplug.d/ntp/90-orbo-clock`, or dnsmasq's `/var/state/dnsmasqsec`). Until then, or without NTP, the time the router has been running since the start counts. That never runs ahead of real time, so a pass never ends early, even with a clock in the future; time spent off is added once the clock is right. It is kept in `/etc/orbo/guestpass.json` (0600), written at most about 50 times a day and only while a pass runs. A router that never gets the time and keeps restarting still counts at least half of the time it is on. A pass made while the clock was wrong gets its end time when the clock is right.
+- **Access points** (#354) that follow this router get the new password, and its end, at their next request (within about a minute).
+- `apk del orbo` during a pass leaves the guest Wi-Fi as it is: nothing ends it.
+
+Unit tests: `router/tests/unit/guestpass.test.uc`; QEMU: `router/tests/guestpass.uc` (the real rpcd, safe apply and ntpd hook; no radio there).
+<!-- /guest access (#359) -->
+
 <!-- connection check (#357) -->
 ## `orbo.check` ("Why isn't it working?", #357)
 

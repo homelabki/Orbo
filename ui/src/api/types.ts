@@ -2642,6 +2642,39 @@ export interface WifiSyncStatus {
 }
 /* /wi-fi sync (#354) */
 
+/* guest access (#359) */
+/** `password`: a new guest password at the end; `off`: that, and the guest Wi-Fi goes off. */
+export type GuestPassEnd = 'password' | 'off';
+
+/** `hours` (1–168) or `weekend` (until midnight after Sunday). */
+export interface GuestPassInput {
+  hours?: number;
+  weekend?: boolean;
+  end: GuestPassEnd;
+}
+
+/** Guest Wi-Fi access that ends by itself (`orbo.guestpass`). Its password is in the Wi-Fi settings only. */
+export interface GuestPassStatus {
+  /** A guest access can be made; else `reason`. */
+  ready: boolean;
+  reason?: 'no-guest' | 'unsupported' | 'follower';
+  /** The router's clock was set by NTP since it started (the weekend needs it). */
+  clock: boolean;
+  pass?: {
+    /** `ending`: over, being removed. */
+    state: 'active' | 'ending';
+    ssid: string;
+    /** Its first access point (`wireless` section). */
+    section: string;
+    end: GuestPassEnd;
+    /** Seconds. */
+    left: number;
+    /** Why an ending one is still there: a change waits for Keep, Wi-Fi changes are staged, it was undone. */
+    wait?: 'busy' | 'staged' | 'failed';
+  };
+}
+/* /guest access (#359) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**

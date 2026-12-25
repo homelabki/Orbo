@@ -123,6 +123,8 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+// guest access (#359)
+import type { GuestPassInput, GuestPassStatus } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -727,6 +729,19 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+  };
+
+  /* guest access (#359) */
+  /** Guest Wi-Fi access that ends by itself (`orbo.guestpass`). */
+  guestPass: {
+    status(): R<GuestPassStatus>;
+    /**
+     * A new guest password and the pass, staged into safe apply. `invalid` `fields`: `duration` (`clock`: the
+     * weekend needs the right time), `end`, `guest`, `role`.
+     */
+    start(pass: GuestPassInput): R<ApplyStatus>;
+    /** Ends it now, in the background, without Keep. */
+    end(): R<GuestPassStatus>;
   };
 
   /* guided connection check (#357) */

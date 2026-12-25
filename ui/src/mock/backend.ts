@@ -85,6 +85,7 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
+import * as passMock from './guestpass'; // guest access (#359)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -168,6 +169,8 @@ export interface MockState {
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** guest access (#359): when its end was asked for. */
+  guestPass?: passMock.MockGuestPass;
   /** guided connection check (#357): when it was started, the last tool. */
   check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
@@ -2453,6 +2456,36 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+      };
+    })(),
+
+    /* guest access (#359): see mock/guestpass.ts. */
+    guestPass: (() => {
+      const view = (t: number) => {
+        const s = (state.guestPass ??= {});
+        const at = Math.floor(t / 1000);
+        const ops = busyApply() ? null : passMock.due(s, state.committed, at);
+        if (ops) state.committed = replay(state.committed, [{ ops }]);
+        return ok(passMock.status(s, running(), at));
+      };
+      return {
+        status: () => call('orbo.guestpass.status', view),
+        start: (pass) =>
+          call<ApplyStatus>('orbo.guestpass.start', (t) => {
+            const name = 'orbo.guestpass.start';
+            const r = passMock.start(current(), pass, Math.floor(t / 1000));
+            if ('fields' in r) return err('invalid', 'nothing was staged', { call: name, fields: r.fields });
+            if (busyApply())
+              return err('conflict', 'a change set is waiting for confirmation', { call: name });
+            return stageSet(name, r.ops, r.label) ?? status(t);
+          }),
+        end: () =>
+          call('orbo.guestpass.end', (t) => {
+            if (!running().orbo?.guest_pass?.id)
+              return err('not-found', 'no guest access to end', { call: 'orbo.guestpass.end' });
+            (state.guestPass ??= {}).endAt ??= Math.floor(t / 1000);
+            return view(t);
+          }),
       };
     })(),
 
