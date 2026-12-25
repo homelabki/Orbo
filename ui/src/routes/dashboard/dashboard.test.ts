@@ -7,6 +7,7 @@ import {
   type PortInfo,
   type DeviceStatus,
   type SystemInfo,
+  type TemperatureSensor,
   type WanOverview,
   type WanStatus,
 } from '$api';
@@ -20,6 +21,7 @@ import {
   bits,
   guestWifi,
   health,
+  hottest,
   linkLine,
   mbpsPair,
   seriesMbps,
@@ -635,5 +637,38 @@ describe('quick toggles store (#204)', () => {
     await quick.load();
     const r = await quick.set(['pause:x', 'pause:x']);
     expect(r.ok && r.data.quick).toEqual(['pause:x']);
+  });
+});
+
+describe('temperature (#365)', () => {
+  const s = (o: Partial<TemperatureSensor>): TemperatureSensor => ({
+    id: 'a',
+    name: 'x',
+    kind: 'other',
+    c: 50,
+    level: 'ok',
+    ...o,
+  });
+
+  it('shows the processor, unless another sensor is close to its own limit', () => {
+    const cpu = s({ id: 'cpu', kind: 'cpu', c: 48 });
+    const wifi = s({ id: 'wifi', kind: 'wifi', c: 70 });
+    expect(hottest([wifi, cpu])?.id).toBe('cpu');
+    expect(hottest([{ ...wifi, level: 'critical', crit: 70 }, cpu])?.id).toBe('wifi');
+    expect(hottest([wifi])?.id).toBe('wifi');
+    expect(hottest([])).toBeNull();
+    expect(hottest(undefined)).toBeNull();
+  });
+
+  it('is on the router card, and absent without a sensor', async () => {
+    const { unmount } = render(Page);
+    expect((await screen.findAllByText('Temperature')).length).toBeGreaterThan(0);
+    unmount();
+    const spy = vi.spyOn(backend.maintenance, 'sensors').mockResolvedValue(ok({ sensors: [] }));
+    render(Page);
+    await screen.findByText('Up for');
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByText('Temperature')).toBeNull();
+    spy.mockRestore();
   });
 });

@@ -1835,6 +1835,19 @@ export interface SystemUpload {
   source?: 'asu';
 }
 
+/** temperature (#365): one sensor of the router, in degrees Celsius. */
+export interface TemperatureSensor {
+  id: string;
+  /** The kernel's name (`cpu-thermal`, `ath11k_hwmon`, …). */
+  name: string;
+  kind: 'cpu' | 'wifi' | 'sfp' | 'disk' | 'other';
+  c: number;
+  /** The sensor's own critical threshold, when it gives one. */
+  crit?: number;
+  /** Against `crit` only: always `ok` without one. `warm` within 10 degrees of it. */
+  level: 'ok' | 'warm' | 'critical';
+}
+
 export interface SystemStatus {
   /** Largest upload RAM allows now (bytes). */
   upload_max: number;
@@ -2199,7 +2212,8 @@ export interface TailscaleStatus {
 
 /* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
 
-export type NotifyEvent = 'device-new' | 'internet' | 'failover' | 'storage' | 'update' | 'rollback';
+export type NotifyEvent =
+  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback';
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';

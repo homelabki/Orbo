@@ -8,6 +8,7 @@ import type {
   PortInfo,
   RouterEvent,
   SystemInfo,
+  TemperatureSensor,
   TrafficSeries,
   UciConfig,
   WanOverview,
@@ -330,6 +331,17 @@ export function health(i: SystemInfo): Health {
     uptime: n(i.uptime),
     since: n(i.localtime) - n(i.uptime),
   };
+}
+
+/** temperature (#365): the sensor shown on the tile (hottest CPU one, else hottest of all), and them all. */
+export function hottest(list: TemperatureSensor[] | undefined): TemperatureSensor | null {
+  const rank = { critical: 2, warm: 1, ok: 0 };
+  const pick = (l: TemperatureSensor[]) =>
+    [...l].sort((a, b) => rank[b.level] - rank[a.level] || b.c - a.c)[0] ?? null;
+  if (!list?.length) return null;
+  const worst = pick(list)!;
+  // One close to its own limit always wins; otherwise the processor speaks for the router.
+  return worst.level !== 'ok' ? worst : (pick(list.filter((s) => s.kind === 'cpu')) ?? worst);
 }
 
 /** "210 MB" (binary megabytes, like `free`). */

@@ -4,7 +4,7 @@
 //
 // Notifications (#253): sends what is queued and runs the periodic checks. Runs and exits: no daemon.
 //   orbo-notify flush   send the queue now (started detached by orbo-event and orbo.apply)
-//   orbo-notify tick    busybox crond, once a minute: storage almost full, update available (once a
+//   orbo-notify tick    busybox crond, once a minute: storage almost full, a sensor too hot, update available (once a
 //                       day, `apk update`), then flush (retries, end of quiet hours, rate limit)
 // Does nothing (no file, no request) while notifications are off. Exit status: 0, 2 usage.
 
@@ -16,6 +16,7 @@ import * as N from 'orbo.notify';
 import * as NQ from 'orbo.notifyq';
 import * as C from 'orbo.clients';
 import * as PK from 'orbo.packages';
+import * as SE from 'orbo.sensors';
 import OUI from 'orbo.oui';
 
 const sub = ARGV[0];
@@ -122,6 +123,17 @@ if (sub == 'tick') {
 		let it = null;
 
 		q.update((st) => { it = NQ.storage_item(st, fl, ctx.cfg.storage_pct, now); });
+
+		if (it)
+			push(items, it);
+	}
+
+	// temperature (#365): only a sensor's own critical threshold counts.
+	if (N.wants(ctx.cfg, 'temperature', ctx.has_email)) {
+		const sensors = SE.read(fs);
+		let it = null;
+
+		q.update((st) => { it = SE.hot_item(st, sensors, now); });
 
 		if (it)
 			push(items, it);
