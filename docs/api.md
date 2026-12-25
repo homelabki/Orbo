@@ -45,7 +45,7 @@ File `router/ucode/orbo-apply.uc`, pure logic in `router/lib/orbo/safeapply.uc` 
 | `stage` | `ops: ChangeOp[]`, `label?: string` | Applies the ops to the caller's rpcd UCI delta (rpcd `uci set/add/delete/order` with the caller's session). Validates all ops first (shape, allowed config, names, values, then that every targeted section exists, replaying the set in order so a named `add` can be targeted by a later op); nothing is staged if one fails (`invalid` with `fields`). Idempotent per option (#245): for each config the ops touch, the session's pending changes (`uci changes`) and the ops are folded into a net state, compared with the committed view, and the config is reverted (`uci revert`) and replayed with only the net difference (last write of an option wins within one call), so on → off → on leaves one pending change and a value back to the committed one leaves none; a section added in the session and deleted again leaves nothing, and labels of what no longer changes are forgotten. An anonymous section added in the session is added again on replay, so rpcd gives it a new name (`cfgXXXXXX`); its label follows, and callers read section names again from `diff` after `stage`. If rpcd rejects a replayed op, the touched configs are reverted and their earlier pending changes replayed, and the error is `invalid` with `fields: { "ops.<i>": "rejected" }` (`i` is the index in the call's `ops`; `ops` when the refused op only carries earlier changes). Remembers `label` for `diff`. At most 200 ops, label at most 120 characters. Fails with `conflict` while `state` is `applying` or `confirming`. |
 | `diff` | | `{ changes: PendingChange[] }`: `uci changes` for every config of the caller's session, with labels, one line per option (#245: an option's `remove`/`set`/list entries fold into `set` with its final value, or `remove`). `status.changes` counts these lines. |
 | `discard` | | `uci revert` on every changed config. `conflict` while confirming. |
-| `apply` | `timeout?: number` (default 60, 30–300) | `uci apply` with `rollback: true` and `timeout`, after recording which checks pass right now (the baseline). Returns `state: "confirming"` with `seconds_left`. `invalid` with `fields: { changes: "none" }` when nothing is staged, `fields: { timeout: "out-of-range" }` for a bad timeout; `conflict` when any apply (ours or LuCI's) is already waiting for confirmation. |
+| `apply` | `timeout?: number` (default 60, 30–300), `routine?: boolean` (#360: a change made every day, no copy of `/etc/config` before it) | `uci apply` with `rollback: true` and `timeout`, after recording which checks pass right now (the baseline). Returns `state: "confirming"` with `seconds_left`. `invalid` with `fields: { changes: "none" }` when nothing is staged, `fields: { timeout: "out-of-range" }` for a bad timeout; `conflict` when any apply (ours or LuCI's) is already waiting for confirmation. |
 | `status` | | Current state. While confirming: `seconds_left` from the router clock and the `checks` (`wan`, `lan`, `ui`, `dns`), evaluated on each call. If a required check fails, the plugin calls `uci rollback` before the timer ends and `last.outcome` becomes `rolled-back` with `reason: "check:<id>"`. |
 | `keep` | | `uci confirm`. `last.outcome = "kept"`. `conflict` when nothing is waiting, when the change set belongs to another session, or when rpcd's timer already rolled it back. |
 | `revert` | | `uci rollback`. `last.outcome = "reverted"`. Same conflicts as `keep`. |
@@ -128,7 +128,7 @@ File `router/ucode/orbo-clients.uc`, pure logic in `router/lib/orbo/clients.uc`,
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `list` | | `{ clients: Client[] }`, online first, then by name. |
-| `get` | `mac` | `Client` plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
+| `get` | `mac` | `Client` (`waiting: true` in `list` and `get` when [device approval](#orboapproval-approve-new-devices-before-they-get-internet-358) keeps it off the Internet) plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
 | `rename` | `mac`, `name` (at most 64 characters, no control characters; empty clears it) | `Client`. Stored in `/etc/orbo/clients.json` and effective at once: a name changes nothing on the network, so it does not go through safe apply. A named device stays in the list while offline. |
 | `setFixedIp` | `mac`, `ip` (empty removes it), `label?` | `ApplyStatus`. Stages a dhcp `host` (named `orbo_<mac>`, with `mac`, `ip` and a DNS-safe `name`) or sets `ip` on the host section that already has this MAC; removal deletes Orbo's own section and only the `ip` option of anyone else's. Fields: `ip` = `bad-value`, `out-of-range` (not in a LAN-side subnet, or not the device's current one), `not-allowed` (network, broadcast or router address), `exists` (another host has it), `in-use` (another device holds a lease on it), `none` (nothing to remove). |
 | `block` | `mac`, `label?` | `ApplyStatus`. Stages firewall rule `orbo_block_<mac>`: `src '*'`, `dest` the zone holding `wan` (or `*`), `src_mac`, `proto all`, `target REJECT`. New connections to the internet are refused; flows already open end when they close (fw4 accepts established flows first). `mac: exists` when already blocked. |
@@ -1174,6 +1174,33 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->
 
+<!-- device approval (#358) -->
+## `orbo.approval` (approve new devices before they get Internet, #358)
+
+Files `router/ucode/orbo-approval.uc`, pure logic in `router/lib/orbo/approval.uc`, one-shot script `router/libexec/orbo-approval` (installed as `/usr/libexec/orbo-approval`), init script `router/init.d/orbo-approval`, `router/hotplug/iface/95-orbo-approval`, fw4 include `router/nftables.d/ruleset-post/91-orbo-approval.nft`. Backend namespace `approval`. Off by default. No daemon.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `ApprovalStatus` `{ supported, mode?, enabled, active, reason?, error?, approved, networks }`. `active`: devices that are not approved are being kept off the Internet now. `mode`: `ap` (access point, satellite) or `bridge` (relayed uplink), where this router does not route the home's traffic. `reason`, when on but not enforced: `list`, `write`, `nft` (with `error`), `networks`, or the mode. |
+| `setEnabled` | `enabled`, `label?` | `ApplyStatus`. Stages `orbo.approval.enabled` through `orbo.apply`. When it is applied, every device the router knows is approved. `invalid` with `fields.enabled`: `required`, `bad-value`, `not-allowed` (see `mode`). |
+| `approve` | `mac` | The new `ApprovalStatus`, at once. `invalid` with `fields.mac`: `required`, `bad-value`, `too-many` (4000). `conflict` while the list is missing or damaged. |
+| `revoke` | `mac` | The new `ApprovalStatus`, at once; the device's open connections are cut. `fields.mac`: also `last` (the last approved device stays). |
+| `restart` | | The new `ApprovalStatus`. Makes a lost list again from the devices known now and enforces again. |
+
+`approve`, `revoke` and `restart` do not go through safe apply: they decide who reaches the Internet, never who reaches the router.
+
+- **Rule**: Orbo's own table `inet orbo_approval`, a `forward` chain at priority `filter - 10` that drops what comes from a home network, leaves by something that is not one, and whose source MAC is not in the `approved` set. IPv4 and IPv6. There is no `input` chain: a waiting device gets DHCP and DNS and reaches Orbo, LuCI, SSH and the other home networks as fw4 allows. The Internet side includes VPN tunnels.
+- **Known devices** (approved when it is turned on, or by `restart`): DHCP leases, ARP and IPv6 neighbours, the bridges' forwarding tables, fixed addresses, names given in Orbo, devices already seen by the notifications, parental control devices.
+- **List**: `/etc/orbo/approved.json` (kept across sysupgrade), written only when it changes, to a new file that is synced and then renamed. It is never made again by itself.
+- **Fails open**: list missing or damaged, a full disk, or rules nft refuses (checked with `nft -c` first): nobody is dropped, `reason` says why, `events.approval.not-enforced` is recorded once, and the dashboard and Clients show a warning with *Start again*.
+- **Flow offloading**: turning it on and `revoke` delete the conntrack entries of the devices concerned, which also ends their offloaded flows.
+- **Waiting devices** have `waiting: true` in `orbo.clients` `list` and `get`. The new-device notification says so and links to the device's page, where a signed-in user approves it.
+- Events (`orbo.events`, type `device`): `events.approval.approved` (`name`), `events.approval.revoked` (`name`), `events.approval.not-enforced` (`reason`).
+- Limits: a MAC address can be copied, so this keeps out unknown devices, not a determined attacker. A device with a private address that changes comes back as a new one.
+
+Tests: `router/tests/unit/approval.test.uc`, QEMU `router/tests/approval.sh` (real packets from network namespaces, IPv4 and IPv6).
+<!-- /device approval (#358) -->
+
 <!-- guest access (#359) -->
 ## `orbo.guestpass` (guest Wi-Fi access that ends by itself, #359)
 
@@ -1196,6 +1223,28 @@ Files `router/ucode/orbo-guestpass.uc`, pure logic in `router/lib/orbo/guestpass
 Unit tests: `router/tests/unit/guestpass.test.uc`; QEMU: `router/tests/guestpass.uc` (the real rpcd, safe apply and ntpd hook; no radio there).
 <!-- /guest access (#359) -->
 
+<!-- wi-fi schedules (#360) -->
+## `orbo.wifischedule` (hours when a Wi-Fi network is off, #360)
+
+Files `router/ucode/orbo-wifischedule.uc`, pure logic in `router/lib/orbo/wifischedule.uc` (windows, time zone and DST from `orbo.parental`), the job `router/libexec/orbo-wifischedule` (installed as `/usr/libexec/orbo-wifischedule`). Backend namespace `wifiSchedule`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `WifiScheduleStatus`: `now`, `zonename`, `clock` (NTP has set it since the start), `follower` (an access point or satellite: nothing is done here), `failed?` (the last change was undone) and `networks` that have a schedule, on or off: `{ ssid, network, ifaces, backhaul, pass, off, active, end?, next?, skip?, skipped?, busy }`. |
+| `override` | `iface` (an access point section of the network), `on` | `WifiScheduleStatus`. `on: true` ("On until tomorrow") keeps the network on until the end of the current off time, or of the next one when it starts within a day, at most a day of it; `false` follows the schedule again. The job runs at once (`busy` until then). `not-found` without a schedule; `invalid` with `fields`: `iface` `bad-value` (no off time within a day), `role` `not-allowed` (a follower). |
+
+- **Schedules**: `config wifi_schedule '<id>'` in `/etc/config/orbo`, staged by the browser like any setting: `list iface` (access points of the network), `list day` (`sun`…`sat`, the day the off time starts), `start`, `stop` (`HH:MM`, router time; a stop not after the start is the next day, the same time is a whole day), `enabled`. A network is the access points with the same `network` and `ssid`; one `iface` of it is enough to cover them all. Invalid sections are ignored.
+- **Job**: busybox crond runs `orbo-wifischedule tick` once a minute (line added by `uci-defaults/90-orbo`, removed by `apk del orbo`); it exits at once without a schedule. It sets or clears `disabled` on the network's access points, never on a radio or another kind of interface, so a mesh link keeps working; a network with a WDS access point is never turned off.
+- **Safe apply** (`router/lib/orbo/unattended.uc`): `Wi-Fi schedule: <name> off`, 60 s rollback, kept once the health checks pass; when undone, tried again after 10 minutes. `apply` gets `routine: true`, so no copy of `/etc/config` goes into the backup history. While any change (Orbo's or LuCI's) waits for Keep the job does nothing and comes back the next minute. Changes only staged are not touched.
+- **Whose decision**: `/etc/orbo/wifischedule.json` holds `off` (the access points the schedule turned off, written before the change) and `skip` (kept on until). Only those in `off` are turned on again: a network turned off by hand stays off. One turned on by hand during its off time stays on until that ends.
+- **Guest access** (#359): a network with a running pass (`pass`) is not turned off, the schedule applies again when it ends. A guest Wi-Fi turned off by an expired pass (`stays_off`) is not turned on.
+- **Clock**: `/etc/hotplug.d/ntp/90-orbo-clock` creates `/var/run/orbo/clock` when NTP sets the time (dnsmasq's `/var/state/dnsmasqsec` counts too). Without it nothing is turned off, and what is off by schedule is turned on 3 minutes after the start. A router without NTP therefore never follows its schedules; `status` says so.
+- **Access points** that follow this router (#354) receive the network as off, then on, with their next request. An access point's or a satellite's own schedules are ignored.
+- **Removal**: `apk del orbo` first turns on what the schedules turned off (`orbo-wifischedule release`).
+
+Unit tests: `router/tests/unit/wifischedule.test.uc`; QEMU: `router/tests/wifischedule.uc` (the real rpcd and safe apply; no radio there).
+<!-- /wi-fi schedules (#360) -->
+
 <!-- connection check (#357) -->
 ## `orbo.check` ("Why isn't it working?", #357)
 
@@ -1212,7 +1261,7 @@ Files `router/ucode/orbo-check.uc`, pure logic in `router/lib/orbo/check.uc`, on
 - **Line**: the uplink in use (`orbo.wan status`); on a satellite or an access point, its link to the main router (`network.satellite`).
 - **Steps**, each `ok`, `warn`, `fail` or `skip`: `link` (the uplink is up, else the carrier of its port), `address`, `gateway` (3 pings), `internet` (3 pings to the targets of `orbo.quality`, by default 1.1.1.1 then 9.9.9.9), `dns` (the host of the sign-in check's URL through `127.0.0.1`; when that fails, asked to 1.1.1.1 directly: `direct`), `web` (that URL, by default `http://cp.cloudflare.com/generate_204`: an empty answer is the Internet, a page is a sign-in page: `portal`). It stops at a `link` or `address` that fails. A gateway or target that ignores pings is a `warn` when what comes after works.
 - **Verdict**: `none` (no uplink), `cable`, `wifi`, `pppoe`, `address`, `gateway`, `internet`, `dns-router` (a public resolver answers, not the router's), `dns`, `portal`, `web`, `backup` (works, with the lines in `down` out), `ok`.
-- **One device**: the device page needs no method. `ui/src/routes/clients/diagnose.ts` reads `orbo.clients`, `orbo.parental` and `orbo.wifi quality`: blocked, paused, offline, no address, a self-assigned address, weak Wi-Fi, a very low limit, or a pause in the next half hour. Nothing is sent to the device.
+- **One device**: the device page needs no method. `ui/src/routes/clients/diagnose.ts` reads `orbo.clients`, `orbo.parental` and `orbo.wifi quality`: blocked, waiting for approval, paused, offline, no address, a self-assigned address, weak Wi-Fi, a very low limit, or a pause in the next half hour. Nothing is sent to the device.
 
 Tests: `router/tests/unit/check.test.uc`, QEMU `router/tests/check.uc`.
 <!-- /connection check (#357) -->

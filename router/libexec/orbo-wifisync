@@ -236,7 +236,9 @@ function sync(now) {
 
 		const r = safe_apply(call, ['wireless'],
 			(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops, label: S.LABEL }) != null,
-			() => pull(link, run, 'pending') != null, TIMEOUT);
+			() => pull(link, run, 'pending') != null, TIMEOUT,
+			// Networks only turned on or off: every day with a schedule on the main router (#360).
+			!length(filter(ops, (o) => o.op != 'set' || join(',', keys(o.values)) != 'disabled')));
 
 		log(`new Wi-Fi settings: ${r}`);
 

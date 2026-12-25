@@ -478,12 +478,28 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       syncNow: () => call('orbo.wifisync', 'syncNow'),
     },
 
+    /* device approval (#358) */
+    approval: {
+      status: () => call('orbo.approval', 'status'),
+      setEnabled: (enabled, label) =>
+        call('orbo.approval', 'setEnabled', { enabled, ...(label ? { label } : {}) }),
+      approve: (mac) => call('orbo.approval', 'approve', { mac }),
+      revoke: (mac) => call('orbo.approval', 'revoke', { mac }),
+      restart: () => call('orbo.approval', 'restart'),
+    },
+
     /* guest access (#359) */
     guestPass: {
       status: () => call('orbo.guestpass', 'status'),
       start: ({ hours, weekend, end }) =>
         call('orbo.guestpass', 'start', weekend ? { weekend, end } : { hours, end }),
       end: () => call('orbo.guestpass', 'end'),
+    },
+
+    /* wi-fi schedules (#360) */
+    wifiSchedule: {
+      status: () => call('orbo.wifischedule', 'status'),
+      override: (iface, on) => call('orbo.wifischedule', 'override', { iface, on }),
     },
 
     /* guided connection check (#357) */

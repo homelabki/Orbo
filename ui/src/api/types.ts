@@ -526,6 +526,8 @@ export interface Client {
   ap?: ClientAp;
   /** access points (#346): the user's mark (`setAccessPoint`); absent = automatic. */
   ap_mark?: boolean;
+  /** device approval (#358): kept off the Internet until approved; absent otherwise. */
+  waiting?: true;
 }
 
 /**
@@ -2702,6 +2704,47 @@ export interface GuestPassStatus {
 }
 /* /guest access (#359) */
 
+/* wi-fi schedules (#360) */
+/** A network with a schedule (`orbo.wifischedule`). Times are Unix seconds. */
+export interface WifiScheduleState {
+  ssid: string;
+  network: string;
+  /** Its access point sections. */
+  ifaces: string[];
+  /** One of them links other routers (WDS): never turned off. */
+  backhaul: boolean;
+  /** A temporary guest access (#359) keeps it on. */
+  pass: boolean;
+  /** Turned off by the schedule now. */
+  off: boolean;
+  /** Now is an off time, whether the network follows it or not. */
+  active: boolean;
+  /** End of the current off time (absent: none, or it never ends). */
+  end?: number;
+  /** Start of the next one. */
+  next?: number;
+  /** "On until tomorrow" would keep it on until then. Absent: no off time within a day, or already set. */
+  skip?: number;
+  /** Kept on until then. */
+  skipped?: number;
+  /** An `override` is being applied. */
+  busy: boolean;
+}
+
+export interface WifiScheduleStatus {
+  now: number;
+  /** The router's time zone name, e.g. "Europe/Paris". */
+  zonename?: string;
+  /** The clock was set by NTP since the router started. Until then nothing is turned off. */
+  clock: boolean;
+  /** An access point or a satellite: the main router's schedules count, not its own. */
+  follower: boolean;
+  /** The last change did not hold and was undone; tried again after 10 minutes. */
+  failed?: boolean;
+  networks: WifiScheduleState[];
+}
+/* /wi-fi schedules (#360) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**
@@ -2842,6 +2885,30 @@ export interface WifiQualityOf {
   step: number;
   /** null: not seen on this Wi-Fi in the last 24 hours. */
   device: WifiDeviceHistory | null;
+}
+
+/* ── device approval (#358) ─────────────────────────────────────────── */
+
+/** `orbo.approval status`. */
+export interface ApprovalStatus {
+  /** false: this router does not route the home's traffic (`mode`). */
+  supported: boolean;
+  /** `ap`: access point or satellite; `bridge`: relayed Wi-Fi uplink. */
+  mode?: 'ap' | 'bridge';
+  /** The committed setting. */
+  enabled: boolean;
+  /** Devices that are not approved are being kept off the Internet now. */
+  active: boolean;
+  /**
+   * On but not enforced (nobody is blocked): the list is missing or damaged (`list`), it could not be saved
+   * (`write`), nft refused the rules (`nft`, see `error`), no home network is up yet (`networks`), or `mode`.
+   */
+  reason?: 'list' | 'write' | 'nft' | 'networks' | 'ap' | 'bridge';
+  error?: string;
+  /** Number of approved devices while enforced. */
+  approved: number;
+  /** Home networks it applies to. */
+  networks: string[];
 }
 
 /* ── guided connection check (#357) ──────────────────────────────────── */

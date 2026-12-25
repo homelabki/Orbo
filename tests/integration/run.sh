@@ -442,6 +442,8 @@ vm "grep -q orbo-wifisync /etc/crontabs/root" && fail "wifisync cron line remove
 # guest access (#359): removal takes the cron line and the ntpd hook with it.
 vm "grep -q orbo-guestpass /etc/crontabs/root" && fail "guest access cron line removed" || pass "guest access cron line removed"
 vm "[ ! -e /etc/hotplug.d/ntp/90-orbo-clock ]" && pass "ntpd hook removed" || fail "ntpd hook removed"
+# wi-fi schedules (#360): removal takes the cron line with it.
+vm "grep -q orbo-wifischedule /etc/crontabs/root" && fail "wifischedule cron line removed" || pass "wifischedule cron line removed"
 # wi-fi quality (#355): removal takes the cron line with it.
 vm "grep -q orbo-wifiquality /etc/crontabs/root" && fail "wifiquality cron line removed" || pass "wifiquality cron line removed"
 # dns (#56): removal takes the DNS cron line and RAM data with it, and leaves dnsmasq without Orbo's options.
@@ -453,6 +455,9 @@ vm "nft list table inet orbo_parental" >/dev/null 2>&1 && fail "nft table inet o
 vm "grep -q orbo-parental /etc/crontabs/root" && fail "parental cron lines removed" || pass "parental cron lines removed"
 vm "[ ! -e /usr/share/nftables.d/ruleset-post/90-orbo-parental.nft ]" && pass "parental fw4 include removed" || fail "parental fw4 include removed"
 vm "ls /etc/rc.d/*orbo-parental" >/dev/null 2>&1 && fail "parental boot link removed" || pass "parental boot link removed"
+# device approval (#358): the table, the include, the boot link and the RAM state go.
+vm "nft list table inet orbo_approval" >/dev/null 2>&1 && fail "nft table inet orbo_approval removed" || pass "nft table inet orbo_approval removed"
+vm "ls /etc/rc.d/*orbo-approval /usr/share/nftables.d/ruleset-post/91-orbo-approval.nft /tmp/orbo/approval" 2>/dev/null | grep -q . && fail "device approval files removed" || pass "device approval files removed"
 vm "ls /etc/rc.d/*orbo-smb-users" >/dev/null 2>&1 && fail "SMB users boot link removed" || pass "SMB users boot link removed"
 # mdns (#317): the sync service's boot link and Orbo's umdns services go with the package.
 vm "ls /etc/rc.d/*orbo-mdns" >/dev/null 2>&1 && fail "mdns boot link removed" || pass "mdns boot link removed"
@@ -507,6 +512,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm "grep -c '/usr/libexec/orbo-wifisync tick' /etc/crontabs/root")" = 1 ] && pass "wifisync cron line back once after reinstall" || fail "wifisync cron line back once after reinstall"
 # guest access (#359): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-guestpass tick' /etc/crontabs/root")" = 1 ] && pass "guest access cron line back once after reinstall" || fail "guest access cron line back once after reinstall"
+# wi-fi schedules (#360): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-wifischedule tick' /etc/crontabs/root")" = 1 ] && pass "wifischedule cron line back once after reinstall" || fail "wifischedule cron line back once after reinstall"
 # wi-fi quality (#355): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-wifiquality sample' /etc/crontabs/root")" = 1 ] && pass "wifiquality cron line back once after reinstall" || fail "wifiquality cron line back once after reinstall"
 # dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).

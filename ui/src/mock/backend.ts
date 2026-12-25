@@ -29,6 +29,7 @@ import type { TrafficSettings } from '../api/types'; // traffic (#41)
 import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
+import type { ApprovalStatus, Client } from '../api/types'; // device approval (#358)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
 import type { ReflectorStatus } from '../api/types'; // casting and printers (#362)
@@ -41,6 +42,7 @@ import type { NotifyChanges, NotifyChannelId } from '../api/types'; // notificat
 import * as machine from './apply';
 import * as clients from './clients';
 import * as checkMock from './check'; // guided connection check (#357)
+import * as approvalMock from './approval'; // device approval (#358)
 import * as wifiQuality from './wifiquality'; // Wi-Fi quality per device (#355)
 import { hash, systemClock, type Clock } from './clock';
 import {
@@ -87,6 +89,7 @@ import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
 import * as passMock from './guestpass'; // guest access (#359)
+import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -170,8 +173,12 @@ export interface MockState {
   meshPeers?: MeshPeer[];
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
+  /** device approval (#358): the approved devices while it is on. */
+  approval?: approvalMock.MockApproval;
   /** guest access (#359): when its end was asked for. */
   guestPass?: passMock.MockGuestPass;
+  /** wi-fi schedules (#360): networks off by schedule, or kept on. */
+  wifiSchedule?: schedMock.MockWifiSchedule;
   /** guided connection check (#357): when it was started, the last tool. */
   check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
@@ -747,6 +754,40 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     });
   }
 
+  /* device approval (#358): the list follows the running config, as the router's sync does. */
+  function approvalStatus() {
+    const st = (state.approval ??= {});
+    approvalMock.sync(st, approvalMock.enabled(running().orbo), () =>
+      clients.list(ctx(), state.clientNames ?? {}, state.clientAps ?? {}),
+    );
+    return approvalMock.status(st, running());
+  }
+  function approvalMark() {
+    const { active } = approvalStatus();
+    return <T extends Client>(c: T) => approvalMock.mark(c, state.approval ?? {}, active);
+  }
+  function approvalChange(name: string, raw: unknown, approve: boolean): R<ApprovalStatus> {
+    return call<ApprovalStatus>(name, () => {
+      const mac = clients.normMac(raw);
+      if (!mac)
+        return err('invalid', 'mac must be a MAC address', {
+          call: name,
+          fields: { mac: raw ? 'bad-value' : 'required' },
+        });
+      if (!approvalStatus().active)
+        return err('conflict', 'the list of approved devices is missing or damaged', { call: name });
+      const st = state.approval!;
+      const rest = (st.approved ?? []).filter((m) => m !== mac);
+      if (!approve && !rest.length)
+        return err('invalid', 'the last approved device cannot be removed', {
+          call: name,
+          fields: { mac: 'last' },
+        });
+      st.approved = approve ? [...rest, mac] : rest;
+      return ok(approvalStatus());
+    });
+  }
+
   /* parental (#58): validate, build ops on the session view, stage as one labelled change set. */
   function parentalStage(
     name: string,
@@ -1137,12 +1178,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return e ? toError(e, name) : status(t);
         });
       return {
-        list: () => call('orbo.clients.list', () => ok(clients.list(ctx(), names(), marks()))),
+        list: () =>
+          call('orbo.clients.list', () => ok(clients.list(ctx(), names(), marks()).map(approvalMark()))),
         get: (rawMac) =>
           call('orbo.clients.get', () => {
             const mac = clients.normMac(rawMac);
             if (!mac) return badMac('orbo.clients.get', rawMac);
-            return found('orbo.clients.get', clients.detail(ctx(), names(), mac, marks()), `Client ${mac}`);
+            const d = clients.detail(ctx(), names(), mac, marks());
+            return found('orbo.clients.get', d && approvalMark()(d), `Client ${mac}`);
           }),
         rename: (rawMac, name) =>
           call('orbo.clients.rename', () => {
@@ -2475,6 +2518,26 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       };
     })(),
 
+    /* device approval (#358) */
+    approval: {
+      status: () => call('orbo.approval.status', () => ok(approvalStatus())),
+      setEnabled: (on, label) =>
+        call<ApplyStatus>('orbo.approval.setEnabled', (t) => {
+          const name = 'orbo.approval.setEnabled';
+          if (on && approvalMock.modeOf(running()))
+            return err('invalid', 'this router does not route the home network', {
+              call: name,
+              fields: { enabled: 'not-allowed' },
+            });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const l = label || (on ? 'Approve new devices: on' : 'Approve new devices: off');
+          return stageSet(name, approvalMock.enableOps(current().orbo, on), l) ?? status(t);
+        }),
+      approve: (mac) => approvalChange('orbo.approval.approve', mac, true),
+      revoke: (mac) => approvalChange('orbo.approval.revoke', mac, false),
+      restart: () => call('orbo.approval.restart', () => ok(approvalStatus())),
+    },
+
     /* guest access (#359): see mock/guestpass.ts. */
     guestPass: (() => {
       const view = (t: number) => {
@@ -2501,6 +2564,31 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
               return err('not-found', 'no guest access to end', { call: 'orbo.guestpass.end' });
             (state.guestPass ??= {}).endAt ??= Math.floor(t / 1000);
             return view(t);
+          }),
+      };
+    })(),
+
+    /* wi-fi schedules (#360): see mock/wifischedule.ts. The cron job runs with each status. */
+    wifiSchedule: (() => {
+      const view = (t: number) => {
+        const s = (state.wifiSchedule ??= {});
+        if (!busyApply()) {
+          const ops = schedMock.tick(s, state.committed, t);
+          if (ops.length) state.committed = replay(state.committed, [{ ops }]);
+        }
+        return ok(schedMock.status(s, running(), t));
+      };
+      return {
+        status: () => call('orbo.wifischedule.status', view),
+        override: (iface, on) =>
+          call('orbo.wifischedule.override', (t) => {
+            const bad = schedMock.override((state.wifiSchedule ??= {}), running(), iface, on, t);
+            return bad
+              ? err(bad.kind, 'nothing was changed', {
+                  call: 'orbo.wifischedule.override',
+                  fields: bad.fields,
+                })
+              : view(t);
           }),
       };
     })(),

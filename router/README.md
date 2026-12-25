@@ -17,6 +17,7 @@ router/
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
+  nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
   init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on
   umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
   tests/*.uc, tests/*.sh plugin tests run inside the QEMU image (exit 0 = pass)
@@ -34,9 +35,11 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-wifiquality` | cron, every minute | signal, link rate and moves of each Wi-Fi device → `/tmp/orbo/wifiquality`, 24 h in RAM (#355) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
+| `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings and applies them (#354) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
+| `orbo-approval` | `init.d/orbo-approval`, `hotplug/iface/95-orbo-approval`, `orbo.approval` | device approval: the list of approved devices, the nft table and events (#358) |
 | `orbo-event` | hotplug | writer of the RAM event log (#63) |
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |
 | `orbo-dhcp-probe` | `orbo.wan detect` | print-only udhcpc script (#28) |

@@ -46,7 +46,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
-| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
+| **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. Names for your devices: `nas.lan`, `printer.lan` or a second name for either, and the names DHCP already gives. |
@@ -155,6 +155,16 @@ access points can. Not available behind another brand's router unless it uses th
 satellite serves them. Turn the sharing on before copying the code. Later Wi-Fi changes follow with a sync code (below).
 A satellite on the Wi-Fi mesh link does not serve them.
 
+### Wi-Fi schedules
+
+**Wi-Fi › Wi-Fi schedules** turns a network off at the hours and days you choose, for example the guest Wi-Fi at
+night. The router does it by itself, in its own time zone. **On until tomorrow** skips the current or next off time once.
+A network you turned off yourself stays off, and one you turn on during its off time stays on until that ends. During a
+temporary guest access the guest Wi-Fi stays on, its schedule applies again afterwards; if that access turned the guest
+Wi-Fi off, no schedule turns it back on. Orbo warns when a schedule leaves no Home Wi-Fi: it can then be reached only by cable. After a power cut the networks are on
+until the router has set its clock from the internet. Access points that follow the main router's Wi-Fi settings
+(below) follow its schedules too; if the main router is away in the morning, they turn the network on once it is back.
+
 ### One place for the Wi-Fi name and password
 
 Orbo access points and satellites can follow the Wi-Fi settings of the main Orbo router, so a new password is
@@ -200,6 +210,22 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
+
+## Approving new devices
+
+**Clients › Approve new devices** (off by default): a device that joins your network for the first time has no Internet
+until you approve it, on the dashboard, in **Clients**, or from the notification, which links to its page.
+
+- When you turn it on, every device the router already knows is approved, also the ones that are off.
+- A waiting device still reaches Orbo and your other devices, so you cannot lock yourself out.
+- Turning it off gives everybody Internet. Turning it on again approves every device known then, also the ones that
+  were waiting.
+- Phones and laptops can use a private Wi-Fi address that changes; the device then comes back as a new one. In its
+  Wi-Fi settings for your network, choose a fixed address (iPhone) or the device's own address (Android).
+- An address can be copied: this keeps unknown devices out, not a determined attacker. If you see a device you do not
+  know, change the Wi-Fi password too.
+- If the list is lost or damaged, every device has Internet and Orbo says so: press *Start again*.
+- On an access point or in bridge mode it is not available: turn it on in the main router.
 
 ## Wi-Fi quality of a device
 

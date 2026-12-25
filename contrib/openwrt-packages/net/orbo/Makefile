@@ -141,11 +141,20 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-guestpass $(1)/usr/libexec/orbo-guestpass
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
+	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
+	# device approval (#358): the one-shot script procd and hotplug run (no daemon), its init script,
+	# hotplug hook and fw4 include; the list of approved devices is /etc/orbo/approved.json
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-approval $(1)/usr/libexec/orbo-approval
+	$(INSTALL_BIN) ./files/init.d/orbo-approval $(1)/etc/init.d/orbo-approval
+	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-approval $(1)/etc/hotplug.d/iface/95-orbo-approval
+	$(INSTALL_DATA) ./files/nftables.d/ruleset-post/91-orbo-approval.nft \
+		$(1)/usr/share/nftables.d/ruleset-post/91-orbo-approval.nft
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
@@ -206,6 +215,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # home assistant (#258): boot start of the commands listener (no instance unless turned on).
 /etc/init.d/orbo-homeassistant enable
 /etc/init.d/orbo-homeassistant restart
+# device approval (#358): boot sync and reload triggers; nothing is enforced unless turned on.
+/etc/init.d/orbo-approval enable
+/etc/init.d/orbo-approval restart
 # self-update (#225): the package adds Orbo's feed in repositories.d/orbo.list. When another feed
 # list already has it (customfeeds.list from the manual install steps), comment ours out so apk
 # does not read the feed twice.
@@ -230,6 +242,7 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/uhttpd reload
 # parental (#58): no boot link left behind.
 /etc/init.d/orbo-parental disable 2>/dev/null
+/etc/init.d/orbo-approval disable 2>/dev/null
 /etc/init.d/orbo-https disable 2>/dev/null
 /etc/init.d/orbo-mdns disable 2>/dev/null
 /etc/init.d/orbo-reflector stop 2>/dev/null
@@ -237,6 +250,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
+# wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
+[ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
 exit 0
 endef
 
@@ -292,6 +307,10 @@ fi
 nft delete table inet orbo_parental 2>/dev/null
 rm -f /tmp/orbo/parental/blocked.nft /tmp/orbo/parental/blocked.nft.tmp /tmp/orbo/parental/state.json /tmp/orbo/parental/state.json.tmp
 rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
+# device approval (#358): the nftables table and the RAM state go; the list of approved devices
+# (/etc/orbo/approved.json) stays with /etc/config/orbo.
+nft delete table inet orbo_approval 2>/dev/null
+rm -rf /tmp/orbo/approval
 # captive portal (#185): the sign-in access (nftables table, routing rules) goes.
 nft delete table inet orbo_portal 2>/dev/null
 ip -4 rule del priority 790 2>/dev/null
@@ -332,6 +351,13 @@ fi
 rm -f /var/run/orbo/guestpass.json /var/run/orbo/clock
 rm -rf /var/run/orbo/guestpass-direct
 rmdir /var/run/orbo/guestpass.lock 2>/dev/null
+# wi-fi schedules (#360): the cron line and the RAM state go (prerm turned the networks on again).
+if grep -qs '/usr/libexec/orbo-wifischedule' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-wifischedule/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
+rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

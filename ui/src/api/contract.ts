@@ -117,6 +117,8 @@ import type { AdminStatus } from './types';
 import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
 // firmware (#252)
 import type { FirmwareStatus } from './types';
+// device approval (#358)
+import type { ApprovalStatus } from './types';
 // guided connection check (#357)
 import type { CheckStatus, CheckTool } from './types';
 // Wi-Fi quality per device (#355)
@@ -127,6 +129,7 @@ import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 import type { WifiSyncStatus } from './types';
 // guest access (#359)
 import type { GuestPassInput, GuestPassStatus } from './types';
+import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 
 export type R<T> = Promise<Result<T>>;
 
@@ -744,6 +747,24 @@ export interface Backend {
     syncNow(): R<WifiSyncStatus>;
   };
 
+  /* device approval (#358) */
+  /**
+   * New devices get no Internet until approved (`orbo.approval`). Turning it on or off is staged into safe
+   * apply; the rest takes effect at once and never touches access to the router or the local network.
+   * Waiting devices have `waiting` in `clients.list`.
+   */
+  approval: {
+    status(): R<ApprovalStatus>;
+    /** Every device known when the change is applied is approved. `invalid` `fields.enabled`: `not-allowed` on an access point. */
+    setEnabled(enabled: boolean, label?: string): R<ApplyStatus>;
+    /** `conflict` while the list is missing (`restart` first). */
+    approve(mac: string): R<ApprovalStatus>;
+    /** Takes the approval back and cuts its open connections. `invalid` `fields.mac`: `last`. */
+    revoke(mac: string): R<ApprovalStatus>;
+    /** After a lost list: approves every device known now and enforces again. */
+    restart(): R<ApprovalStatus>;
+  };
+
   /* guest access (#359) */
   /** Guest Wi-Fi access that ends by itself (`orbo.guestpass`). */
   guestPass: {
@@ -755,6 +776,20 @@ export interface Backend {
     start(pass: GuestPassInput): R<ApplyStatus>;
     /** Ends it now, in the background, without Keep. */
     end(): R<GuestPassStatus>;
+  };
+
+  /* wi-fi schedules (#360) */
+  /**
+   * Hours when a Wi-Fi network is off (`orbo.wifischedule`). The schedules are `wifi_schedule` sections of
+   * `orbo`, staged like any setting; the router turns the networks off and on by itself.
+   */
+  wifiSchedule: {
+    status(): R<WifiScheduleStatus>;
+    /**
+     * Keep the network of this access point on through the current or next off time ("On until tomorrow"),
+     * or follow its schedule again. `not-found` without a schedule; `invalid` `fields`: `iface`, `role`.
+     */
+    override(iface: string, on: boolean): R<WifiScheduleStatus>;
   };
 
   /* guided connection check (#357) */
