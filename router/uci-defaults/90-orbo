@@ -292,6 +292,14 @@ orbo_guestpass() {
 	orbo_cron '/usr/libexec/orbo-guestpass' "$ORBO_GUESTPASS_CRON"
 }
 
+# wi-fi schedules (#360): the cron line of /usr/libexec/orbo-wifischedule (once a minute, never twice;
+# postrm removes it). It exits at once while no Wi-Fi network has a schedule.
+ORBO_WIFISCHEDULE_CRON='* * * * * /usr/libexec/orbo-wifischedule tick'
+
+orbo_wifischedule() {
+	orbo_cron '/usr/libexec/orbo-wifischedule' "$ORBO_WIFISCHEDULE_CRON"
+}
+
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
 # (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
 # Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
@@ -315,6 +323,7 @@ orbo_homeassistant
 orbo_wifisync
 orbo_allowance
 orbo_guestpass
+orbo_wifischedule
 orbo_mdns
 orbo_cron_restart
 

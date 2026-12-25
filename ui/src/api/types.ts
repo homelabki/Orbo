@@ -2689,6 +2689,47 @@ export interface GuestPassStatus {
 }
 /* /guest access (#359) */
 
+/* wi-fi schedules (#360) */
+/** A network with a schedule (`orbo.wifischedule`). Times are Unix seconds. */
+export interface WifiScheduleState {
+  ssid: string;
+  network: string;
+  /** Its access point sections. */
+  ifaces: string[];
+  /** One of them links other routers (WDS): never turned off. */
+  backhaul: boolean;
+  /** A temporary guest access (#359) keeps it on. */
+  pass: boolean;
+  /** Turned off by the schedule now. */
+  off: boolean;
+  /** Now is an off time, whether the network follows it or not. */
+  active: boolean;
+  /** End of the current off time (absent: none, or it never ends). */
+  end?: number;
+  /** Start of the next one. */
+  next?: number;
+  /** "On until tomorrow" would keep it on until then. Absent: no off time within a day, or already set. */
+  skip?: number;
+  /** Kept on until then. */
+  skipped?: number;
+  /** An `override` is being applied. */
+  busy: boolean;
+}
+
+export interface WifiScheduleStatus {
+  now: number;
+  /** The router's time zone name, e.g. "Europe/Paris". */
+  zonename?: string;
+  /** The clock was set by NTP since the router started. Until then nothing is turned off. */
+  clock: boolean;
+  /** An access point or a satellite: the main router's schedules count, not its own. */
+  follower: boolean;
+  /** The last change did not hold and was undone; tried again after 10 minutes. */
+  failed?: boolean;
+  networks: WifiScheduleState[];
+}
+/* /wi-fi schedules (#360) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**
