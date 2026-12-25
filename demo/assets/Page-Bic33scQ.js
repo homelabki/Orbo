@@ -1,0 +1,1 @@
+export{t as default}from"./system-8BM0k1j2.js";
