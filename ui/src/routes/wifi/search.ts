@@ -37,6 +37,12 @@ export const entries: SearchModule['entries'] = () => [
   setting('wifi', 'wifi-quality', { title: 'wifi.quality.title', keywords: 'search.kw.wifiQuality' }),
   // wi-fi sync (#354)
   setting('wifi', 'wifi-sync', { title: 'search.setting.wifiSync', keywords: 'search.kw.wifiSync' }),
+  // guest access (#359)
+  setting('wifi', 'wifi-guest-pass', {
+    title: 'search.setting.guestPass',
+    keywords: 'search.kw.guestPass',
+    icon: 'guest',
+  }),
   {
     id: 'action.wifi.add',
     group: 'actions',

@@ -13,7 +13,15 @@ import type {
 } from '$api';
 import { t } from '$i18n';
 
-export const EVENTS: NotifyEvent[] = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
+export const EVENTS: NotifyEvent[] = [
+  'device-new',
+  'internet',
+  'failover',
+  'storage',
+  'temperature',
+  'update',
+  'rollback',
+];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 export const RATE_CHOICES = [1, 3, 6, 10, 20, 30, 60];
 export const STORAGE_CHOICES = [80, 85, 90, 95];
