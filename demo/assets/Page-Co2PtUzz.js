@@ -1,0 +1,1 @@
+export{r as default}from"./insights-DOxWg2Ht.js";
