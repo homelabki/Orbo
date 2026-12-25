@@ -128,7 +128,7 @@ File `router/ucode/orbo-clients.uc`, pure logic in `router/lib/orbo/clients.uc`,
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `list` | | `{ clients: Client[] }`, online first, then by name. |
-| `get` | `mac` | `Client` plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
+| `get` | `mac` | `Client` (`waiting: true` in `list` and `get` when [device approval](#orboapproval-approve-new-devices-before-they-get-internet-358) keeps it off the Internet) plus `sections: { host?, block?: string[], limit? }` (the UCI sections behind it). `not-found` for an unknown MAC. |
 | `rename` | `mac`, `name` (at most 64 characters, no control characters; empty clears it) | `Client`. Stored in `/etc/orbo/clients.json` and effective at once: a name changes nothing on the network, so it does not go through safe apply. A named device stays in the list while offline. |
 | `setFixedIp` | `mac`, `ip` (empty removes it), `label?` | `ApplyStatus`. Stages a dhcp `host` (named `orbo_<mac>`, with `mac`, `ip` and a DNS-safe `name`) or sets `ip` on the host section that already has this MAC; removal deletes Orbo's own section and only the `ip` option of anyone else's. Fields: `ip` = `bad-value`, `out-of-range` (not in a LAN-side subnet, or not the device's current one), `not-allowed` (network, broadcast or router address), `exists` (another host has it), `in-use` (another device holds a lease on it), `none` (nothing to remove). |
 | `block` | `mac`, `label?` | `ApplyStatus`. Stages firewall rule `orbo_block_<mac>`: `src '*'`, `dest` the zone holding `wan` (or `*`), `src_mac`, `proto all`, `target REJECT`. New connections to the internet are refused; flows already open end when they close (fw4 accepts established flows first). `mac: exists` when already blocked. |
@@ -1169,6 +1169,33 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->
 
+<!-- device approval (#358) -->
+## `orbo.approval` (approve new devices before they get Internet, #358)
+
+Files `router/ucode/orbo-approval.uc`, pure logic in `router/lib/orbo/approval.uc`, one-shot script `router/libexec/orbo-approval` (installed as `/usr/libexec/orbo-approval`), init script `router/init.d/orbo-approval`, `router/hotplug/iface/95-orbo-approval`, fw4 include `router/nftables.d/ruleset-post/91-orbo-approval.nft`. Backend namespace `approval`. Off by default. No daemon.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `ApprovalStatus` `{ supported, mode?, enabled, active, reason?, error?, approved, networks }`. `active`: devices that are not approved are being kept off the Internet now. `mode`: `ap` (access point, satellite) or `bridge` (relayed uplink), where this router does not route the home's traffic. `reason`, when on but not enforced: `list`, `write`, `nft` (with `error`), `networks`, or the mode. |
+| `setEnabled` | `enabled`, `label?` | `ApplyStatus`. Stages `orbo.approval.enabled` through `orbo.apply`. When it is applied, every device the router knows is approved. `invalid` with `fields.enabled`: `required`, `bad-value`, `not-allowed` (see `mode`). |
+| `approve` | `mac` | The new `ApprovalStatus`, at once. `invalid` with `fields.mac`: `required`, `bad-value`, `too-many` (4000). `conflict` while the list is missing or damaged. |
+| `revoke` | `mac` | The new `ApprovalStatus`, at once; the device's open connections are cut. `fields.mac`: also `last` (the last approved device stays). |
+| `restart` | | The new `ApprovalStatus`. Makes a lost list again from the devices known now and enforces again. |
+
+`approve`, `revoke` and `restart` do not go through safe apply: they decide who reaches the Internet, never who reaches the router.
+
+- **Rule**: Orbo's own table `inet orbo_approval`, a `forward` chain at priority `filter - 10` that drops what comes from a home network, leaves by something that is not one, and whose source MAC is not in the `approved` set. IPv4 and IPv6. There is no `input` chain: a waiting device gets DHCP and DNS and reaches Orbo, LuCI, SSH and the other home networks as fw4 allows. The Internet side includes VPN tunnels.
+- **Known devices** (approved when it is turned on, or by `restart`): DHCP leases, ARP and IPv6 neighbours, the bridges' forwarding tables, fixed addresses, names given in Orbo, devices already seen by the notifications, parental control devices.
+- **List**: `/etc/orbo/approved.json` (kept across sysupgrade), written only when it changes, to a new file that is synced and then renamed. It is never made again by itself.
+- **Fails open**: list missing or damaged, a full disk, or rules nft refuses (checked with `nft -c` first): nobody is dropped, `reason` says why, `events.approval.not-enforced` is recorded once, and the dashboard and Clients show a warning with *Start again*.
+- **Flow offloading**: turning it on and `revoke` delete the conntrack entries of the devices concerned, which also ends their offloaded flows.
+- **Waiting devices** have `waiting: true` in `orbo.clients` `list` and `get`. The new-device notification says so and links to the device's page, where a signed-in user approves it.
+- Events (`orbo.events`, type `device`): `events.approval.approved` (`name`), `events.approval.revoked` (`name`), `events.approval.not-enforced` (`reason`).
+- Limits: a MAC address can be copied, so this keeps out unknown devices, not a determined attacker. A device with a private address that changes comes back as a new one.
+
+Tests: `router/tests/unit/approval.test.uc`, QEMU `router/tests/approval.sh` (real packets from network namespaces, IPv4 and IPv6).
+<!-- /device approval (#358) -->
+
 <!-- guest access (#359) -->
 ## `orbo.guestpass` (guest Wi-Fi access that ends by itself, #359)
 
@@ -1229,7 +1256,7 @@ Files `router/ucode/orbo-check.uc`, pure logic in `router/lib/orbo/check.uc`, on
 - **Line**: the uplink in use (`orbo.wan status`); on a satellite or an access point, its link to the main router (`network.satellite`).
 - **Steps**, each `ok`, `warn`, `fail` or `skip`: `link` (the uplink is up, else the carrier of its port), `address`, `gateway` (3 pings), `internet` (3 pings to the targets of `orbo.quality`, by default 1.1.1.1 then 9.9.9.9), `dns` (the host of the sign-in check's URL through `127.0.0.1`; when that fails, asked to 1.1.1.1 directly: `direct`), `web` (that URL, by default `http://cp.cloudflare.com/generate_204`: an empty answer is the Internet, a page is a sign-in page: `portal`). It stops at a `link` or `address` that fails. A gateway or target that ignores pings is a `warn` when what comes after works.
 - **Verdict**: `none` (no uplink), `cable`, `wifi`, `pppoe`, `address`, `gateway`, `internet`, `dns-router` (a public resolver answers, not the router's), `dns`, `portal`, `web`, `backup` (works, with the lines in `down` out), `ok`.
-- **One device**: the device page needs no method. `ui/src/routes/clients/diagnose.ts` reads `orbo.clients`, `orbo.parental` and `orbo.wifi quality`: blocked, paused, offline, no address, a self-assigned address, weak Wi-Fi, a very low limit, or a pause in the next half hour. Nothing is sent to the device.
+- **One device**: the device page needs no method. `ui/src/routes/clients/diagnose.ts` reads `orbo.clients`, `orbo.parental` and `orbo.wifi quality`: blocked, waiting for approval, paused, offline, no address, a self-assigned address, weak Wi-Fi, a very low limit, or a pause in the next half hour. Nothing is sent to the device.
 
 Tests: `router/tests/unit/check.test.uc`, QEMU `router/tests/check.uc`.
 <!-- /connection check (#357) -->

@@ -73,3 +73,29 @@ test('access points: filter and card', async ({ page }) => {
   );
   await expect(card.getByText(/No fixed address yet/)).toBeVisible();
 });
+
+// device approval (#358): turned on through safe apply, taken back on a device page, approved from the list.
+test('approve new devices', async ({ page }) => {
+  await start(page);
+  await page.getByRole('switch', { name: 'New devices need my approval' }).click();
+  await page
+    .getByRole('button', { name: /^Review/ })
+    .first()
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Apply/ })
+    .click();
+  await page.getByRole('button', { name: /^Keep/ }).first().click();
+  await expect(page.getByText('25 approved')).toBeVisible();
+
+  await page.goto('./#/clients/3C:22:FB:90:11:AE');
+  await page.getByRole('button', { name: 'Remove approval' }).click();
+  await expect(page.getByText('Waiting for approval').first()).toBeVisible();
+
+  await page.goto('./#/');
+  await expect(page.getByRole('heading', { name: '1 new device waits for your approval' })).toBeVisible();
+  await page.goto('./#/clients');
+  await page.getByRole('button', { name: 'Approve Kids iPad' }).click();
+  await expect(page.getByRole('button', { name: 'Approve Kids iPad' })).toHaveCount(0);
+});

@@ -3,7 +3,18 @@
 import type { Client, ParentalStatus, WifiVerdict } from '$api';
 
 export type Diagnosis =
-  | { id: 'offline' | 'blocked' | 'paused' | 'no-address' | 'own-address' | 'weak' | 'limited' | 'ok' }
+  | {
+      id:
+        | 'offline'
+        | 'blocked'
+        | 'waiting'
+        | 'paused'
+        | 'no-address'
+        | 'own-address'
+        | 'weak'
+        | 'limited'
+        | 'ok';
+    }
   | { id: 'paused-until' | 'soon'; at: number };
 
 export function diagnose(
@@ -22,6 +33,7 @@ export function diagnose(
     return until > now ? { id: 'paused-until', at: until } : { id: 'paused' };
   }
   if (!c.online) return { id: 'offline' };
+  if (c.waiting) return { id: 'waiting' }; // device approval (#358)
   if (!c.ipv4) return { id: 'no-address' };
   // It gave itself an address: it never got one from the router.
   if (c.ipv4.startsWith('169.254.')) return { id: 'own-address' };

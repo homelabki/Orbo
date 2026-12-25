@@ -55,7 +55,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 - Dashboard with live throughput, port panel, top clients and alerts
 - Network map, client list and per-client controls (fixed IP, block, limits, schedules, Wake-on-LAN)
 - Internet (dual WAN, 4G, PPPoE, captive portal sign-in), LAN and VLANs, Wi-Fi with QR codes and a channel advisor
-- Firewall, port forwarding, UPnP, DMZ, WireGuard VPN, Tailscale, DNS-over-HTTPS and ad blocking, parental controls
+- Firewall, port forwarding, UPnP, DMZ, WireGuard VPN, Tailscale, DNS-over-HTTPS and ad blocking, parental controls, approval of new devices
 - Mesh: a second Orbo router as a satellite over Wi-Fi (802.11s) or a cable, fast roaming (802.11r/k/v)
 - Traffic history, apps, smart queue (SQM) and speed test, USB sharing, packages, automatic backups with history (USB drive, flash or your own WebDAV, SMB or SFTP server, optionally encrypted) and firmware upgrade, logs and events, a root terminal in the browser (optional ttyd, LAN only), notifications to ntfy, Telegram or e-mail (off until you set one up), Home Assistant over MQTT, extra accounts (admin or read-only, shared with LuCI)
 - Safe apply on every change: automatic rollback after 60 s unless you keep it

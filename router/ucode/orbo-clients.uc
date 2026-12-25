@@ -28,6 +28,7 @@ import { cursor } from 'uci';
 import * as C from 'orbo.clients';
 import OUI from 'orbo.oui';
 import * as R from 'orbo.rpc';
+import * as A from 'orbo.approval'; // device approval (#358)
 
 const META_DIR = getenv('ORBO_CLIENTS_DIR') ?? '/etc/orbo';
 const META_FILE = `${META_DIR}/clients.json`;
@@ -254,6 +255,14 @@ function inventory(ctx, done) {
 			for (let cl in clients)
 				cl.first_seen ??= m2[cl.mac]?.first_seen;
 		}
+
+		// device approval (#358): on a home network, not approved yet, so kept off the Internet.
+		const approval = A.parse_state(readfile(A.STATE));
+
+		if (approval?.active)
+			for (let cl in clients)
+				if ((cl.network == null || cl.network in (approval.networks ?? [])) && A.waiting(approval, cl.mac))
+					cl.waiting = true;
 
 		done({ clients, src, dhcp, firewall });
 	});

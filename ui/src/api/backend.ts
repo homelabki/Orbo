@@ -477,6 +477,16 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       planSend: (id, radios) => call('orbo.wifisync', 'planSend', { id, radios }),
     },
 
+    /* device approval (#358) */
+    approval: {
+      status: () => call('orbo.approval', 'status'),
+      setEnabled: (enabled, label) =>
+        call('orbo.approval', 'setEnabled', { enabled, ...(label ? { label } : {}) }),
+      approve: (mac) => call('orbo.approval', 'approve', { mac }),
+      revoke: (mac) => call('orbo.approval', 'revoke', { mac }),
+      restart: () => call('orbo.approval', 'restart'),
+    },
+
     /* guest access (#359) */
     guestPass: {
       status: () => call('orbo.guestpass', 'status'),
