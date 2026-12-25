@@ -289,6 +289,8 @@ test('install: one detached job, refused while one runs, refused without space',
 
 	eq([j.id, j.action, j.packages, j.state], [`j${T0}`, 'install', ['nlbwmon'], 'running']);
 	ok(index(global.FAKE.system[0], "/usr/bin/apk --progress-fd 3 add '\\''nlbwmon'\\''") > 0, global.FAKE.system[0]);
+	// The job's descriptors cover apk itself, also when a feature has an `after` step (#367).
+	ok(match(global.FAKE.system[0], /; \{ \/usr\/bin\/apk .*; \} 3>"\$0\/progress" >"\$0\/log" 2>&1; /), 'redirections cover apk');
 	ok(match(global.FAKE.system[0], /^sh -c '.*' '\/tmp\/orbo\/packages\/jobs\/j[0-9]+' <\/dev\/null >\/dev\/null 2>&1 &$/), 'detached');
 
 	const again = call('add', { packages: ['nlbwmon'] });
