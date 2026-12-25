@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.7.0 (2026-12-25)
+
+[Compare v1.6.0...v1.7.0](https://github.com/homelabki/Orbo/compare/v1.6.0...v1.7.0)
+
+### Features
+
+- **router:** find casting devices and printers across networks ([#362](https://github.com/homelabki/Orbo/pull/362)) ([#379](https://github.com/homelabki/Orbo/pull/379))
+- **router:** Guest and Smart home over the Wi-Fi mesh link, experimental ([#367](https://github.com/homelabki/Orbo/pull/367)) ([#378](https://github.com/homelabki/Orbo/pull/378))
+- **router:** monthly data allowance per uplink, with alerts and an optional cut-off ([#363](https://github.com/homelabki/Orbo/pull/363)) ([#385](https://github.com/homelabki/Orbo/pull/385))
+- **router:** channel plan across your own access points ([#356](https://github.com/homelabki/Orbo/pull/356)) ([#383](https://github.com/homelabki/Orbo/pull/383))
+- **router:** block known malicious addresses with banIP, optional ([#364](https://github.com/homelabki/Orbo/pull/364)) ([#384](https://github.com/homelabki/Orbo/pull/384))
+- **router:** approve new devices before they get Internet ([#358](https://github.com/homelabki/Orbo/pull/358)) ([#382](https://github.com/homelabki/Orbo/pull/382))
+- **router:** Wi-Fi schedules, turn a network off at night ([#360](https://github.com/homelabki/Orbo/pull/360)) ([#381](https://github.com/homelabki/Orbo/pull/381))
+- **router:** local names, nas.lan and printer.lan ([#361](https://github.com/homelabki/Orbo/pull/361)) ([#377](https://github.com/homelabki/Orbo/pull/377))
+- **router:** temporary guest access with an expiring QR code ([#359](https://github.com/homelabki/Orbo/pull/359)) ([#380](https://github.com/homelabki/Orbo/pull/380))
+- **router:** router temperature in the health card ([#365](https://github.com/homelabki/Orbo/pull/365)) ([#375](https://github.com/homelabki/Orbo/pull/375))
+
+### Fixes
+
+- **router:** guest ports on their own bridge, bridge mode right after installing relayd (#387, #388) ([#389](https://github.com/homelabki/Orbo/pull/389))
+
+### Other
+
+- **ui:** npm audit fix (cross-spawn, minimatch) ([#386](https://github.com/homelabki/Orbo/pull/386))
+- **ui:** bump the dev-dependencies group (9 updates) ([#376](https://github.com/homelabki/Orbo/pull/376))
+
 ## 1.6.0 (2026-12-14)
 
 [Compare v1.5.0...v1.6.0](https://github.com/homelabki/Orbo/compare/v1.5.0...v1.6.0)
