@@ -143,3 +143,42 @@ test('signal of your devices: the weak ones, with a link to their page', async (
   await card.getByRole('link', { name: 'Guest watch' }).click();
   await expect(page.getByRole('region', { name: 'Wi-Fi quality' })).toBeVisible();
 });
+
+// channel plan (#356)
+/** Adds the access point "Attic", asks for a plan and waits for its answer. */
+async function makePlan(page: Page) {
+  await start(page);
+  const sync = page.getByRole('region', { name: 'Access points that follow this Wi-Fi' });
+  await sync.getByLabel('Name of the access point').fill('Attic');
+  await sync.getByRole('button', { name: 'Add an access point' }).click();
+  await page.getByRole('dialog', { name: 'Code for Attic' }).getByRole('button', { name: 'Done' }).click();
+  const card = page.getByRole('region', { name: 'Channel plan' });
+  await card.getByRole('button', { name: 'Make a plan' }).click();
+  await expect(card.getByText(/^Waiting for Attic\./)).toBeVisible();
+  await forward(page, 20);
+  await expect(card.getByText('Suggested: channel 36, 40 MHz')).toBeVisible({ timeout: 15_000 });
+  return card;
+}
+
+const forward = (page: Page, seconds: number) =>
+  page.evaluate(
+    (s) => (window as unknown as { __orboDemo: { fastForward(s: number): void } }).__orboDemo.fastForward(s),
+    seconds,
+  );
+
+test('channel plan: nothing by itself, then applied on an access point', async ({ page }) => {
+  const card = await makePlan(page);
+  await expect(page.getByText(/pending changes?:/)).toHaveCount(0);
+  await card.getByRole('button', { name: 'Apply on Attic' }).click();
+  await expect(card.getByText('Sent, applied within a minute or two')).toBeVisible();
+  await forward(page, 25);
+  await expect(card.getByText('Applied', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByText(/^Channel 36, 40 MHz/)).toBeVisible();
+});
+
+test('channel plan: the whole plan at once, this router through safe apply', async ({ page }) => {
+  const card = await makePlan(page);
+  await card.getByRole('button', { name: 'Apply the whole plan' }).click();
+  await applyAndKeep(page);
+  await expect(card.getByText(/^Channel 44, 40 MHz/)).toBeVisible();
+});

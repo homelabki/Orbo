@@ -35,6 +35,8 @@ export const entries: SearchModule['entries'] = () => [
   }),
   // Wi-Fi quality per device (#355)
   setting('wifi', 'wifi-quality', { title: 'wifi.quality.title', keywords: 'search.kw.wifiQuality' }),
+  // channel plan (#356): in the access points' part of the screen
+  setting('wifi', 'wifi-sync', { title: 'wifi.plan.title', keywords: 'search.kw.wifiPlan' }),
   // wi-fi sync (#354)
   setting('wifi', 'wifi-sync', { title: 'search.setting.wifiSync', keywords: 'search.kw.wifiSync' }),
   {

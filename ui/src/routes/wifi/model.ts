@@ -14,7 +14,7 @@
 //   `ft_psk_generate_local 1` (each access point derives the keys itself, nothing exchanged). WPA3 (SAE)
 //   cannot: the wifi scripts then set up the key holders from the mobility domain and the password (the
 //   same on every access point with the same name and password), so `ft_psk_generate_local` stays unset.
-import type { ChangeOp, UciSection, WifiBand } from '$api';
+import type { ChangeOp, UciSection, WifiBand, WifiPlanRadio } from '$api';
 import { list, Ops, opt, type Configs } from '../internet/ops';
 
 export { uciText } from '../internet/ops';
@@ -279,6 +279,29 @@ export function removeNetOps(cfg: Configs, n: WifiNet): ChangeOp[] {
 export function radioOps(cfg: Configs, r: Radio, channel: string, width: number): ChangeOp[] {
   const o = new Ops(cfg);
   o.set('wireless', r.section, { channel, htmode: htmodeFor(r, width) });
+  return o.ops;
+}
+
+/** channel plan (#356): what the plan suggests for this router's own radios. */
+export function planOps(cfg: Configs, plan: WifiPlanRadio[]): ChangeOp[] {
+  const o = new Ops(cfg);
+  const radios = readRadios(cfg);
+  for (const p of plan) {
+    const r = radios.find((x) => x.section === p.radio);
+    if (!r || !p.to) continue;
+    const { channel, width, power } = p.to;
+    o.set('wireless', r.section, {
+      ...(channel && width ? { channel: String(channel), htmode: htmodeFor(r, width) } : {}),
+      ...(power ? { txpower: String(power) } : {}),
+    });
+  }
+  return o.ops;
+}
+
+/** #356: no power of its own: as much as the driver and the country allow. */
+export function fullPowerOps(cfg: Configs, r: Radio): ChangeOp[] {
+  const o = new Ops(cfg);
+  o.set('wireless', r.section, { txpower: '' });
   return o.ops;
 }
 

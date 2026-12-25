@@ -123,6 +123,8 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+// channel plan (#356)
+import type { WifiPlan, WifiPlanChange } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -727,6 +729,15 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+    /** #356, main router: the channel plan across its access points. Suggestions only; never scans. */
+    plan(): R<WifiPlan>;
+    /** #356: looks around for a new plan, and asks the access points to at their next request (a minute). */
+    planLook(): R<WifiPlan>;
+    /**
+     * #356: what to change on one access point, which fetches it, checks it and applies it through its own safe
+     * apply. This router's own radios go through `apply.stage`. `invalid` `fields`: `radios`; `not-found`: `id`.
+     */
+    planSend(id: string, radios: ({ radio: string } & WifiPlanChange)[]): R<WifiPlan>;
   };
 
   /* guided connection check (#357) */

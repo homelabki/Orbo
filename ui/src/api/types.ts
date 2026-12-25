@@ -2642,6 +2642,56 @@ export interface WifiSyncStatus {
 }
 /* /wi-fi sync (#354) */
 
+/* channel plan (#356) */
+/** What is suggested for a radio: `channel` and `width` come together. Absent: keep. */
+export interface WifiPlanChange {
+  channel?: number;
+  /** MHz. */
+  width?: number;
+  /** dBm. */
+  power?: number;
+}
+
+export interface WifiPlanRadio {
+  /** UCI section on its router. */
+  radio: string;
+  band: WifiBand;
+  channel: number;
+  width: number;
+  power?: number;
+  /** Your other routers in the same air now, by name. */
+  with?: string[];
+  to?: WifiPlanChange;
+  /** The suggested channel needs a radar check (DFS). */
+  dfs?: true;
+  /**
+   * Why the channel is left alone: `mesh` / `uplink` (it carries a link), `no-list` (the driver lists no
+   * channel), `no-scan` (on a radar channel, it never looked around).
+   */
+  pinned?: 'mesh' | 'uplink' | 'no-list' | 'no-scan';
+}
+
+export interface WifiPlanRouter {
+  /** The access point's id (WifiSyncPeer); absent: this router. */
+  id?: string;
+  name: string;
+  /** `waiting`: still looking around; `silent`: no answer (off, or an earlier Orbo), so not in the plan. */
+  state: 'ok' | 'waiting' | 'silent';
+  radios: WifiPlanRadio[];
+  /** What was last sent to it: `failed` was undone, `refused` was not possible there. */
+  order?: 'sent' | 'ok' | 'failed' | 'refused';
+}
+
+/** Channels, widths and power for this router and the access points that follow it (`orbo.wifisync plan`). */
+export interface WifiPlan {
+  /** Unix seconds. Absent, with no routers: nobody asked in the last hour. */
+  looked?: number;
+  /** Suggestions come once every access point has answered (150 s at most). */
+  waiting: boolean;
+  routers: WifiPlanRouter[];
+}
+/* /channel plan (#356) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**

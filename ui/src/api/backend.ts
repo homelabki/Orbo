@@ -470,6 +470,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       join: (code) => call('orbo.wifisync', 'join', { code }),
       leave: () => call('orbo.wifisync', 'leave'),
       syncNow: () => call('orbo.wifisync', 'syncNow'),
+      // channel plan (#356)
+      plan: () => call('orbo.wifisync', 'plan'),
+      planLook: () => call('orbo.wifisync', 'planLook', {}, { timeoutMs: WIFI_SCAN_TIMEOUT_MS }),
+      planSend: (id, radios) => call('orbo.wifisync', 'planSend', { id, radios }),
     },
 
     /* guided connection check (#357) */

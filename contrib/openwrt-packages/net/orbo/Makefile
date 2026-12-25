@@ -308,7 +308,7 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 	sed -i '/\/usr\/libexec\/orbo-wifisync/d' /etc/crontabs/root
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
-rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
+rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
