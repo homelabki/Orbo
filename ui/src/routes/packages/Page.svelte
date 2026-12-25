@@ -44,6 +44,7 @@
     openvpn: { icon: 'vpn', route: '/vpn' },
     upnp: { icon: 'firewall', route: '/firewall' },
     netifyd: { icon: 'apps', route: '/apps' }, // apps (#78)
+    banip: { icon: 'firewall', route: '/firewall' }, // banip (#364)
     // storage (#77)
     storage: { icon: 'storage', route: '/storage' },
     smb: { icon: 'storage', route: '/storage' },

@@ -136,6 +136,9 @@ define Package/orbo/install
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
+	# banip (#364): runs banIP for orbo.banip, by busybox crond and hotplug too (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-banip $(1)/usr/libexec/orbo-banip
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/95-orbo-banip $(1)/etc/hotplug.d/iface/95-orbo-banip
 	# guest access (#359): its end, checked by busybox crond once a minute (no daemon), and the ntpd hook that
 	# says when the clock can be trusted
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-guestpass $(1)/usr/libexec/orbo-guestpass
@@ -325,6 +328,9 @@ rm -rf /var/run/orbo/homeassistant
 orbo_uncron '/usr/libexec/orbo-wifisync'
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
+# banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
+orbo_uncron '/usr/libexec/orbo-banip'
+rm -rf /var/run/orbo/banip
 # guest access (#359): the cron line and the RAM state go. A pass still running (orbo.guest_pass) stays:
 # without Orbo nothing ends it, a reinstall does.
 orbo_uncron '/usr/libexec/orbo-guestpass'

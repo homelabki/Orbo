@@ -87,6 +87,8 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { UpnpStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
+// banip (#364)
+import type { BanipStatus } from './types';
 // bridge mode (#232)
 import type { BridgeChange } from './types';
 // storage (#77)
@@ -598,6 +600,23 @@ export interface Backend {
     setEnabled(enabled: boolean): R<AppsStatus>;
     /** Clears the counters. */
     reset(): R<AppsStatus>;
+  };
+
+  /* banip (#364) */
+  /**
+   * Known malicious addresses (`orbo.banip`), blocked by banIP (feature `banip`). Not staged: banIP only
+   * filters what comes from or goes to the Internet. Each change answers at once; poll `status` while `loading`.
+   */
+  banip: {
+    status(): R<BanipStatus>;
+    /** `invalid` with `lists` (`required`, `not-found`) or `memory` (`too-low`, `unsupported`). */
+    setEnabled(enabled: boolean, lists?: string[]): R<BanipStatus>;
+    setLists(lists: string[]): R<BanipStatus>;
+    /** `invalid` with `address`: `required`, `bad-address`, `too-wide`, `exists`, `too-many`. */
+    addAllow(address: string, name?: string): R<BanipStatus>;
+    removeAllow(address: string): R<BanipStatus>;
+    /** Downloads the lists again. */
+    update(): R<BanipStatus>;
   };
 
   /* storage (#77) */

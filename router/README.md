@@ -27,6 +27,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 
 | Script | Started by | What |
 | --- | --- | --- |
+| `orbo-banip` | `orbo.banip`, `ifup` of an uplink, cron every 5 minutes | starts, refreshes and stops banIP, keeps its allow list up to date (#364) |
 | `orbo-traffic` | cron, every minute | traffic sampler (#41) |
 | `orbo-dns` | cron, every minute | blocklist downloads, DNS counters and query log (#56) |
 | `orbo-apps` | cron, every minute | per-app traffic from netifyd's export → `/tmp/orbo/apps` (#78) |
@@ -116,6 +117,10 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 ## VPN (`orbo.vpn`, #54)
 
 `ucode/orbo-vpn.uc` runs `wg genkey` / `wg pubkey` (wireguard-tools) and `wg show all dump`; `lib/orbo/vpn.uc` maps the server (`wg0`), its peers and imported VPN clients to `network`, `firewall`, `dhcp` and `orbo`, and parses wg-quick files. Every write only stages, through `orbo.apply stage` (labels `VPN server`, `VPN client`). `renewPeer` (#52) gives an existing peer a new key pair and returns its config once more. The mapping, policy routing (per-device `ip rule`s into table `1000 + n`), the kill switch and how it coexists with mwan3 are in [docs/api.md › orbo.vpn](../docs/api.md). Unit tests: `tests/unit/vpn.test.uc` (mapping) and `tests/unit/orbo-vpn.test.uc` (plugin, fake `wg`); in the VM `tests/vpn.uc` applies a server, two peers and a loopback client tunnel to the server, checks the interfaces, `ip rule`, table 1001 and the fw4 kill-switch rule, takes the tunnel down and checks that a test device (network namespace on `br-lan`, `ip-full` + `kmod-veth` installed on the fly) with the routed MAC has no internet while one that is not on the VPN has (#53), and removes it all again.
+
+## Known malicious addresses (#364)
+
+`ucode/orbo-banip.uc` (pure logic in `lib/orbo/banip.uc`) drives the optional package `banip` (feature `banip`, installed with `--no-scripts` so the install neither enables nor starts it). banIP's own scripts query rpcd, so the plugin never runs them: it writes the configuration and launches `libexec/orbo-banip` detached. See [docs/api.md](../docs/api.md#orbobanip-known-malicious-addresses-364) for what Orbo sets and keeps. Unit tests: `tests/unit/banip.test.uc`; on the router: `tests/banip.uc` (its lists are served by the router itself).
 
 ## UPnP (#51)
 
