@@ -23,6 +23,10 @@ const FEATURES = [
 	{ id: 'openvpn', packages: ['openvpn-mbedtls'] },
 	// upnp (#51): optional, not a dependency of orbo.
 	{ id: 'upnp', packages: ['miniupnpd-nftables'] },
+	// casting and printers (#362): optional, not a dependency of orbo. avahi as an mDNS reflector, run by
+	// /etc/init.d/orbo-reflector. Without its scripts: the package's own service would announce the router
+	// next to umdns. The D-Bus build, when there already, does it too.
+	{ id: 'reflector', packages: ['avahi-nodbus-daemon'], any: ['avahi-nodbus-daemon', 'avahi-dbus-daemon'], no_scripts: true },
 	// apps (#78): optional, not a dependency of orbo. Installed without its scripts: the package's
 	// postinst would start netifyd with the stock conf (signature updates from api.netify.ai) before
 	// Orbo writes its local-only one; orbo.apps setEnabled starts it.
@@ -76,8 +80,8 @@ const FEATURES = [
 	{ id: 'banip', packages: ['banip'], no_scripts: true },
 ];
 
-/** apps (#78): packages apk must add with --no-scripts (also through `add`). */
-const NO_SCRIPTS = ['netifyd', /* banip (#364) */ 'banip'];
+/** apps (#78), casting and printers (#362): packages apk must add with --no-scripts (also through `add`). */
+const NO_SCRIPTS = ['netifyd', 'avahi-nodbus-daemon', /* banip (#364) */ 'banip'];
 
 /** apps (#78): `--no-scripts ` when the list holds one of NO_SCRIPTS, else ''. */
 function apk_flags(names) {

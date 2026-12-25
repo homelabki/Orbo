@@ -1,0 +1,69 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Casting and printers across networks (#362): avahi-daemon (optional package avahi-nodbus-daemon) as an
+# mDNS reflector between the networks in orbo.mdns.network, only while orbo.mdns.reflect is 1. Off by
+# default: no instance. procd runs it again when orbo, network or firewall change (apply, keep, rollback).
+# - /usr/libexec/orbo-reflector writes avahi's config (never an uplink, casting and printer services
+#   only, nothing published), so umdns stays the one that answers <hostname>.local.
+# - avahi and umdns share port 5353 (SO_REUSEADDR): both get every multicast packet, but a unicast one
+#   goes to the socket bound last. umdns is restarted once avahi listens, so it keeps those too.
+# - The package is added without its scripts (its own service would announce the router a second time):
+#   the avahi user is made here, and OpenWrt's avahi-daemon service is turned off once Orbo's settings
+#   exist (an image built with the package enables it).
+
+START=99
+USE_PROCD=1
+
+PROG=/usr/sbin/avahi-daemon
+CONF=/var/etc/orbo-avahi.conf
+FRESH=/var/run/orbo-reflector.fresh
+
+orbo_reflector_user() {
+	grep -q '^avahi:' /etc/group || group_add avahi 105
+	grep -q '^avahi:' /etc/passwd || user_add avahi 105 105 avahi
+}
+
+start_service() {
+	local out
+	rm -f "$FRESH"
+	# Off: no old config left, or the next start would not see it as new (and not restart umdns).
+	[ "$(uci -q get orbo.mdns)" = mdns ] && [ -x "$PROG" ] || {
+		rm -f "$CONF"
+		return 0
+	}
+	if [ -x /etc/init.d/avahi-daemon ] && /etc/init.d/avahi-daemon enabled; then
+		/etc/init.d/avahi-daemon stop
+		/etc/init.d/avahi-daemon disable
+	fi
+	out=$(/usr/libexec/orbo-reflector conf) || return 0
+	[ "$out" = changed ] && touch "$FRESH"
+	orbo_reflector_user
+
+	procd_open_instance avahi
+	procd_set_param command "$PROG" -s -f "$CONF"
+	procd_set_param file "$CONF"
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}
+
+service_started() {
+	local i
+	[ -e "$FRESH" ] || return 0
+	rm -f "$FRESH"
+	for i in 1 2 3 4 5; do
+		sleep 1
+		[ "$(grep -c ':14E9 ' /proc/net/udp)" -ge 2 ] && break
+	done
+	/etc/init.d/umdns running && /etc/init.d/umdns restart
+	return 0
+}
+
+service_stopped() {
+	rm -f "$CONF" "$FRESH"
+}
+
+service_triggers() {
+	procd_add_reload_trigger orbo network firewall
+}

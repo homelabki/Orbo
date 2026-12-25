@@ -178,6 +178,43 @@ test('UPnP and DMZ fit a phone', async ({ page, isMobile }) => {
   expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
+// casting and printers (#362)
+test('casting and printers: install, choose the networks, on and off through safe apply', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.locator('#casting');
+  await card.getByRole('button', { name: /^Install avahi-nodbus-daemon/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Install/ })
+    .click();
+  const sw = card.getByRole('switch', { name: 'Find them across networks' });
+  await expect(sw).not.toBeChecked({ timeout: 20_000 });
+  await expect(card.getByRole('checkbox', { name: 'Smart home' })).toBeChecked();
+  await expect(card.getByRole('checkbox', { name: 'Guest' })).not.toBeChecked();
+  await expect(card).toContainText('Home can already connect to: Smart home.');
+
+  await card.getByRole('checkbox', { name: 'Guest' }).check();
+  await expect(card).toContainText('Guests can then see the names');
+  await expect(card.getByRole('switch', { name: 'Let Home connect to them' })).toBeChecked();
+  await card.getByRole('checkbox', { name: 'Guest' }).uncheck();
+
+  await sw.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText(/pending changes?:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(page.getByText('Changes kept')).toBeVisible();
+  await expect(card).toContainText('On · Smart home');
+  // The last network cannot be unchecked: the switch turns it off.
+  await expect(card.getByRole('checkbox', { name: 'Smart home' })).toBeDisabled();
+  await expect(page.getByRole('list', { name: 'Traffic rules' })).toContainText('Allow-iot-mDNS');
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
 // banip (#364)
 test('known malicious addresses: install, turn on, allow an address, turn off', async ({ page }) => {
   await start(page);

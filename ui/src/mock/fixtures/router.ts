@@ -170,6 +170,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 122_880,
     version: '2.3.9-r2',
   },
+  // casting and printers (#362): optional, not installed, so the Firewall screen shows its install card.
+  {
+    id: 'reflector',
+    installed: false,
+    packages: ['avahi-nodbus-daemon'],
+    size: 176_000,
+    installed_size: 430_080,
+    version: '0.9_rc5-r1',
+  },
   // banip (#364): optional, not installed, so the Firewall screen shows the install step. With gawk.
   {
     id: 'banip',

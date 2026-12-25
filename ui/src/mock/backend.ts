@@ -32,6 +32,7 @@ import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; /
 import type { ApprovalStatus, Client } from '../api/types'; // device approval (#358)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
+import type { ReflectorStatus } from '../api/types'; // casting and printers (#362)
 import type { PortalCheck } from '../api/types'; // captive portal (#185)
 import type { PortalWatch } from '../api/types'; // sign-in check (#291)
 import type { BridgeChange } from '../api/types'; // bridge mode (#232)
@@ -451,6 +452,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       running: enabled,
       mappings: enabled && !state.upnpCleared ? UPNP_MAPPINGS.map((m) => ({ ...m })) : [],
     };
+  }
+
+  /* casting and printers (#362): follows the running config, like /etc/init.d/orbo-reflector. */
+  function reflectorStatus(): ReflectorStatus {
+    const installed = !!state.installed.reflector;
+    const s = running().orbo?.mdns;
+    const enabled = s?.reflect === '1';
+    const networks = enabled && Array.isArray(s?.network) ? s.network.map(String) : [];
+    return { installed, enabled, running: installed && networks.length > 1, networks };
   }
 
   /* speedtest (#61): a finished demo run lands in the history and the event log. */
@@ -1997,6 +2007,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           state.upnpCleared = true;
           return ok({ ...upnpStatus(), cleared });
         }),
+    },
+
+    /* casting and printers (#362) */
+    reflector: {
+      status: () => call('orbo.reflector.status', () => ok(reflectorStatus())),
     },
 
     /* system (#66) */

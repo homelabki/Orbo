@@ -492,6 +492,13 @@ export function removeVlanOps(cfg: Configs, vid: number): ChangeOp[] {
   for (const d of sections(cfg, 'dhcp', 'dhcp')) if (opt(d, 'interface') === id) o.remove('dhcp', d['.name']);
   for (const n of [`orbo_${id}`, `orbo_${id}_wan`, `orbo_${id}_dns`, `orbo_${id}_dhcp`])
     o.remove('firewall', n);
+  // casting and printers (#362): it leaves the reflected networks too; Home alone means off.
+  for (const n of [`orbo_mdns_${id}`, `orbo_mdns_${id}_fwd`]) o.remove('firewall', n);
+  const cast = list(cfg.orbo?.mdns, 'network');
+  if (cast.includes(id)) {
+    const network = cast.filter((n) => n !== id);
+    o.set('orbo', 'mdns', { network, ...(network.length < 2 ? { reflect: '0' } : {}) });
+  }
   return o.ops;
 }
 

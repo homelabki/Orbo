@@ -143,6 +143,11 @@ export const FEATURE_PKGS: Pkg[] = [
   }),
   p('nlbwmon', '2025.07.14-r1', 184, 'Per-device traffic history', { world: true, feature: 'nlbwmon' }),
   p('ddns-scripts', '2.8.2-r67', 80, 'Dynamic DNS client scripts', { world: true, feature: 'ddns' }),
+  // casting and printers (#362)
+  p('avahi-nodbus-daemon', '0.9_rc5-r1', 420, 'An mDNS/DNS-SD implementation (daemon)', {
+    world: true,
+    feature: 'reflector',
+  }),
   // apps (#78)
   p('netifyd', '4.4.7-r1', 1168, 'Deep packet inspection: which apps use the network', {
     world: true,
