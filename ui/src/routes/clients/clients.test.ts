@@ -142,6 +142,7 @@ describe('client rows', () => {
         usage: 1234,
         blocked: false,
         isNew: true,
+        waiting: false,
         ap: false,
         icon: 'clients',
       },

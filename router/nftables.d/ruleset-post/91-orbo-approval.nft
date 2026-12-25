@@ -1,0 +1,26 @@
+# Orbo device approval (#358), installed as
+# /usr/share/nftables.d/ruleset-post/91-orbo-approval.nft. Do not edit.
+#
+# fw4 includes this file after its own table on every firewall start and reload, and
+# /usr/libexec/orbo-approval loads it with `nft -f` whenever the approved devices change.
+# It rebuilds Orbo's own table each time: a forward chain with an accept policy that runs before
+# fw4's (priority filter - 10). The RAM file the script writes (/tmp/orbo/approval/rules.nft, checked
+# with `nft -c` first) fills the set and adds the only rule: what a device that is not in @approved
+# sends from a home network to anything but a home network is dropped. No rule is there while the
+# feature is off, before the first sync, or when the list of approved devices cannot be read: a
+# wildcard include matching no file is not an error. Only forwarded traffic: the router itself
+# (Orbo, LuCI, SSH, DHCP, DNS) is never blocked.
+
+table inet orbo_approval {
+	set approved {
+		type ether_addr
+	}
+
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+	}
+}
+
+flush chain inet orbo_approval forward
+flush set inet orbo_approval approved
+include "/tmp/orbo/approval/*.nft"
