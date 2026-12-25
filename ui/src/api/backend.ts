@@ -388,6 +388,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     /* system (#66) */
     maintenance: {
       status: () => call('orbo.system', 'status'),
+      sensors: () => call('orbo.system', 'sensors'), // temperature (#365)
       backup: () => call('orbo.system', 'backup', {}, { timeoutMs: 60_000 }),
       uploadStart: (kind, size) => call('orbo.system', 'uploadStart', { kind, size }),
       uploadChunk: (offset, data) => call('orbo.system', 'uploadChunk', { offset, data }),

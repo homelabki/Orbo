@@ -100,7 +100,7 @@ import type { NotifyChanges, NotifyChannelId, NotifySettings } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
-import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload } from './types';
+import type { RebootSchedule, SystemBackup, SystemStatus, SystemUpload, TemperatureSensor } from './types';
 // packages (#68)
 import type { PackageFilter, PackageList, PackagesStatus } from './types';
 // self-update (#225)
@@ -538,6 +538,8 @@ export interface Backend {
    */
   maintenance: {
     status(): R<SystemStatus>;
+    /** temperature (#365): empty when the hardware has no sensor. */
+    sensors(): R<{ sensors: TemperatureSensor[] }>;
     /** A fresh `sysupgrade -b` archive, to save as a file. */
     backup(): R<SystemBackup>;
     /** `invalid` with `fields.size: "too-long"` (and `params.max`) above free RAM. */

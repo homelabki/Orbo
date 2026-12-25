@@ -1929,6 +1929,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* system (#66) */
     maintenance: {
+      sensors: () => call('orbo.system.sensors', () => ok({ sensors: rt.temperatures(ctx()) })), // #365
       status: () =>
         call('orbo.system.status', (t) => {
           fwStatus(t); // firmware (#252)
