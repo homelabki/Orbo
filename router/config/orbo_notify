@@ -6,7 +6,7 @@
 
 config notify 'main'
 	option enabled '0'
-	# Events: device-new internet failover storage update rollback (no list = all of them).
+	# Events: device-new internet failover storage temperature update rollback (no list = all of them).
 	# Quiet hours (local time): notifications wait and go out as one message when they end.
 	option quiet '0'
 	option quiet_start '22:00'

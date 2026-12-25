@@ -38,6 +38,7 @@
   import MeshCard from './MeshCard.svelte'; // mesh (#250)
   import QualityCard from './QualityCard.svelte'; // Wi-Fi quality per device (#355)
   import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
+  import GuestPassCard from './GuestPassCard.svelte'; // guest access (#359)
   import ScheduleCard from './ScheduleCard.svelte'; // wi-fi schedules (#360)
   import { when } from '../parental/model';
   import ShareModal from './ShareModal.svelte';
@@ -89,6 +90,15 @@
   const mesh = resource(() => backend.mesh.status());
   // wi-fi sync (#354): the access points that follow this router, or the router this one follows.
   const sync = resource(() => backend.wifiSync.status(), { poll: 10_000 });
+  // guest access (#359): the pass; the password changes with it.
+  const pass = resource(() => backend.guestPass.status(), { poll: 10_000 });
+  let hadPass = false;
+  $effect(() => {
+    if (!pass.data) return;
+    const has = !!pass.data.pass;
+    if (has !== hadPass) untrack(() => void cfg.reload());
+    hadPass = has;
+  });
   // Wi-Fi quality per device (#355), with the devices' names.
   const quality = resource(
     async () => {
@@ -128,6 +138,7 @@
         void stations.reload();
         void mesh.reload(); // mesh (#250)
         void sync.reload(); // wi-fi sync (#354)
+        void pass.reload(); // guest access (#359)
         void sched.reload(); // wi-fi schedules (#360)
         version++;
       }
@@ -264,6 +275,19 @@
         />
       </div>
     {/each}
+
+    <!-- guest access (#359) -->
+    {#if pass.data}
+      {@const p = pass.data.pass}
+      <div id="wifi-guest-pass">
+        <GuestPassCard
+          status={pass.data}
+          net={p && nets.find((n) => n.ifaces.some((i) => i.section === p.section))}
+          onchange={(s) => (pass.data = s)}
+          onshare={(n) => (dialog = { kind: 'share', net: n })}
+        />
+      </div>
+    {/if}
 
     <div class="wide">
       {#key version}

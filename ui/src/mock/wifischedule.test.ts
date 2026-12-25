@@ -82,3 +82,19 @@ it('refuses a network without a schedule', async () => {
   const r = await b.wifiSchedule.override('nope', true);
   expect(r.ok ? null : r.error).toMatchObject({ kind: 'not-found', fields: { iface: 'not-found' } });
 });
+
+it('leaves a guest access (#359) on, and a guest Wi-Fi off once it expired', async () => {
+  await go('2026-12-09T21:00:00+01:00');
+  unwrap(await b.guestPass.start({ hours: 2, end: 'off' }));
+  unwrap(await b.apply.apply());
+  clock.advance(6000);
+  unwrap(await b.apply.keep());
+  await go('2026-12-09T22:01:00+01:00');
+  expect(await guest()).toMatchObject({ off: false, pass: true, active: true });
+  await go('2026-12-09T23:05:00+01:00');
+  unwrap(await b.guestPass.status());
+  await guest();
+  await go('2026-12-10T07:01:00+01:00');
+  await guest();
+  expect((await guest()).disabled).not.toContain(false);
+});

@@ -122,6 +122,40 @@ test('plan: schedule removed or paused, an access point that follows, a WDS link
 	eq(S.plan(config({ wireless: { guest_2g: null, guest_5g: null } }), { off: HELD.off, skip: { guest_2g: NIGHT + 60 } }, at(NIGHT)).state, { off: {}, skip: {} }, 'network gone');
 });
 
+const pass = (v) => ({ '.type': 'guest_pass', ...v });
+const RUNNING = { orbo: { guest_pass: pass({ id: 'p1', iface: 'guest_2g guest_5g', seconds: '14400', end: 'password' }) } };
+const EXPIRED = { orbo: { guest_pass: pass({ off: '1' }) } };
+
+test('guest access (#359): a guest Wi-Fi off since a pass expired is not turned on by a schedule', () => {
+	let p = S.plan(config({ ...OFF, ...EXPIRED }), HELD, at(MORNING));
+
+	eq([p.set, p.state.off], [{}, {}]);
+	eq(S.plan(config({ ...OFF, ...EXPIRED }), HELD, at(NIGHT)).state.off, {}, 'forgotten at once');
+	eq(S.releasable(config({ ...OFF, ...EXPIRED }), HELD), []);
+	eq(S.releasable(config(OFF), HELD), ['guest_2g', 'guest_5g']);
+	eq(keys(S.plan(config(EXPIRED), null, at(NIGHT)).set), ['guest_2g', 'guest_5g'], 'on again by a person: the schedule applies');
+
+	const home = { lan_2g: { disabled: '1' }, lan_5g: { disabled: '1' } };
+	p = S.plan(config({ wireless: { ...OFF.wireless, ...home }, ...EXPIRED }), { off: { lan_2g: 1, lan_5g: 1, guest_2g: 1 }, skip: {} }, at(MORNING));
+	eq(p.set, { lan_2g: '', lan_5g: '' }, 'another network is');
+});
+
+test('guest access (#359): a running pass stays on, the schedule applies again when it ends', () => {
+	eq(S.plan(config(RUNNING), null, at(NIGHT)).set, {});
+
+	// Made during the off time: on for the pass, not until the morning.
+	const p = S.plan(config(RUNNING), HELD, at(NIGHT));
+
+	eq([p.set, p.state], [{}, { off: {}, skip: {} }]);
+	eq(keys(S.plan(config(), p.state, at(NIGHT + 3600)).set), ['guest_2g', 'guest_5g']);
+	eq(S.plan(config({ ...OFF, ...RUNNING }), HELD, at(NIGHT)).set, { guest_2g: '', guest_5g: '' }, 'off between staging and applying the pass');
+	eq(S.view(config(RUNNING), null, null, at(NIGHT)).networks[0].pass, true);
+
+	const both = config({ orbo: { ...RUNNING.orbo, home: { '.type': S.TYPE, iface: ['lan_2g'], day: P.DAYS, start: '22:00', stop: '07:00' } } });
+
+	eq(keys(S.plan(both, null, at(NIGHT)).set), ['lan_2g', 'lan_5g'], 'the other networks follow theirs');
+});
+
 test('override: on until the off time ends, before or during it; undone; at most a day', () => {
 	const eve = paris(2026, 12, 9, 21, 30);
 	let p = S.plan(config(), null, at(eve, { requests: { guest_5g: 'on' } }));

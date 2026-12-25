@@ -136,16 +136,12 @@ function tick(now) {
 }
 
 function release() {
-	const c = cursor(), off = F.load(S.FILE)?.off ?? {};
-	let n = 0;
+	const c = cursor(), on = S.releasable(configs(), F.load(S.FILE));
 
-	for (let i in keys(off))
-		if (c.get('wireless', i, 'disabled') == '1') {
-			c.delete('wireless', i, 'disabled');
-			n++;
-		}
+	for (let i in on)
+		c.delete('wireless', i, 'disabled');
 
-	if (n) {
+	if (length(on)) {
 		c.commit('wireless');
 		system('/sbin/wifi reload </dev/null >/dev/null 2>&1');
 	}

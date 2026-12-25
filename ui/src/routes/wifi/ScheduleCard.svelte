@@ -44,7 +44,9 @@
 
   const at = (ts: number) => when(ts, status.now, status.zonename);
 
-  function text(s: WifiScheduleState): string {
+  function text(s: WifiScheduleState, n: WifiNet): string {
+    if (s.pass) return t('wifi.schedule.state.pass');
+    if (!n.enabled && !s.off) return ''; // off by hand: not the schedule's business
     if (s.backhaul) return t('wifi.schedule.state.backhaul');
     if (s.skipped) return t('wifi.schedule.state.skipped', { when: at(s.skipped) });
     if (s.off)
@@ -94,15 +96,15 @@
           <div class="net">
             <div class="text">
               <strong>{n.ssid}</strong>
-              {#if s}<span class="muted">{text(s)}</span>{/if}
+              {#if s}<span class="muted">{text(s, n)}</span>{/if}
             </div>
             {#if s?.busy}
               <Button size="sm" disabled>{t('wifi.schedule.busy')}</Button>
-            {:else if s?.skipped}
+            {:else if s?.skipped && !s.pass}
               <Button size="sm" disabled={busy} onclick={() => override(s, false)}>
                 {t('wifi.schedule.resume')}
               </Button>
-            {:else if s?.skip && !s.backhaul}
+            {:else if s?.skip && !s.backhaul && !s.pass && (s.off || n.enabled)}
               <Button
                 size="sm"
                 disabled={busy}

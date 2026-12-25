@@ -41,7 +41,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 
 | Screen | What it is for |
 | --- | --- |
-| **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health and alerts. |
+| **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health (with the temperature when the hardware has a sensor) and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
@@ -159,8 +159,9 @@ A satellite on the Wi-Fi mesh link does not serve them.
 
 **Wi-Fi › Wi-Fi schedules** turns a network off at the hours and days you choose, for example the guest Wi-Fi at
 night. The router does it by itself, in its own time zone. **On until tomorrow** skips the current or next off time once.
-A network you turned off yourself stays off, and one you turn on during its off time stays on until that ends. Orbo
-warns when a schedule leaves no Home Wi-Fi: it can then be reached only by cable. After a power cut the networks are on
+A network you turned off yourself stays off, and one you turn on during its off time stays on until that ends. During a
+temporary guest access the guest Wi-Fi stays on, its schedule applies again afterwards; if that access turned the guest
+Wi-Fi off, no schedule turns it back on. Orbo warns when a schedule leaves no Home Wi-Fi: it can then be reached only by cable. After a power cut the networks are on
 until the router has set its clock from the internet. Access points that follow the main router's Wi-Fi settings
 (below) follow its schedules too; if the main router is away in the morning, they turn the network on once it is back.
 
@@ -185,6 +186,21 @@ router stops its key; change the Wi-Fi password too if the device was lost or st
 
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
+
+## Guest access for a few hours
+
+**Wi-Fi › Temporary guest access** opens the guest Wi-Fi for 2, 4 or 8 hours, a day or until the end of the weekend,
+with a new password. Choose what happens at the end: the **password changes**, or the **guest Wi-Fi turns off** (its
+password changes too). Apply and keep like any other change; the card then shows a QR code for your guests, the time
+left, and *End now*.
+
+- Making a guest access replaces the guest password: devices that had the earlier one are disconnected.
+- It ends by itself, also after a restart or a power cut. When the router starts, its clock can be wrong until it
+  reaches a time server: Orbo then counts the time it has been running, so guests are never cut off early. Without
+  Internet the end can come later than planned.
+- If you have Wi-Fi changes waiting to be applied, the end waits for them, 15 minutes at most.
+- Orbo access points that follow this router (above) take the new password, and the end, within about a minute.
+- Removing Orbo during a guest access leaves the guest Wi-Fi on: end it first.
 
 ## Why isn't it working?
 

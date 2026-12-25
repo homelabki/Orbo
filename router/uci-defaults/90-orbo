@@ -276,6 +276,14 @@ orbo_wifisync() {
 	orbo_cron '/usr/libexec/orbo-wifisync' "$ORBO_WIFISYNC_CRON"
 }
 
+# guest access (#359): the cron line of /usr/libexec/orbo-guestpass (once a minute, never twice; postrm
+# removes it). It exits at once unless a guest access is running.
+ORBO_GUESTPASS_CRON='* * * * * /usr/libexec/orbo-guestpass tick'
+
+orbo_guestpass() {
+	orbo_cron '/usr/libexec/orbo-guestpass' "$ORBO_GUESTPASS_CRON"
+}
+
 # wi-fi schedules (#360): the cron line of /usr/libexec/orbo-wifischedule (once a minute, never twice;
 # postrm removes it). It exits at once while no Wi-Fi network has a schedule.
 ORBO_WIFISCHEDULE_CRON='* * * * * /usr/libexec/orbo-wifischedule tick'
@@ -305,6 +313,7 @@ orbo_quality
 orbo_wifiquality
 orbo_homeassistant
 orbo_wifisync
+orbo_guestpass
 orbo_wifischedule
 orbo_mdns
 orbo_cron_restart

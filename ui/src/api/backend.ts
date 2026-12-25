@@ -388,6 +388,7 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     /* system (#66) */
     maintenance: {
       status: () => call('orbo.system', 'status'),
+      sensors: () => call('orbo.system', 'sensors'), // temperature (#365)
       backup: () => call('orbo.system', 'backup', {}, { timeoutMs: 60_000 }),
       uploadStart: (kind, size) => call('orbo.system', 'uploadStart', { kind, size }),
       uploadChunk: (offset, data) => call('orbo.system', 'uploadChunk', { offset, data }),
@@ -470,6 +471,14 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       join: (code) => call('orbo.wifisync', 'join', { code }),
       leave: () => call('orbo.wifisync', 'leave'),
       syncNow: () => call('orbo.wifisync', 'syncNow'),
+    },
+
+    /* guest access (#359) */
+    guestPass: {
+      status: () => call('orbo.guestpass', 'status'),
+      start: ({ hours, weekend, end }) =>
+        call('orbo.guestpass', 'start', weekend ? { weekend, end } : { hours, end }),
+      end: () => call('orbo.guestpass', 'end'),
     },
 
     /* wi-fi schedules (#360) */

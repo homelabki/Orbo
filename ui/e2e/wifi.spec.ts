@@ -144,6 +144,48 @@ test('signal of your devices: the weak ones, with a link to their page', async (
   await expect(page.getByRole('region', { name: 'Wi-Fi quality' })).toBeVisible();
 });
 
+// guest access (#359)
+test('temporary guest access: create, apply, QR code and time left, end now', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Temporary guest access' });
+  await card.getByLabel('How long').selectOption({ label: '8 hours' });
+  await card.getByLabel('At the end').selectOption({ label: 'Turn the guest Wi-Fi off' });
+  await card.getByRole('button', { name: 'Create guest access' }).click();
+  await applyAndKeep(page);
+  await expect(card.getByText(/^(8 h 0|7 h 5\d) min left$/)).toBeVisible();
+  await expect(card.getByRole('img', { name: 'QR code to join Orbo-Guest' })).toBeVisible();
+  await card.getByRole('button', { name: 'Show QR code and password' }).click();
+  const share = page.getByRole('dialog', { name: 'Join Orbo-Guest' });
+  await share.getByRole('button', { name: 'Show' }).click();
+  await expect(share.getByText(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/)).toBeVisible();
+  await share.getByRole('button', { name: 'Done' }).click();
+  await expect(share).toBeHidden();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await card.getByRole('button', { name: 'End now' }).click();
+  await page
+    .getByRole('dialog', { name: 'End the guest access now?' })
+    .getByRole('button', { name: 'End now' })
+    .click();
+  await expect(card.getByText('Ending', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Create guest access' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('switch', { name: 'Orbo-Guest on' })).not.toBeChecked();
+});
+
+test('temporary guest access ends by itself', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Temporary guest access' });
+  await card.getByRole('button', { name: 'Create guest access' }).click();
+  await applyAndKeep(page);
+  await expect(card.getByText(/min left$/)).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { __orboDemo: { fastForward(s: number): void } }).__orboDemo.fastForward(4 * 3600),
+  );
+  await expect(card.getByRole('button', { name: 'Create guest access' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('switch', { name: 'Orbo-Guest on' })).toBeChecked();
+});
+
 // wi-fi schedules (#360)
 test('schedule a network: warning, off by schedule, on until tomorrow', async ({ page }) => {
   await start(page);

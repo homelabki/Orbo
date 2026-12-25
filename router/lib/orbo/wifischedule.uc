@@ -15,6 +15,9 @@
 // off is never touched, and one the user turns on again while it is off by schedule stays on until that off
 // time ends (a "skip", also what the "On until tomorrow" button sets).
 //
+// Temporary guest access (#359): a network with a running pass stays on, the schedule applies again when it
+// ends; a guest Wi-Fi an expired pass turned off is never turned on.
+//
 // No I/O. Installed as /usr/share/ucode/orbo/wifischedule.uc, imported as 'orbo.wifischedule'.
 
 'use strict';
@@ -22,6 +25,7 @@
 import * as U from 'orbo.uciops';
 import * as P from 'orbo.parental';
 import { is_client } from 'orbo.mesh';
+import { CLOCK, pass_of, pass_aps, stays_off } from 'orbo.guestpass';
 
 /** Holds and skips. On flash: a router that restarts at night must still know what to turn on again. */
 const FILE = '/etc/orbo/wifischedule.json';
@@ -29,8 +33,8 @@ const FILE = '/etc/orbo/wifischedule.json';
 const RUN = '/var/run/orbo/wifischedule.json';
 /** What the plugin asks the job, in RAM: { <access point>: 'on' | 'auto' }. */
 const REQUEST = '/var/run/orbo/wifischedule.req';
-/** Present once NTP has set the clock since the start: ours (hotplug.d/ntp), or dnsmasq's. */
-const CLOCK_FILES = ['/var/run/orbo/clock', '/var/state/dnsmasqsec'];
+/** Present once NTP has set the clock since the start. */
+const CLOCK_FILES = CLOCK;
 
 const TYPE = 'wifi_schedule';
 const LABEL = 'Wi-Fi schedule';
@@ -125,6 +129,15 @@ function when(list, now, tz) {
 	return out;
 }
 
+/** The access points of the running guest access (#359). */
+function passing(cfg) {
+	const p = pass_of(cfg);
+
+	return p ? map(pass_aps(cfg, p), (s) => s['.name']) : [];
+}
+
+const any_in = (n, ifaces) => length(filter(n.ifaces, (i) => i in ifaces)) > 0;
+
 /** The end of the skip of network `n`, or null. */
 function skip_of(n, state, now) {
 	let t = null;
@@ -145,13 +158,14 @@ function skip_of(n, state, now) {
 function plan(cfg, state, env) {
 	const off = { ...(state?.off ?? {}) }, skip = {}, set = {}, names = [];
 	const nets = networks(cfg), known = {}, now = env.now, follower = is_client(cfg);
+	const pass = passing(cfg), expired = stays_off(cfg);
 
 	for (let i, t in state?.skip ?? {})
 		if (t > now)
 			skip[i] = t;
 
 	for (let n in nets) {
-		const w = when(n.schedules, now, env.tz), before = length(set);
+		const w = when(n.schedules, now, env.tz), before = length(set), guests = any_in(n, pass);
 		const keep_on = (until) => { for (let i in n.ifaces) skip[i] = until; };
 
 		for (let i in n.ifaces)
@@ -165,27 +179,32 @@ function plan(cfg, state, env) {
 					delete skip[j];
 		}
 
-		// Turned on again by the user while off by schedule.
+		// Off since a guest access expired: only a person turns it on again.
+		if (expired && n.network == 'guest')
+			for (let i in n.ifaces)
+				delete off[i];
+
+		// Turned on again by the user (or for a guest access, then the schedule comes back after it) while off by schedule.
 		for (let i in n.ifaces) {
 			if (!off[i] || !(i in n.on))
 				continue;
 
 			delete off[i];
 
-			if (env.clock && w.active && env.requests?.[i] != 'auto')
+			if (env.clock && w.active && !guests && env.requests?.[i] != 'auto')
 				keep_on(w.skip);
 		}
 
 		const held = filter(n.ifaces, (i) => off[i]);
 
 		// An access point that follows a main router gets its hours from there.
-		if (env.clock && w.active && !follower && !n.backhaul && skip_of(n, { skip }, now) == null) {
+		if (env.clock && w.active && !follower && !n.backhaul && !guests && skip_of(n, { skip }, now) == null) {
 			for (let i in n.on) {
 				set[i] = '1';
 				off[i] = 1;
 			}
 		}
-		else if (env.clock || env.uptime >= GRACE)
+		else if (env.clock || guests || env.uptime >= GRACE)
 			for (let i in held)
 				set[i] = '';
 
@@ -239,7 +258,7 @@ function view(cfg, state, run, env) {
 
 		const w = when(n.schedules, env.now, env.tz), skip = skip_of(n, state, env.now);
 		const v = {
-			ssid: n.ssid, network: n.network, ifaces: n.ifaces, backhaul: n.backhaul,
+			ssid: n.ssid, network: n.network, ifaces: n.ifaces, backhaul: n.backhaul, pass: any_in(n, passing(cfg)),
 			off: length(filter(n.ifaces, (i) => state?.off?.[i] && !(i in n.on))) > 0,
 			active: w.active,
 			busy: length(filter(n.ifaces, (i) => env.requests?.[i])) > 0,
@@ -260,6 +279,17 @@ function view(cfg, state, run, env) {
 	return out;
 }
 
+/** Holds that may be turned on without looking at the time (package removal). */
+function releasable(cfg, state) {
+	const expired = stays_off(cfg);
+
+	return filter(keys(state?.off ?? {}), (i) => {
+		const s = cfg.wireless?.[i];
+
+		return U.opt(s, 'disabled') == '1' && !(expired && U.list(s, 'network')[0] == 'guest');
+	});
+}
+
 /** The network with access point `iface`, or null. */
 function network_of(cfg, iface) {
 	return filter(networks(cfg), (n) => iface in n.ifaces)[0];
@@ -267,5 +297,5 @@ function network_of(cfg, iface) {
 
 export {
 	FILE, RUN, REQUEST, CLOCK_FILES, TYPE, LABEL, GRACE, RETRY,
-	schedules, networks, network_of, when, plan, settle, ops_of, label_of, view
+	schedules, networks, network_of, when, plan, settle, releasable, ops_of, label_of, view
 };

@@ -13,7 +13,15 @@ import type {
   NotifySettings,
 } from '../api/types';
 
-export const EVENTS: NotifyEvent[] = ['device-new', 'internet', 'failover', 'storage', 'update', 'rollback'];
+export const EVENTS: NotifyEvent[] = [
+  'device-new',
+  'internet',
+  'failover',
+  'storage',
+  'temperature',
+  'update',
+  'rollback',
+];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 
 /** What the router keeps (secrets included: the mock never returns them either). */
@@ -48,6 +56,7 @@ export function demoNotify(nowSec: number): MockNotify {
       internet: true,
       failover: true,
       storage: true,
+      temperature: true,
       update: true,
       rollback: true,
     },

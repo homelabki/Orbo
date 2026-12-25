@@ -68,6 +68,12 @@ function when(n: Net, now: number) {
   return out;
 }
 
+/** guest access (#359): on for a running pass; off since one expired, only a person turns it on again. */
+const passing = (cfg: Configs, n: Net) =>
+  !!cfg.orbo?.guest_pass?.id && n.aps.some((a) => list(cfg.orbo!.guest_pass!.iface).includes(a['.name']));
+const expired = (cfg: Configs, n: Net) =>
+  n.network === 'guest' && cfg.orbo?.guest_pass?.off === '1' && n.aps.every((a) => a.disabled === '1');
+
 const skipOf = (s: MockWifiSchedule, n: Net, now: number) =>
   Math.max(0, ...n.aps.map((a) => s.skip?.[a['.name']] ?? 0).filter((t) => t > now));
 
@@ -78,12 +84,14 @@ export function tick(s: MockWifiSchedule, cfg: Configs, t: number): ChangeOp[] {
   const off = (s.off ??= {});
   for (const n of networks(cfg)) {
     const w = when(n, now);
+    const pass = passing(cfg, n);
+    if (expired(cfg, n)) for (const a of n.aps) delete off[a['.name']];
     for (const a of n.aps) {
       if (!off[a['.name']] || a.disabled === '1') continue;
       delete off[a['.name']];
-      if (w.active) for (const b of n.aps) (s.skip ??= {})[b['.name']] = w.skip!;
+      if (w.active && !pass) for (const b of n.aps) (s.skip ??= {})[b['.name']] = w.skip!;
     }
-    const want = w.active && !isClient(cfg) && !skipOf(s, n, now);
+    const want = w.active && !pass && !isClient(cfg) && !skipOf(s, n, now);
     for (const a of n.aps) {
       const name = a['.name'];
       if (want ? a.disabled === '1' : !off[name]) continue;
@@ -113,6 +121,7 @@ export function status(s: MockWifiSchedule, cfg: Configs, t: number): WifiSchedu
           network: n.network,
           ifaces: n.aps.map((a) => a['.name']),
           backhaul: false,
+          pass: passing(cfg, n),
           off: n.aps.some((a) => s.off?.[a['.name']] && a.disabled === '1'),
           busy: false,
           ...w,
