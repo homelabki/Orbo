@@ -38,6 +38,8 @@ export const entries: SearchModule['entries'] = () => [
   // channel plan (#356): in the access points' part of the screen
   setting('wifi', 'wifi-sync', { title: 'wifi.plan.title', keywords: 'search.kw.wifiPlan' }),
   // wi-fi sync (#354)
+  // wi-fi schedules (#360)
+  setting('wifi', 'wifi-schedule', { title: 'wifi.schedule.title', keywords: 'search.kw.wifiSchedule' }),
   setting('wifi', 'wifi-sync', { title: 'search.setting.wifiSync', keywords: 'search.kw.wifiSync' }),
   // guest access (#359)
   setting('wifi', 'wifi-guest-pass', {

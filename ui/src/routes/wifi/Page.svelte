@@ -40,11 +40,13 @@
   import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
   import PlanCard from './PlanCard.svelte'; // channel plan (#356)
   import GuestPassCard from './GuestPassCard.svelte'; // guest access (#359)
+  import ScheduleCard from './ScheduleCard.svelte'; // wi-fi schedules (#360)
+  import { when } from '../parental/model';
   import ShareModal from './ShareModal.svelte';
 
   let { query }: PageProps = $props();
 
-  const CONFIGS = ['wireless', 'network'];
+  const CONFIGS = ['wireless', 'network', 'orbo']; // orbo: wi-fi schedules (#360)
 
   const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'wireless');
 
@@ -106,6 +108,25 @@
     },
     { poll: 60_000, connection: null },
   );
+  // wi-fi schedules (#360): what the router does with them, and whether a cable reaches Orbo without Wi-Fi.
+  const sched = resource(() => backend.wifiSchedule.status(), { poll: 10_000 });
+  const ports = resource(() => backend.ports.list(), { poll: 60_000, connection: null });
+  const cable = $derived(!!ports.data?.some((p) => p.role === 'lan' && p.carrier));
+  const offNow = $derived(sched.data?.networks.map((n) => `${n.ssid}:${n.off}`).join());
+  let wasOff: string | undefined;
+  $effect(() => {
+    const k = offNow;
+    untrack(() => {
+      if (wasOff !== undefined && k !== wasOff) void cfg.reload();
+      wasOff = k;
+    });
+  });
+  function offText(n: WifiNet): string | undefined {
+    const s = sched.data?.networks.find((x) => x.off && n.ifaces.some((i) => x.ifaces.includes(i.section)));
+    return s?.end
+      ? t('wifi.schedule.offChip', { when: when(s.end, sched.data!.now, sched.data!.zonename) })
+      : undefined;
+  }
   let rescanning = $state(false);
 
   let version = $state(0);
@@ -119,6 +140,7 @@
         void mesh.reload(); // mesh (#250)
         void sync.reload(); // wi-fi sync (#354)
         void pass.reload(); // guest access (#359)
+        void sched.reload(); // wi-fi schedules (#360)
         version++;
       }
       seen = k;
@@ -247,6 +269,7 @@
           net={n}
           devices={devicesOf(n)}
           busy={toggling === n.key}
+          offText={offText(n)}
           ontoggle={(want) => toggle(n, want)}
           onshare={() => (dialog = { kind: 'share', net: n })}
           onedit={() => (dialog = { kind: 'edit', net: n })}
@@ -304,6 +327,12 @@
     {#if mesh.data}
       <div class="wide" id="wifi-mesh">
         {#key version}<MeshCard status={mesh.data} />{/key}
+      </div>
+    {/if}
+    <!-- wi-fi schedules (#360) -->
+    {#if sched.data}
+      <div class="narrow" id="wifi-schedule">
+        <ScheduleCard cfg={c} {nets} status={sched.data} {cable} onchange={(s) => (sched.data = s)} />
       </div>
     {/if}
     <!-- wi-fi sync (#354) -->
