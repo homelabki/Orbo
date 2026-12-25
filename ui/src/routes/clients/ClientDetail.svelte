@@ -24,6 +24,7 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import { href, navigate } from '$lib/router.svelte';
   import { shell } from '$lib/shell/state.svelte';
+  import { describeError } from '$lib/states/describe';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
@@ -83,6 +84,8 @@
     { poll: 60_000, connection: null },
   );
 
+  const approval = resource(() => backend.approval.status(), { poll: 60_000, connection: null }); // #358
+
   const wifiQuality = resource(
     async () => (mac ? backend.wifi.qualityOf(mac) : ok({ now: 0, step: 300, device: null })),
     { poll: 60_000, connection: null },
@@ -101,6 +104,7 @@
         void client.reload();
         void dhcp.reload();
         void parental.reload();
+        void approval.reload();
       }
       if (s?.state === 'staged') void apply.loadChanges();
       seen = k;
@@ -179,7 +183,7 @@
     });
   });
 
-  let busy = $state<'fixed' | 'block' | 'limit' | 'wake' | 'forget' | null>(null);
+  let busy = $state<'fixed' | 'block' | 'limit' | 'wake' | 'forget' | 'approve' | null>(null);
   let fixedErr = $state<string | undefined>();
   let limitErr = $state<{ down?: string; up?: string; form?: string }>({});
   let accessErr = $state<string | null>(null);
@@ -252,6 +256,23 @@
     busy = null;
     await afterStage(r);
     if (!r.ok) accessErr = fieldText('mac', fieldsOf(r).mac) ?? stageError(r);
+  }
+
+  // ── device approval (#358): at once, no safe apply ──
+  async function setApproved(on: boolean) {
+    if (!c) return;
+    busy = 'approve';
+    accessErr = null;
+    const r = await (on ? backend.approval.approve(c.mac) : backend.approval.revoke(c.mac));
+    busy = null;
+    if (r.ok)
+      toast({ title: t(on ? 'approval.approved' : 'approval.revoked', { name: c.name }), tone: 'success' });
+    else if (fieldsOf(r).mac) accessErr = t('approval.err.last');
+    else {
+      const d = describeError(r.error);
+      accessErr = `${d.reason} ${d.fix}`;
+    }
+    void client.reload();
   }
 
   // ── Wake-on-LAN ──
@@ -346,6 +367,7 @@
   const accessLine = $derived.by(() => {
     if (!c) return '';
     if (c.blocked) return t('clients.detail.access.blockedLine');
+    if (c.waiting) return t('approval.line');
     const st = group?.state;
     if (pausedNow && st?.until) return t('clients.detail.access.pausedUntil', { time: clock(st.until) });
     if (pausedNow) return t('clients.detail.access.paused');
@@ -607,17 +629,35 @@
             <strong>
               {c.blocked
                 ? t('clients.detail.access.blocked')
-                : pausedNow
-                  ? t('clients.detail.access.pausedTitle')
-                  : t('clients.detail.access.allowed')}
+                : c.waiting
+                  ? t('approval.badge')
+                  : pausedNow
+                    ? t('clients.detail.access.pausedTitle')
+                    : t('clients.detail.access.allowed')}
             </strong>
             <span class="muted small">{accessLine}</span>
           </span>
           {#if c.blocked}<Badge tone="danger">{t('clients.badge.blocked')}</Badge>
+          {:else if c.waiting}<Badge tone="warning">{t('approval.noInternet')}</Badge>
           {:else if pausedNow}<Badge tone="warning">{t('clients.detail.access.pausedBadge')}</Badge>
           {:else}<Badge tone="success">{t('clients.detail.access.allowedBadge')}</Badge>{/if}
         </div>
-        <div>
+        {#if c.waiting && c.random_mac}<p class="muted small m0">{t('approval.private')}</p>{/if}
+        <div class="row">
+          {#if c.waiting}
+            <Button
+              variant="primary"
+              icon="check"
+              onclick={() => setApproved(true)}
+              disabled={busy === 'approve'}
+            >
+              {t('approval.approve')}
+            </Button>
+          {:else if approval.data?.active}
+            <Button onclick={() => setApproved(false)} disabled={busy === 'approve'}>
+              {t('approval.revoke')}
+            </Button>
+          {/if}
           <Button
             variant={c.blocked ? 'secondary' : 'danger-quiet'}
             icon={c.blocked ? 'check' : 'pause'}

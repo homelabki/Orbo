@@ -211,6 +211,22 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
 
+## Approving new devices
+
+**Clients › Approve new devices** (off by default): a device that joins your network for the first time has no Internet
+until you approve it, on the dashboard, in **Clients**, or from the notification, which links to its page.
+
+- When you turn it on, every device the router already knows is approved, also the ones that are off.
+- A waiting device still reaches Orbo and your other devices, so you cannot lock yourself out.
+- Turning it off gives everybody Internet. Turning it on again approves every device known then, also the ones that
+  were waiting.
+- Phones and laptops can use a private Wi-Fi address that changes; the device then comes back as a new one. In its
+  Wi-Fi settings for your network, choose a fixed address (iPhone) or the device's own address (Android).
+- An address can be copied: this keeps unknown devices out, not a determined attacker. If you see a device you do not
+  know, change the Wi-Fi password too.
+- If the list is lost or damaged, every device has Internet and Orbo says so: press *Start again*.
+- On an access point or in bridge mode it is not available: turn it on in the main router.
+
 ## Wi-Fi quality of a device
 
 A device's page shows its **Wi-Fi quality** over the last 24 hours: a sentence on what it means, the signal and the
