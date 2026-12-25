@@ -19,6 +19,7 @@ import * as EL from 'orbo.eventlog';
 import * as W from 'orbo.wan';
 import * as N from 'orbo.notify';	// notifications (#253)
 import * as NQ from 'orbo.notifyq';
+import * as A from 'orbo.approval';	// device approval (#358)
 
 const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
 const sub = ARGV[0];
@@ -81,8 +82,12 @@ function notify(env) {
 	if (sub == 'dhcp' && N.wants(cfg, 'device-new', email)) {
 		const it = q.new_device(env, now, () => NQ.seed_macs(fs, cur));
 
-		if (it)
+		if (it) {
+			if (A.waiting(A.parse_state(fs.readfile(A.STATE)), it.p.mac))
+				it.p.waiting = true;
+
 			push(items, it);
+		}
 	}
 
 	if (sub == 'iface' && N.uplink_of(env.INTERFACE) == env.INTERFACE

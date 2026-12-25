@@ -1,0 +1,326 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Device approval (#358), installed as /usr/libexec/orbo-approval. Not a daemon: it runs once and exits.
+//   orbo-approval sync           load the rules: procd (boot, config changes), hotplug (a network came up)
+//   orbo-approval approve <mac>  add a device to the list, then sync (orbo.approval approve)
+//   orbo-approval revoke <mac>   take it off the list, cut its connections
+//   orbo-approval restart        approve what the router knows now, then sync (after a lost list)
+//
+// The new rules are checked with `nft -c` before they replace the old ones, because fw4 loads the same
+// file: a broken one would take the whole firewall with it. When anything is wrong (no list, rules
+// refused) nothing is dropped and state.json says why; the UI shows it and an event is recorded.
+//
+// Flow offloading: an offloaded connection skips the forward chain. Its conntrack entry is deleted
+// (OpenWrt: write the address to /proc/net/nf_conntrack), which ends the offload too; the next packet
+// meets the rule. That is done when enforcement starts and when a device is revoked.
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as A from 'orbo.approval';
+import * as C from 'orbo.clients';
+import * as EL from 'orbo.eventlog';
+import * as NQ from 'orbo.notifyq';
+import * as P from 'orbo.parental';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const NFT = '/usr/sbin/nft';
+const RULES = `${A.DIR}/rules.nft`;
+const CONNTRACK = '/proc/net/nf_conntrack';
+const LOCK = `${A.DIR}/lock`;
+const X = A.EXIT;
+
+/** Writes through a temporary file (never named *.nft: the include picks those up). */
+function write(path, text, flash) {
+	const tmp = `${path}.tmp`;
+	const f = fs.open(tmp, 'w', 0600);
+
+	if (!f)
+		return false;
+
+	const n = f.write(text);
+
+	f.close();
+
+	if (n != length(text) || fs.stat(tmp)?.size != length(text))
+		return false;
+
+	// On flash: data before the rename, so a power cut leaves the old list or the new one.
+	if (flash)
+		F.run('sync');
+
+	return !!fs.rename(tmp, path);
+}
+
+function save_list(macs) {
+	fs.mkdir('/etc/orbo', 0700);
+
+	return write(A.LIST, A.list_text(macs), true);
+}
+
+function dump() {
+	try {
+		const conn = connect(null, 5);
+		const d = conn?.call('network.interface', 'dump');
+
+		return d;
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function neighbours() {
+	return A.parse_neigh((F.run('ip -4 neigh show 2>/dev/null')[0] ?? '') + '\n' + (F.run('ip -6 neigh show 2>/dev/null')[0] ?? ''));
+}
+
+/**
+ * Every device the router knows: leases, ARP, static leases, Orbo's names (NQ.seed_macs), the
+ * notifications' known list, IPv6 neighbours, parental groups, and whatever sent a frame through the home
+ * bridges lately (whatever its address): the device used to turn this on is always there.
+ */
+function known(c, homes) {
+	const out = [...NQ.seed_macs(fs, c), ...(NQ.create(fs).known_list() ?? [])];
+	const devs = map(homes, (h) => h.device);
+
+	for (let n in neighbours())
+		if (n.dev in devs)
+			push(out, n.mac);
+
+	for (let d in devs)
+		for (let m, e in C.parse_fdb(fs.readfile(`/sys/class/net/${d}/brforward`)))
+			if (!e.local)
+				push(out, m);
+
+	const pc = P.config(c.get_all(P.TABLE) ?? {});
+
+	for (let g in pc.groups)
+		push(out, ...g.macs);
+
+	for (let d in pc.devices)
+		push(out, d.mac);
+
+	return out;
+}
+
+/** Loads `rules` with the include. → null or nft's message; then nothing is dropped any more. */
+function load(rules) {
+	const check = `${A.DIR}/check`;
+
+	write(check, A.nft_check(fs.readfile(A.NFT_INCLUDE), rules));
+
+	let r = F.run(`${NFT} -c -f ${check} 2>&1`);
+
+	fs.unlink(check);
+
+	if (r[1] == 0 && write(RULES, rules)) {
+		r = F.run(`${NFT} -f ${A.NFT_INCLUDE} 2>&1`);
+
+		if (r[1] == 0)
+			return null;
+	}
+
+	// Fail open: neither fw4's next reload nor the running ruleset may keep a half-made or old rule.
+	fs.unlink(RULES);
+	F.run(`${NFT} delete table inet ${A.TABLE} 2>&1`);
+
+	return trim(r[0] ?? '') || 'nft failed';
+}
+
+/** Ends the open connections of home devices that are not approved. */
+function cut(devices, macs) {
+	for (let ip in A.cut_list(neighbours(), C.parse_leases(fs.readfile('/tmp/dhcp.leases')), devices, macs)) {
+		const f = fs.open(CONNTRACK, 'w');
+
+		if (!f)
+			return;
+
+		f.write(`${ip}\n`);
+		f.close();
+	}
+}
+
+function record(e) {
+	EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR).record({ type: 'device', ...e }, time());
+}
+
+/** The sync, under the lock. `opts.cut`: a device was revoked. */
+function apply(opts) {
+	const c = cursor();
+	const cfg = { orbo: c.get_all('orbo'), network: c.get_all('network'), firewall: c.get_all('firewall') };
+	const prev = A.parse_state(fs.readfile(A.STATE));
+	const st = { t: time(), enabled: cfg.orbo?.approval?.enabled == '1', active: false };
+	let macs = null, homes = [];
+
+	// Off, and it was off: nothing is loaded (this runs on every change of /etc/config/orbo).
+	if (!st.enabled && prev && !prev.enabled && !prev.error)
+		return X.ok;
+
+	if (st.enabled) {
+		const d = dump();
+
+		// netifd does not answer: keep what is enforced.
+		if (!d && prev?.active)
+			return X.failed;
+
+		st.reason = A.mode_of(cfg, d);
+
+		if (!st.reason) {
+			homes = A.home_networks(cfg, d);
+			macs = A.parse_list(fs.readfile(A.LIST));
+
+			if (!length(homes))
+				st.reason = 'networks';
+			else if (opts?.seed || fs.access(A.SEED)) {
+				const next = A.merge(macs, known(c, homes), st.t);
+
+				if (length(next) == length(macs ?? {}) || save_list(next)) {
+					macs = length(next) ? next : null;
+					fs.unlink(A.SEED);
+				}
+				else {
+					macs = null;
+					st.reason = 'write';
+				}
+			}
+
+			if (!st.reason && !macs)
+				st.reason = 'list';
+		}
+	}
+
+	const devices = map(homes, (h) => h.device);
+	const on = st.enabled && !st.reason;
+	const err = load(A.nft_rules(on ? macs : null, devices));
+
+	if (err) {
+		st.error = err;
+		warn(`orbo-approval: ${err}\n`);
+
+		if (on)
+			st.reason = 'nft';
+	}
+
+	if (on && !err) {
+		st.active = true;
+		st.macs = macs;
+		st.networks = map(homes, (h) => h.name);
+
+		if (!prev?.active || opts?.cut)
+			cut(devices, macs);
+	}
+
+	if (!st.reason)
+		delete st.reason;
+
+	// Nobody is blocked although it is on: say so once.
+	if (st.reason in ['list', 'write', 'nft'] && prev?.reason != st.reason)
+		record({ severity: 'warning', key: 'events.approval.not-enforced', params: { reason: st.reason } });
+
+	write(A.STATE, sprintf('%J', st));
+
+	return err || st.reason == 'write' ? X.failed : X.ok;
+}
+
+/** Runs fn under the lock; another run (hotplug, procd, rpcd) is waited for up to 10 s. */
+function locked(fn) {
+	fs.mkdir('/tmp/orbo', 0755);
+	fs.mkdir(A.DIR, 0700);
+
+	if (!F.lock(LOCK, 60, 100, 100)) {
+		warn('orbo-approval: another run is busy\n');
+		return X.failed;
+	}
+
+	let rc = X.failed;
+
+	try {
+		rc = fn();
+	}
+	catch (e) {
+		warn(`orbo-approval: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	fs.rmdir(LOCK);
+
+	return rc;
+}
+
+/** What to call a device in the event log: Orbo's name, its DHCP name, else the MAC. */
+function name_of(mac) {
+	const n = F.load('/etc/orbo/clients.json')?.[uc(mac)]?.name;
+
+	if (n)
+		return n;
+
+	for (let l in C.parse_leases(fs.readfile('/tmp/dhcp.leases')))
+		if (A.mac_of(l.mac) == mac && l.hostname)
+			return l.hostname;
+
+	return uc(mac);
+}
+
+function change(mac, approve) {
+	const macs = A.parse_list(fs.readfile(A.LIST));
+
+	if (!macs)
+		return X.no_list;
+
+	if ((macs[mac] != null) == approve)
+		return X.ok;
+
+	if (approve && length(macs) >= A.MAX_MACS)
+		return X.full;
+
+	// An empty list reads as a lost one, and would shut everybody out.
+	if (!approve && length(macs) == 1)
+		return X.last;
+
+	if (approve)
+		macs[mac] = time();
+	else
+		delete macs[mac];
+
+	if (!save_list(macs))
+		return X.write;
+
+	const rc = apply({ cut: !approve });
+
+	record({
+		severity: approve ? 'success' : 'info', mac,
+		key: approve ? 'events.approval.approved' : 'events.approval.revoked', params: { name: name_of(mac) },
+	});
+
+	return rc;
+}
+
+function main(cmd, arg) {
+	const mac = A.mac_of(arg);
+
+	switch (cmd) {
+	case 'sync':
+		return locked(() => apply());
+
+	case 'restart':
+		return locked(() => apply({ seed: true }));
+
+	case 'approve':
+	case 'revoke':
+		if (mac)
+			return locked(() => change(mac, cmd == 'approve'));
+	}
+
+	warn('usage: orbo-approval sync | restart | approve <mac> | revoke <mac>\n');
+	return X.usage;
+}
+
+// router/tests/unit/approval.test.uc loads this file and calls main() itself.
+if (global.ORBO_APPROVAL_TEST)
+	return { main };
+
+exit(main(ARGV[0], ARGV[1]));

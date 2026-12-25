@@ -378,8 +378,17 @@ function settings(cur) {
 	return N.config(cur?.get_all('orbo_notify'));
 }
 
+/** Orbo's address on the LAN, `http://192.168.1.1:8888/` (HTTP redirects when Force HTTPS is on). */
+function ui_url(cur) {
+	const first = (v) => type(v) == 'array' ? v[0] : split(v ?? '', ' ')[0];
+	const ip = match(first(cur?.get('network', 'lan', 'ipaddr')) ?? '', /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/);
+	const port = match(first(cur?.get('uhttpd', 'orbo', 'listen_http')) ?? '', /:([0-9]+)$/);
+
+	return `http://${ip ? ip[0] : '192.168.1.1'}:${port ? port[1] : '8888'}/`;
+}
+
 /**
- * What flush() and test() need: { cfg, lang, has_email, host, tz, vendor, now }. `vendor(mac)` is
+ * What flush() and test() need: { cfg, ui, lang, has_email, host, tz, vendor, now }. `vendor(mac)` is
  * optional (the OUI table is big: only the sender loads it).
  */
 function context(fs, cur, vendor) {
@@ -392,6 +401,7 @@ function context(fs, cur, vendor) {
 
 	return {
 		cfg,
+		ui: ui_url(cur),
 		lang: cfg.lang,
 		has_email: !!fs.access(MSMTP),
 		host: trim(fs.readfile('/proc/sys/kernel/hostname') ?? '') || 'OpenWrt',
@@ -502,4 +512,4 @@ function storage_item(state, fl, pct_limit, now) {
 	return null;
 }
 
-export { DIR, KNOWN, MSMTP, SCRIPT, MAX_KNOWN, create, settings, context, spawn_flush, lease_macs, arp_macs, seed_macs, update_item, storage_item };
+export { DIR, KNOWN, MSMTP, SCRIPT, MAX_KNOWN, create, settings, ui_url, context, spawn_flush, lease_macs, arp_macs, seed_macs, update_item, storage_item };

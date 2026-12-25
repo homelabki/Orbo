@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Device approval (#358). No daemon: a procd service without an instance, like orbo-parental. It runs
+# the one-shot sync at boot (after the firewall) and whenever procd reports a change to
+# /etc/config/orbo (turned on or off, rollback), network or firewall (which networks are home ones).
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/orbo-approval sync
+}
+
+reload_service() {
+	/usr/libexec/orbo-approval sync
+}
+
+service_triggers() {
+	procd_add_reload_trigger orbo network firewall
+}
