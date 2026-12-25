@@ -380,12 +380,14 @@ ssh_back() {
 # mesh networks (#367), for meshnet.uc: the VXLAN package the way the UI installs it. netifd must know the
 # protocol afterwards (the job restarts the network, so poll through new sessions). ip-full and kmod-veth are
 # only for the test's network namespace.
-vm "ubus call orbo.packages install '{\"feature\":\"vxlan\"}'" >"$logs/apk-vxlan.log" 2>&1 || true
-deadline=$(( $(date +%s) + 300 ))
+deadline=$(( $(date +%s) + 420 ))
 until vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
   [ "$(date +%s)" -lt "$deadline" ] || break
-  sleep 3
+  # Started again when it failed (a download): refused while the job runs.
+  vm "[ -e /lib/netifd/proto/vxlan.sh ] || ubus call orbo.packages install '{\"feature\":\"vxlan\"}'" >/dev/null 2>&1 || true
+  sleep 10
 done
+vm 'for d in /tmp/orbo/packages/jobs/*/; do echo "== $d rc=$(cat "$d/rc" 2>&1)"; cat "$d/meta.json" "$d/log"; done; ls -l /lib/netifd/proto/; lsmod | grep vxlan' >"$logs/apk-vxlan.log" 2>&1 || true
 vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"'" 2>/dev/null &&
   pass "feature vxlan: installed, netifd knows vxlan6" || fail "feature vxlan: installed, netifd knows vxlan6 (see apk-vxlan.log)"
 deadline=$(( $(date +%s) + 180 ))
