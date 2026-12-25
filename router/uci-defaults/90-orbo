@@ -276,6 +276,14 @@ orbo_wifisync() {
 	orbo_cron '/usr/libexec/orbo-wifisync' "$ORBO_WIFISYNC_CRON"
 }
 
+# guest access (#359): the cron line of /usr/libexec/orbo-guestpass (once a minute, never twice; postrm
+# removes it). It exits at once unless a guest access is running.
+ORBO_GUESTPASS_CRON='* * * * * /usr/libexec/orbo-guestpass tick'
+
+orbo_guestpass() {
+	orbo_cron '/usr/libexec/orbo-guestpass' "$ORBO_GUESTPASS_CRON"
+}
+
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
 # (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
 # Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
@@ -297,6 +305,7 @@ orbo_quality
 orbo_wifiquality
 orbo_homeassistant
 orbo_wifisync
+orbo_guestpass
 orbo_mdns
 orbo_cron_restart
 

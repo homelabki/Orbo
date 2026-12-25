@@ -177,6 +177,21 @@ router stops its key; change the Wi-Fi password too if the device was lost or st
 Fast roaming (802.11r and k, and v with the mesh package) can also be turned on per network on its own, for
 several access points with the same name.
 
+## Guest access for a few hours
+
+**Wi-Fi › Temporary guest access** opens the guest Wi-Fi for 2, 4 or 8 hours, a day or until the end of the weekend,
+with a new password. Choose what happens at the end: the **password changes**, or the **guest Wi-Fi turns off** (its
+password changes too). Apply and keep like any other change; the card then shows a QR code for your guests, the time
+left, and *End now*.
+
+- Making a guest access replaces the guest password: devices that had the earlier one are disconnected.
+- It ends by itself, also after a restart or a power cut. When the router starts, its clock can be wrong until it
+  reaches a time server: Orbo then counts the time it has been running, so guests are never cut off early. Without
+  Internet the end can come later than planned.
+- If you have Wi-Fi changes waiting to be applied, the end waits for them, 15 minutes at most.
+- Orbo access points that follow this router (above) take the new password, and the end, within about a minute.
+- Removing Orbo during a guest access leaves the guest Wi-Fi on: end it first.
+
 ## Why isn't it working?
 
 **Internet › Why isn't it working?** tests the connection step by step (cable, address, box, Internet, site names, a
