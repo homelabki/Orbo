@@ -87,6 +87,8 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { UpnpStatus } from './types';
 // apps (#78)
 import type { AppsStatus } from './types';
+// banip (#364)
+import type { BanipStatus } from './types';
 // bridge mode (#232)
 import type { BridgeChange } from './types';
 // storage (#77)
@@ -115,6 +117,8 @@ import type { AdminStatus } from './types';
 import type { BackupCompare, BackupSettingsInput, BackupStatus, BackupTake } from './types';
 // firmware (#252)
 import type { FirmwareStatus } from './types';
+// device approval (#358)
+import type { ApprovalStatus } from './types';
 // guided connection check (#357)
 import type { CheckStatus, CheckTool } from './types';
 // Wi-Fi quality per device (#355)
@@ -598,6 +602,23 @@ export interface Backend {
     reset(): R<AppsStatus>;
   };
 
+  /* banip (#364) */
+  /**
+   * Known malicious addresses (`orbo.banip`), blocked by banIP (feature `banip`). Not staged: banIP only
+   * filters what comes from or goes to the Internet. Each change answers at once; poll `status` while `loading`.
+   */
+  banip: {
+    status(): R<BanipStatus>;
+    /** `invalid` with `lists` (`required`, `not-found`) or `memory` (`too-low`, `unsupported`). */
+    setEnabled(enabled: boolean, lists?: string[]): R<BanipStatus>;
+    setLists(lists: string[]): R<BanipStatus>;
+    /** `invalid` with `address`: `required`, `bad-address`, `too-wide`, `exists`, `too-many`. */
+    addAllow(address: string, name?: string): R<BanipStatus>;
+    removeAllow(address: string): R<BanipStatus>;
+    /** Downloads the lists again. */
+    update(): R<BanipStatus>;
+  };
+
   /* storage (#77) */
   /**
    * USB drives (`orbo.storage`). Shares are UCI (`ksmbd` sections `share`, `minidlna.config`),
@@ -734,6 +755,24 @@ export interface Backend {
     join(code: string): R<WifiSyncStatus>;
     leave(): R<WifiSyncStatus>;
     syncNow(): R<WifiSyncStatus>;
+  };
+
+  /* device approval (#358) */
+  /**
+   * New devices get no Internet until approved (`orbo.approval`). Turning it on or off is staged into safe
+   * apply; the rest takes effect at once and never touches access to the router or the local network.
+   * Waiting devices have `waiting` in `clients.list`.
+   */
+  approval: {
+    status(): R<ApprovalStatus>;
+    /** Every device known when the change is applied is approved. `invalid` `fields.enabled`: `not-allowed` on an access point. */
+    setEnabled(enabled: boolean, label?: string): R<ApplyStatus>;
+    /** `conflict` while the list is missing (`restart` first). */
+    approve(mac: string): R<ApprovalStatus>;
+    /** Takes the approval back and cuts its open connections. `invalid` `fields.mac`: `last`. */
+    revoke(mac: string): R<ApprovalStatus>;
+    /** After a lost list: approves every device known now and enforces again. */
+    restart(): R<ApprovalStatus>;
   };
 
   /* guest access (#359) */

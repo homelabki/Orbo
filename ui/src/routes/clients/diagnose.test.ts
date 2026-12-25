@@ -28,6 +28,7 @@ describe('diagnose', () => {
     expect(id(client())).toBe('ok');
     expect(id(client({ blocked: true, online: false }))).toBe('blocked');
     expect(id(client({ online: false }))).toBe('offline');
+    expect(id(client({ waiting: true }))).toBe('waiting');
     expect(id(client({ ipv4: undefined }))).toBe('no-address');
     expect(id(client({ ipv4: '169.254.3.4' }))).toBe('own-address');
     expect(id(client(), undefined, 'weak')).toBe('weak');

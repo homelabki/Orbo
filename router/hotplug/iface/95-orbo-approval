@@ -1,0 +1,8 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# device approval (#358): a network came up, so the devices of the home networks may have changed
+# (/usr/libexec/orbo-approval, a one-shot ucode script; no daemon). Nothing runs while it is off.
+
+[ "$ACTION" = ifup ] && [ "$(uci -q get orbo.approval.enabled)" = 1 ] &&
+	[ -x /usr/libexec/orbo-approval ] && /usr/libexec/orbo-approval sync >/dev/null 2>&1

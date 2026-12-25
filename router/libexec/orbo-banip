@@ -1,0 +1,262 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Runs banIP for Orbo (#364), installed as /usr/libexec/orbo-banip. Not a daemon: one round, then it
+// exits. Pure logic in router/lib/orbo/banip.uc; see docs/api.md "orbo.banip".
+//
+//   apply     orbo.banip, after a change: starts banIP with the saved settings (lists it already has
+//             come from its copies in /tmp, only new ones are downloaded), or stops it when off
+//   refresh   orbo.banip update: downloads every list again
+//   event     hotplug, an interface came up: new addresses, gateway or DNS servers into the allow
+//             list, a new uplink device into banIP's settings
+//   tick      busybox crond, every 5 minutes (line added by uci-defaults/90-orbo): the same, plus the
+//             daily refresh and another try at lists that could not be downloaded
+//
+// event and tick exit at once while banIP is not installed or off.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, lsdir, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as B from 'orbo.banip';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat, popen });
+const STATE = `${B.DIR}/state.json`;
+const PENDING = `${B.DIR}/pending`;
+const HELPER_LOCK = `${B.DIR}/lock`;
+const LOCK_STALE = 120;
+const CRONTAB = '/etc/crontabs/root';
+
+const read = () => B.read_state({ readfile, access, lsdir, run: F.run }, cursor(), time());
+
+function init(action) {
+	return system(`${B.INIT} ${action} >/dev/null 2>&1`);
+}
+
+/** State kept between runs; `note`: why banIP was not started. */
+function remember(values) {
+	F.save(STATE, { ...(F.load(STATE) ?? {}), ...values });
+}
+
+/**
+ * Brings the allow list file and, when Orbo made the settings, banIP's uplink options up to date →
+ * { ok (there is an uplink), uplinks (they changed), added: [new allow list addresses] }.
+ */
+function sync() {
+	const c = cursor(), cfg = {};
+	const dump = connect(null, 10)?.call('network.interface', 'dump');
+
+	for (let name in ['network', 'dhcp', 'firewall'])
+		cfg[name] = c.get_all(name) ?? {};
+
+	const g = c.get_all('banip', 'global') ?? {};
+	const res = { ok: true, uplinks: false, added: [] };
+
+	// netifd did not answer: leave everything as it is.
+	if (!dump)
+		return res;
+
+	const text = readfile(B.ALLOWLIST) ?? '';
+	const want = B.protected_addresses(dump, cfg);
+	const next = B.with_auto(text, want);
+
+	if (next != text) {
+		const had = map(B.parse_allow(text), (e) => e.address);
+		const f = open(`${B.ALLOWLIST}.orbo-tmp`, 'w', 0644);
+
+		if (f) {
+			f.write(next);
+			f.close();
+			rename(`${B.ALLOWLIST}.orbo-tmp`, B.ALLOWLIST);
+			res.added = filter(want, (a) => index(had, a) < 0);
+		}
+	}
+
+	if (g[B.MANAGED] != '1' || g.ban_autodetect != '0')
+		return res;
+
+	const up = B.uplink_options(dump, cfg, g.ban_dev);
+
+	if (!up) {
+		res.ok = false;
+		return res;
+	}
+
+	const diff = B.changed(g, up);
+
+	if (length(diff)) {
+		for (let k, v in diff)
+			if (type(v) == 'array' && !length(v))
+				c.delete('banip', 'global', k);
+			else
+				c.set('banip', 'global', k, v);
+
+		c.commit('banip');
+		res.uplinks = true;
+	}
+
+	return res;
+}
+
+function stop() {
+	init('stop');
+	// A download that ended while banIP stopped may have left its table.
+	system('nft delete table inet banIP >/dev/null 2>&1');
+}
+
+/** Starts banIP (`how`: 'start' uses the copies in /tmp, 'reload' downloads) and waits until it works. */
+function start(how) {
+	const began = time();
+
+	init('enable');
+
+	if (how != 'reload')
+		stop();
+
+	init(how);
+
+	for (let i = 0; i < 20; i++) {
+		if ((stat(B.RUNTIME)?.mtime ?? 0) >= began && index(['processing', 'active', 'error'], F.load(B.RUNTIME)?.status) >= 0)
+			break;
+
+		sleep(1000);
+	}
+}
+
+/** Starts banIP after `s = sync()`, or stops it when there is no Internet interface. */
+function run(s, how, values) {
+	remember({ note: s.ok ? null : 'no-wan', ...(values ?? {}) });
+
+	if (s.ok)
+		start(how);
+	else
+		stop();
+}
+
+function apply() {
+	if (cursor().get('banip', 'global', 'ban_enabled') != '1') {
+		stop();
+		init('disable');
+		remember({ note: null, tries: 0 });
+		return;
+	}
+
+	// `refreshed` stays: lists already on the router are not downloaded again.
+	run(sync(), 'start', { tries: 0, tried: time(), refreshed: F.load(STATE)?.refreshed ?? time() });
+}
+
+function refresh() {
+	run(sync(), 'reload', { tries: 0, tried: time(), refreshed: time() });
+}
+
+/** Adds addresses to the running allow list; false when nft refused (banIP is then started again). */
+function allow_now(added) {
+	for (let v in ['v4', 'v6']) {
+		const l = filter(added, (a) => B.is_v6(a) == (v == 'v6'));
+
+		if (length(l) && system(`nft add element inet banIP allowlist.${v} '{ ${join(', ', l)} }' >/dev/null 2>&1`) != 0)
+			return false;
+	}
+
+	return true;
+}
+
+/** event and tick: true when banIP was started again. */
+function follow() {
+	const now = read();
+
+	// Loading: the next tick sees to it.
+	if (!now.enabled || now.busy || now.locked)
+		return true;
+
+	const s = sync();
+
+	if (s.uplinks || !s.ok || now.note == 'no-wan') {
+		if (s.ok || now.note != 'no-wan')
+			run(s, 'start');
+
+		return true;
+	}
+
+	if (now.table && length(s.added) && !allow_now(s.added)) {
+		run(s, 'start');
+		return true;
+	}
+
+	return false;
+}
+
+function tick() {
+	if (follow())
+		return;
+
+	const s = read(), st = F.load(STATE) ?? {}, now = time();
+	const loaded = B.loaded_lists(s.table);
+	const missing = filter(s.selected, (l) => index(loaded, l) < 0);
+	const nothing = s.runtime?.status != 'active' || length(missing) == length(s.selected);
+
+	if (st.refreshed == null)
+		// After a reboot banIP has just downloaded everything itself.
+		remember({ refreshed: now });
+	else if (B.refresh_due(now, localtime(now), st.refreshed, ord(readfile('/sys/class/net/br-lan/address') ?? '0', -2)) &&
+		!B.own_cron(readfile(CRONTAB)))
+		return refresh();
+
+	if (!length(missing) && s.runtime?.status == 'active') {
+		if (st.tries)
+			remember({ tries: 0 });
+
+		return;
+	}
+
+	// Nothing in LuCI's own setup is retried behind the user's back.
+	if (s.global[B.MANAGED] != '1')
+		return;
+
+	if (st.tried == null)
+		return remember({ tried: now, tries: 0 });
+
+	const n = (st.tries ?? 0) + 1;
+
+	if (now - st.tried >= B.retry_wait(n, nothing))
+		run({ ok: true }, 'start', { tries: n, tried: now });
+}
+
+const VERBS = { apply, refresh, tick, event: () => { sleep(5000); follow(); } };
+
+function main(verb) {
+	if (!VERBS[verb])
+		die('usage: orbo-banip apply|refresh|event|tick');
+
+	const asked = verb == 'apply' || verb == 'refresh';
+
+	if (!access(B.INIT) || !asked && cursor().get('banip', 'global', 'ban_enabled') != '1')
+		return;
+
+	mkdir('/var/run/orbo', 0700);
+	mkdir(B.DIR, 0700);
+
+	// A change waits for the run before it, and then uses the settings as they are now.
+	if (!F.lock(HELPER_LOCK, LOCK_STALE, asked ? 60 : 1, 1000))
+		return;
+
+	try {
+		VERBS[verb]();
+	}
+	catch (e) {
+		warn(`orbo-banip: ${e}\n`);
+	}
+
+	if (asked)
+		unlink(PENDING);
+
+	rmdir(HELPER_LOCK);
+}
+
+if (global.ORBO_BANIP_TEST)
+	return { main };
+
+main(ARGV[0]);

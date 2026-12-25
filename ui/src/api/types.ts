@@ -329,6 +329,7 @@ export type FeatureId =
   | /* vpn clients (#53) */ 'openvpn'
   | /* upnp (#51) */ 'upnp'
   | /* apps (#78) */ 'netifyd'
+  | /* banip (#364) */ 'banip'
   | /* storage (#77) */ 'storage'
   | 'smb'
   | 'dlna'
@@ -526,6 +527,8 @@ export interface Client {
   ap?: ClientAp;
   /** access points (#346): the user's mark (`setAccessPoint`); absent = automatic. */
   ap_mark?: boolean;
+  /** device approval (#358): kept off the Internet until approved; absent otherwise. */
+  waiting?: true;
 }
 
 /**
@@ -1953,6 +1956,56 @@ export interface AppsStatus {
   days: AppDay[];
 }
 
+/* ── banip (#364): known malicious addresses (orbo.banip) ───────────────── */
+
+/** One of banIP's lists. */
+export interface BanipList {
+  /** banIP's feed name, e.g. `spamhaus`. */
+  id: string;
+  /** One Orbo offers and describes; `false`: chosen in LuCI. */
+  known: boolean;
+  selected: boolean;
+  recommended: boolean;
+  /** In force now. `false` while selected and active: not downloaded, or empty. */
+  loaded: boolean;
+  /** MB of free memory needed to load it. */
+  memory: number;
+  /** Packets dropped from / to its addresses since the lists were loaded. */
+  inbound: number;
+  outbound: number;
+  /** banIP's own description, for an unknown list. */
+  description?: string;
+}
+
+export interface BanipAllow {
+  /** An address or network; a MAC address or a domain when added in LuCI. */
+  address: string;
+  kind: 'ip' | 'mac' | 'domain';
+  name?: string;
+}
+
+export interface BanipStatus {
+  installed: boolean;
+  enabled: boolean;
+  state: 'off' | 'loading' | 'active' | 'error';
+  /** With `error`: no Internet interface, none of the lists could be loaded, banIP is not running. */
+  reason?: 'no-wan' | 'no-list' | 'stopped';
+  /** Set up in LuCI: Orbo changes only the lists and the allow list. */
+  custom: boolean;
+  lists: BanipList[];
+  allow: BanipAllow[];
+  /** Always allowed, kept up to date by Orbo: private ranges, the router, its gateway and DNS servers. */
+  automatic: string[];
+  /** Packets dropped since the lists were loaded. */
+  blocked: number;
+  /** Addresses and networks loaded. */
+  entries?: number;
+  /** Unix seconds: when the lists were loaded. */
+  loaded_at?: number;
+  /** MB. `base`: what must be available besides the lists. */
+  memory?: { total: number; available: number; base: number };
+}
+
 /* ── storage (#77): USB drives and sharing (orbo.storage) ─────────────── */
 
 /** A drive that is not the router's own (a USB stick or disk, an SD card): one partition. */
@@ -2877,6 +2930,30 @@ export interface WifiQualityOf {
   step: number;
   /** null: not seen on this Wi-Fi in the last 24 hours. */
   device: WifiDeviceHistory | null;
+}
+
+/* ── device approval (#358) ─────────────────────────────────────────── */
+
+/** `orbo.approval status`. */
+export interface ApprovalStatus {
+  /** false: this router does not route the home's traffic (`mode`). */
+  supported: boolean;
+  /** `ap`: access point or satellite; `bridge`: relayed Wi-Fi uplink. */
+  mode?: 'ap' | 'bridge';
+  /** The committed setting. */
+  enabled: boolean;
+  /** Devices that are not approved are being kept off the Internet now. */
+  active: boolean;
+  /**
+   * On but not enforced (nobody is blocked): the list is missing or damaged (`list`), it could not be saved
+   * (`write`), nft refused the rules (`nft`, see `error`), no home network is up yet (`networks`), or `mode`.
+   */
+  reason?: 'list' | 'write' | 'nft' | 'networks' | 'ap' | 'bridge';
+  error?: string;
+  /** Number of approved devices while enforced. */
+  approved: number;
+  /** Home networks it applies to. */
+  networks: string[];
 }
 
 /* ── guided connection check (#357) ──────────────────────────────────── */

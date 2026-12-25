@@ -69,10 +69,14 @@ const FEATURES = [
 	// /usr/bin/mosquitto_pub, so its install also asks apk to drop the plain one (`!name`).
 	{ id: 'mqtt', packages: ['mosquitto-client-nossl'], stock: ['mosquitto-client-ssl'] },
 	{ id: 'mqtt_tls', packages: ['mosquitto-client-ssl'], any: ['mosquitto-client-ssl'], replaces: /^(mosquitto-client-nossl|libmosquitto-nossl)$/ },
+	// banip (#364): optional, not a dependency of orbo. Installed without its scripts, so banIP's service
+	// is neither enabled nor started, whatever an /etc/config/banip kept from before says; orbo.banip
+	// setEnabled does both.
+	{ id: 'banip', packages: ['banip'], no_scripts: true },
 ];
 
 /** apps (#78): packages apk must add with --no-scripts (also through `add`). */
-const NO_SCRIPTS = ['netifyd'];
+const NO_SCRIPTS = ['netifyd', /* banip (#364) */ 'banip'];
 
 /** apps (#78): `--no-scripts ` when the list holds one of NO_SCRIPTS, else ''. */
 function apk_flags(names) {

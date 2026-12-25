@@ -410,6 +410,17 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       cancel: () => call('orbo.firmware', 'cancel'),
     },
 
+    /* banip (#364) */
+    banip: {
+      status: () => call('orbo.banip', 'status'),
+      setEnabled: (enabled, lists) =>
+        call('orbo.banip', 'setEnabled', { enabled, ...(lists ? { lists } : {}) }),
+      setLists: (lists) => call('orbo.banip', 'setLists', { lists }),
+      addAllow: (address, name) => call('orbo.banip', 'addAllow', { address, ...(name ? { name } : {}) }),
+      removeAllow: (address) => call('orbo.banip', 'removeAllow', { address }),
+      update: () => call('orbo.banip', 'update'),
+    },
+
     /* apps (#78) */
     apps: {
       status: () => call('orbo.apps', 'status'),
@@ -476,6 +487,16 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       join: (code) => call('orbo.wifisync', 'join', { code }),
       leave: () => call('orbo.wifisync', 'leave'),
       syncNow: () => call('orbo.wifisync', 'syncNow'),
+    },
+
+    /* device approval (#358) */
+    approval: {
+      status: () => call('orbo.approval', 'status'),
+      setEnabled: (enabled, label) =>
+        call('orbo.approval', 'setEnabled', { enabled, ...(label ? { label } : {}) }),
+      approve: (mac) => call('orbo.approval', 'approve', { mac }),
+      revoke: (mac) => call('orbo.approval', 'revoke', { mac }),
+      restart: () => call('orbo.approval', 'restart'),
     },
 
     /* guest access (#359) */

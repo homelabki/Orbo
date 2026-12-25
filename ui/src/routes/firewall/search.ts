@@ -9,6 +9,7 @@ export const entries: SearchModule['entries'] = () => [
     title: 'search.setting.portForwards',
     keywords: 'search.kw.portForwards',
   }),
+  setting('firewall', 'banip', { title: 'search.setting.banip', keywords: 'search.kw.banip' }), // banip (#364)
   setting('firewall', 'firewall-reach', { title: 'search.setting.zones', keywords: 'search.kw.zones' }),
   setting('firewall', 'firewall-zones', {
     title: 'search.setting.zonePolicy',

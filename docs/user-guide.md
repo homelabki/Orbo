@@ -47,7 +47,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
-| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. Rules made in LuCI are shown read-only. |
+| **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. Rules made in LuCI are shown read-only. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. Names for your devices: `nas.lan`, `printer.lan` or a second name for either, and the names DHCP already gives. |
 | **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |
@@ -221,6 +221,22 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
+
+## Approving new devices
+
+**Clients › Approve new devices** (off by default): a device that joins your network for the first time has no Internet
+until you approve it, on the dashboard, in **Clients**, or from the notification, which links to its page.
+
+- When you turn it on, every device the router already knows is approved, also the ones that are off.
+- A waiting device still reaches Orbo and your other devices, so you cannot lock yourself out.
+- Turning it off gives everybody Internet. Turning it on again approves every device known then, also the ones that
+  were waiting.
+- Phones and laptops can use a private Wi-Fi address that changes; the device then comes back as a new one. In its
+  Wi-Fi settings for your network, choose a fixed address (iPhone) or the device's own address (Android).
+- An address can be copied: this keeps unknown devices out, not a determined attacker. If you see a device you do not
+  know, change the Wi-Fi password too.
+- If the list is lost or damaged, every device has Internet and Orbo says so: press *Start again*.
+- On an access point or in bridge mode it is not available: turn it on in the main router.
 
 ## Wi-Fi quality of a device
 

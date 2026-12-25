@@ -55,6 +55,8 @@ export interface Row {
   usage?: number;
   blocked: boolean;
   isNew: boolean;
+  /** device approval (#358): no Internet until approved. */
+  waiting: boolean;
   /** access points (#346). */
   ap: boolean;
   icon: IconName;
@@ -128,6 +130,7 @@ export function buildRows(
       ...(perClient ? { usage: fromTraffic ?? 0 } : {}),
       blocked: c.blocked,
       isNew: c.first_seen !== undefined && opts.now - c.first_seen < NEW_FOR && opts.now >= c.first_seen,
+      waiting: !!c.waiting,
       ap: !!c.ap,
       icon: iconOf(c, wired),
       ...(c.first_seen !== undefined ? { firstSeen: c.first_seen } : {}),
