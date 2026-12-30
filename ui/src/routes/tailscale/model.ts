@@ -44,7 +44,8 @@ const STOCK_ESTIMATE = 30 * 1024 * 1024;
 /** Will the package fit on the flash? From the feature's size and `packages.status().flash`. */
 export function spaceNote(info: Feature | undefined, flash: PackagesStatus['flash'] | undefined): SpaceNote {
   const pkg = info?.packages[0] ?? 'orbo-tailscale';
-  const need = info?.installed_size ?? info?.size ?? (info?.variant === 'stock' ? STOCK_ESTIMATE : SMALL_ESTIMATE);
+  const need =
+    info?.installed_size ?? info?.size ?? (info?.variant === 'stock' ? STOCK_ESTIMATE : SMALL_ESTIMATE);
   const base = { pkg, unavailable: info?.available === false, need: formatSize(need) };
   if (!flash) return { ...base, fits: null };
   return { ...base, fits: need * SPACE_MARGIN <= flash.free, free: formatSize(flash.free) };

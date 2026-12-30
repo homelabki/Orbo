@@ -4,7 +4,7 @@
 #
 # Host packages the CI runners (Ubuntu x86_64, GitHub-hosted) need, by group:
 #   sdk        the OpenWrt SDK build (orbo, orbo-tailscale, orbo-ttyd)
-#   qemu       the QEMU integration suite (ORBO_VM_ARCH picks qemu-system-x86 or -arm)
+#   qemu       the QEMU integration suite (ORBO_VM_ARCH picks qemu-system-x86, -mips or -arm)
 #   ttyd       cmake, for scripts/build-ttyd.sh
 #   qemu-user  qemu-aarch64-static, for package/orbo-ttyd/tests/run.sh
 #   busybox    BusyBox ash, the router's shell, for package/orbo-tailscale/tests/run.sh
@@ -22,6 +22,7 @@ patch:patch bzip2:bzip2 diff:diffutils msgfmt:gettext openssl:openssl fakeroot:f
 # headers the SDK's prerequisite check compiles against
 sdk_headers="ncurses.h:libncurses-dev"
 if [ "${ORBO_VM_ARCH:-aarch64}" = x86_64 ]; then qemu_bin=qemu-system-x86_64:qemu-system-x86
+elif [ "${ORBO_VM_ARCH:-aarch64}" = mips ]; then qemu_bin=qemu-system-mips:qemu-system-mips
 else qemu_bin=qemu-system-aarch64:qemu-system-arm; fi
 qemu_tools="$qemu_bin e2fsck:e2fsprogs resize2fs:e2fsprogs
 debugfs:e2fsprogs ssh:openssh-client ssh-keygen:openssh-client openssl:openssl

@@ -180,7 +180,10 @@
   <!-- Before the install: Orbo's slim build, and whether it fits. -->
   {#if space.fits === false}
     <Banner tone="danger" title={t('ts.space.noFitTitle')}>
-      {t(info?.variant === 'stock' ? 'ts.space.noFitStock' : 'ts.space.noFitSmall', { need: space.need ?? '', free: space.free ?? '' })}
+      {t(info?.variant === 'stock' ? 'ts.space.noFitStock' : 'ts.space.noFitSmall', {
+        need: space.need ?? '',
+        free: space.free ?? '',
+      })}
       {t('ts.space.howTo')}
       {#snippet actions()}
         <Button variant="ghost" href="#/vpn">{t('ts.space.wireguard')}</Button>
