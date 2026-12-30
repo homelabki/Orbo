@@ -19,6 +19,7 @@ import * as EL from 'orbo.eventlog';
 import * as W from 'orbo.wan';
 import * as N from 'orbo.notify';	// notifications (#253)
 import * as NQ from 'orbo.notifyq';
+import * as WS from 'orbo.weekly';	// weekly summary (#398)
 import * as A from 'orbo.approval';	// device approval (#358)
 
 const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
@@ -79,10 +80,20 @@ function notify(env) {
 	const now = time();
 	let items = [];
 
-	if (sub == 'dhcp' && N.wants(cfg, 'device-new', email)) {
+	const alert = N.wants(cfg, 'device-new', email), weekly = N.wants_weekly(cfg, email);
+
+	if (sub == 'dhcp' && (alert || weekly)) {
 		const it = q.new_device(env, now, () => NQ.seed_macs(fs, cur));
 
-		if (it) {
+		if (it && weekly)
+			q.weekly((old) => {
+				const st = WS.check(old) ?? WS.fresh(now);
+
+				WS.note_device(st, it.p, now);
+				return { st, flash: true };
+			});
+
+		if (it && alert) {
 			if (A.waiting(A.parse_state(fs.readfile(A.STATE)), it.p.mac))
 				it.p.waiting = true;
 

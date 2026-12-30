@@ -36,9 +36,10 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
 | `orbo-wifiquality` | cron, every minute | signal, link rate and moves of each Wi-Fi device → `/tmp/orbo/wifiquality`, 24 h in RAM (#355) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
+| `orbo-weekly` | `orbo-notify tick`, `orbo.notify` | weekly summary: record of the week, message (#398) |
 | `orbo-allowance` | cron, every minute; `init.d/orbo-allowance` (boot, clean restart) | monthly data allowance per uplink: count, alerts, cut-off (#363) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
-| `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354) |
+| `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354); runs its own Orbo update when the main router asks and its switch is on (#394) |
 | `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
@@ -128,6 +129,10 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 ## UPnP (#51)
 
 `ucode/orbo-upnp.uc` (pure parsing in `lib/orbo/upnp.uc`) reads miniupnpd's lease file and clears it (stop, empty, flush its `inet fw4` chains, start). miniupnpd itself is the optional package `miniupnpd-nftables` (feature `upnp`); Orbo starts nothing of its own. On/off is `upnpd.<section>.enabled`, staged through `orbo.apply` (`upnpd` is one of its configs). Unit tests: `tests/unit/upnp.test.uc`, `tests/unit/orbo-upnp.test.uc`; in the VM `tests/upnp.uc` installs miniupnpd, turns it on and off through safe apply, reads and clears mappings, applies a DMZ redirect and removes it all again.
+
+## What's open (`orbo.exposure`, #396)
+
+`ucode/orbo-exposure.uc` says whether fw4's table is loaded and which firewall files hold rules Orbo does not read; the rest of the screen is computed in the browser. Unit test: `tests/unit/orbo-exposure.test.uc`; in the VM `tests/exposure.uc` stops and starts the firewall.
 
 ## USB storage sharing (`orbo.storage`, #77)
 

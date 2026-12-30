@@ -8,4 +8,9 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.notifyQuiet',
     icon: 'bell',
   }),
+  setting('notifications', 'weekly-summary', {
+    title: 'search.setting.notifyWeekly',
+    keywords: 'search.kw.notifyWeekly',
+    icon: 'bell',
+  }),
 ];
