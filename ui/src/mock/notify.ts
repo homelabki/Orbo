@@ -24,6 +24,7 @@ export const EVENTS: NotifyEvent[] = [
   'update',
   'rollback',
   'allowance', // data allowance (#363)
+  'speed', // scheduled speed tests (#397)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 
@@ -64,6 +65,7 @@ export function demoNotify(nowSec: number): MockNotify {
       update: true,
       rollback: true,
       allowance: true,
+      speed: true,
     },
     quiet: { enabled: true, start: '22:00', end: '07:00' },
     rate_limit: 10,
