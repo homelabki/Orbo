@@ -1338,6 +1338,27 @@ Files `router/ucode/orbo-wifischedule.uc`, pure logic in `router/lib/orbo/wifisc
 Unit tests: `router/tests/unit/wifischedule.test.uc`; QEMU: `router/tests/wifischedule.uc` (the real rpcd and safe apply; no radio there).
 <!-- /wi-fi schedules (#360) -->
 
+<!-- lights (#400) -->
+## `orbo.leds` (the device's own lights, #400)
+
+Files `router/ucode/orbo-leds.uc`, logic in `router/lib/orbo/leds.uc`, the job `router/libexec/orbo-leds` (installed as `/usr/libexec/orbo-leds`, the only writer of `/sys/class/leds`), `router/init.d/orbo-leds`. Backend namespace `leds`.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `LedsStatus`: `count` (LEDs Orbo can drive; 0: the UI shows nothing), `mode` (`on`, `off`, `schedule`), `start`, `stop`, `clock` (NTP has set it since the start), `due` (they should be off now), `dark` (they were turned off), `lit` (names of those that still report being lit while `dark`, 64 at most), `blink` (seconds left), `system_off` (OpenWrt's `system.@system[0].leds_off`). |
+| `set` | `mode`, `start`, `stop` (`HH:MM`, used with `schedule`) | `LedsStatus`. Saves `orbo.leds` directly (not a network change: no safe apply) and starts the job. `invalid` with `fields` `mode`, `start`, `stop` `bad-value` (also for equal hours); `not-found` without a LED, except for `on`. |
+| `blink` | `stop?: boolean` | `LedsStatus` with the expected `blink`. Every LED, one flash per second (kernel trigger `timer`) for 60 s, then what they should be. `stop: true` ends it. `not-found` without a LED. |
+
+- **Which LEDs**: every entry of `/sys/class/leds` but keyboard and laptop LEDs (`input*::*`, `*::mute`…) and SD host LEDs (`mmc*::`). Lights wired to a switch chip or a PHY without a kernel driver are not there, which is the case for most port lights of managed switches: nothing can turn those off. Some that are there ignore what is written; `lit` has those that report it, others cannot be detected.
+- **Back to normal**: before the first change, the trigger of each LED, its options, brightness and colour go to `/var/run/orbo/leds.json` (RAM), and come back from there. Then `/etc/init.d/led start` applies the `led` sections of `/etc/config/system`, which Orbo never writes. A LED that something else lights meanwhile (LuCI, a Wi-Fi restart) is turned off again within a minute, and its new state is the one that comes back.
+- **Restart, crash**: after a restart the kernel and OpenWrt set the LEDs up from scratch and the RAM file is gone, so a blink leaves no trace; `init.d/orbo-leds` (after `led`) turns them off again when they should be. A job that dies is finished by cron.
+- **Cron**: `[ ! -e /var/run/orbo/leds.json ] || /usr/libexec/orbo-leds tick`, once a minute: the file is there only while the lights are off, have hours, or blink.
+- **Schedule**: every day from `start` to `stop`, router time; a stop before the start is the next day. Without a clock set by NTP since the start (`/var/run/orbo/clock`, as for `orbo.wifischedule`) the lights stay on: a restart at night leaves them on until NTP answers, up to a minute more.
+- **Removal**: `apk del orbo` first puts the lights back (`orbo-leds release`).
+
+Unit tests: `router/tests/unit/leds.test.uc` (a fake LED class); QEMU: `router/tests/leds.uc` (real rpcd, cron line and init script; the image has no LED, so plain files stand in).
+<!-- /lights (#400) -->
+
 <!-- connection check (#357) -->
 ## `orbo.check` ("Why isn't it working?", #357)
 

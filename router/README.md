@@ -39,6 +39,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354) |
 | `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
+| `orbo-leds` | `init.d/orbo-leds` (boot, `orbo` changes), `orbo.leds`; cron while there is something to do | the device's lights: off, off at night, blink (#400) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-approval` | `init.d/orbo-approval`, `hotplug/iface/95-orbo-approval`, `orbo.approval` | device approval: the list of approved devices, the nft table and events (#358) |

@@ -308,6 +308,14 @@ orbo_wifischedule() {
 	orbo_cron '/usr/libexec/orbo-wifischedule' "$ORBO_WIFISCHEDULE_CRON"
 }
 
+# lights (#400): the cron line of /usr/libexec/orbo-leds (once a minute, never twice; postrm removes it).
+# The file is in RAM and only there while the lights are off, have hours, or blink: ucode starts only then.
+ORBO_LEDS_CRON='* * * * * [ ! -e /var/run/orbo/leds.json ] || /usr/libexec/orbo-leds tick'
+
+orbo_leds() {
+	orbo_cron '/usr/libexec/orbo-leds' "$ORBO_LEDS_CRON"
+}
+
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
 # (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
 # Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
@@ -333,6 +341,7 @@ orbo_allowance
 orbo_banip
 orbo_guestpass
 orbo_wifischedule
+orbo_leds
 orbo_mdns
 orbo_cron_restart
 
