@@ -30,7 +30,7 @@ apk itself refuses an install that does not fit on the flash. It cannot refuse o
 | arm64 | ipq807x, ipq60xx, mediatek filogic | Real hardware (Netgear RBS350), containers |
 | x86-64 | PC, virtual machine | Virtual machine, on every change (CI) |
 | MIPS big-endian, 32-bit (`mips_24kc`) | realtek switches, ath79 | Virtual machine (malta), by hand |
-| MIPS little-endian, 32-bit (`mipsel_24kc`) | ramips (mt7621, mt76x8) | @@LE@@ |
+| MIPS little-endian, 32-bit (`mipsel_24kc`) | ramips (mt7621, mt76x8) | Virtual machine (malta), by hand |
 | ARM 32-bit (`arm_cortex-a15_neon-vfpv4`) | ipq40xx, ipq806x, mvebu | @@ARM@@ |
 
 No real MIPS or 32-bit ARM device has been tried yet: if you have one, a [device report](https://github.com/homelabki/Orbo/issues/new/choose) helps. On a 32-bit MIPS CPU some answers take 2 to 3 seconds (the package pages, above all).
