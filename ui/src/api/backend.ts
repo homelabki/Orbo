@@ -542,6 +542,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       override: (iface, on) => call('orbo.wifischedule', 'override', { iface, on }),
     },
 
+    /* lights (#400) */
+    leds: {
+      status: () => call('orbo.leds', 'status'),
+      set: ({ mode, start, stop }) => call('orbo.leds', 'set', { mode, start, stop }),
+      blink: (stop) => call('orbo.leds', 'blink', { stop }),
+    },
+
     /* guided connection check (#357) */
     check: {
       status: () => call('orbo.check', 'status'),

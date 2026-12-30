@@ -149,3 +149,17 @@ test('online upgrade: check, build, install', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Install and restart' }).click();
   await expect(page.getByText('Installing the new firmware').first()).toBeVisible();
 });
+
+// lights (#400)
+test('lights: off always, and blinking to find the router', async ({ page }) => {
+  await start(page);
+  const lights = page.getByRole('region', { name: 'Lights' });
+  await lights.getByRole('radio', { name: 'Always off' }).click();
+  await lights.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Lights saved')).toBeVisible();
+  await expect(lights.getByText(/The lights are off now/)).toBeVisible();
+  await lights.getByRole('button', { name: 'Blink the lights' }).click();
+  await expect(lights.getByText(/Blinking for \d+ more seconds/)).toBeVisible();
+  await lights.getByRole('button', { name: 'Stop blinking' }).click();
+  await expect(lights.getByText(/The lights are off now/)).toBeVisible();
+});

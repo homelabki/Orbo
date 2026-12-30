@@ -2990,6 +2990,35 @@ export interface WifiScheduleStatus {
 }
 /* /wi-fi schedules (#360) */
 
+/* lights (#400) */
+/** `schedule`: off from `start` to `stop` every day. */
+export type LedsMode = 'on' | 'off' | 'schedule';
+
+export interface LedsInput {
+  mode: LedsMode;
+  /** HH:MM, router time; a stop before the start is the next day. Used with `schedule`. */
+  start: string;
+  stop: string;
+}
+
+export interface LedsStatus extends LedsInput {
+  /** LEDs the router lets Orbo drive. 0: nothing to show. */
+  count: number;
+  /** The clock was set by NTP since the start. Until then a schedule does nothing. */
+  clock: boolean;
+  /** They should be off now. */
+  due: boolean;
+  /** They were turned off. */
+  dark: boolean;
+  /** Those that still say they are lit while `dark`: the hardware or another program drives them. */
+  lit: string[];
+  /** Seconds of blinking left. */
+  blink: number;
+  /** OpenWrt's own setting (`system.leds_off`) keeps them off. */
+  system_off: boolean;
+}
+/* /lights (#400) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**
