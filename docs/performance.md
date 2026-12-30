@@ -102,3 +102,17 @@ npm run perf -- http://localhost:4399/demo/ 4 5
 - **Polling**: screens refresh their live values (the dashboard every 2 to 30 s). Since this audit,
   polling pauses while the browser tab is hidden and catches up when it is shown again
   (`ui/src/lib/states/resource.svelte.ts`), so a forgotten tab no longer keeps rpcd busy.
+
+## Router memory and CPU
+
+Measured on OpenWrt 25.12.6, malta/be (32-bit MIPS, emulated) with 128 MB of RAM (#403):
+
+- **rpcd** grows from 1.7 MB to 14 MB with Orbo's plugins (peak 15.5 MB). It was 17 MB with a peak of 32 MB
+  before long regex bounds were removed: musl copies a pattern once per repetition, so `{1,253}` alone takes
+  2.5 MB. `router/tests/unit/run.sh` refuses bounds over 64; use `length()` (`labels_fit` in `orbo.uciops`).
+- **Cron jobs** take 2 to 3 MB each while they run (some took 17 MB for the same reason).
+- **Whole system**: 71 MB available before Orbo, 45 MB after installing it and reading every screen, of which
+  about 11 MB are apk's package lists in RAM.
+- **Slow calls**: `orbo.packages features` asks apk twice for all features (2.2 s) instead of simulating one
+  install per feature (55 s, over rpcd's 30 s limit); a password hash takes 0.06 s with `ucode-mod-digest`
+  instead of 39 s in ucode. The package pages take 2 to 3 s; everything else is under 2 s.
