@@ -5,6 +5,8 @@
 import type {
   BufferbloatGrade,
   RouterEvent,
+  SpeedSchedule,
+  SpeedScheduleInput,
   SpeedtestEstimate,
   SpeedtestLine,
   SpeedtestResult,
@@ -50,6 +52,8 @@ export interface MockSpeedtest {
   ended?: { state: 'cancelled' | 'failed'; started: number; finished: number; iface: string };
   persist?: boolean;
   savedAt?: number;
+  /** scheduled speed tests (#397): what was saved in this demo. */
+  schedule?: SpeedScheduleInput;
 }
 
 /** Board rows: minutes before the demo started (its "now" is 14:02). */
@@ -213,5 +217,61 @@ export function settings(st: MockSpeedtest, mwan3: boolean): SpeedtestSettings {
     limit_mb: LIMIT_MB,
     lines: LINES.map((l) => ({ ...l })),
     mwan3,
+  };
+}
+
+/* ── scheduled speed tests (#397): settings only, no test runs by itself in the demo ── */
+
+const OFF: SpeedScheduleInput = { enabled: false, frequency: 'daily', day: 'sun', time: '04:00', lines: [] };
+
+/** What is wrong with `setSchedule` arguments, as router/lib/orbo/speedsched.uc `check_set`. */
+export function scheduleIssues(st: MockSpeedtest, i: SpeedScheduleInput): Record<string, string> {
+  const f: Record<string, string> = {};
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(i.time)) f.time = 'bad-value';
+  for (const l of i.lines)
+    for (const k of ['down_kbit', 'up_kbit'] as const)
+      if (l[k] !== 0 && (!Number.isInteger(l[k]) || l[k] < 100 || l[k] > 1e8))
+        f[`lines.${l.iface}.${k}`] = 'out-of-range';
+  if (i.enabled && !merged(st, i).some((l) => l.enabled)) f.lines = 'required';
+  return f;
+}
+
+const merged = (st: MockSpeedtest, i: SpeedScheduleInput) => [
+  ...i.lines,
+  ...(st.schedule?.lines ?? []).filter((l) => !i.lines.some((x) => x.iface === l.iface)),
+];
+
+export function setSchedule(st: MockSpeedtest, i: SpeedScheduleInput) {
+  st.schedule = { ...i, lines: merged(st, i).map((l) => ({ ...l })) };
+}
+
+export function schedule(
+  st: MockSpeedtest,
+  mwan3: boolean,
+  metered: string[],
+  results: SpeedtestResult[],
+): SpeedSchedule {
+  const s = st.schedule ?? OFF;
+  return {
+    enabled: s.enabled,
+    frequency: s.frequency,
+    day: s.day,
+    time: s.time,
+    server: SERVER,
+    low_pct: 70,
+    alert_after: 3,
+    lines: LINES.map(({ iface, primary }) => ({
+      down_kbit: 0,
+      up_kbit: 0,
+      allow_metered: false,
+      enabled: false,
+      ...s.lines.find((l) => l.iface === iface),
+      iface,
+      up: true,
+      testable: primary || mwan3,
+      metered: metered.includes(iface),
+      estimate: estimate(results.find((r) => r.iface === iface)).bytes,
+      low: 0,
+    })),
   };
 }

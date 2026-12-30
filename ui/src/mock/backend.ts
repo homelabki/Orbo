@@ -492,6 +492,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     }
     return st;
   }
+  const speedSchedule = (t: number) =>
+    sp.schedule(
+      speedtest(t),
+      !!state.installed.mwan3,
+      Object.keys((state.allowance ??= allowanceMock.demoAllowance(t))),
+      sp.history(speedtest(t), state.start),
+    );
   /* system (#66) */
   const sysSt = (): sysm.MockSystem => (state.system ??= {});
   /* firmware (#252): a finished build puts its image in the upload slot. */
@@ -2114,6 +2121,18 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (s.persist) st.savedAt = Math.floor(t / 1000);
           else delete st.savedAt;
           return ok(sp.settings(st, !!state.installed.mwan3));
+        }),
+      // scheduled speed tests (#397)
+      schedule: () => call('orbo.speedtest.schedule', (t) => ok(speedSchedule(t))),
+      setSchedule: (s) =>
+        call('orbo.speedtest.setSchedule', (t) => {
+          const name = 'orbo.speedtest.setSchedule';
+          const st = speedtest(t);
+          const fields = sp.scheduleIssues(st, s);
+          if (Object.keys(fields).length)
+            return err('invalid', 'invalid speed test schedule, nothing changed', { call: name, fields });
+          sp.setSchedule(st, s);
+          return ok(speedSchedule(t));
         }),
     },
 

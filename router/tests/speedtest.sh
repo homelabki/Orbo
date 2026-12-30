@@ -4,9 +4,10 @@
 #
 # Runs on the router (QEMU image) after `apk add orbo`, as root. Speed test (#61) against a local
 # HTTP server on the host side of QEMU's user network (ORBO_TEST_HTTP, started by
-# tests/integration/run.sh): nothing scheduled, start returns at once and refuses a second run,
+# tests/integration/run.sh): nothing scheduled by default, start returns at once and refuses a second run,
 # status follows the phases, the result lands in the RAM history with an event, cancel, an
 # unreachable server, persistence off by default and on/off through orbo.speedtest configure.
+# Then the scheduled tests (#397): crontab line, a run by hand and one by crond, the verdict, off again.
 # Removal (runner and RAM data gone) is checked by tests/integration/run.sh.
 set -u
 
@@ -49,6 +50,7 @@ check "runner installed and executable" [ -x "$RUNNER" ]
 check "orbo.speedtest is on ubus" ubus list orbo.speedtest
 check "nothing schedules a test (no cron line)" sh -c "! grep -qs speedtest /etc/crontabs/root"
 check "nothing schedules a test (no hotplug hook)" sh -c "! grep -rqs speedtest /etc/hotplug.d"
+check "scheduled tests: off by default, no cron line" sh -c "! grep -qs orbo-speedsched /etc/crontabs/root"
 check "orbo.speedtest section exists" [ "$(uci -q get orbo.speedtest)" = speedtest ]
 check "default server is Cloudflare's speed endpoint" [ "$(uci -q get orbo.speedtest.download_url)" = 'https://speed.cloudflare.com/__down?bytes={bytes}' ]
 check "persistence is off by default" [ "$(uci -q get orbo.speedtest.persist)" = 0 ]
@@ -156,5 +158,57 @@ check "the flash file is private" [ "$(ls -l "$DB" | cut -c1-10)" = -rw------- ]
 ubus call orbo.speedtest configure '{"persist":false}' >/dev/null
 check "configure persist=false sets the UCI option back" [ "$(uci -q get orbo.speedtest.persist)" = 0 ]
 check "and removes the flash file" [ ! -e "$DB" ]
+
+# --- scheduled tests (#397) ----------------------------------------------------------------
+
+SCHED=/usr/libexec/orbo-speedsched
+TAB=/etc/crontabs/root
+SDB=/etc/orbo/speedsched.json
+line() { ubus call orbo.speedtest schedule | jsonfilter -e "@.lines[@.iface='wan'].$1"; }
+results() { ubus call orbo.speedtest history '{"limit":30}' | jsonfilter -e '@.results[*].ts' | wc -l; }
+# schedule <enabled> <time> <kbit/s promised>
+schedule() {
+	ubus call orbo.speedtest setSchedule "{\"enabled\":$1,\"frequency\":\"daily\",\"day\":\"sun\",\"time\":\"$2\",\"lines\":[{\"iface\":\"wan\",\"enabled\":true,\"down_kbit\":$3,\"up_kbit\":$3}]}"
+}
+
+uci set orbo.speedtest.download_url="$HTTP/__down?bytes={bytes}"
+uci set orbo.speedtest.duration=3
+uci set orbo.speedtest.limit_mb=200
+uci commit orbo
+# A time server may not have answered the VM yet: say that one did, through the hook ntpd calls.
+( ACTION=stratum stratum=3; . /etc/hotplug.d/ntp/90-orbo-clock )
+others=$(grep -vc orbo-speedsched "$TAB")
+
+check "script installed and executable" [ -x "$SCHED" ]
+check "schedule: off" [ "$(ubus call orbo.speedtest schedule | field '@.enabled')" = false ]
+check "schedule refuses a bad time" sh -c '! ubus call orbo.speedtest setSchedule "{\"enabled\":true,\"frequency\":\"daily\",\"day\":\"sun\",\"time\":\"25:00\",\"lines\":[]}" >/dev/null 2>&1'
+schedule true 04:10 1000 >/dev/null
+check "one cron line at the chosen time" [ "$(grep orbo-speedsched "$TAB")" = "10 4 * * * $SCHED run" ]
+check "the other cron lines are kept" [ "$(grep -vc orbo-speedsched "$TAB")" = "$others" ]
+
+n=$(results)
+"$SCHED" run
+echo "# $(ubus call orbo.speedtest schedule)"
+check "a run adds one result" [ "$(results)" = $((n + 1)) ]
+check "marked as scheduled" [ "$(ubus call orbo.speedtest history | field '@.results[0].scheduled')" = true ]
+check "as promised (1 Mbit/s)" [ "$(line last.verdict)" = ok ]
+check "nothing on flash for a healthy line" [ ! -e "$SDB" ]
+check "locks released" [ ! -d "$DIR/lock" -a ! -d "$DIR/sched.lock" ]
+
+schedule true 04:10 100000000 >/dev/null
+"$SCHED" run
+echo "# $(ubus call orbo.speedtest schedule) $(cat "$DIR/state.json")"
+case "$(line last.verdict)" in low|unsure) ok "under 100 Gbit/s: $(line last.verdict) $(line last.reason)" ;; *) no "under 100 Gbit/s: $(line last.verdict)" ;; esac
+check "no alert after one test" [ -z "$(line alerted)" ]
+
+n=$(results)
+schedule true "$(date -d "@$(($(date +%s) + 150))" +%H:%M)" 1000 >/dev/null
+i=0
+while [ "$(results)" = "$n" ] && [ $i -lt 50 ]; do sleep 5; i=$((i + 1)); done
+check "crond ran it at the chosen time" [ "$(results)" = $((n + 1)) ]
+wait_done
+schedule false 04:10 0 >/dev/null
+check "off: the cron line is gone" sh -c "! grep -q orbo-speedsched $TAB"
+rm -f "$SDB"
 
 exit $fail
