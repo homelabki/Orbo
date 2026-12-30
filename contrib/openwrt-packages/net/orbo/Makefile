@@ -136,6 +136,7 @@ define Package/orbo/install
 	# notifications (#253): sender and periodic checks run by busybox crond and hotplug (no daemon);
 	# the settings hold secrets: INSTALL_CONF installs them 0600
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-weekly $(1)/usr/libexec/orbo-weekly
 	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync

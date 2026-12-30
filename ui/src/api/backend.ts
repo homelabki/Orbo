@@ -448,6 +448,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       get: () => call('orbo.notify', 'get'),
       set: (changes) => call('orbo.notify', 'set', { ...changes }),
       test: (channel) => call('orbo.notify', 'test', { channel }),
+      weeklyPreview: () => call('orbo.notify', 'weeklyPreview'),
+      weeklySend: (channel) => call('orbo.notify', 'weeklySend', { channel }),
     },
 
     /* backups (#255) */

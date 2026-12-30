@@ -1104,6 +1104,9 @@ File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, q
 | `set` | `NotifyChanges`: any of `enabled`, `lang` (`en`, `fr`: the language of the messages; the UI sends its own), `events: { <id>: boolean }`, `quiet: { enabled?, start?, end? }` (`HH:MM` local time), `rate_limit` (1–60 messages per hour), `storage_pct` (50–99), `channels: { ntfy?: { enabled?, server?, topic?, token? }, telegram?: { enabled?, token?, chat_id? }, email?: { enabled?, host?, port?, security? (starttls, tls, none), user?, password?, from?, to? } }` | `NotifySettings`. Saved at once (`uci commit orbo_notify`, then `chmod 0600`): not network-affecting, so no safe apply. A secret left out keeps its value, `""` removes it. `invalid` with `fields` keyed by path (`channels.ntfy.topic`, `quiet.end`…): `required` (a channel turned on without its values: ntfy `topic`; Telegram `token`, `chat_id`; e-mail `host`, `from`, `to`), `bad-value` (ntfy topic `[A-Za-z0-9_-]{1,64}`; server `http(s)://host[:port][/path]`; ntfy token `[A-Za-z0-9_.-]{1,128}`; Telegram token `<digits>:<20–64 of [A-Za-z0-9_-]>`; chat id a number or `@channel`; any control character; quiet hours that start and end at the same time), `out-of-range`, `too-many` (more than 5 recipients), `too-long`, `not-allowed` (unknown key), `not-found` on `channels.email.enabled` without msmtp. The first time `device-new` can fire, the devices already there are remembered (dnsmasq's leases, ARP, static leases, Orbo's client names) so only later ones count. Turning notifications off empties the queue. |
 | `test` | `channel` (`ntfy`, `telegram`, `email`) | `{ sent: true, channel }`: a test message sent now through that saved channel, on or off, whatever the quiet hours and the rate limit (the UI saves first). `invalid` with `channel: "bad-value"` or `"required"` (not set up), `not-found` with `package: "not-found"` (e-mail without msmtp), `unknown` with `fields: { channel: <reason> }`: `auth` (HTTP 401/403, msmtp 77 or an authentication error), `not-found` (404), `rate-limited` (429), `network` (no connection, DNS), `tls` (certificate, TLS), `rejected` (any other refusal, e.g. Telegram's 400 for a wrong chat id), `missing` (no such program). Only the code comes back, never the command's output (Telegram's token is in its URL). Blocks the call for up to 15 s (the send timeout). |
 
+| `weeklyPreview` | | `{ title, body }`: the weekly summary (#398) exactly as it would be sent now, in the saved language, on or off. Read scope. `unknown` when it could not be made. |
+| `weeklySend` | `channel` | `{ sent: true, channel, title, body }`: the summary written and sent now through that saved channel; errors and waiting like `test`. It does not replace the next scheduled one. |
+
 ### UCI (`/etc/config/orbo_notify`, mode 0600)
 
 ```
@@ -1117,6 +1120,9 @@ config notify 'main'
 	option quiet_end '07:00'
 	option rate_limit '10'
 	option storage_pct '90'
+	option weekly '0'                   # weekly summary (#398)
+	option weekly_day 'mon'             # sun mon tue wed thu fri sat
+	option weekly_time '09:00'          # local time
 config channel 'ntfy'                   # enabled, server (https://ntfy.sh), topic*, token*
 config channel 'telegram'               # enabled, token*, chat_id
 config channel 'email'                  # enabled, host, port (587), security (starttls), user, password*, from, to
@@ -1141,6 +1147,25 @@ config channel 'email'                  # enabled, host, port (587), security (s
 - Messages are written on the router in English or French (`lang`), titled `<hostname>: …`; a new device shows its DHCP name, else the vendor from the OUI table.
 - ntfy: `POST <server>/<topic>?title=…&priority=…&tags=…` with the message as the body, `Authorization: Bearer <token>` when one is set. Telegram: `POST https://api.telegram.org/bot<token>/sendMessage` (`chat_id`, `text`, form-encoded). E-mail: `msmtp -C <rc> -t` with a config written 0600 to `/tmp/orbo/notify/msmtprc` for the send and removed after (`tls_trust_file /etc/ssl/certs/ca-certificates.crt`); `From: Orbo <from>`, UTF-8 plain text.
 - Residual risk: uclient-fetch takes the URL and headers on its command line, so the Telegram token, the ntfy topic and token are readable in `/proc/<pid>/cmdline` by local processes for the second or two a send takes. The message body and msmtp's password are only in 0600 files.
+
+### Weekly summary (#398)
+
+Off by default. `/usr/libexec/orbo-weekly` (started by `orbo-notify tick` once an hour and at the chosen time, never a daemon) writes it from what the router already recorded; texts and rules in `router/lib/orbo/weekly.uc`. `NotifySettings.weekly` is `{ enabled, day, time }`, and `set` takes any of the three (`weekly.day`, `weekly.time`: `bad-value`).
+
+| Section | Source | How long it is kept |
+| --- | --- | --- |
+| Outages | the connection samples (`orbo.quality`, one a minute, 24 h in RAM), added every hour to the record of the week | the record: RAM, copied to flash once a day and when an outage begins or ends (an hour apart at least). A restart loses at most what came after the last copy. |
+| New devices | the dhcp hotplug call that also makes the `device-new` notification (chosen or not) | the record, on flash at once. Only a router that gives the addresses (DHCP) sees them. |
+| Data used, top 5 devices | `orbo.traffic`, hourly, 30 days in RAM | lost by a restart unless traffic history is saved to flash; Internet lines only |
+| Updates | the daily check of the `update` event, read again with `apk --no-network` | RAM, two days. Left out while `update` is off or before the first check (an hour after a start). **The summary never fetches anything.** |
+| Last backup | `orbo.backup` (`/etc/orbo-backups`, USB drive) | flash |
+
+- A section without data is left out. One that covers less than the week says so: "Measured for 3 of 7 days", "Data used since 19 Nov 12:00", "New devices since 18 Nov". With nothing at all (a switch, an access point) the message is "Nothing to report this week."
+- Outage: two minutes or more without an answer to any ping, on every line. It begins only after a minute with an answer, so a provider that blocks pings and a router that is starting count as nothing (the section is then left out), and it goes on across a restart of up to an hour. With dual WAN, a line with outages of its own gets its own line.
+- The record is `/tmp/orbo/notify/weekly.json` and `/etc/orbo/notify-weekly.json` (0600, a few KB: outages and new devices of eight days, and the last chosen time handled). Turning the summary or the notifications off removes it.
+- When: the latest chosen time not handled yet. A router that was off or offline then sends it when it is back, within three days; later that week is skipped. Nothing goes out before a time server set the clock (or an hour after the start), nor while the Internet is down. Turning it on, or changing the day or time, never sends for a time already passed.
+- Once: a chosen time is queued once, and marked on flash as soon as one channel took the message, so a restart does not repeat it. A send that the service accepted but that timed out is sent again, like any notification.
+- It is its own message, never part of a digest; quiet hours and the hourly limit apply. Plain text on every channel (no Markdown or HTML mode), so names with `*`, `_` or `<` arrive as they are; names are cut at 40 bytes and lists at five, about 1.5 KB at most (ntfy takes 4096 bytes, Telegram 4096 characters).
 
 ### Outbound requests: an opt-in exception
 

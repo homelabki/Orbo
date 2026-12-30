@@ -2284,6 +2284,18 @@ export type NotifyEvent =
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
+export type NotifyDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+/** Weekly summary (#398): local day and time (`HH:MM`). */
+export interface NotifyWeekly {
+  enabled: boolean;
+  day: NotifyDay;
+  time: string;
+}
+/** The summary exactly as it is sent (plain text). */
+export interface NotifyWeeklyMessage {
+  title: string;
+  body: string;
+}
 /** Why the last send through a channel failed (`ok` when it worked). */
 export type NotifyOutcome =
   'ok' | 'auth' | 'not-found' | 'rate-limited' | 'network' | 'tls' | 'rejected' | 'missing';
@@ -2328,6 +2340,7 @@ export interface NotifySettings {
   rate_limit: number;
   /** Flash use (percent, 50–99) that counts as almost full. */
   storage_pct: number;
+  weekly: NotifyWeekly;
   channels: { ntfy: NotifyNtfy; telegram: NotifyTelegram; email: NotifyEmail };
   /** Notifications waiting (quiet hours, rate limit, a failed send). */
   queued: number;
@@ -2348,6 +2361,7 @@ export interface NotifyChanges {
   quiet?: Partial<NotifySettings['quiet']>;
   rate_limit?: number;
   storage_pct?: number;
+  weekly?: Partial<NotifyWeekly>;
   channels?: {
     ntfy?: Partial<{ enabled: boolean; server: string; topic: string; token: string }>;
     telegram?: Partial<{ enabled: boolean; token: string; chat_id: string }>;

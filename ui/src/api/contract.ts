@@ -100,7 +100,7 @@ import type { StorageSpace } from './types';
 // terminal (#202)
 import type { TerminalSession } from './types';
 // notifications (#253)
-import type { NotifyChanges, NotifyChannelId, NotifySettings } from './types';
+import type { NotifyChanges, NotifyChannelId, NotifySettings, NotifyWeeklyMessage } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
@@ -712,6 +712,12 @@ export interface Backend {
     set(changes: NotifyChanges): R<NotifySettings>;
     /** Sends a test message now through a saved channel. `unknown` with `fields.channel` = the reason (NotifyOutcome). */
     test(channel: NotifyChannelId): R<{ sent: boolean; channel: NotifyChannelId }>;
+    /** Weekly summary (#398): the message as it would be sent now. */
+    weeklyPreview(): R<NotifyWeeklyMessage>;
+    /** Sends the summary now through a saved channel and answers it; errors like `test`. */
+    weeklySend(
+      channel: NotifyChannelId,
+    ): R<{ sent: boolean; channel: NotifyChannelId } & NotifyWeeklyMessage>;
   };
 
   /* backups (#255) */

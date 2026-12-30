@@ -6,7 +6,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { unwrap, type NotifySettings } from '$api';
 import { features } from '$lib/states/features.svelte';
 import { backend, resetDemo } from '../../mock/backend';
-import { changesOf, fieldError, formOf, hasChanges, outcomeText, secretSet, testOutcome } from './model';
+import {
+  changesOf,
+  fieldError,
+  formOf,
+  hasChanges,
+  inQuiet,
+  outcomeText,
+  secretSet,
+  testOutcome,
+} from './model';
 import Page from './Page.svelte';
 
 beforeEach(async () => {
@@ -163,5 +172,40 @@ describe('Notifications screen', () => {
     );
     expect(unwrap(await backend.notify.get()).channels.ntfy.topic_set).toBe(true);
     expect((backend.demo.state().notify as { ntfy: { topic: string } }).ntfy.topic).toBe('my-new-topic');
+  });
+});
+
+describe('weekly summary (#398)', () => {
+  it('is off by default; its changes, checks and quiet hours', async () => {
+    const s = await get();
+    expect(s.weekly).toEqual({ enabled: false, day: 'mon', time: '09:00' });
+    const f = formOf(s);
+    f.weekly.enabled = true;
+    f.weekly.day = 'sun';
+    expect(changesOf(s, f)).toEqual({ weekly: { enabled: true, day: 'sun' } });
+    const bad = await backend.notify.set({ weekly: { time: '25:00' } });
+    expect(!bad.ok && bad.error.fields).toEqual({ 'weekly.time': 'bad-value' });
+    const q = { enabled: true, start: '22:00', end: '07:00' };
+    expect([inQuiet(q, '23:00'), inQuiet(q, '07:00'), inQuiet({ ...q, enabled: false }, '23:00')]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('previews the message and sends the same one', async () => {
+    render(Page);
+    await fireEvent.click(await screen.findByLabelText('Send a weekly summary'));
+    expect(screen.getByLabelText<HTMLSelectElement>('Day').selectedOptions[0]!.textContent).toMatch(/Monday/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const shown = (await screen.findByTestId('weekly-message')).textContent;
+    expect(shown).toContain('Weekly summary');
+    expect(shown).toContain('Top devices\n- Living Room TV');
+    expect((await get()).weekly.enabled).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Send it now' }));
+    await waitFor(async () =>
+      expect((await get()).last).toMatchObject({ test: true, channels: { ntfy: 'ok' } }),
+    );
+    expect(screen.getByTestId('weekly-message').textContent).toBe(shown);
   });
 });

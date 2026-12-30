@@ -244,6 +244,18 @@ Your operator's count is the one that is billed and it can differ: rounding, oth
 reset hour. Type its figure in *Used so far this period* to match it. The count survives restarts; a power cut can
 lose up to the last hour. The cut-off comes a minute or two after 100 %, so leave a margin on expensive plans.
 
+## A summary every week
+
+**Notifications › Weekly summary** (off by default) sends one short message a week, on the day and time you choose:
+Internet outages and how long they lasted, new devices, data used per line and by the five busiest devices, updates
+and the last backup. *Preview* shows the message as it would leave now; *Send it now* sends it.
+
+- What the router has no data for is left out, and a part that does not cover the whole week says since when. The
+  first summary after you turn it on is therefore short. A restart clears the data counters, unless *Keep
+  history after reboot* is on in **Traffic**.
+- An access point or a switch has little to report: turn the summary on at your main router.
+- If the router was off or offline at that time, the summary leaves when it is back, within three days.
+
 ## Approving new devices
 
 **Clients › Approve new devices** (off by default): a device that joins your network for the first time has no Internet

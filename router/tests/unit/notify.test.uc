@@ -494,4 +494,44 @@ test('device approval (#358): a waiting device says where to approve it', () => 
 	eq(NQ.ui_url(cur({})), 'http://192.168.1.1:8888/');
 });
 
+/* ── weekly summary (#398) ────────────────────────────────────────────── */
+
+test('weekly: off by default, validated', () => {
+	eq(N.config(null).weekly, { enabled: false, day: 'mon', time: '09:00' });
+	eq(N.check_set(cfg(), { weekly: { enabled: true, day: 'sun', time: '18:30' } }, false).sets,
+		[['main', 'weekly', '1'], ['main', 'weekly_day', 'sun'], ['main', 'weekly_time', '18:30']]);
+	eq(N.check_set(cfg(), { weekly: { enabled: 1, day: 'someday', time: '25:00', x: 1 } }, false).fields,
+		{ 'weekly.enabled': 'bad-value', 'weekly.day': 'bad-value', 'weekly.time': 'bad-value', 'weekly.x': 'not-allowed' });
+	eq([N.wants_weekly(cfg(), false), N.wants_weekly(cfg({ main: { weekly: '1' } }), false), N.wants_weekly(cfg({ main: { weekly: '1' }, ntfy: { enabled: '0' } }), false)], [false, true, false]);
+});
+
+test('weekly: sent alone after the others, kept three days, marked as sent on flash', () => {
+	const fs = memfs(), q = NQ.create(fs, {});
+	const c = cfg({ main: { weekly: '1' } });
+	const ctx = { cfg: c, has_email: false, lang: 'en', host: 'Orbo', tz: CET, now: () => NOW };
+	const it = { event: 'weekly', kind: 'weekly', ts: NOW - 2 * 86400, p: { body: 'Week {host}\n<b>_x_', slot: NOW - 2 * 86400 } };
+
+	q.weekly(() => ({ st: { v: 1, since: 1, handled: 1 }, flash: true }));
+	eq([q.enqueue_weekly(it), q.enqueue_weekly(it)], [true, false]);
+	q.enqueue([{ event: 'storage', kind: 'low', ts: NOW, p: { pct: 91, free: 1 } }, { event: 'storage', kind: 'low', ts: NOW - 2 * 86400, p: { pct: 91, free: 1 } }]);
+	eq(q.flush(ctx), 'sent');
+	eq(length(fs.sent), 2);
+	ok(index(fs.sent[0].body, 'The flash is 91% full') == 0);
+	eq(fs.sent[1].body, 'Week {host}\n<b>_x_', 'as is');
+	eq(json(fs.files['/etc/orbo/notify-weekly.json']).handled, it.ts);
+	eq(fs.perms['/etc/orbo/notify-weekly.json'], 0600);
+	q.weekly_drop();
+	eq([q.weekly_read(), fs.files['/etc/orbo/notify-weekly.json']], [null, null]);
+});
+
+test('weekly: a failed send keeps it, not marked', () => {
+	const fs = memfs(), q = NQ.create(fs, {});
+
+	fs.run = () => ({ out: 'Connection failed', rc: 4 });
+	q.weekly(() => ({ st: { v: 1, since: 1, handled: 1 }, flash: true }));
+	q.enqueue_weekly({ event: 'weekly', kind: 'weekly', ts: NOW, p: { body: 'x', slot: NOW } });
+	eq(q.flush({ cfg: cfg({ main: { weekly: '1' } }), has_email: false, host: 'Orbo', tz: CET, now: () => NOW }), 'failed');
+	eq([q.status().queued, q.weekly_read().handled], [1, 1]);
+});
+
 done();
