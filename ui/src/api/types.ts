@@ -2280,7 +2280,15 @@ export interface TailscaleStatus {
 /* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
 
 export type NotifyEvent =
-  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback' | 'allowance'; // data allowance (#363)
+  | 'device-new'
+  | 'internet'
+  | 'failover'
+  | 'storage'
+  | 'temperature'
+  | 'update'
+  | 'rollback'
+  | 'allowance'
+  | 'cable'; // data allowance (#363), cable health (#393)
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
@@ -3119,4 +3127,28 @@ export interface AllowanceInput {
   /** With `correct`: the usage so far, as the operator counts it. */
   correct?: boolean;
   used_mb?: number;
+}
+
+/* ── cable health (#393) ─────────────────────────────────────────────── */
+
+/** What the once-a-minute check knows about one port (`orbo.ports health`). */
+export interface PortHealth {
+  /** Same as `PortInfo.device`. */
+  device: string;
+  /** Speed the port usually links at, in Mbit/s; null until it was learned (10 minutes with a link). */
+  usual: number | null;
+  /** The link is slower than usual, with the same device awake behind it. */
+  slow?: { speed: number; usual: number };
+  /** Damaged packets keep coming in: how many in the last hour. */
+  errors?: number;
+  /** The bridge has STP on (never by Orbo) and holds this port back: a second path leads there. */
+  paused?: boolean;
+}
+
+export interface CableHealth {
+  /** False until the first check after a restart. */
+  checked: boolean;
+  ports: PortHealth[];
+  /** The router's own traffic comes back on these ports. */
+  loop: { devices: string[] } | null;
 }

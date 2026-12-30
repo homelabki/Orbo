@@ -88,7 +88,7 @@ test('config: defaults without a file, everything off', () => {
 	const c = N.config(null);
 
 	eq([c.enabled, c.lang, c.rate_limit, c.storage_pct, c.quiet], [false, 'en', 10, 90, { enabled: false, start: '22:00', end: '07:00' }]);
-	eq(c.events, { 'device-new': true, internet: true, failover: true, storage: true, temperature: true, update: true, rollback: true, allowance: true });
+	eq(c.events, { 'device-new': true, internet: true, failover: true, storage: true, temperature: true, update: true, rollback: true, allowance: true, cable: true });
 	eq(c.channels.ntfy, { enabled: false, server: 'https://ntfy.sh', topic: '', token: '' });
 	eq(N.ready_channels(c, true), []);
 	eq(N.wants(c, 'internet', true), false);
@@ -158,9 +158,9 @@ test('check_set: invalid arguments', () => {
 test('check_set: events become a list; all off is stored as such', () => {
 	const r = N.check_set(cfg(), { events: { update: false, storage: false } }, false);
 
-	eq(r.sets, [['main', 'events', ['device-new', 'internet', 'failover', 'temperature', 'rollback', 'allowance']], ['main', 'events_known', N.EVENTS]]);
+	eq(r.sets, [['main', 'events', ['device-new', 'internet', 'failover', 'temperature', 'rollback', 'allowance', 'cable']], ['main', 'events_known', N.EVENTS]]);
 
-	const off = { 'device-new': false, internet: false, failover: false, storage: false, temperature: false, update: false, rollback: false, allowance: false };
+	const off = { 'device-new': false, internet: false, failover: false, storage: false, temperature: false, update: false, rollback: false, allowance: false, cable: false };
 
 	eq(N.check_set(cfg(), { events: off }, false).sets, [['main', 'events', []], ['main', 'events_known', N.EVENTS]]);
 });

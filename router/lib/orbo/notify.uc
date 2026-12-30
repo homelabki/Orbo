@@ -17,7 +17,7 @@ import * as P from 'orbo.parental';
 import { sh_quote } from 'orbo.files';
 
 /** What can be notified. `internet`: down and back up; `failover`: one uplink of two (dual WAN). */
-const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'temperature', 'update', 'rollback', /* data allowance (#363) */ 'allowance'];
+const EVENTS = ['device-new', 'internet', 'failover', 'storage', 'temperature', 'update', 'rollback', /* data allowance (#363) */ 'allowance', /* cable health (#393) */ 'cable'];
 
 /**
  * The events a saved list knew about when it has no `events_known` (saved before #363): an event added
@@ -654,6 +654,9 @@ const TEXT = {
 		'allowance.warn': ['Data allowance: {pct}% used', '{iface} has used {used} of {limit}. The count starts again on {reset}.'],
 		'allowance.full': ['Data allowance used up', '{iface} has used {used} of {limit}. The count starts again on {reset}.'],
 		'allowance.cut': ['Data allowance used up', '{iface} has used {used} of {limit} and is being cut off until {reset}. To lift this: Orbo › Internet › Data allowance.'],
+		'cable.slow': ['Slow cable on port {port}', 'Port {port} runs at {speed} Mbps instead of its usual {usual} Mbps. The cable or a plug is probably damaged: plug both ends in again, then try another cable.'],
+		'cable.errors': ['Bad cable on port {port}', 'Port {port} keeps receiving damaged data ({count} errors in the last hour). Plug both ends of the cable in again, then try another cable.'],
+		'cable.loop': ['Network loop', 'The router gets its own traffic back on port {port}. Two of its ports, or two of a switch, are probably joined by a cable: unplug the one that is not needed.'],
 		rollback: ['A change was undone', '{what} was not kept in time, so the router went back to the previous settings at {time}.'],
 		digest: ['{count} notifications', ''],
 		unknown: 'An unknown device',
@@ -678,6 +681,9 @@ const TEXT = {
 		'allowance.warn': ['Forfait de données : {pct} % utilisés', '{iface} a utilisé {used} sur {limit}. Le compteur repart de zéro le {reset}.'],
 		'allowance.full': ['Forfait de données épuisé', '{iface} a utilisé {used} sur {limit}. Le compteur repart de zéro le {reset}.'],
 		'allowance.cut': ['Forfait de données épuisé', '{iface} a utilisé {used} sur {limit} et va être coupé jusqu’au {reset}. Pour rétablir : Orbo › Internet › Forfait de données.'],
+		'cable.slow': ['Câble lent sur le port {port}', 'Le port {port} fonctionne à {speed} Mbps au lieu de {usual} Mbps d’habitude. Le câble ou une prise est sans doute abîmé : rebranchez les deux bouts, puis essayez un autre câble.'],
+		'cable.errors': ['Mauvais câble sur le port {port}', 'Le port {port} reçoit sans cesse des données abîmées ({count} erreurs dans la dernière heure). Rebranchez les deux bouts du câble, puis essayez un autre câble.'],
+		'cable.loop': ['Boucle réseau', 'Le routeur reçoit son propre trafic sur le port {port}. Un câble relie sans doute deux de ses ports, ou deux ports d’un switch : débranchez celui qui est en trop.'],
 		rollback: ['Une modification a été annulée', '{what} n’a pas été confirmé à temps : le routeur est revenu aux réglages précédents à {time}.'],
 		digest: ['{count} notifications', ''],
 		unknown: 'Un appareil inconnu',
@@ -799,6 +805,16 @@ function compose(item, ctx) {
 		p.reset = date(ctx?.tz, p.reset ?? 0, ctx?.lang);
 		prio = 4;
 		tags = 'bar_chart';
+		break;
+
+	case 'cable':	// cable health (#393)
+		key = `cable.${item.kind}`;
+
+		if (!T[key])
+			return null;
+
+		prio = item.kind == 'loop' ? 5 : 4;
+		tags = 'electric_plug';
 		break;
 
 	case 'rollback':

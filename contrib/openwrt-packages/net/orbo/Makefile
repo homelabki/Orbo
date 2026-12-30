@@ -154,6 +154,8 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
+	# cable health (#393): link speed, errors and loops, once a minute by busybox crond (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-cables $(1)/usr/libexec/orbo-cables
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -385,6 +387,12 @@ if grep -qs '/usr/libexec/orbo-wifischedule' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
+# cable health (#393): the cron line and the RAM state go; the usual speeds (/etc/orbo/cables.json) stay.
+if grep -qs '/usr/libexec/orbo-cables' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-cables/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -rf /tmp/orbo/cables
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

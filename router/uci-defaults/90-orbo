@@ -308,6 +308,14 @@ orbo_wifischedule() {
 	orbo_cron '/usr/libexec/orbo-wifischedule' "$ORBO_WIFISCHEDULE_CRON"
 }
 
+# cable health (#393): the cron line of /usr/libexec/orbo-cables (once a minute, never twice; postrm
+# removes it). It reads the ports' link speed and error counters, in RAM; no packet is sent.
+ORBO_CABLES_CRON='* * * * * /usr/libexec/orbo-cables sample'
+
+orbo_cables() {
+	orbo_cron '/usr/libexec/orbo-cables' "$ORBO_CABLES_CRON"
+}
+
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
 # (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
 # Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
@@ -333,6 +341,7 @@ orbo_allowance
 orbo_banip
 orbo_guestpass
 orbo_wifischedule
+orbo_cables
 orbo_mdns
 orbo_cron_restart
 

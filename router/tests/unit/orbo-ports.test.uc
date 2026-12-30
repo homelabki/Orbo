@@ -152,7 +152,7 @@ const call = (method, args, sid) => invoke(api, method, args, sid);
 const ROLES = { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
 
 test('signature', () => {
-	eq(sort(keys(api)), ['getRoles', 'list', 'setRoles']);
+	eq(sort(keys(api)), ['getRoles', 'health', 'list', 'resetHealth', 'setRoles']);
 	eq(api.setRoles.args, { roles: {} });
 });
 

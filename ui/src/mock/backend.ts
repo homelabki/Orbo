@@ -87,6 +87,7 @@ import * as tsMock from './tailscale'; // tailscale (#209)
 import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
 import * as allowanceMock from './allowance'; // data allowance (#363)
+import * as cablesMock from './cables'; // cable health (#393)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
@@ -198,6 +199,8 @@ export interface MockState {
   notify?: notifyMock.MockNotify;
   /** data allowance (#363): the limits set, with the usage at a moment of the demo's clock. */
   allowance?: allowanceMock.MockAllowance;
+  /** cable health (#393): the usual speed of each port. */
+  cables?: cablesMock.MockCables;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
   // events (#63)
@@ -1507,6 +1510,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
 
     ports: {
+      // cable health (#393)
+      health: () =>
+        call('orbo.ports.health', () =>
+          ok(cablesMock.view((state.cables ??= cablesMock.demoCables()), wz.portList(current()))),
+        ),
+      resetHealth: (device, what) =>
+        call('orbo.ports.resetHealth', () => {
+          const list = wz.portList(current());
+          const port = list.find((p) => p.device === device);
+          const name = 'orbo.ports.resetHealth';
+          if (!port) return err('not-found', 'no such port', { call: name, fields: { device: 'not-found' } });
+          const st = (state.cables ??= cablesMock.demoCables());
+          if (what === 'speed') {
+            if (port.speed) st[device] = port.speed;
+            else delete st[device];
+          }
+          return ok(cablesMock.view(st, list));
+        }),
       list: () => call('orbo.ports.list', () => ok(wz.portList(current()))),
       getRoles: () =>
         call('orbo.ports.getRoles', () =>
