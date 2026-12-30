@@ -30,7 +30,8 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import FeatureGate from '$lib/states/FeatureGate.svelte';
   import { features } from '$lib/states/features.svelte';
-  import { wizard } from '../draft.svelte';
+  import { setSection, wizard } from '../draft.svelte';
+  import { rolesForMode } from '../ports/roles'; // switch mode (#401)
   import type { StepProps } from '../steps';
   import {
     WIRED,
@@ -161,7 +162,10 @@
         modems = wr.ok ? wr.data.modems : [];
         live = wr.ok ? wr.data.uplinks : [];
         const fromPorts = (wizard.sections.ports as WizardPlan['ports'])?.roles;
-        roles = fromPorts ?? base?.ports?.roles ?? Object.fromEntries(ports.map((p) => [p.device, p.role]));
+        roles = rolesForMode(
+          fromPorts ?? base?.ports?.roles ?? Object.fromEntries(ports.map((p) => [p.device, p.role])),
+          false,
+        );
         suggested = suggestMode(roles);
         // The draft is a reactive proxy, which structuredClone refuses: work on a plain copy.
         const start =
@@ -225,6 +229,13 @@
     server = {};
   }
 
+  /** switch mode (#401): its roles are on the Port roles step, and it has no Internet step. */
+  function useAsSwitch() {
+    loaded = false; // this step's answers must not replace the section below
+    setSection('internet', { mode: 'switch', uplinks: [] });
+    goTo('ports');
+  }
+
   function onChoiceKey(e: KeyboardEvent) {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!by) return;
@@ -270,7 +281,7 @@
     const ports = wizard.sections.ports as WizardPlan['ports'];
     const found = await internetIssues(base, {
       internet: $state.snapshot(section) as WizardInternet,
-      ...(ports ? { ports } : {}),
+      ...(ports ? { ports: { roles: $state.snapshot(roles) } } : {}),
     });
     // First page of two connections: the details page has its own checks, so only this page's issues stop.
     const here =
@@ -381,6 +392,14 @@
         </button>
       {/each}
     </div>
+
+    <p class="line">
+      <Icon name="lan" size={16} />
+      <span>
+        {t('setup.internet.switch.what')}
+        <Button variant="ghost" size="sm" onclick={useAsSwitch}>{t('setup.internet.switch.go')}</Button>
+      </span>
+    </p>
 
     {#if missing}
       <Banner tone="warning" title={t(`setup.internet.missing.${missing}.title`)}>

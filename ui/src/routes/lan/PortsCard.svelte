@@ -5,21 +5,23 @@
   "Reorder" (#212) puts the ports in the order printed on the case: drag a port, or use its move left/right
   buttons; Save stages `orbo.main.port_order` (safe apply, like the other `orbo.main` preferences) and every
   screen then lists the ports in that order.
+  A switch (#401), or any device with many ports: pick a port on the panel to see what it does (PortDetails).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { backend, type PortInfo, type PortRoles, type WizardIssue } from '$api';
+  import { backend, type Client, type PortInfo, type PortRoles, type WizardIssue } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
-  import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
+  import PortPanel, { DENSE, type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { describeError } from '$lib/states/describe';
   import RolesEditor from '../setup/ports/RolesEditor.svelte';
-  import { linkSpeed } from '$lib/units';
-  import { portName } from '../setup/ports/roles';
+  import { panelPort, portName } from '../setup/ports/roles';
+  import PortDetails from './PortDetails.svelte';
+  import { portRates, reading, type PortRate, type PortReading } from './rates';
   import { moveTo, portOrderOps } from './order';
 
   interface Props {
@@ -33,9 +35,32 @@
      * Internet then, `ports.setRoles` accepts it.
      */
     wwan?: string;
+    /** Switch mode (#401). */
+    isSwitch?: boolean;
+    /** The known devices, for the picked port. */
+    clients?: Client[];
   }
 
-  let { ports, suggested, model, netName, wwan }: Props = $props();
+  let { ports, suggested, model, netName, wwan, isSwitch = false, clients = [] }: Props = $props();
+
+  // ── one port at a time (#401) ──
+  const byPort = $derived(isSwitch || ports.length > DENSE);
+  let picked = $state<string>();
+  const current = $derived(
+    ports.find((p) => p.device === picked) ??
+      ports.find((p) => p.is_request_port) ??
+      ports.find((p) => p.carrier) ??
+      ports[0],
+  );
+  let last: PortReading | undefined;
+  let rates = $state.raw<Record<string, PortRate>>({});
+  $effect(() => {
+    const now = reading(ports, Date.now());
+    // Under a second apart is the same poll read again (an edit was staged).
+    if (last && now.at - last.at < 1000) return;
+    if (last) rates = portRates(last, now);
+    last = now;
+  });
 
   const uid = $props.id();
   let editing = $state(false);
@@ -57,13 +82,6 @@
       ordered.map((p) => p.device),
     ),
   );
-  const toPanel = (p: PortInfo): Port => ({
-    label: p.label,
-    role: p.role,
-    link: p.carrier ? 'up' : 'down',
-    speed: linkSpeed(p.speed),
-    here: p.is_request_port,
-  });
 
   async function reorder() {
     order = ports.map((p) => p.device);
@@ -140,8 +158,15 @@
 
   const here = $derived(ports.find((p) => p.is_request_port));
   const changed = $derived(ports.some((p) => (roles[p.device] ?? p.role) !== p.role));
-  const noWan = $derived(!ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined);
-  const panel = $derived<Port[]>(ports.map(toPanel));
+  const noWan = $derived(
+    !isSwitch && !ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined,
+  );
+  const panel = $derived<Port[]>(
+    ports.map((p) => ({
+      ...panelPort(p),
+      ...(byPort ? { selected: p === current, note: portName(p) } : {}),
+    })),
+  );
 
   async function edit() {
     roles = Object.fromEntries(ports.map((p) => [p.device, p.role]));
@@ -204,6 +229,7 @@
         {ports}
         bind:roles
         {suggested}
+        {isSwitch}
         {model}
         bind:issues
         issuesId="{uid}-issues"
@@ -227,7 +253,7 @@
       <p class="intro">{t('lan.ports.order.intro')}</p>
       <div class="panel-wrap">
         <PortPanel
-          ports={ordered.map(toPanel)}
+          ports={ordered.map((p) => panelPort(p))}
           caption={model ? t('setup.ports.caption', { model }) : t('setup.ports.captionPlain')}
           label={t('lan.ports.order.preview')}
         />
@@ -288,26 +314,40 @@
       </div>
     </div>
   {:else}
-    <div class="panel-wrap">
+    <div class={['panel-wrap', byPort && 'always']}>
       <PortPanel
         ports={panel}
+        onSelect={byPort ? (x) => (picked = ports.find((p) => p.label === x.label)?.device) : undefined}
         caption={model ? t('setup.ports.caption', { model }) : t('setup.ports.captionPlain')}
         label={t('lan.ports.panel')}
       />
     </div>
-    <ul class="devs" aria-label={t('lan.ports.plugged')}>
-      {#each ports as p (p.device)}
-        <li>
-          <span class="tag"><RoleTag role={p.role}>{t(`setup.ports.tag.${p.role}`)}</RoleTag></span>
-          <strong>{t('ports.port', { label: p.label })}: {portName(p)}</strong>
-          <span class="muted">
-            {netName(p)}{#if p.is_request_port}<span class="m-only">
-                · {t('setup.ports.here.short')}
-              </span>{/if}
-          </span>
-        </li>
-      {/each}
-    </ul>
+    {#if byPort}
+      {#if current}
+        <PortDetails
+          port={current}
+          net={netName(current)}
+          rate={rates[current.device]}
+          devices={clients.filter(
+            (c) => c.online && c.connection.type === 'wired' && c.connection.device === current.device,
+          )}
+        />
+      {/if}
+    {:else}
+      <ul class="devs" aria-label={t('lan.ports.plugged')}>
+        {#each ports as p (p.device)}
+          <li>
+            <span class="tag"><RoleTag role={p.role}>{t(`setup.ports.tag.${p.role}`)}</RoleTag></span>
+            <strong>{t('ports.port', { label: p.label })}: {portName(p)}</strong>
+            <span class="muted">
+              {netName(p)}{#if p.is_request_port}<span class="m-only">
+                  · {t('setup.ports.here.short')}
+                </span>{/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </Card>
 
@@ -425,7 +465,7 @@
     display: none;
   }
   @media (max-width: 639.98px) {
-    .panel-wrap {
+    .panel-wrap:not(.always) {
       display: none;
     }
     .m-only {

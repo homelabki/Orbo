@@ -24,7 +24,6 @@
   import { href } from '$lib/router.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import { Resource, resource } from '$lib/states/resource.svelte';
-  import { linkSpeed } from '$lib/units';
   import {
     LiveWindow,
     RateMeter,
@@ -55,7 +54,10 @@
   import { ifaceName } from '$lib/uplinks';
   import { upstreamOf } from '../internet/mode'; // access point mode (#345)
   import Waiting from '../clients/Waiting.svelte'; // device approval (#358)
+  import { panelPort } from '../setup/ports/roles';
+  import { switchMode } from '$lib/switch-mode.svelte'; // switch mode (#401)
 
+  const sw = $derived(switchMode.on); // #401: no uplink, no internet traffic of its own
   const LIVE = 2000;
   const wan = resource(() => backend.wan.status(), { poll: 10_000 });
   const devices = resource(() => backend.network.devices(), { poll: LIVE, connection: null });
@@ -107,7 +109,9 @@
   const lanIface = $derived(lan.data?.find((i) => i.interface === 'lan'));
   // The bridge counts every home network on it; else the LAN interface's own device.
   const lanDevice = $derived(
-    devices.data?.['br-lan']?.statistics ? 'br-lan' : (lanIface?.l3_device ?? lanIface?.device),
+    ['br-lan', 'switch'].find((d) => devices.data?.[d]?.statistics) ??
+      lanIface?.l3_device ??
+      lanIface?.device,
   );
   const perUplink: Record<string, { down: number; up: number }> = {};
   $effect(() => {
@@ -157,7 +161,7 @@
       wan.data,
       clients.data,
       alerts,
-      orbo.data?.mesh?.role === 'ap' ? upstreamOf(lan.data) : undefined,
+      orbo.data?.mesh?.role === 'ap' || sw ? { ...upstreamOf(lan.data), switch: sw } : undefined,
     ),
   );
   const now = $derived(system.data?.localtime ?? Math.floor(Date.now() / 1000));
@@ -251,16 +255,7 @@
   });
 
   // ── ports ──
-  const panel = $derived<Port[]>(
-    (ports.data ?? []).map((p) => ({
-      label: p.label,
-      role: p.role,
-      link: p.carrier ? 'up' : 'down',
-      ...(p.speed ? { speed: linkSpeed(p.speed) } : {}),
-      here: p.is_request_port,
-      note: portUse(p),
-    })),
-  );
+  const panel = $derived<Port[]>((ports.data ?? []).map((p) => ({ ...panelPort(p), note: portUse(p) })));
   const inUse = $derived((ports.data ?? []).filter((p) => p.carrier).length);
 
   // ── busiest ──
@@ -326,18 +321,18 @@
     <h2 class="display">{sum.title}</h2>
     <p class="lead">{sum.text}</p>
   </div>
-  <div class="now">
-    <Stat
-      label={t('dashboard.downNow')}
-      value={live ? bits(live.down) : '—'}
-      sub={capacity?.down ? t('dashboard.of', { v: bits(capacity.down) }) : ' '}
-    />
-    <Stat
-      label={t('dashboard.upNow')}
-      value={live ? bits(live.up) : '—'}
-      sub={capacity?.up ? t('dashboard.of', { v: bits(capacity.up) }) : ' '}
-    />
-  </div>
+  {#if !sw}<div class="now">
+      <Stat
+        label={t('dashboard.downNow')}
+        value={live ? bits(live.down) : '—'}
+        sub={capacity?.down ? t('dashboard.of', { v: bits(capacity.down) }) : ' '}
+      />
+      <Stat
+        label={t('dashboard.upNow')}
+        value={live ? bits(live.up) : '—'}
+        sub={capacity?.up ? t('dashboard.of', { v: bits(capacity.up) }) : ' '}
+      />
+    </div>{/if}
 </section>
 
 <Waiting
@@ -349,22 +344,29 @@
   }}
 />
 
-<QuickControls clients={clients.data} />
+{#if !sw}<QuickControls clients={clients.data} />{/if}
 
 <section class="map" aria-label={t('dashboard.map.label')}>
   <div class="node">
     <span class="round accent"><Icon name="internet" size={22} /></span>
     <span class="col">
-      <strong>{t('dashboard.map.internet')}</strong>
+      <strong>{sw ? t('ports.uplink') : t('dashboard.map.internet')}</strong>
       <span class="muted small">
-        {uplinks.length === 1
-          ? t('dashboard.map.uplinkOne')
-          : t('dashboard.map.uplinks', { n: uplinks.length })}
+        {#if sw}{upstreamOf(lan.data).gateway ?? '…'}{:else}{uplinks.length === 1
+            ? t('dashboard.map.uplinkOne')
+            : t('dashboard.map.uplinks', { n: uplinks.length })}{/if}
       </span>
     </span>
   </div>
   <div class="links">
-    {#each uplinks as u (u.interface)}
+    {#if sw}
+      {@const up = ports.data?.find((p) => p.uplink)}
+      <div class="link solid plain">
+        <span class="lbl lan">{up ? t('ports.port', { label: up.label }) : ' '}</span>
+        <span class="line"></span>
+      </div>
+    {/if}
+    {#each sw ? [] : uplinks as u (u.interface)}
       <div class={['link', lineOf(u), roleOf(u)]}>
         <span class="lbl">{lineLabel(u)}</span>
         <span class="line"></span>
@@ -376,7 +378,12 @@
     <span class="col">
       <strong>{board.data?.model ?? t('dashboard.map.router')}</strong>
       <span class="muted small num">
-        {[lanIp, board.data ? `OpenWrt ${board.data.release.version}` : ''].filter(Boolean).join(' · ')}
+        {[
+          sw ? upstreamOf(lan.data).address : lanIp,
+          board.data ? `OpenWrt ${board.data.release.version}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </span>
     </span>
   </div>
@@ -398,112 +405,115 @@
 </section>
 
 <div class="grid">
-  <div class="wide">
-    <Card title={t('dashboard.throughput.title')} meta={period}>
-      {#snippet action()}
-        <Segmented
-          size="sm"
-          label={t('dashboard.throughput.title')}
-          options={[
-            { value: 'live', label: t('dashboard.throughput.live') },
-            { value: '1h', label: t('dashboard.throughput.1h') },
-            { value: '24h', label: t('dashboard.throughput.24h') },
-          ]}
-          bind:value={view}
-        />
-      {/snippet}
-      {#if chart}
-        <AreaChart
-          label={t('dashboard.throughput.aria', { period: period.toLowerCase() })}
-          slide={view === 'live' ? 1000 : 0}
-          height={190}
-          series={[
-            {
-              name: t('dashboard.download'),
-              values: chart.down,
-              current: live ? bits(live.down) : undefined,
-            },
-            { name: t('dashboard.upload'), values: chart.up, current: live ? bits(live.up) : undefined },
-          ]}
-          xLabels={chart.labels}
-        />
-      {:else}
-        <Skeleton height="222px" />
-      {/if}
-    </Card>
-  </div>
-
-  <div class="narrow">
-    <Card
-      title={t('dashboard.wan.title')}
-      meta={wan.data?.policy ? t(`dashboard.wan.policy.${wan.data.policy}`) : undefined}
-    >
-      {#if wan.data}
-        {#each uplinks as u (u.interface)}
-          {@const st = stateOf(u)}
-          <div class="uplink">
-            <div class="row">
-              <RoleTag role={roleOf(u)}>
-                {u.interface === 'wwan' ? t('dashboard.wan.wifi') : undefined}
-              </RoleTag>
-              <strong>
-                {u.port ? t('dashboard.wan.onPort', { name: uplinkName(u), port: u.port }) : uplinkName(u)}
-              </strong>
-              <span class="push"><Badge tone={st.tone}>{t(st.key)}</Badge></span>
-            </div>
-            <div class="facts muted small">
-              <span>{t('dashboard.wan.ip')}<br /><strong class="num">{u.ipv4?.address ?? '—'}</strong></span>
-              <span>
-                {t('dashboard.wan.speed')}<br /><strong class="num">
-                  {st.tone === 'success' && rateOf(u) ? mbpsPair(rateOf(u)!) : '—'}
-                </strong>
-              </span>
-              <span>
-                {u.mwan3 === 'standby' ? t('dashboard.wan.readyFor') : t('dashboard.wan.upFor')}<br /><strong>
-                  {u.up && u.uptime !== undefined ? duration(u.uptime) : '—'}
-                </strong>
-              </span>
-            </div>
-            {#if linkLine(u)}
-              <!-- Wi-Fi uplink (#292): its link rate, while no speed test measured it -->
-              <p class="muted tiny m0 num">{linkLine(u)}</p>
-            {/if}
-          </div>
+  {#if !sw}<div class="wide">
+      <Card title={t('dashboard.throughput.title')} meta={period}>
+        {#snippet action()}
+          <Segmented
+            size="sm"
+            label={t('dashboard.throughput.title')}
+            options={[
+              { value: 'live', label: t('dashboard.throughput.live') },
+              { value: '1h', label: t('dashboard.throughput.1h') },
+              { value: '24h', label: t('dashboard.throughput.24h') },
+            ]}
+            bind:value={view}
+          />
+        {/snippet}
+        {#if chart}
+          <AreaChart
+            label={t('dashboard.throughput.aria', { period: period.toLowerCase() })}
+            slide={view === 'live' ? 1000 : 0}
+            height={190}
+            series={[
+              {
+                name: t('dashboard.download'),
+                values: chart.down,
+                current: live ? bits(live.down) : undefined,
+              },
+              { name: t('dashboard.upload'), values: chart.up, current: live ? bits(live.up) : undefined },
+            ]}
+            xLabels={chart.labels}
+          />
         {:else}
-          <p class="muted small m0">{t('dashboard.wan.none')}</p>
-        {/each}
-        {#if day.length}
-          <div class="quality" data-testid="quality">
-            <span class="q-row">
-              <span class="muted tiny">{t('dashboard.quality.title')}</span>
-              <a class="push tiny q-link" href={href('/internet')}>{t('dashboard.quality.more')}</a>
-            </span>
-            {#each day as d (d.id)}
-              <span class="q-row small">
-                {#if day.length > 1}<strong>{d.name}</strong>{/if}
-                <span class="num">{d.figures}</span>
-                <span class={['push', 'num', d.bad ? 'danger' : 'muted']}>{d.outages}</span>
-              </span>
-              <AreaChart
-                label={t('internet.quality.aria', { name: d.name })}
-                height={28}
-                legend={false}
-                series={[{ name: t('internet.quality.latency'), values: d.spark }]}
-              />
-            {/each}
-          </div>
+          <Skeleton height="222px" />
         {/if}
-        {#if tracked}<span class="muted tiny">{tracked}</span>{/if}
-      {:else}
-        <Skeleton height="160px" />
-      {/if}
-    </Card>
-  </div>
+      </Card>
+    </div>
+
+    <div class="narrow">
+      <Card
+        title={t('dashboard.wan.title')}
+        meta={wan.data?.policy ? t(`dashboard.wan.policy.${wan.data.policy}`) : undefined}
+      >
+        {#if wan.data}
+          {#each uplinks as u (u.interface)}
+            {@const st = stateOf(u)}
+            <div class="uplink">
+              <div class="row">
+                <RoleTag role={roleOf(u)}>
+                  {u.interface === 'wwan' ? t('dashboard.wan.wifi') : undefined}
+                </RoleTag>
+                <strong>
+                  {u.port ? t('dashboard.wan.onPort', { name: uplinkName(u), port: u.port }) : uplinkName(u)}
+                </strong>
+                <span class="push"><Badge tone={st.tone}>{t(st.key)}</Badge></span>
+              </div>
+              <div class="facts muted small">
+                <span>
+                  {t('dashboard.wan.ip')}<br /><strong class="num">{u.ipv4?.address ?? '—'}</strong>
+                </span>
+                <span>
+                  {t('dashboard.wan.speed')}<br /><strong class="num">
+                    {st.tone === 'success' && rateOf(u) ? mbpsPair(rateOf(u)!) : '—'}
+                  </strong>
+                </span>
+                <span>
+                  {u.mwan3 === 'standby' ? t('dashboard.wan.readyFor') : t('dashboard.wan.upFor')}<br
+                  /><strong>
+                    {u.up && u.uptime !== undefined ? duration(u.uptime) : '—'}
+                  </strong>
+                </span>
+              </div>
+              {#if linkLine(u)}
+                <!-- Wi-Fi uplink (#292): its link rate, while no speed test measured it -->
+                <p class="muted tiny m0 num">{linkLine(u)}</p>
+              {/if}
+            </div>
+          {:else}
+            <p class="muted small m0">{t('dashboard.wan.none')}</p>
+          {/each}
+          {#if day.length}
+            <div class="quality" data-testid="quality">
+              <span class="q-row">
+                <span class="muted tiny">{t('dashboard.quality.title')}</span>
+                <a class="push tiny q-link" href={href('/internet')}>{t('dashboard.quality.more')}</a>
+              </span>
+              {#each day as d (d.id)}
+                <span class="q-row small">
+                  {#if day.length > 1}<strong>{d.name}</strong>{/if}
+                  <span class="num">{d.figures}</span>
+                  <span class={['push', 'num', d.bad ? 'danger' : 'muted']}>{d.outages}</span>
+                </span>
+                <AreaChart
+                  label={t('internet.quality.aria', { name: d.name })}
+                  height={28}
+                  legend={false}
+                  series={[{ name: t('internet.quality.latency'), values: d.spark }]}
+                />
+              {/each}
+            </div>
+          {/if}
+          {#if tracked}<span class="muted tiny">{tracked}</span>{/if}
+        {:else}
+          <Skeleton height="160px" />
+        {/if}
+      </Card>
+    </div>{/if}
 
   <!-- Devices & ports (#289): one card, the ports and the busiest devices side by side when it is wide. -->
   <div class="devices">
     <Card title={t('dashboard.devices.title')}>
-      <div class="dp">
+      <div class={['dp', sw && 'one']}>
         <section class="dp-part" aria-labelledby="dp-ports">
           <div class="dp-head">
             <h3 class="h3 m0" id="dp-ports">{t('dashboard.ports.title')}</h3>
@@ -523,35 +533,35 @@
           {/if}
         </section>
 
-        <section class="dp-part" aria-labelledby="dp-top">
-          <div class="dp-head">
-            <h3 class="h3 m0" id="dp-top">{t('dashboard.top.title')}</h3>
-            <span class="push">
-              <Button variant="ghost" size="sm" href={href('/clients')}>
-                {t('dashboard.top.all', { n: clients.data?.length ?? 0 })}
-              </Button>
-            </span>
-          </div>
-          {#if traffic.data && traffic.data.source === 'none'}
-            <p class="muted small m0">{t('dashboard.top.none')}</p>
-          {:else if top.length}
-            {#each top as c (c.id)}
-              <div class="top">
-                <div class="row small">
-                  {#if c.mac}<a class="strong plain" href={href(`/clients/${c.mac}`)}>{c.name}</a>
-                  {:else}<strong>{c.name}</strong>{/if}
-                  <span class="muted num">{c.ip}</span>
-                  <strong class="num push">{gb(c.bytes)}</strong>
+        {#if !sw}<section class="dp-part" aria-labelledby="dp-top">
+            <div class="dp-head">
+              <h3 class="h3 m0" id="dp-top">{t('dashboard.top.title')}</h3>
+              <span class="push">
+                <Button variant="ghost" size="sm" href={href('/clients')}>
+                  {t('dashboard.top.all', { n: clients.data?.length ?? 0 })}
+                </Button>
+              </span>
+            </div>
+            {#if traffic.data && traffic.data.source === 'none'}
+              <p class="muted small m0">{t('dashboard.top.none')}</p>
+            {:else if top.length}
+              {#each top as c (c.id)}
+                <div class="top">
+                  <div class="row small">
+                    {#if c.mac}<a class="strong plain" href={href(`/clients/${c.mac}`)}>{c.name}</a>
+                    {:else}<strong>{c.name}</strong>{/if}
+                    <span class="muted num">{c.ip}</span>
+                    <strong class="num push">{gb(c.bytes)}</strong>
+                  </div>
+                  <Meter value={c.pct} label={t('dashboard.top.share', { name: c.name })} />
                 </div>
-                <Meter value={c.pct} label={t('dashboard.top.share', { name: c.name })} />
-              </div>
-            {/each}
-          {:else if traffic.data}
-            <p class="muted small m0">{t('dashboard.top.empty')}</p>
-          {:else}
-            <Skeleton height="200px" />
-          {/if}
-        </section>
+              {/each}
+            {:else if traffic.data}
+              <p class="muted small m0">{t('dashboard.top.empty')}</p>
+            {:else}
+              <Skeleton height="200px" />
+            {/if}
+          </section>{/if}
       </div>
     </Card>
   </div>
@@ -916,6 +926,9 @@
     display: grid;
     gap: 16px 28px;
   }
+  .dp.one {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .dp-part {
     min-width: 0;
     display: flex;
@@ -934,7 +947,7 @@
     min-height: 32px;
   }
   @container (min-width: 600px) {
-    .dp {
+    .dp:not(.one) {
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     }
     .dp-part + .dp-part {

@@ -26,11 +26,12 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
+  import PortPanel, { DENSE, type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import { describeError } from '$lib/states/describe';
   import { wizard } from '../draft.svelte';
+  import { panelPort } from '../ports/roles';
   import { discardStaged, toDashboard } from '../leave';
   import { finishSetup } from '../status';
   import { STEPS, type StepId, type StepProps } from '../steps';
@@ -77,6 +78,7 @@
 
   const shownIds = STEPS.map((s) => s.id);
   const plan = $derived(base ? buildPlan($state.snapshot(wizard.sections), base) : null);
+  const isSwitch = $derived(plan?.internet?.mode === 'switch'); // #401
   const errors = $derived(validation?.errors ?? []);
   const warnings = $derived(validation?.warnings ?? []);
   const changes = $derived(validation?.changes ?? []);
@@ -223,15 +225,7 @@
 
   const roles = $derived(plan?.ports?.roles ?? {});
   const panel = $derived<Port[]>(
-    [...ports]
-      .sort((a, b) => a.index - b.index)
-      .map((p) => ({
-        label: p.label,
-        role: roles[p.device] ?? p.role,
-        link: p.carrier ? 'up' : 'down',
-        ...(p.speed ? { speed: p.speed >= 1000 ? `${p.speed / 1000} Gbps` : `${p.speed} Mbps` } : {}),
-        here: p.is_request_port,
-      })),
+    [...ports].sort((a, b) => a.index - b.index).map((p) => panelPort(p, roles[p.device] ?? p.role)),
   );
 
   const internetMeta = $derived.by(() => {
@@ -242,7 +236,7 @@
         i.dual?.policy === 'balance' ? 'setup.review.internet.balance' : 'setup.review.internet.failover',
       );
     if (i.mode === 'satellite') return t('setup.review.internet.satellite'); // mesh (#250)
-    if (i.mode === 'ap') return t('internet.mode.ap'); // access point mode (#345)
+    if (i.mode === 'ap' || i.mode === 'switch') return t(`internet.mode.${i.mode}`); // #345, #401
     return t(i.mode === 'wwan' ? 'setup.review.internet.wwan' : 'setup.review.internet.single');
   });
   const priorityOf = (id: string) => {
@@ -438,7 +432,7 @@
       {#if plan.ports}
         <Card title={t('setup.review.ports.title')}>
           {#snippet action()}{@render edit('ports')}{/snippet}
-          {#if panel.length}
+          {#if panel.length && panel.length <= DENSE}
             <PortPanel size="sm" ports={panel} label={t('setup.review.ports.panel')} />
           {/if}
           <span class="small muted">{portsLine(roles)}</span>
@@ -452,8 +446,9 @@
       {#if plan.internet}
         {@const inet = plan.internet}
         <Card title={stepLabel('internet')} meta={internetMeta}>
-          {#snippet action()}{@render edit('internet')}{/snippet}
+          {#snippet action()}{#if !isSwitch}{@render edit('internet')}{/if}{/snippet}
           <div>
+            {#if isSwitch}<p class="small muted">{t('setup.review.internet.switchText')}</p>{/if}
             {#each inet.uplinks as u (u.interface)}
               <div class="kv">
                 <RoleTag role={u.interface} />
@@ -495,7 +490,7 @@
         </Card>
       {/if}
 
-      {#if plan.lan && plan.internet?.mode !== 'satellite' && plan.internet?.mode !== 'ap'}
+      {#if plan.lan && !['satellite', 'ap', 'switch'].includes(plan.internet?.mode ?? '')}
         {@const lan = plan.lan}
         <Card title={t('setup.review.lan.title')}>
           {#snippet action()}{@render edit('lan')}{/snippet}
@@ -522,7 +517,7 @@
         </Card>
       {/if}
 
-      {#if plan.wifi && plan.internet?.mode !== 'satellite'}
+      {#if plan.wifi && plan.internet?.mode !== 'satellite' && (!isSwitch || wizard.radios)}
         {@const wifi = plan.wifi}
         <Card title={stepLabel('wifi')} meta={wifi.country}>
           {#snippet action()}{@render edit('wifi')}{/snippet}

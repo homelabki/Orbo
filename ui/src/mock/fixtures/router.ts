@@ -49,6 +49,8 @@ export interface DemoPort {
   mean?: [number, number];
   /** Port of the device running this demo page. */
   here?: boolean;
+  /** switch mode (#401): the main router is on this port. */
+  uplink?: boolean;
 }
 
 export const PORTS: DemoPort[] = [
