@@ -135,6 +135,15 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 47_104,
     version: '1.0.20250521-r1',
   },
+  // router packages (#403)
+  {
+    id: 'doh',
+    installed: true,
+    packages: ['https-dns-proxy'],
+    size: 21_000,
+    installed_size: 41_984,
+    version: '2025.06.22-r1',
+  },
   {
     id: 'nlbwmon',
     installed: false,
