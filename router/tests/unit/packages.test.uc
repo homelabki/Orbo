@@ -298,6 +298,23 @@ test('want: router features to install once there is Internet (#403)', () => {
 	global.FAKE.system = [];
 });
 
+test('want: router features to install once there is Internet (#403)', () => {
+	eq(call('wanted').data, { features: [], state: 'none' });
+	eq(call('want', { features: ['nope'] }).data.error.fields, { 'features.0': 'unknown' });
+
+	const r = call('want', { features: ['mwan3', 'doh'] }).data;
+
+	eq([r.features, r.state], [['doh'], 'waiting'], 'mwan3 is there already');
+	eq(json(global.FAKE.files['/etc/orbo/packages.json']).features, ['doh']);
+	ok(index(global.FAKE.files['/etc/crontabs/root'], '* * * * * /usr/libexec/orbo-packages tick') >= 0);
+	ok(length(filter(global.FAKE.system, (c) => index(c, '/usr/libexec/orbo-packages tick now') == 0)) == 1, 'starts at once');
+
+	eq(call('want', { features: [] }).data.state, 'none');
+	eq(global.FAKE.files['/etc/orbo/packages.json'], null);
+	eq(global.FAKE.files['/etc/crontabs/root'], '');
+	global.FAKE.system = [];
+});
+
 test('list: installed, upgradable, search', () => {
 	const all = call('list', {}).data;
 
