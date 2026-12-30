@@ -31,6 +31,7 @@
   import { toast } from '$lib/toast.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import OrboUpdate from './OrboUpdate.svelte'; // self-update (#225)
+  import ApUpdates from './ApUpdates.svelte'; // access point updates (#394)
   import AccountsCard from './AccountsCard.svelte'; // accounts (#257)
   import TwoStepCard from './TwoStepCard.svelte'; // two-step sign-in (#395)
   import { strength, MIN_LENGTH } from '../setup/admin/strength';
@@ -433,6 +434,9 @@
           <span>{t('settings.about.privacy')}</span>
         </p>
       </Card>
+
+      <!-- access point updates (#394) -->
+      <ApUpdates />
     </div>
   </div>
 {/if}

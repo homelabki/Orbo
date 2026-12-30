@@ -29,4 +29,10 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.orboUpdate',
     icon: 'refresh',
   }),
+  // access point updates (#394)
+  setting('settings', 'ap-updates', {
+    title: 'search.setting.apUpdates',
+    keywords: 'search.kw.apUpdates',
+    icon: 'refresh',
+  }),
 ];
