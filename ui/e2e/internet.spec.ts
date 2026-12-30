@@ -445,9 +445,9 @@ test('scheduled speed test: off by default, set up with the promised speed, mete
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText('Type a speed in Mbps')).toBeVisible();
   await dialog.getByRole('group', { name: 'Fiber' }).getByLabel('Promised download').fill('1000');
-  await dialog.getByText('Cable', { exact: true }).click();
+  await dialog.locator('label', { hasText: 'Cable' }).click();
   await expect(dialog.getByText('This line has a data allowance')).toBeVisible();
-  await dialog.getByLabel('Time').fill('03:20');
+  await dialog.getByRole('textbox', { name: 'Time' }).fill('03:20');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(card).toContainText('Every day at 03:20');
   // Not a pending change: nothing to apply or keep.
