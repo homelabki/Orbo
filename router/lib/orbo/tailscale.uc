@@ -28,14 +28,15 @@ const DIR = '/var/run/orbo/tailscale';
 const MAX_PEERS = 100;
 const EXIT_ROUTES = ['0.0.0.0/0', '::/0'];
 /** Tailscale auth keys: `tskey-auth-…`, `tskey-…`; OAuth secrets (`tskey-client-…`) too. */
-const AUTH_KEY = /^tskey-[A-Za-z0-9_-]{8,200}$/;
+/** Then 8 to 200 characters, checked apart: see labels_fit in orbo.uciops (#403). */
+const AUTH_KEY = /^tskey-[A-Za-z0-9_-]+$/;
 const URL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/[A-Za-z0-9._~\/?#&=%+:@-]*$/;
 
 /** Firewall sections Orbo owns. */
 const SECTIONS = ['orbo_ts', 'orbo_ts_lan', 'orbo_lan_ts', 'orbo_ts_wan'];
 
 function is_auth_key(k) {
-	return type(k) == 'string' && !!match(k, AUTH_KEY);
+	return type(k) == 'string' && !!match(k, AUTH_KEY) && length(k) >= 14 && length(k) <= 206;
 }
 
 /** A login URL from tailscale, safe to show as a link; else null. */

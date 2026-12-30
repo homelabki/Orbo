@@ -120,8 +120,8 @@ function upgradable() {
 }
 
 /**
- * Installed size of each missing feature (simulated install), cached: { sizes, unavailable }.
- * unavailable: features apk refused to simulate (tailscale #209: not in the configured feeds).
+ * Flash each missing feature needs with its dependencies, cached: { sizes, unavailable }.
+ * unavailable: features that are not in the configured feeds (tailscale #209).
  */
 function feature_sizes(d) {
 	const c = load(`${DIR}/sizes.json`);
@@ -129,23 +129,31 @@ function feature_sizes(d) {
 	if (c != null && time() - c.at < SIZES_TTL)
 		return { sizes: c.sizes ?? {}, unavailable: c.unavailable ?? {} };
 
-	const sizes = {}, unavailable = {};
+	const wanted = [], direct = {}, deep = {};
 
 	for (let f in P.FEATURES) {
 		// #310: what install adds (orbo-ttyd next to OpenWrt's ttyd).
-		const pk = P.install_packages(f, d), pkgs = pk.packages;
+		const pk = P.install_packages(f, d), pkgs = filter(pk.packages, (p) => d[p] == null);
 
-		if (length(filter(pkgs, (p) => d[p] == null))) {
-			const r = run(`${APK} add --simulate -v ${quote_all(pk.args ?? pkgs)} 2>/dev/null`);
-			const s = r[1] == 0 ? P.parse_simulate(r[0]) : null;
+		if (!length(pkgs))
+			continue;
 
-			if (r[1] != 0)
-				unavailable[f.id] = true;
+		push(wanted, { id: f.id, packages: pkgs, replaces: pk.replaces });
 
-			if (s?.delta != null && s.delta > 0)
-				sizes[f.id] = s.delta;
+		for (let p in pkgs) {
+			direct[p] = true;
+
+			// A build that replaces another one (mesh, TLS) cannot be solved together with the rest.
+			if (!pk.args)
+				deep[p] = true;
 		}
 	}
+
+	const query = (names, args) => length(names)
+		? P.parse_query(run(`${APK} query --available ${args} ${quote_all(names)} 2>/dev/null`)[0]) : [];
+	const have = query(keys(direct), '--format json --fields name,installed-size');
+	const tree = query(filter(map(have, (p) => p.name), (n) => deep[n]), '--recursive --format json --fields name,installed-size,depends,provides');
+	const costs = P.feature_costs(wanted, d, have, tree), sizes = costs.sizes, unavailable = costs.unavailable;
 
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);

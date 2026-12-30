@@ -119,7 +119,7 @@ const LOG_LINES = 20;
 
 /** A package name as apk accepts it. */
 function valid_name(n) {
-	return type(n) == 'string' && !!match(n, /^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/);
+	return type(n) == 'string' && length(n) <= 100 && !!match(n, /^[A-Za-z0-9][A-Za-z0-9._+-]*$/);
 }
 
 /** Problems with a `packages` argument: { packages: code } or {}. */
@@ -172,6 +172,7 @@ function parse_installed(text) {
 		switch (k) {
 		case 'P:': cur.name = v; break;
 		case 'V:': cur.version = v; break;
+		case 'A:': cur.arch = v; break;
 		case 'T:': cur.description = v; break;
 		case 'S:': cur.size = +v; break;
 		case 'I:': cur.installed_size = +v; break;
@@ -301,6 +302,69 @@ function parse_simulate(text) {
 	}
 
 	return out;
+}
+
+/** `apk query --format json` output → its list of packages, or [] (nothing found, or not JSON). */
+function parse_query(text) {
+	try {
+		const l = json(text);
+
+		return type(l) == 'array' ? filter(l, (p) => type(p?.name) == 'string') : [];
+	}
+	catch (e) {
+		return [];
+	}
+}
+
+/**
+ * Bytes each missing feature adds, and the ones that are not in the feeds, from two apk queries for all of
+ * them (#403: a simulated install for each took 55 s on a 32-bit MIPS CPU, over rpcd's 30 s limit).
+ *   wanted   [{ id, packages, replaces? }], packages the ones to install
+ *   direct   parse_query of those packages; tree: the same with everything they depend on ([]: unknown)
+ */
+function feature_costs(wanted, db, direct, tree) {
+	const sizes = {}, unavailable = {}, by = {};
+
+	for (let p in [...direct, ...tree]) {
+		by[p.name] = p;
+
+		for (let v in p.provides ?? [])
+			by[dep_name(v)] ??= p;
+	}
+
+	const found = {};
+
+	for (let p in direct)
+		found[p.name] = true;
+
+	for (let w in wanted) {
+		if (length(filter(w.packages, (n) => !found[n]))) {
+			unavailable[w.id] = true;
+			continue;
+		}
+
+		const seen = {}, todo = [...w.packages];
+		let sum = 0;
+
+		while (length(todo)) {
+			const p = by[shift(todo)];
+
+			if (!p || seen[p.name] || db[p.name])
+				continue;
+
+			seen[p.name] = true;
+			sum += p['installed-size'] ?? 0;
+			push(todo, ...map(p.depends ?? [], dep_name));
+		}
+
+		for (let n in w.replaces ?? [])
+			sum -= db[n]?.installed_size ?? 0;
+
+		if (sum > 0)
+			sizes[w.id] = sum;
+	}
+
+	return { sizes, unavailable };
 }
 
 /** True when the flash cannot take an install of `delta` bytes. */
@@ -464,6 +528,18 @@ function view_package(name, db, world, rom_world, upgradable) {
 const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] == null)) == 0;
 
 /**
+ * Orbo's own builds (orbo-ttyd, orbo-tailscale) exist for aarch64 only (#403): elsewhere the feature is OpenWrt's
+ * package, which every architecture has. apk's database names the router's (`noarch` packages aside).
+ */
+function own_builds(db) {
+	for (let name in ['libc', 'busybox', 'kernel', 'uhttpd'])
+		if (db?.[name]?.arch != null && db[name].arch != 'noarch')
+			return !!match(db[name].arch, /^aarch64/);
+
+	return true;
+}
+
+/**
  * tailscale (#209): the packages of a feature: { packages, variant? }. A feature with a `stock`
  * alternative reports variant 'small' (Orbo's build, what install adds) or 'stock' (installed).
  */
@@ -483,7 +559,7 @@ function feature_packages(f, db) {
 	if (!f.stock)
 		return { packages: [...f.packages] };
 
-	if (!all_in(db, f.packages) && all_in(db, f.stock))
+	if (!all_in(db, f.packages) && (all_in(db, f.stock) || !own_builds(db)))
 		return { packages: [...f.stock], variant: 'stock' };
 
 	return { packages: [...f.packages], variant: 'small' };
@@ -497,7 +573,7 @@ function feature_packages(f, db) {
 function install_packages(f, db) {
 	const pk = feature_packages(f, db);
 
-	return f.prefer_own && pk.variant == 'stock' ? { packages: [...f.packages], variant: 'small' } : pk;
+	return f.prefer_own && pk.variant == 'stock' && own_builds(db) ? { packages: [...f.packages], variant: 'small' } : pk;
 }
 
 /** The major version of an apk version string ("5.1.0-r1" → 5), or null. */
@@ -524,7 +600,7 @@ function stock_broken(f, db) {
 
 /**
  * The feature list: installed or not, with packages and sizes when known. `unavailable`: ids whose
- * packages apk could not find in the configured feeds (simulated install refused): `available: false`.
+ * packages apk could not find in the configured feeds: `available: false`.
  */
 function features(db, sizes, unavailable) {
 	return map(FEATURES, (f) => {
@@ -535,7 +611,7 @@ function features(db, sizes, unavailable) {
 			out.variant = pk.variant;
 
 		// #310: the stock package is installed and `install` would add Orbo's build: say what and how big.
-		if (f.prefer_own && pk.variant == 'stock') {
+		if (f.prefer_own && pk.variant == 'stock' && own_builds(db)) {
 			const own = { packages: [...f.packages] };
 
 			if (sizes?.[f.id] != null)
@@ -874,7 +950,7 @@ export {
 	orphans_of_upgrade, only_for, want_of, retry_after, want_view,
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,
-	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
+	parse_list, parse_simulate, parse_query, feature_costs, no_space, parse_df, parse_feeds, removal_block, view_package,
 	features, feature, feature_packages, install_packages, stock_broken, tail, progress, job_view, NO_SCRIPTS, apk_flags,
 	SPACE_WARN_PCT, parse_info_sizes, estimate,
 	apk_error,

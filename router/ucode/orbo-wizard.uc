@@ -26,7 +26,7 @@ import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
-import { sh_quote } from 'orbo.files';
+import { sh_quote, big_endian } from 'orbo.files';
 import * as K from 'orbo.packages';	// router packages (#403)
 import { pkgjobs } from 'orbo.pkgjobs';
 
@@ -148,7 +148,7 @@ function request_port(ports) {
 	const c = cursor();
 	const listen = [...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_http')), ...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_https'))];
 
-	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889]).here;
+	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889], big_endian({ open })).here;
 }
 
 /**

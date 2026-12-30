@@ -35,6 +35,7 @@ import * as S from 'orbo.speedtest';
 import * as P from 'orbo.portal';
 import * as Q from 'orbo.quality';
 import { tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
+import { big_endian } from 'orbo.files';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
 
@@ -550,8 +551,8 @@ function m_portal_open(ctx) {
 	if (!up || !length(up.dns))
 		return fail(ctx, 'conflict', 'the Wi-Fi uplink is not connected', { wwan: 'not-found' });
 
-	const ports = ui_ports();
-	const peers = [...tcp_peers(fs.readfile('/proc/net/tcp'), ports), ...tcp_peers(fs.readfile('/proc/net/tcp6'), ports)];
+	const ports = ui_ports(), big = big_endian(fs);
+	const peers = [...tcp_peers(fs.readfile('/proc/net/tcp'), ports, big), ...tcp_peers(fs.readfile('/proc/net/tcp6'), ports, big)];
 	const client = P.caller(peers, arp_parse(fs.readfile('/proc/net/arp')), P.neigh6(run('ip -6 neigh show 2>/dev/null')));
 
 	if (!client)

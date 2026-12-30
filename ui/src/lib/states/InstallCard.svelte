@@ -40,11 +40,15 @@
   const pkg = $derived(pkgs[0]!);
   const name = $derived(t(`feature.${feature}.name`));
   // tailscale (#209): a feature may say more than "a small package" (`feature.<id>.note`).
-  const note = $derived(
-    t(`feature.${feature}.note`) === `feature.${feature}.note`
-      ? t('install.note')
-      : t(`feature.${feature}.note`),
-  );
+  // #403: Orbo's own builds are arm64 only; elsewhere OpenWrt's package is installed (`.note.stock`).
+  const note = $derived.by(() => {
+    const keys = [...(info?.variant === 'stock' && !info.own ? ['note.stock'] : []), 'note'];
+    for (const k of keys) {
+      const key = `feature.${feature}.${k}`;
+      if (t(key) !== key) return t(key);
+    }
+    return t('install.note');
+  });
   const bytes = $derived(pk?.installed_size ?? info?.size);
   const size = $derived(bytes ? formatSize(bytes) : null);
   const job = $derived(store.installs[feature]);

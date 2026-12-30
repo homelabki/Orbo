@@ -166,7 +166,7 @@ function listen_on(c) {
 }
 
 /** /proc/net/tcp → the IPv4 addresses listening on `port` (state 0A), dotted. */
-function listening(text, port) {
+function listening(text, port, big) {
 	const out = [];
 
 	for (let l in split(text ?? '', '\n')) {
@@ -175,10 +175,10 @@ function listening(text, port) {
 		if (!m || hex(m[2]) != port)
 			continue;
 
-		// The kernel prints the address in host byte order: little endian on arm64 and x86.
-		const h = m[1];
+		// The kernel prints the address in host byte order (`big`: a big-endian CPU, #403).
+		const b = map(big ? [0, 2, 4, 6] : [6, 4, 2, 0], (i) => hex(substr(m[1], i, 2)));
 
-		push(out, join('.', [hex(substr(h, 6, 2)), hex(substr(h, 4, 2)), hex(substr(h, 2, 2)), hex(substr(h, 0, 2))]));
+		push(out, join('.', b));
 	}
 
 	return out;

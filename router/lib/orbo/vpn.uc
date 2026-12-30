@@ -57,7 +57,7 @@ const CONNECTED_AGE = 180;
 
 const KEY = /^[A-Za-z0-9+\/]{42}[AEIMQUYcgkosw480]=$/;
 const MAC = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-const HOST = /^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*\.?$/;
+const HOST = /^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)*\.?$/;
 const IPV6 = /^[0-9A-Fa-f:.]+$/;
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -78,7 +78,7 @@ function is_host(s) {
 	if (type(s) != 'string' || !length(s) || length(s) > 253)
 		return false;
 
-	if (U.is_ipv4(s) || match(s, HOST))
+	if (U.is_ipv4(s) || (match(s, HOST) && U.labels_fit(s, 63)))
 		return true;
 
 	return index(s, ':') >= 0 && match(s, IPV6) != null;

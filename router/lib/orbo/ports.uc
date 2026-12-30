@@ -24,7 +24,7 @@
 //   port_ops(b, ports, roles, used)        → the same, into an orbo.uciops builder (wizard stage)
 //   carry_ops(b, side)                     → guest/iot tagged on every LAN port, for access points (#353)
 //   carried(network)                       → the side networks so shared by this router
-//   live(ports, readfile, lsdir, listen)   → { arp, behind, here } from /proc and sysfs
+//   live(ports, readfile, lsdir, listen, big) → { arp, behind, here } from /proc and sysfs
 //   tcp_peers(text, ports) / arp_parse(text) / fdb_parse(bytes) / request_port(...) → "You are here"
 //   port_info(...)                         → PortInfo
 //
@@ -804,11 +804,14 @@ function hex2(n) {
 	return sprintf('%02x', n);
 }
 
-/** IPv4 from the little-endian hex of /proc/net/tcp ("0101A8C0" → "192.168.1.1"). */
-function ipv4_le(h) {
-	const n = hex(h);
+/**
+ * The 4 address bytes of a 32-bit word of /proc/net/tcp, which the kernel prints in host byte order:
+ * 192.168.1.1 is "0101A8C0" on arm64, mipsel or x86, "C0A80101" on a big-endian MIPS switch (`big`, #403).
+ */
+function word_bytes(h, big) {
+	const n = hex(h), b = [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255];
 
-	return sprintf('%d.%d.%d.%d', n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255);
+	return big ? reverse(b) : b;
 }
 
 /**
@@ -816,7 +819,7 @@ function ipv4_le(h) {
  * /proc/net/tcp or tcp6 text: [{ ip, mac?, inode }]. IPv4-mapped IPv6 peers become IPv4; an
  * IPv6 link-local peer with an EUI-64 interface id also carries the MAC it encodes.
  */
-function tcp_peers(text, ports) {
+function tcp_peers(text, ports, big) {
 	const out = [];
 
 	for (let line in split(text ?? '', '\n')) {
@@ -833,16 +836,14 @@ function tcp_peers(text, ports) {
 		const h = r[1], peer = { inode: +f[9] };
 
 		if (length(h) == 8)
-			peer.ip = ipv4_le(h);
+			peer.ip = join('.', word_bytes(h, big));
 		else if (length(h) == 32) {
-			const w = map([0, 8, 16, 24], (i) => hex(substr(h, i, 8)));
-			// Each 32-bit word is in host (little-endian) order.
 			const b = [];
 
-			for (let x in w)
-				push(b, x & 255, (x >> 8) & 255, (x >> 16) & 255, (x >> 24) & 255);
+			for (let i in [0, 8, 16, 24])
+				push(b, ...word_bytes(substr(h, i, 8), big));
 
-			if (w[0] == 0 && w[1] == 0 && b[8] == 0 && b[9] == 0 && b[10] == 255 && b[11] == 255)
+			if (match(h, /^0{16}/) && b[8] == 0 && b[9] == 0 && b[10] == 255 && b[11] == 255)
 				peer.ip = sprintf('%d.%d.%d.%d', b[12], b[13], b[14], b[15]);
 			else {
 				peer.ip = join(':', map([0, 2, 4, 6, 8, 10, 12, 14], (i) => sprintf('%x', b[i] * 256 + b[i + 1])));
@@ -971,9 +972,9 @@ function arp_by_dev(arp) {
 
 /**
  * Reads what the live fields need through the given functions (fs readfile/lsdir, so this module
- * stays free of I/O): { arp, behind, here }. `listen` lists Orbo's uhttpd ports.
+ * stays free of I/O): { arp, behind, here }. `listen` lists Orbo's uhttpd ports, `big`: orbo.files big_endian(fs).
  */
-function live(ports, readfile, lsdir, listen) {
+function live(ports, readfile, lsdir, listen, big) {
 	const sys = '/sys/class/net', brif = {};
 
 	for (let d in lsdir(`${sys}/${BRIDGE}/brif`) ?? []) {
@@ -985,7 +986,7 @@ function live(ports, readfile, lsdir, listen) {
 
 	const arp = arp_parse(readfile('/proc/net/arp'));
 	const behind = fdb_by_dev(fdb_parse(readfile(`${sys}/${BRIDGE}/brforward`)), brif);
-	const peers = [...tcp_peers(readfile('/proc/net/tcp'), listen), ...tcp_peers(readfile('/proc/net/tcp6'), listen)];
+	const peers = [...tcp_peers(readfile('/proc/net/tcp'), listen, big), ...tcp_peers(readfile('/proc/net/tcp6'), listen, big)];
 
 	return { arp, behind, here: request_port(ports, peers, arp, behind) };
 }

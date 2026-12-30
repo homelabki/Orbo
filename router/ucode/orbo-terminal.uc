@@ -21,7 +21,7 @@ import { is_bridge } from 'orbo.wan';
 import * as T from 'orbo.terminal';
 import { proc } from 'orbo.proc';
 import * as R from 'orbo.rpc';
-import { files, sh_quote } from 'orbo.files';
+import { files, sh_quote, big_endian } from 'orbo.files';
 
 const F = files({ readfile, open, rename });
 const load = F.load, save = F.save;
@@ -173,7 +173,7 @@ function why_not(sess) {
 
 /** The /proc/net/tcp listener `open` waits for, or ttyd's end (the watchdog removed its directory or kept its log). */
 function started(sess) {
-	if (index(T.listening(readfile('/proc/net/tcp'), T.PORT), sess.address) >= 0)
+	if (index(T.listening(readfile('/proc/net/tcp'), T.PORT, big_endian({ open })), sess.address) >= 0)
 		return true;
 
 	return access(`${DIR}/${sess.id}`) && !access(`${DIR}/${sess.id}.log`) ? null : false;
@@ -225,7 +225,7 @@ function m_open(req, args) {
 
 	close_current();
 
-	if (length(T.listening(readfile('/proc/net/tcp'), T.PORT)))
+	if (length(T.listening(readfile('/proc/net/tcp'), T.PORT, big_endian({ open }))))
 		return fail(req, 'conflict', `port ${T.PORT} is in use`, { port: 'exists' });
 
 	// Stale logs of sessions whose ttyd ended after `open` gave up.

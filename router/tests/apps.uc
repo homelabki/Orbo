@@ -93,8 +93,8 @@ function outside_tcp() {
 
 			const rem = split(f[2], ':')[0];
 
-			// 127.0.0.0/8 (0100007F little endian) and ::1 are local.
-			if (substr(rem, 6, 2) == '7F' && length(rem) == 8 || rem == '00000000000000000000000001000000')
+			// 127.0.0.0/8 and ::1 are local (0100007F on a little-endian CPU, 7F000001 on a big-endian one).
+			if (length(rem) == 8 && (substr(rem, 6, 2) == '7F' || substr(rem, 0, 2) == '7F') || match(rem, /^0{24}(01000000|00000001)$/))
 				continue;
 
 			push(out, f[2]);

@@ -15,10 +15,11 @@
 
 'use strict';
 
-import { readfile, lsdir } from 'fs';
+import { readfile, lsdir, open } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.ports';
+import { big_endian } from 'orbo.files';
 import * as W from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
@@ -95,7 +96,7 @@ function leasefile() {
 
 /** Everything the live fields need, read once per call. */
 function observe(ports) {
-	return P.live(ports, readfile, lsdir, orbo_listen_ports());
+	return P.live(ports, readfile, lsdir, orbo_listen_ports(), big_endian({ open }));
 }
 
 /* ── methods ─────────────────────────────────────────────────────────── */

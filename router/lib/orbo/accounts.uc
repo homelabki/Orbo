@@ -59,10 +59,10 @@ function padding(len) {
 }
 
 /**
- * SHA-256 of a byte string, as a 32-byte string. Rotations are written out: a function call per
- * rotation made it several times slower in ucode.
+ * SHA-256 of a byte string, as a 32-byte string, in ucode: only when ucode-mod-digest is missing.
+ * Rotations are written out: a function call per rotation made it several times slower.
  */
-function sha256(msg) {
+function sha256_soft(msg) {
 	const data = msg + padding(length(msg)), n = length(data);
 	let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
 	let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
@@ -105,6 +105,21 @@ function sha256(msg) {
 		(h5 >> 24) & 0xff, (h5 >> 16) & 0xff, (h5 >> 8) & 0xff, h5 & 0xff,
 		(h6 >> 24) & 0xff, (h6 >> 16) & 0xff, (h6 >> 8) & 0xff, h6 & 0xff,
 		(h7 >> 24) & 0xff, (h7 >> 16) & 0xff, (h7 >> 8) & 0xff, h7 & 0xff);
+}
+
+let native;
+
+try {
+	native = require('digest').sha256;
+}
+catch (e) {}
+
+/**
+ * SHA-256 of a byte string, as a 32-byte string. Native (ucode-mod-digest, a dependency of orbo): the
+ * 1000 rounds of one password took 39 s in ucode on a 32-bit MIPS CPU, over rpcd's 30 s limit (#403).
+ */
+function sha256(msg) {
+	return native ? hexdec(native(msg)) : sha256_soft(msg);
 }
 
 /* ── SHA-256 crypt (Drepper, "Unix crypt using SHA-256 and SHA-512") ──── */
@@ -328,6 +343,6 @@ function section_name(username, taken) {
 }
 
 export {
-	ROLES, FAMILY, ROUNDS, sha256, sha256_crypt, salt_from, hash_password, role_of, lists_for, password_kind, accounts,
+	ROLES, FAMILY, ROUNDS, sha256, sha256_soft, sha256_crypt, salt_from, hash_password, role_of, lists_for, password_kind, accounts,
 	check_username, check_password, admins_after, section_name
 };

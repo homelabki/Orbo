@@ -157,6 +157,7 @@ test('listening: addresses in LISTEN state on a port', () => {
 	eq(T.listening(BASE_TCP, 8890), []);
 	eq(T.listening(BASE_TCP + tcp_line(4, '0101A8C0', 8890, '01'), 8890), [], 'an established connection is not a listener');
 	eq(T.listening(null, 8890), []);
+	eq(T.listening(tcp_line(1, 'C0A80101', 8890, '0A'), 8890, true), ['192.168.1.1'], 'big endian (#403)');
 });
 
 test('ppid: from /proc/<pid>/stat, command names with spaces and parentheses', () => {

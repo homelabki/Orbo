@@ -340,8 +340,20 @@ function existing_of(cfg, configs) {
 	return out;
 }
 
-export {
-	sections,
+/**
+ * True when every part of `s` between dots has at most `max` characters. With a length() check, the way to
+ * write "up to 63 letters": musl copies the pattern for each repetition of a bound such as {0,61}, and four
+ * patterns of that kind took 15 MB in rpcd and in every cron job that loaded them (#403).
+ */
+function labels_fit(s, max) {
+	for (let l in split(s, '.'))
+		if (length(l) > max)
+			return false;
+
+	return true;
+}
+
+export { labels_fit, sections,
 	opt,
 	list,
 	is_ipv4,

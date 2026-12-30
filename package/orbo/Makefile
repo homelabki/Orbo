@@ -34,7 +34,7 @@ define Package/orbo
   PKGARCH:=all
   DEPENDS:=+uhttpd +uhttpd-mod-ubus +rpcd +rpcd-mod-ucode +rpcd-mod-file \
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
-	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
+	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +ucode-mod-digest +uclient-fetch \
 	+ucode-mod-uclient +ucode-mod-uloop \
 	+pppoe-discovery +umdns
 endef
@@ -260,6 +260,13 @@ if grep -Eqs "^[[:space:]]*$$orbo_feed([[:space:]]|$$)" "$$orbo_list"; then
 			break
 		fi
 	done
+fi
+# small devices (#403): apk cannot refuse a package cleanly (a failing pre-install leaves it half installed),
+# so say it as the last line of the install.
+orbo_kb=$$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo)
+if [ "$${orbo_kb:-999999}" -lt 100000 ]; then
+	echo "WARNING: this device has $$((orbo_kb / 1024)) MB of usable memory. Orbo needs a device with 128 MB:"
+	echo "with less, the system runs out of memory and stops services. To remove it: apk del orbo"
 fi
 exit 0
 endef
