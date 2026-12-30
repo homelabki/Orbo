@@ -301,4 +301,23 @@ test('a plan that changes nothing stages nothing; finish runs right away', () =>
 	eq([f.code, f.data.configured, global.FAKE.passwords], [0, true, null], 'no new password: the current one stays');
 });
 
+test('switch mode (#401): proposed on a device with many ports, no WAN and no radio', () => {
+	reset();
+
+	const F = global.FAKE;
+
+	eq(call('status', {}).data.switch, null);
+	F.files['/etc/board.json'] = sprintf('%J', { network: { lan: { ports: ['lan1', 'lan2', 'lan3', 'lan4', 'lan5', 'lan6', 'lan7', 'lan8'] } } });
+	F.uciconf.wireless = {};
+	F.wireless = {};
+
+	const s = call('status', {}).data;
+
+	eq([s.switch, s.steps], [true, ['welcome', 'admin', 'ports', 'system', 'review']]);
+	F.uciconf.orbo.mesh = { '.type': 'mesh', '.name': 'mesh', role: 'ap' };
+	eq(call('status', {}).data.switch, null, 'the role someone chose stands');
+	F.uciconf.orbo.mesh.role = 'switch';
+	eq(call('status', {}).data.switch, true);
+});
+
 done();

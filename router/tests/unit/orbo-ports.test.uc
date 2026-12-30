@@ -380,4 +380,76 @@ test('setRoles: no wan port with a committed Wi-Fi uplink, no mwan3', () => {
 	eq(call('setRoles', { roles: { ...REPEATER, lan2: 'off' } }, A).data.error.fields, { roles: 'request-port' });
 });
 
+/* ── switch mode (#401): the Realtek layout ──────────────────────────── */
+
+function as_switch() {
+	reset();
+
+	const F = global.FAKE;
+
+	F.committed.network = {
+		switch: { '.type': 'device', name: 'switch', type: 'bridge' },
+		lan_vlan: { '.type': 'bridge-vlan', device: 'switch', vlan: '1', ports: 'lan1 lan2 lan3 lan4' },
+		lan: { '.type': 'interface', device: 'switch.1', proto: 'static', ipaddr: '192.168.254.1/24' },
+		satellite: { '.type': 'interface', device: 'switch.1', proto: 'dhcp' },
+	};
+	F.committed.dhcp = {};
+	F.committed.firewall = {};
+	F.committed.orbo.mesh = { '.type': 'mesh', role: 'switch' };
+	F.files['/etc/board.json'] = sprintf('%J', { network: { lan: BOARD.network.lan } });
+	F.listings = { [`${SYS}/switch/brif`]: ['lan1', 'lan2', 'lan3', 'lan4'] };
+
+	for (let i, d in ['lan1', 'lan2', 'lan3', 'lan4'])
+		F.files[`${SYS}/switch/brif/${d}/port_no`] = sprintf('0x%x\n', i + 1);
+
+	F.files[`${SYS}/switch/brforward`] = F.files[`${SYS}/br-lan/brforward`];
+	F.files['/proc/net/arp'] = replace(F.files['/proc/net/arp'], /br-lan/g, 'switch.1');
+	F.files[`${SYS}/lan2/statistics/rx_bytes`] = '1200\n';
+	F.files[`${SYS}/lan2/statistics/tx_bytes`] = '3400\n';
+	// The main router is behind lan3, the browser on lan2.
+	F.objects['network.interface.satellite.status'] = () => ({ up: true, route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.101' }] });
+
+	return F;
+}
+
+test('switch: list says who is where, the uplink and the counters', () => {
+	as_switch();
+
+	const p = call('list', {}, A).data.ports;
+
+	eq(map(p, (x) => [x.device, x.role, x.suggested, x.is_request_port, x.uplink]), [
+		['lan1', 'lan', 'lan', false, null], ['lan2', 'lan', 'lan', true, null], ['lan3', 'lan', 'lan', false, true], ['lan4', 'lan', 'lan', false, null],
+	]);
+	eq([p[1].rx_bytes, p[1].tx_bytes], [1200, 3400]);
+	eq(call('getRoles').data.suggested, { lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' });
+});
+
+test('switch: setRoles stages VLANs only, on the bridge there is', () => {
+	as_switch();
+
+	const roles = { lan1: 'guest', lan2: 'lan', lan3: 'trunk', lan4: 'off' };
+	const r = call('setRoles', { roles }, A);
+
+	eq(r.data.state, 'staged');
+	eq(call('getRoles', {}, A).data.roles, roles);
+
+	const net = view('network');
+
+	eq(sort(keys(net)), ['lan', 'lan_vlan', 'orbo_port_lan4', 'orbo_vlan_guest', 'orbo_vlan_iot', 'satellite', 'switch']);
+	eq(net.orbo_vlan_guest.ports, ['lan1:u*', 'lan3:t']);
+	eq(net.lan.device, 'switch.1');
+	eq([length(view('dhcp') ?? {}), length(view('firewall') ?? {})], [0, 0]);
+});
+
+test('switch: the own port, or the uplink of a caller on another network, is never turned off', () => {
+	const F = as_switch();
+	const roles = { lan1: 'lan', lan2: 'off', lan3: 'lan', lan4: 'lan' };
+
+	eq(call('setRoles', { roles }, A).data.error.fields, { roles: 'request-port' });
+	F.files['/proc/net/tcp'] = replace(F.files['/proc/net/tcp'], '6401A8C0', '6407A8C0');
+	eq(call('setRoles', { roles: { ...roles, lan2: 'lan', lan3: 'off' } }, A).data.error.fields, { roles: 'request-port' });
+	eq(call('setRoles', { roles: { ...roles, lan2: 'lan', lan3: 'wan' } }, A).data.error.fields, { 'roles.lan3': 'bad-value' });
+	eq(call('setRoles', { roles }, A).data.state, 'staged');
+});
+
 done();

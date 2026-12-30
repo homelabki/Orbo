@@ -22,6 +22,8 @@ import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
 import * as U from 'orbo.uciops';
 import * as P from 'orbo.ports';
+import * as S from 'orbo.switchmode';
+import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wizard';
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
@@ -141,7 +143,7 @@ function request_port(ports) {
 	const c = cursor();
 	const listen = [...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_http')), ...L.listen_ports(c.get('uhttpd', 'orbo', 'listen_https'))];
 
-	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889]).here;
+	return P.live(ports, readfile, lsdir, length(listen) ? listen : [8888, 8889], P.bridge_name(c.get_all('network'))).here;
 }
 
 /**
@@ -308,13 +310,19 @@ function wizard_status() {
 	const wireless = c.get_all('wireless') ?? {};
 	const radios = W.status_radios(ws, { wireless }, radio_caps(W.status_radios(ws, { wireless }), wireless));
 	const pw = has_password();
+	// switch mode (#401): on, or proposed for a device with many ports, no WAN and no radio.
+	const role = role_of({ orbo: c.get_all('orbo') ?? {} });
+	const sw = role == 'switch' || (role == 'off' && S.proposed(read_json(`${ROOT}/etc/board.json`), wireless));
 	const s = {
 		configured: W.configured(main, pw),
 		password_set: pw,
-		steps: W.steps_of(radios),
+		steps: W.steps_of(radios, sw),
 		radios,
 		pending: held() != null,
 	};
+
+	if (sw)
+		s.switch = true;
 
 	if (main?.finished_at != null && +main.finished_at > 0)
 		s.finished_at = +main.finished_at;

@@ -17,6 +17,7 @@ import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
 import * as M from 'orbo.mesh';	// mesh (#250)
+import * as S from 'orbo.switchmode';	// switch mode (#401)
 
 const LABEL = 'Setup wizard';
 const RESTORE_LABEL = 'Restore from backup';
@@ -305,7 +306,11 @@ function ap_sta_of_iw(text) {
 	return ap_sta_of_combos(combos);
 }
 
-function steps_of(radios) {
+/** `sw`: switch mode (#401) is on or proposed: no Internet and home network steps. */
+function steps_of(radios, sw) {
+	if (sw)
+		return filter(STEPS, (s) => !(s in ['internet', 'lan']) && (s != 'wifi' || length(radios)));
+
 	return length(radios) ? [...STEPS] : filter(STEPS, (s) => s != 'wifi');
 }
 
@@ -359,6 +364,16 @@ function ap_plan(inet) {
 	return type(inet) == 'object' && inet.mode == 'ap';
 }
 
+/** switch mode (#401): the plan makes this device a switch behind the main router, with a network per port. */
+function switch_plan(inet) {
+	return type(inet) == 'object' && inet.mode == 'switch';
+}
+
+/** The plan takes this device's LAN from another router over a cable: access point or switch. */
+function client_plan(inet) {
+	return ap_plan(inet) || switch_plan(inet);
+}
+
 /** mesh (#250): the LAN address a satellite (or an access point, #345) saved for router mode, or null. */
 function satellite_routed_lan(cfg) {
 	return M.is_client(cfg) ? U.parse_cidr(U.opt(cfg?.orbo?.[M.STATE], 'lan_ipaddr')) : null;
@@ -369,7 +384,7 @@ function satellite_routed_lan(cfg) {
  * `ssh` = { key_only, keys } from dropbear. `admin.password` is absent.
  */
 function defaults_of(cfg, ports, ssh) {
-	const roles = P.roles_of(ports, cfg?.network);
+	const roles = (M.role_of(cfg) == 'switch' ? S : P).roles_of(ports, cfg?.network);
 	const has = (r) => length(filter(values(roles), (x) => x == r)) > 0;
 	const ids = filter(['wan', 'wan2'], (id) => has(id) && cfg?.network?.[id] != null);
 	const radios = radios_of(cfg);
@@ -402,6 +417,12 @@ function defaults_of(cfg, ports, ssh) {
 
 		if (length(M.side_of(cfg)))
 			internet.ap = { side: true };	// #353
+	}
+
+	// switch mode (#401)
+	if (M.role_of(cfg) == 'switch') {
+		internet.mode = 'switch';
+		internet.uplinks = [];
 	}
 
 	if (length(ids) >= 2) {
@@ -669,10 +690,11 @@ function validate_plan(plan, ctx) {
 
 	// ports
 	if (type(plan.ports) == 'object') {
-		const r = P.check_roles(ctx.ports, plan.ports.roles, 'ports.roles.', {
+		const opts = {
 			wan_optional: inet?.mode in ['wwan', 'satellite', 'ap'],
 			request_port: ctx.request_port,
-		});
+		};
+		const r = (switch_plan(inet) ? S : P).check_roles(ctx.ports, plan.ports.roles, 'ports.roles.', opts);
 
 		for (let x in r.errors)
 			e(x.field, x.code);
@@ -683,7 +705,7 @@ function validate_plan(plan, ctx) {
 
 	// internet
 	if (inet) {
-		const n = { single: 1, dual: 2, wwan: 0, satellite: 0, ap: 0 }[inet.mode];
+		const n = { single: 1, dual: 2, wwan: 0, satellite: 0, ap: 0, switch: 0 }[inet.mode];
 		const uplinks = arr(inet.uplinks);
 
 		if (n == null)
@@ -878,7 +900,18 @@ function validate_plan(plan, ctx) {
 				e('internet.wwan', 'bad-value');
 		}
 
-		if (ap_plan(inet) != (M.role_of(cfg) == 'ap'))
+		// switch mode (#401): the same, with a network per port.
+		if (switch_plan(inet)) {
+			for (let k, code in M.ap_errors(cfg, { enabled: true }, {}) ?? {})
+				e(`internet.switch.${k}`, code);
+
+			if (type(inet.wwan) == 'object')
+				e('internet.wwan', 'bad-value');
+		}
+
+		if (switch_plan(inet) != (M.role_of(cfg) == 'switch'))
+			w('internet.switch', 'reconnect');
+		else if (ap_plan(inet) != (M.role_of(cfg) == 'ap'))
 			w('internet.ap', 'reconnect');
 		else if (satellite_plan(inet) != (M.role_of(cfg) == 'satellite'))
 			w('internet.satellite', 'reconnect');
@@ -945,7 +978,7 @@ function validate_plan(plan, ctx) {
 			// bridge mode (#232): the LAN address the router has as a router (saved while bridged).
 			const was = W.bridge_routed_lan(cfg) ?? U.iface_cidr(cfg?.network?.lan);
 
-			if (was && was.address != lan.address && !bridged_plan(inet) && !satellite_plan(inet) && !ap_plan(inet))
+			if (was && was.address != lan.address && !bridged_plan(inet) && !satellite_plan(inet) && !client_plan(inet))
 				w('lan.address', 'reconnect', { url: ui_url(lan.address, ctx.ui_port) });
 		}
 
@@ -1063,7 +1096,7 @@ function reconnect_of(plan, warnings, ctx) {
 	for (let x in warnings) {
 		if (x.code == 'reconnect' && x.field == 'internet.wwan.bridge')
 			bridge = true;
-		else if (x.code == 'reconnect' && x.field in ['internet.satellite', 'internet.ap'])
+		else if (x.code == 'reconnect' && x.field in ['internet.satellite', 'internet.ap', 'internet.switch'])
 			satellite = true;	// mesh (#250), access point mode (#345)
 		else if (x.code == 'reconnect' && x.field == 'lan.address')
 			lan_moved = true;
@@ -1096,7 +1129,7 @@ function reconnect_of(plan, warnings, ctx) {
 	// mesh (#250): on, Orbo is at the address the main router hands out (unknown before) or at the
 	// fallback; off, at the LAN address of the plan. The bridge guide says it, with `satellite`.
 	if (satellite) {
-		const ap = ap_plan(plan?.internet);
+		const ap = client_plan(plan?.internet);
 		const on = ap || satellite_plan(plan?.internet);
 		const pair = on && !ap ? M.decode_code(plan.internet.satellite.code) : null;
 
@@ -1105,6 +1138,10 @@ function reconnect_of(plan, warnings, ctx) {
 
 		if (ap)
 			r.ap = true;	// access point mode (#345): the guide speaks of the upstream router
+
+		if (switch_plan(plan?.internet))
+			r.switch = true;	// switch mode (#401)
+
 		r.hostname = U.sections(ctx?.cfg, 'system', 'system')[0]?.hostname ?? 'OpenWrt';
 
 		if (on) {
@@ -1116,7 +1153,7 @@ function reconnect_of(plan, warnings, ctx) {
 		}
 	}
 
-	if (wifi_changed && !(satellite && (satellite_plan(plan?.internet) || ap_plan(plan?.internet))))
+	if (wifi_changed && !(satellite && (satellite_plan(plan?.internet) || client_plan(plan?.internet))))
 		for (let n in plan.wifi.networks)
 			if (n?.network == 'lan') {
 				r.ssid = n.ssid;
@@ -1301,11 +1338,14 @@ function plan_ops(plan, ctx) {
 
 	let roles = plan.ports.roles;
 	const satellite = satellite_plan(plan.internet);	// mesh (#250)
-	const ap = ap_plan(plan.internet);	// access point mode (#345)
+	const ap = client_plan(plan.internet);	// access point mode (#345), switch mode (#401)
+	const sw = switch_plan(plan.internet);
 
 	// mesh (#250): on a satellite (or an access point, #345) every Ethernet port is a LAN port (a cable
 	// from the main router works in any).
-	if (satellite || ap) {
+	if (sw)
+		roles = S.port_roles(ctx.ports, ctx.cfg?.network, roles);
+	else if (satellite || ap) {
 		roles = {};
 
 		for (let p in ctx.ports)
@@ -1325,7 +1365,7 @@ function plan_ops(plan, ctx) {
 
 	// mesh (#250): back to router mode first, so the plan's LAN settings win.
 	if (!satellite && !ap)
-		M.satellite_ops(b, false);
+		M.satellite_ops(b, false, { roles });
 
 	lan_ops(b, plan.lan);
 
@@ -1335,7 +1375,7 @@ function plan_ops(plan, ctx) {
 	W.bridge_ops(b, bridged, { fallback: bridged ? bridge_fallback_of(ctx) : null, lan: { address: plan.lan.address, mask: plan.lan.mask } });
 	// mesh (#250): a satellite serves the main router's Home Wi-Fi on every band; Guest and Smart home
 	// stay on the main router, unless the code has them (#353, satellite_ops).
-	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap && !plan.internet.ap?.side ? ap_wifi(plan.wifi) : plan.wifi;
+	const wifi = satellite ? satellite_wifi(plan.wifi, pair, radios_of(ctx.cfg)) : ap && !sw && !plan.internet.ap?.side ? ap_wifi(plan.wifi) : plan.wifi;
 
 	wifi_ops(b, wifi);
 
@@ -1351,8 +1391,12 @@ function plan_ops(plan, ctx) {
 		const home = filter(wifi.networks, (n) => n?.network == 'lan' && n.enabled !== false)[0];
 		const home_aps = map(home ? arr(home.bands) : [], (band) => ({ name: `${IFACE_PREFIX.lan}_${band}`, band, encryption: home.encryption }));
 
-		M.satellite_ops(b, true, { ap: true, side: ap_side(plan), wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(null), home_aps });
+		M.satellite_ops(b, true, { ap: true, role: sw ? 'switch' : 'ap', side: ap_side(plan), wnm: !!ctx.mesh?.wpad?.wnm, fallback: M.fallback_of(null), home_aps });
 	}
+
+	// switch mode (#401): the VLANs of every port, over what the steps above left.
+	if (sw)
+		S.vlan_ops(b, ctx.ports, plan.ports.roles);
 
 	system_ops(b, plan.system, ctx.zones);
 
