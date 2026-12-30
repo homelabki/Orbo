@@ -5,11 +5,13 @@ import type {
   ApiError,
   NotifyChanges,
   NotifyChannelId,
+  NotifyDay,
   NotifyEvent,
   NotifyLang,
   NotifyOutcome,
   NotifySecurity,
   NotifySettings,
+  NotifyWeekly,
 } from '$api';
 import { t } from '$i18n';
 
@@ -25,6 +27,8 @@ export const EVENTS: NotifyEvent[] = [
   'cable', // cable health (#393)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
+/** Weekly summary (#398): the days, Monday first. */
+export const WEEK: NotifyDay[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 export const RATE_CHOICES = [1, 3, 6, 10, 20, 30, 60];
 export const STORAGE_CHOICES = [80, 85, 90, 95];
 
@@ -37,6 +41,7 @@ export interface NotifyForm {
   quiet: { enabled: boolean; start: string; end: string };
   rate_limit: string;
   storage_pct: string;
+  weekly: NotifyWeekly;
   ntfy: { enabled: boolean; server: string; topic: string; token: string };
   telegram: { enabled: boolean; chat_id: string; token: string };
   email: {
@@ -61,6 +66,7 @@ export function formOf(s: NotifySettings): NotifyForm {
     quiet: { ...s.quiet },
     rate_limit: String(s.rate_limit),
     storage_pct: String(s.storage_pct),
+    weekly: { ...s.weekly },
     ntfy: { enabled: ntfy.enabled, server: ntfy.server, topic: '', token: '' },
     telegram: { enabled: telegram.enabled, chat_id: telegram.chat_id, token: '' },
     email: {
@@ -100,6 +106,11 @@ export function changesOf(s: NotifySettings, f: NotifyForm, lang?: string): Noti
   if (Object.keys(q).length) out.quiet = q;
   if (Number(f.rate_limit) !== s.rate_limit) out.rate_limit = Number(f.rate_limit);
   if (Number(f.storage_pct) !== s.storage_pct) out.storage_pct = Number(f.storage_pct);
+  const w: NonNullable<NotifyChanges['weekly']> = {};
+  if (f.weekly.enabled !== s.weekly.enabled) w.enabled = f.weekly.enabled;
+  if (f.weekly.day !== s.weekly.day) w.day = f.weekly.day;
+  if (f.weekly.time !== s.weekly.time) w.time = f.weekly.time;
+  if (Object.keys(w).length) out.weekly = w;
 
   const ch: NonNullable<NotifyChanges['channels']> = {};
   const n = s.channels.ntfy;
@@ -142,6 +153,12 @@ function secret(out: Record<string, unknown>, key: string, typed: string, clear?
 
 export function hasChanges(c: NotifyChanges): boolean {
   return Object.keys(c).length > 0;
+}
+
+/** `time` (`HH:MM`) is inside the quiet hours: what is due then goes out when they end. */
+export function inQuiet(q: NotifySettings['quiet'], time: string): boolean {
+  if (!q.enabled || q.start === q.end) return false;
+  return q.start < q.end ? time >= q.start && time < q.end : time >= q.start || time < q.end;
 }
 
 /** A field error of `set` (`fields['channels.ntfy.topic']`) as text, or undefined. */

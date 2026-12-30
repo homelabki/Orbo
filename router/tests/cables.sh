@@ -51,7 +51,7 @@ done
 sleep 1
 run
 check "the loop is seen on $dev" [ "$(health '@.loop.devices[0]')" = "$dev" ]
-check "and is in the event log" sh -c "ubus call orbo.events list '{\"type\":\"device\"}' | grep -q events.cable.loop"
+check "and is in the event log" sh -c "ubus call orbo.events list '{\"type\":[\"device\"]}' | grep -q events.cable.loop"
 check "STP is not turned on" [ "$(cat /sys/class/net/br-lan/bridge/stp_state)" = 0 ]
 
 # --- the same with a real packet: one end of a veth pair in a bridge of its own, the other end sends with the

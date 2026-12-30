@@ -9,11 +9,14 @@
 // Layout (RAM, /tmp/orbo/notify, mode 0700; nothing survives a reboot):
 //   queue.json   notifications waiting to be sent: [{ id, event, kind, ts, p }]
 //   state.json   { seq, sent: [Unix s of the last hour], fails, retry_at, last, uplinks, online,
-//                  down_since, storage_low, hot, update_sig, update_at }
+//                  down_since, storage_low, hot, update_sig, update_at, update_ok, weekly_next, weekly_queued }
+//   weekly.json  the record of the week (#398, router/lib/orbo/weekly.uc), under weekly.lock
 //   lock         flock(2) for queue.json and state.json (held briefly, never while sending)
 //   send.lock    flock(2) held by the one process that sends (others leave the queue to it)
 //   body, msmtprc  the message and msmtp's config while sending (0600, removed after)
 // /etc/orbo/notify-known: MAC addresses already seen (one per line), so a device is "new" once.
+// /etc/orbo/notify-weekly.json: copy of weekly.json, only while the weekly summary is on (once a day, when an
+// outage or a new device is added, when a summary was sent), so a restart loses little and sends nothing twice.
 //
 // The fs module is passed in (`create(fs, opts)`) so the host unit tests can use an in-memory one.
 
@@ -24,6 +27,7 @@ import * as P from 'orbo.parental';
 
 const DIR = '/tmp/orbo/notify';
 const KNOWN = '/etc/orbo/notify-known';
+const WEEKLY = '/etc/orbo/notify-weekly.json';
 const MSMTP = '/usr/bin/msmtp';
 const SCRIPT = '/usr/libexec/orbo-notify';
 
@@ -44,7 +48,7 @@ function load_json(fs, path, dflt) {
 }
 
 function create(fs, opts) {
-	const dir = opts?.dir ?? DIR, known_file = opts?.known ?? KNOWN;
+	const dir = opts?.dir ?? DIR, known_file = opts?.known ?? KNOWN, weekly_file = opts?.weekly ?? WEEKLY;
 	const qf = `${dir}/queue.json`, sf = `${dir}/state.json`;
 
 	function ensure_dir() {
@@ -141,6 +145,73 @@ function create(fs, opts) {
 		}) ?? 0;
 	}
 
+	/* ── weekly summary (#398) ─────────────────────────────────────────── */
+
+	const wf = `${dir}/weekly.json`;
+
+	/** The record of the week: RAM, else flash (after a restart), else null. */
+	function weekly_read() {
+		const ram = load_json(fs, wf, {});
+
+		if (length(ram))
+			return ram;
+
+		const flash = load_json(fs, weekly_file, {});
+
+		return length(flash) ? flash : null;
+	}
+
+	/** Runs fn(record or null) → { st, flash } under its lock; saves `st` in RAM, and on flash with `flash`. */
+	function weekly(fn) {
+		return locked('weekly.lock', 'x', () => {
+			const r = fn(weekly_read());
+
+			if (!r?.st)
+				return false;
+
+			write(wf, sprintf('%J', r.st));
+
+			if (r.flash) {
+				const p = match(weekly_file, /^(.*)\/[^\/]+$/);
+
+				if (p && !fs.stat(p[1]))
+					fs.mkdir(p[1], 0755);
+
+				write(weekly_file, sprintf('%J', r.st));
+			}
+
+			return true;
+		});
+	}
+
+	/** Summary turned off: the record goes. */
+	function weekly_drop() {
+		if (weekly_read() == null)
+			return;
+
+		locked('weekly.lock', 'x', () => {
+			fs.unlink(wf);
+			fs.unlink(weekly_file);
+		});
+	}
+
+	/** Queues the summary for `item.p.slot` unless it was already (one at a time). → queued or not. */
+	function enqueue_weekly(item) {
+		return !!update((s, q) => {
+			if (s.weekly_queued == item.p.slot)
+				return false;
+
+			for (let i = length(q) - 1; i >= 0; i--)
+				if (q[i].event == 'weekly')
+					splice(q, i, 1);
+
+			s.weekly_queued = item.p.slot;
+			s.seq = (s.seq ?? 0) + 1;
+			push(q, { ...item, id: s.seq });
+			return true;
+		});
+	}
+
 	/* ── known devices ─────────────────────────────────────────────────── */
 
 	function known_list() {
@@ -235,9 +306,13 @@ function create(fs, opts) {
 		return rc == 0 ? { ok: true } : { ok: false, code: N.classify(id, rc, out) };
 	}
 
-	/** Sends a test message through `id` (serialised with flush; quiet hours and the rate limit do not apply). */
-	function test(cfg, id, ctx, now) {
-		const msg = N.message([{ event: 'test', ts: now, p: {} }], ctx);
+	/**
+	 * Sends a test message (or `msg`: the weekly summary, #398) through `id` (serialised with flush; quiet
+	 * hours and the rate limit do not apply).
+	 */
+	function test(cfg, id, ctx, now, msg) {
+		msg ??= N.message([{ event: 'test', ts: now, p: {} }], ctx);
+
 		const r = locked('send.lock', 'x', () => send(cfg, id, msg)) ?? { ok: false, code: 'rejected' };
 
 		update((s) => {
@@ -248,8 +323,8 @@ function create(fs, opts) {
 	}
 
 	/**
-	 * Sends what is queued, as one message, unless quiet hours, the rate limit or a retry delay say to
-	 * wait. Only one process sends at a time (the others return 'busy'). `ctx`: { cfg, has_email,
+	 * Sends what is queued, as one message (the weekly summary in one of its own), unless quiet hours, the
+	 * rate limit or a retry delay say to wait. Only one process sends at a time (the others return 'busy'). `ctx`: { cfg, has_email,
 	 * host, tz, vendor, now() }. Returns 'sent', 'failed', 'empty', 'off', 'quiet', 'limited', 'wait' or 'busy'.
 	 */
 	function flush_once(ctx) {
@@ -263,7 +338,7 @@ function create(fs, opts) {
 
 				update((s, q) => {
 					for (let i = length(q) - 1; i >= 0; i--)
-						if (type(q[i]?.ts) != 'int' || now - q[i].ts > N.MAX_AGE || !ctx.cfg.events[q[i].event])
+						if (!N.current(ctx.cfg, q[i], now))
 							splice(q, i, 1);
 
 					s.sent = N.recent(s.sent, now);
@@ -278,8 +353,13 @@ function create(fs, opts) {
 						why = 'wait';
 					else if (!N.rate_ok(s.sent, ctx.cfg.rate_limit, now))
 						why = 'limited';
-					else
-						items = [...q];
+					else {
+						// The weekly summary goes alone, after the others, exactly as its preview shows it.
+						items = filter(q, (i) => i.event != 'weekly');
+
+						if (!length(items))
+							items = [...q];
+					}
 				});
 
 				if (!items)
@@ -318,6 +398,10 @@ function create(fs, opts) {
 
 				if (!any)
 					return 'failed';
+
+				for (let i in items)
+					if (i.event == 'weekly')
+						weekly((st) => st ? { st: { ...st, handled: max(st.handled ?? 0, i.p.slot) }, flash: true } : null);
 
 				out = 'sent';
 			}
@@ -369,7 +453,7 @@ function create(fs, opts) {
 
 	return {
 		dir, known_file, update, enqueue, remember, known_list, new_device, send, test, flush, status, clear,
-		state,
+		state, weekly_read, weekly, weekly_drop, enqueue_weekly,
 	};
 }
 
@@ -512,4 +596,4 @@ function storage_item(state, fl, pct_limit, now) {
 	return null;
 }
 
-export { DIR, KNOWN, MSMTP, SCRIPT, MAX_KNOWN, create, settings, ui_url, context, spawn_flush, lease_macs, arp_macs, seed_macs, update_item, storage_item };
+export { DIR, KNOWN, WEEKLY, MSMTP, SCRIPT, MAX_KNOWN, create, settings, ui_url, context, spawn_flush, lease_macs, arp_macs, seed_macs, update_item, storage_item };
