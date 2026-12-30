@@ -14,7 +14,7 @@ import { cursor } from 'uci';
 import { readfile, stat } from 'fs';
 
 const LOG = '/etc/orbo/history.log';
-const conn = ubus.connect();
+const conn = ubus.connect(null, 60);
 let failures = 0;
 
 function check(name, cond, detail) {
@@ -30,6 +30,7 @@ function session(username) {
 		push(objects, [c, 'read'], [c, 'write']);
 
 	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects });
+	conn.call('session', 'grant', { ubus_rpc_session: sid, scope: 'ubus', objects: [['orbo.apply', '*'], ['orbo.history', '*']] });
 
 	if (username)
 		conn.call('session', 'set', { ubus_rpc_session: sid, values: { username } });
@@ -45,7 +46,7 @@ const undo = (id) => conn.call('orbo.history', 'undo', { id, label: 'Undo', ubus
 function keep() {
 	const s = api('apply', { timeout: 60 });
 
-	if (!check('confirming', s?.state == 'confirming', s))
+	if (!check('confirming', s?.state == 'confirming', s ?? conn.error()))
 		return;
 
 	const k = api('keep');
@@ -56,7 +57,7 @@ function keep() {
 function change(ops, label) {
 	const s = api('stage', { ops, label });
 
-	check(`staged: ${label}`, s?.state == 'staged', s);
+	check(`staged: ${label}`, s?.state == 'staged', s ?? conn.error());
 	keep();
 }
 
