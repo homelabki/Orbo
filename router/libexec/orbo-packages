@@ -1,0 +1,491 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Router packages (#403). mwan3, sqm-scripts, wireguard-tools and https-dns-proxy are not dependencies of
+// orbo: a router gets them from the setup wizard, a switch or an access point goes without. One-shot, no daemon:
+//   tick [now]  installs the features listed in /etc/orbo/packages.json (orbo.packages WANT_FILE) once there is
+//               Internet. busybox crond runs it once a minute, only while something is listed. `now`: do not wait
+//               for the next try.
+//   adopt       after such a package was installed: Orbo's settings for https-dns-proxy, DNS over HTTPS when it
+//               was waiting for it, netifd's WireGuard handler, and the list above.
+//   keep        run by the package's post-upgrade. Up to 1.7 orbo depended on them, so apk removes them later
+//               in the same transaction: lists them (P.orphans_of_upgrade) and downloads them meanwhile.
+//   restore     run detached after `keep`: puts them back as soon as apk is done, from what was downloaded.
+//   reconcile [now]  lists those the configuration needs and the router lacks: at first boot of a firmware image
+//               built without them (uci-defaults), and after a change was kept (orbo.apply, `now`).
+//   doh         only Orbo's settings for https-dns-proxy (uci-defaults, when both are in an image).
+
+'use strict';
+
+import { readfile, open, rename, popen, mkdir, rmdir, unlink, stat, lsdir, readlink, realpath, access } from 'fs';
+import { cursor } from 'uci';
+import * as P from 'orbo.packages';
+import * as D from 'orbo.dns';
+import * as U from 'orbo.uciops';
+import * as W from 'orbo.wan';
+import { pkgjobs } from 'orbo.pkgjobs';
+import { files } from 'orbo.files';
+
+const ROOT = getenv('ORBO_ROOT') ?? '';
+const DIR = getenv('ORBO_PACKAGES_DIR') ?? P.DIR;
+const APK = '/usr/bin/apk';
+const CACHE = '/var/cache/apk';
+const LOCK = `${DIR}/want.lock`;
+const APPLY = '/var/run/orbo/apply.json';
+const DOH_INIT = '/etc/init.d/https-dns-proxy';
+const CONFIGS = ['dhcp', 'https-dns-proxy', 'mwan3', 'network', 'orbo', 'sqm'];
+
+const FS = { readfile, open, rename, popen, mkdir, rmdir, unlink, stat, lsdir, readlink, realpath };
+const F = files(FS), load = F.load, save = F.save, run = F.run;
+const J = pkgjobs(FS, { dir: DIR, root: ROOT });
+
+function log(msg) {
+	system(`logger -t orbo-packages ${J.quote_all([msg])}`);
+}
+
+function db() {
+	return P.parse_installed(readfile(`${ROOT}/lib/apk/db/installed`));
+}
+
+function world() {
+	return P.parse_world(readfile(`${ROOT}/etc/apk/world`));
+}
+
+function snapshot() {
+	const c = cursor(), cfg = {};
+
+	for (let name in CONFIGS)
+		cfg[name] = c.get_all(name) ?? {};
+
+	return cfg;
+}
+
+function wanted() {
+	return P.want_of(load(`${ROOT}${P.WANT_FILE}`));
+}
+
+function ready_dir() {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+}
+
+/** A default route, IPv4 or IPv6 (no `ip` needed). */
+function online() {
+	for (let l in split(readfile('/proc/net/route') ?? '', '\n'))
+		if (match(l, /^[^\t]+\t00000000\t[0-9A-F]{8}\t/))
+			return true;
+
+	for (let l in split(readfile('/proc/net/ipv6_route') ?? '', '\n'))
+		if (match(l, /^0{32} 00 0{32} 00 /) && !match(l, / lo$/))
+			return true;
+
+	return false;
+}
+
+/** Ops of orbo.uciops → UCI, committed. Only for DNS, which is checked before it is switched over. */
+function commit_ops(ops) {
+	const c = cursor(), seen = {};
+
+	for (let op in ops) {
+		seen[op.config] = true;
+
+		if (op.op == 'add')
+			c.set(op.config, op.name, op.type);
+
+		if (op.op == 'delete') {
+			if (length(op.options))
+				for (let o in op.options)
+					c.delete(op.config, op.section, o);
+			else
+				c.delete(op.config, op.section);
+
+			continue;
+		}
+
+		for (let k, v in op.values)
+			if (U.is_empty(v))
+				c.delete(op.config, op.name ?? op.section, k);
+			else
+				c.set(op.config, op.name ?? op.section, k, v);
+	}
+
+	for (let config in keys(seen))
+		c.commit(config);
+}
+
+/* ── DNS over HTTPS ──────────────────────────────────────────────────── */
+
+/**
+ * The proxy went missing while dnsmasq forwards to it: nothing would resolve, the download of the proxy
+ * included. The provider's DNS until it is back (`orbo.dns.doh_pending` `paused`, see doh_resume).
+ */
+function doh_pause() {
+	const c = cursor();
+
+	c.foreach('dhcp', 'dnsmasq', (s) => {
+		const all = U.list(s, 'server'), rest = filter(all, (x) => !match(x, /^127\.0\.0\.1#505[34]$/));
+
+		if (length(rest) == length(all))
+			return;
+
+		if (length(rest))
+			c.set('dhcp', s['.name'], 'server', rest);
+		else
+			c.delete('dhcp', s['.name'], 'server');
+
+		if (!length(filter(rest, (x) => index(x, '/') < 0)))
+			c.delete('dhcp', s['.name'], 'noresolv');
+	});
+	c.commit('dhcp');
+
+	if (c.get('orbo', 'dns') == null)
+		c.set('orbo', 'dns', 'dns');
+
+	c.set('orbo', 'dns', 'doh_pending', 'paused');
+	c.commit('orbo');
+	system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+	log('encrypted DNS is waiting for https-dns-proxy: the provider\'s DNS answers meanwhile');
+}
+
+/**
+ * Orbo runs https-dns-proxy itself. The package's defaults point dnsmasq at it (dnsmasq_config_update '*'),
+ * redirect the LAN's DNS (force_dns) and resolve a heartbeat domain: all off, the dnsmasq change undone, and no
+ * instance unless DNS over HTTPS is on or paused. So it makes no request until then.
+ */
+function doh_takeover() {
+	if (!access(`${ROOT}${DOH_INIT}`))
+		return;
+
+	// Its own start saved dnsmasq's servers in doh_backup_*; its stop puts them back.
+	if (index(run('uci -q show dhcp')[0] ?? '', '.doh_backup_') >= 0)
+		system(`${DOH_INIT} stop >/dev/null 2>&1`);
+
+	const cfg = snapshot(), c = cursor();
+
+	if (c.get('https-dns-proxy', 'config') == null)
+		c.set('https-dns-proxy', 'config', 'main');
+
+	c.set('https-dns-proxy', 'config', 'dnsmasq_config_update', '-');
+	c.set('https-dns-proxy', 'config', 'force_dns', '0');
+	c.set('https-dns-proxy', 'config', 'heartbeat_domain', '-');
+
+	if (!P.uses_doh(cfg) && U.opt(cfg.orbo?.dns, 'doh_pending') != 'paused')
+		for (let s in U.sections(cfg, 'https-dns-proxy', 'https-dns-proxy'))
+			c.delete('https-dns-proxy', s['.name']);
+
+	c.commit('https-dns-proxy');
+	// Enabled even without instances, so procd keeps its config trigger: applying a DoH change
+	// (orbo.apply) then starts or stops the instances.
+	system(`{ ${DOH_INIT} enable; ${DOH_INIT} restart; } >/dev/null 2>&1`);
+}
+
+/**
+ * Turns DNS over HTTPS on when it waited for the package (`orbo.dns.doh_pending`: `setup` from the wizard, with
+ * Orbo's providers, or `paused`, with those configured), once the proxy really answers. False: not yet.
+ */
+function doh_resume() {
+	const cfg = snapshot();
+
+	if (U.opt(cfg.orbo?.dns, 'doh_pending') == null)
+		return true;
+
+	const doh = filter(D.doh_of(cfg['https-dns-proxy']), (p) => p.port in [5053, 5054]);
+	const r = D.upstream_ops(cfg, { mode: 'encrypted', doh: map(doh, (p) => p.id == 'custom' ? { id: 'custom', url: p.url, bootstrap: p.bootstrap } : { id: p.id }) });
+
+	if (r[1])
+		return false;
+
+	commit_ops(filter(r[0], (op) => op.config == 'https-dns-proxy'));
+	system(`${DOH_INIT} restart >/dev/null 2>&1`);
+
+	let answers = false;
+
+	for (let i = 0; i < 10 && !answers; i++) {
+		sleep(2000);
+		answers = run('nslookup -port=5053 openwrt.org 127.0.0.1 2>/dev/null')[1] == 0;
+	}
+
+	if (!answers)
+		return false;
+
+	const c = cursor();
+
+	commit_ops(filter(r[0], (op) => op.config == 'dhcp'));
+	c.delete('orbo', 'dns', 'doh_pending');
+	c.commit('orbo');
+	system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+
+	return true;
+}
+
+/* ── one uplink through mwan3 ────────────────────────────────────────── */
+
+/**
+ * mwan3's stock policies only know `wan` and drop everything else ('unreachable'): a router online through its
+ * second port or a Wi-Fi network would lose the Internet. The uplink that is up gets Orbo's single policy.
+ */
+function mwan3_adopt() {
+	const cfg = snapshot();
+
+	if (!access(`${ROOT}/usr/sbin/mwan3`) || !P.is_router(cfg) || 'mwan3' in P.features_in_use(cfg))
+		return;
+
+	let dump = null;
+
+	try {
+		dump = json(run('ubus call network.interface dump 2>/dev/null')[0] ?? 'null');
+	}
+	catch (e) {
+		return;
+	}
+
+	const up = filter(['wan', 'wan2', 'wwan'], (id) => W.dump_entry(dump, id)?.up);
+
+	if (!length(up))
+		return;
+
+	const b = U.builder(cfg);
+
+	W.single_ops(b, up[0]);
+
+	if (length(b.ops())) {
+		commit_ops(b.ops());
+		system('/etc/init.d/mwan3 restart >/dev/null 2>&1');
+	}
+}
+
+/* ── installed: settings, and off the list ───────────────────────────── */
+
+/** After an install. `why` 'dns' stays on the list: the proxy is there but does not answer yet. */
+function adopt() {
+	let resumed = true;
+
+	if (access(`${ROOT}${DOH_INIT}`)) {
+		doh_takeover();
+		resumed = doh_resume();
+	}
+
+	mwan3_adopt();
+
+	// Put back after an upgrade: the config was kept, so apk left the stock one next to it.
+	for (let name in ['mwan3', 'sqm', 'https-dns-proxy'])
+		if (stat(`${ROOT}/etc/config/${name}.apk-new`))
+			unlink(`${ROOT}/etc/config/${name}.apk-new`);
+
+	// What `keep` downloaded is in RAM.
+	for (let f in lsdir(CACHE) ?? [])
+		if (match(f, /\.apk$/))
+			unlink(`${CACHE}/${f}`);
+
+	const w = wanted();
+
+	if (w) {
+		const left = filter(w.features, (id) => length(P.missing_features([id], db())) || (id == 'doh' && !resumed));
+
+		J.store(left, w.reason);
+
+		if (!resumed)
+			save(`${DIR}/wanted.json`, { why: 'dns', tries: 1, next: time() + 300 });
+	}
+
+	// netifd loads protocol handlers only when it starts. Last: the LAN is gone for a few seconds.
+	if (access(`${ROOT}/lib/netifd/proto/wireguard.sh`) && run('ubus call network get_proto_handlers 2>/dev/null | grep -q \'"wireguard"\'')[1] == 1)
+		return system('/etc/init.d/network restart >/dev/null 2>&1');
+
+	// Put back after an upgrade: a tunnel that went down meanwhile does not come up on its own.
+	const cfg = snapshot();
+
+	for (let s in U.sections(cfg, 'network', 'interface'))
+		if (s.proto == 'wireguard' && s.disabled != '1' && s.auto != '0') {
+			const id = J.quote_all([s['.name']]);
+
+			if (run(`ifstatus ${id} 2>/dev/null | grep -q '"up": true'`)[1] != 0)
+				system(`ifup ${id} >/dev/null 2>&1`);
+		}
+}
+
+/* ── install when there is Internet ──────────────────────────────────── */
+
+function note(last, why, message) {
+	const tries = (last?.why == why ? last.tries ?? 0 : 0) + 1;
+	const next = time() + P.retry_after(tries);
+
+	save(`${DIR}/wanted.json`, { why, tries, next, ...(message ? { message } : {}) });
+
+	if (tries == 1)
+		log(`cannot install yet (${why})${message ? `: ${message}` : ''}`);
+}
+
+function tick_locked(now) {
+	const w = wanted();
+
+	if (!w)
+		return J.unwant();
+
+	const last = load(`${DIR}/wanted.json`), job = J.running();
+
+	// An upgrade is under way: the packages are about to go, `restore` puts them back.
+	if (last?.upgrading && time() - last.upgrading < 1800)
+		return;
+
+	if (job || (!now && last?.next && time() < last.next))
+		return;
+
+	// A change waits for Keep: a rollback must find the router as it was.
+	const ap = load(APPLY);
+
+	if (ap?.state == 'confirming' && (ap.deadline ?? 0) + 30 > clock(true)[0])
+		return;
+
+	// The last try went through apk and failed. Its packages may all be there with a dependency missing (one
+	// download out of forty): apk is asked for everything again.
+	const before = last?.job ? J.view(last.job) : null;
+	const broken = before?.state == 'failed' || last?.why == 'install';
+	const missing = broken ? w.features : P.missing_features(w.features, db());
+
+	if (!length(missing))
+		return adopt();
+
+	if (!online()) {
+		// Not a failed try: looked at again every minute, written once.
+		if (last?.why != 'offline')
+			save(`${DIR}/wanted.json`, { why: 'offline' });
+
+		return;
+	}
+
+	let paused = false;
+
+	if ('doh' in missing && P.uses_doh(snapshot()) && (broken || !access(`${ROOT}${DOH_INIT}`))) {
+		doh_pause();
+		sleep(3000);
+		paused = true;
+	}
+
+	// Without DNS nothing could be downloaded: with it back, the next try is now.
+	if (before?.state == 'failed' && last.why == null && !paused)
+		return note({ why: 'install', tries: last.tries }, 'install', before.error);
+
+	if (J.lists_at() == null)
+		run(`${APK} update 2>&1`);
+
+	const pkgs = P.packages_of(missing);
+	const e = J.estimate('add', pkgs);
+
+	if (e[1])
+		// Without lists nothing was reachable: no Internet after all.
+		return J.lists_at() == null ? note(last, 'offline') : note(last, 'not-found', e[1][1]);
+
+	if (!e[0].fits)
+		return note(last, 'no-space', `needs ${int(e[0].needed / 1024)} KiB, ${int(e[0].free / 1024)} KiB free`);
+
+	const started = J.start('install', pkgs, `add ${J.quote_all(pkgs)}`, P.ADOPT);
+
+	save(`${DIR}/wanted.json`, { job: started?.id, tries: last?.why == 'install' ? last.tries : 0 });
+}
+
+function tick(now) {
+	ready_dir();
+
+	if (!F.lock(LOCK, 600))
+		return;
+
+	try {
+		tick_locked(now);
+	}
+	catch (e) {
+		warn(`orbo-packages: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(LOCK);
+}
+
+/* ── upgrade from 1.7 ────────────────────────────────────────────────── */
+
+function keep() {
+	const d = db(), w = world();
+	const ids = P.orphans_of_upgrade(snapshot(), d, w);
+
+	if (!length(ids))
+		return;
+
+	ready_dir();
+
+	// Those already waiting stay on the list.
+	if (!J.store([...ids, ...(wanted()?.features ?? [])], 'upgrade'))
+		return;
+
+	save(`${DIR}/wanted.json`, { upgrading: time() });
+
+	const pkgs = P.packages_of(ids);
+
+	print(`Orbo no longer depends on ${join(', ', pkgs)}: apk removes them now, Orbo puts them back right after.\n`);
+
+	// Downloaded now, while DNS over HTTPS and the uplinks still work as before; the first one alone says
+	// whether anything can be. `restore` finds them in apk's cache (RAM).
+	const names = P.only_for(d, w, pkgs);
+	const fetch = (list) => run(`${APK} fetch --pkgname-spec '\${name}-\${version}.\${hash:8}.apk' -o ${CACHE} ${J.quote_all(list)} 2>&1`)[1] == 0;
+
+	if (length(names) && fetch([names[0]]))
+		fetch(slice(names, 1)) || fetch(slice(names, 1));
+}
+
+function restore() {
+	const w = wanted();
+
+	if (!w || !load(`${DIR}/wanted.json`)?.upgrading)
+		return;
+
+	// Waits for the upgrade itself. Failed, or offline: `tick` goes on every minute.
+	const pkgs = P.packages_of(w.features);
+	const job = J.start('install', pkgs, `--cache-packages --wait 900 add ${J.quote_all(pkgs)}`, P.ADOPT);
+
+	save(`${DIR}/wanted.json`, { job: job?.id, tries: 0 });
+}
+
+/**
+ * The configuration needs packages the router lacks: a new firmware image has orbo but not them, or a change just
+ * kept uses one for the first time (a second Internet line). During an upgrade they are still there (`keep`).
+ */
+function reconcile(now) {
+	const cfg = snapshot(), d = db();
+
+	if (d.orbo == null)
+		return;
+
+	const missing = P.missing_features(P.features_in_use(cfg), d);
+
+	if (!length(missing))
+		return;
+
+	J.store([...missing, ...(wanted()?.features ?? [])], 'upgrade');
+
+	if ('doh' in missing && P.uses_doh(cfg))
+		doh_pause();
+
+	if (now)
+		tick(true);
+}
+
+function main(cmd, arg) {
+	switch (cmd) {
+	case 'tick': tick(arg == 'now'); break;
+	case 'adopt': adopt(); break;
+	case 'keep': keep(); break;
+	case 'restore': restore(); break;
+	case 'reconcile': reconcile(arg == 'now'); break;
+	case 'doh': doh_takeover(); break;
+	default:
+		warn('usage: orbo-packages tick [now]|adopt|keep|restore|reconcile [now]|doh\n');
+		return 2;
+	}
+
+	return 0;
+}
+
+// router/tests/unit/packages-job.test.uc loads this file and calls main() itself.
+if (global.ORBO_PACKAGES_TEST)
+	return { main };
+
+exit(main(ARGV[0], ARGV[1]));

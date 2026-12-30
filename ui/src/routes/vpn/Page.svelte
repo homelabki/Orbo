@@ -19,6 +19,8 @@
   } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
+  import { features } from '$lib/states/features.svelte'; // router packages (#403)
+  import InstallCard from '$lib/states/InstallCard.svelte';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
@@ -39,6 +41,8 @@
   const hints = resource(() => backend.hosts.hints(), { connection: null });
   const dhcp = resource(() => backend.uci.get('dhcp'), { connection: null });
   const names = $derived(deviceNames(dhcp.data, hints.data));
+
+  $effect(() => void features.ensure()); // router packages (#403)
 
   // Read again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let seen: string | null = null;
@@ -189,39 +193,45 @@
   {/if}
 
   <div class="grid">
-    <div class="wide">
-      <ServerCard
-        status={s}
-        {now}
-        {busy}
-        {revision}
-        ontoggle={toggleServer}
-        onsettings={() => (dialog = { kind: 'settings' })}
-        onadd={() => {
-          issued = null;
-          reveal();
-        }}
-        onaccess={setAccess}
-        {onpeer}
-      />
-    </div>
-    <div class="narrow" id="vpn-device">
-      <DeviceCard server={s.server} {issued} onadd={addDevice} ondone={() => (issued = null)} />
-    </div>
-    <div class="wide" id="vpn-clients">
-      <ClientCard
-        clients={s.clients}
-        {names}
-        {busy}
-        {revision}
-        onimport={() => (dialog = { kind: 'import' })}
-        ontoggle={toggleClient}
-        ondevices={changeDevices}
-        onadd={(client) => (dialog = { kind: 'pick', client })}
-        onclient={(client, a) =>
-          (dialog = { kind: a === 'rename' ? 'client-rename' : 'client-remove', client })}
-      />
-    </div>
+    <!-- router packages (#403): wireguard-tools is optional; what is configured stays in sight -->
+    {#if features.get('wireguard')?.installed === false}
+      <div class="all"><InstallCard feature="wireguard" /></div>
+    {/if}
+    {#if features.get('wireguard')?.installed !== false || s.server || s.clients.length}
+      <div class="wide">
+        <ServerCard
+          status={s}
+          {now}
+          {busy}
+          {revision}
+          ontoggle={toggleServer}
+          onsettings={() => (dialog = { kind: 'settings' })}
+          onadd={() => {
+            issued = null;
+            reveal();
+          }}
+          onaccess={setAccess}
+          {onpeer}
+        />
+      </div>
+      <div class="narrow" id="vpn-device">
+        <DeviceCard server={s.server} {issued} onadd={addDevice} ondone={() => (issued = null)} />
+      </div>
+      <div class="wide" id="vpn-clients">
+        <ClientCard
+          clients={s.clients}
+          {names}
+          {busy}
+          {revision}
+          onimport={() => (dialog = { kind: 'import' })}
+          ontoggle={toggleClient}
+          ondevices={changeDevices}
+          onadd={(client) => (dialog = { kind: 'pick', client })}
+          onclient={(client, a) =>
+            (dialog = { kind: a === 'rename' ? 'client-rename' : 'client-remove', client })}
+        />
+      </div>
+    {/if}
     <div class="narrow">
       <OpenVpnCard />
     </div>

@@ -236,7 +236,7 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 	const f = call('features').data.features;
 
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
-		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
+		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], /* router packages (#403) */ ['doh', false, null], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], /* casting (#362) */ ['reflector', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],
@@ -249,6 +249,23 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* tailscale (#209) */ ['tailscale', false, null],
 			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null],
 			/* banip (#364) */ ['banip', false, null]]);
+});
+
+test('want: router features to install once there is Internet (#403)', () => {
+	eq(call('wanted').data, { features: [], state: 'none' });
+	eq(call('want', { features: ['nope'] }).data.error.fields, { 'features.0': 'unknown' });
+
+	const r = call('want', { features: ['mwan3', 'doh'] }).data;
+
+	eq([r.features, r.state], [['doh'], 'waiting'], 'mwan3 is there already');
+	eq(json(global.FAKE.files['/etc/orbo/packages.json']).features, ['doh']);
+	ok(index(global.FAKE.files['/etc/crontabs/root'], '* * * * * /usr/libexec/orbo-packages tick') >= 0);
+	ok(length(filter(global.FAKE.system, (c) => index(c, '/usr/libexec/orbo-packages tick now') == 0)) == 1, 'starts at once');
+
+	eq(call('want', { features: [] }).data.state, 'none');
+	eq(global.FAKE.files['/etc/orbo/packages.json'], null);
+	eq(global.FAKE.files['/etc/crontabs/root'], '');
+	global.FAKE.system = [];
 });
 
 test('list: installed, upgradable, search', () => {

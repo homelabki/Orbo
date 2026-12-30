@@ -53,6 +53,7 @@ import type {
   WizardValidation,
   WwanScanResult,
   WwanLink, // wwan band (#286)
+  /* router packages (#403) */ WantedPackages,
 } from './types';
 // traffic (#41)
 // connection quality (#254)
@@ -300,6 +301,11 @@ export interface Backend {
      * `add`. Screens use `checkInstallSpace` / `<InstallConfirm>` (`$lib/states`), not this directly.
      */
     estimate(target: InstallTarget): R<InstallEstimate>;
+    // router packages (#403)
+    /** What the router still has to install on its own, and why it has not yet. */
+    wanted(): R<WantedPackages>;
+    /** Asks for these features (tries at once, then whenever there is Internet); `[]` gives up. */
+    want(features: FeatureId[]): R<WantedPackages>;
   };
 
   /* logs (#62) */

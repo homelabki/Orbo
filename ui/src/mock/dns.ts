@@ -217,6 +217,8 @@ export interface DnsMockCtx {
   /** Last "Update now" (Unix seconds). */
   updatedAt?: number;
   queued?: boolean;
+  /** https-dns-proxy is installed (#403). */
+  doh?: boolean;
 }
 
 /** Lookups today: ~41 900 by 14:00 on the board, about 0.83 per second. */
@@ -269,7 +271,8 @@ export function dnsStatus(c: DnsMockCtx): DnsStatus {
     rebind_protection: sec?.rebind_protection !== '0',
     upstream: {
       ...upstreamOf(sec, c.view),
-      doh_available: true,
+      doh_available: c.doh ?? true,
+      ...(c.running.orbo?.dns?.doh_pending ? { doh_pending: true as const } : {}), // #403
       doh_running: dohOf(c.running).length > 0,
     },
     stats: {

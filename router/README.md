@@ -30,6 +30,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | Script | Started by | What |
 | --- | --- | --- |
 | `orbo-banip` | `orbo.banip`, `ifup` of an uplink, cron every 5 minutes | starts, refreshes and stops banIP, keeps its allow list up to date (#364) |
+| `orbo-packages` | `orbo.packages want`, `orbo.apply keep`, the package's post-upgrade; cron every minute only while something is missing | installs mwan3, sqm-scripts, wireguard-tools and https-dns-proxy on a router (#403) |
 | `orbo-traffic` | cron, every minute | traffic sampler (#41) |
 | `orbo-dns` | cron, every minute | blocklist downloads, DNS counters and query log (#56) |
 | `orbo-apps` | cron, every minute | per-app traffic from netifyd's export → `/tmp/orbo/apps` (#78) |

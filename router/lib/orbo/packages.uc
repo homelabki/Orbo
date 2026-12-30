@@ -9,14 +9,26 @@
 'use strict';
 
 import { sh_quote } from 'orbo.files';
+import * as U from 'orbo.uciops';
 
 const DIR = '/tmp/orbo/packages';
 
+/* router packages (#403) */
+/** The features a router gets from the setup wizard; no other role does, and orbo depends on none of them. */
+const ROUTER_FEATURES = ['mwan3', 'sqm', 'wireguard', 'doh'];
+/** Features still to install (once there is Internet): { features, reason, at }. In /etc/orbo: kept by sysupgrade. */
+const WANT_FILE = '/etc/orbo/packages.json';
+/** What comes after they are installed: Orbo's settings for them, netifd's WireGuard handler, the list above. */
+const ADOPT = '/usr/libexec/orbo-packages adopt';
+/* /router packages (#403) */
+
 /** Optional features Orbo can add (Packages board, docs/api.md). */
 const FEATURES = [
-	{ id: 'mwan3', packages: ['mwan3'] },
-	{ id: 'sqm', packages: ['sqm-scripts'] },
-	{ id: 'wireguard', packages: ['wireguard-tools'] },
+	{ id: 'mwan3', packages: ['mwan3'], after: ADOPT },
+	{ id: 'sqm', packages: ['sqm-scripts'], after: ADOPT },
+	{ id: 'wireguard', packages: ['wireguard-tools'], after: ADOPT },
+	// encrypted DNS (#403): DNS over HTTPS, set up by orbo.dns.
+	{ id: 'doh', packages: ['https-dns-proxy'], after: ADOPT },
 	{ id: 'nlbwmon', packages: ['nlbwmon'] },
 	{ id: 'ddns', packages: ['ddns-scripts'] },
 	// vpn clients (#53): optional, not a dependency of orbo.
@@ -687,7 +699,179 @@ function self_view(db, upgradable, feeds, key, fingerprint, lists_at, job) {
 	return out;
 }
 
+/* router packages (#403): mwan3, sqm-scripts, wireguard-tools and https-dns-proxy are optional since 1.8. */
+
+const DOH_SERVER = /^127\.0\.0\.1#505[34]$/;
+
+/** The device routes: not a satellite, an access point or a switch (`orbo.mesh.role`), nor in bridge mode. */
+function is_router(cfg) {
+	const role = U.opt(cfg?.orbo?.mesh, 'role') ?? 'off';
+	const relay = cfg?.network?.relay;
+
+	return role in ['off', 'main'] &&
+		!(relay?.['.type'] == 'interface' && U.opt(relay, 'proto') == 'relay' && U.opt(relay, 'disabled') != '1');
+}
+
+/** dnsmasq forwards to the DNS-over-HTTPS proxy: without it, nothing resolves. */
+function uses_doh(cfg) {
+	for (let s in U.sections(cfg, 'dhcp', 'dnsmasq'))
+		if (length(filter(U.list(s, 'server'), (x) => match(x, DOH_SERVER))))
+			return true;
+
+	return false;
+}
+
+/** The router features the configuration needs now, whatever is installed. */
+function features_in_use(cfg) {
+	const out = [];
+	const policy = U.opt(cfg?.mwan3?.default_rule_v4, 'use_policy');
+	const lines = {};
+
+	// Dual WAN: the default policy shares two uplinks that are on. The stock config (one uplink) is not a use.
+	for (let m in U.list(cfg?.mwan3?.[policy ?? ''], 'use_member')) {
+		const id = U.opt(cfg.mwan3[m], 'interface');
+
+		if (id != null && U.opt(cfg.mwan3[id], 'enabled') == '1' && cfg?.network?.[id] != null && U.opt(cfg.network[id], 'disabled') != '1')
+			lines[id] = true;
+	}
+
+	if (length(lines) >= 2)
+		push(out, 'mwan3');
+
+	if (length(filter(U.sections(cfg, 'sqm', 'queue'), (s) => U.opt(s, 'enabled') == '1')))
+		push(out, 'sqm');
+
+	if (length(filter(U.sections(cfg, 'network', 'interface'), (s) => U.opt(s, 'proto') == 'wireguard')))
+		push(out, 'wireguard');
+
+	if (uses_doh(cfg) || U.opt(cfg?.orbo?.dns, 'doh_pending') != null)
+		push(out, 'doh');
+
+	return out;
+}
+
+/** Of `ids`, the features with a package missing from the installed database. */
+function missing_features(ids, db) {
+	return filter(ids, (id) => {
+		const f = FEATURES[index(map(FEATURES, (x) => x.id), id)];
+
+		return f != null && length(filter(f.packages, (p) => db?.[p] == null)) > 0;
+	});
+}
+
+/** The packages of features `ids`, each once. */
+function packages_of(ids) {
+	const out = [];
+
+	for (let f in FEATURES)
+		if (f.id in ids)
+			for (let p in f.packages)
+				if (!(p in out))
+					push(out, p);
+
+	return out;
+}
+
+/**
+ * Upgrade from 1.7 or older: router features apk is about to remove. They came as dependencies of orbo
+ * (`db` still holds the old one), nobody else asks for them (`world`), and the new orbo no longer does.
+ * A router keeps them all; another role keeps those its configuration uses.
+ */
+function orphans_of_upgrade(cfg, db, world) {
+	const deps = db?.orbo?.depends ?? [];
+	const used = is_router(cfg) ? ROUTER_FEATURES : features_in_use(cfg);
+
+	return filter(ROUTER_FEATURES, (id) => {
+		const pkgs = packages_of([id]);
+
+		return id in used && !length(filter(pkgs, (p) => db?.[p] == null || !(p in deps) || p in world));
+	});
+}
+
+/** Everything `names` need, themselves included: the installed packages reached through dependencies. */
+function closure(db, names) {
+	const by = {}, seen = {}, todo = [...names];
+
+	for (let name, p in db) {
+		by[name] = name;
+
+		for (let v in p.provides)
+			by[v] ??= name;
+	}
+
+	while (length(todo)) {
+		const n = by[shift(todo)];
+
+		if (n == null || seen[n])
+			continue;
+
+		seen[n] = true;
+		push(todo, ...db[n].depends);
+	}
+
+	return seen;
+}
+
+/** Installed packages only `names` keep (their own dependencies included): what apk removes with them. */
+function only_for(db, world, names) {
+	const kept = closure(db, filter(world, (w) => w != 'orbo' && !(w in names)));
+
+	return filter(sort(keys(closure(db, names))), (n) => !kept[n] && n != 'orbo');
+}
+
+/** The want file's content, cleaned: { features, reason, at }, or null when nothing is wanted. */
+function want_of(raw) {
+	const ids = filter(ROUTER_FEATURES, (id) => type(raw?.features) == 'array' && id in raw.features);
+
+	return length(ids) ? { features: ids, reason: raw.reason == 'upgrade' ? 'upgrade' : 'setup', at: +(raw.at ?? 0) } : null;
+}
+
+/** Seconds before try number `tries` + 1: 1 min, doubled up to an hour. */
+function retry_after(tries) {
+	let s = 60;
+
+	for (let i = 1; i < tries && s < 3600; i++)
+		s *= 2;
+
+	return s > 3600 ? 3600 : s;
+}
+
+/**
+ * `wanted` for the UI: { features, reason?, state, error?, retry_at?, job? }. state: `none`, `installing`,
+ * `offline` (starts by itself once online), `failed` (error `no-space`, `not-found`, `install` or `dns`; tried
+ * again at retry_at) or `waiting` (starts within a minute). `last`: the last try, { why, message, next }.
+ */
+function want_view(want, last, job) {
+	if (want == null)
+		return { features: [], state: 'none' };
+
+	const out = { features: want.features, reason: want.reason };
+
+	if (job?.state == 'running') {
+		out.state = 'installing';
+		out.job = job;
+		return out;
+	}
+
+	out.state = last?.why == null ? 'waiting' : last.why == 'offline' ? 'offline' : 'failed';
+
+	if (out.state == 'failed') {
+		out.error = last.why;
+
+		if (last.message)
+			out.message = last.message;
+	}
+
+	if (last?.next)
+		out.retry_at = last.next;
+
+	return out;
+}
+/* /router packages (#403) */
+
 export {
+	ROUTER_FEATURES, WANT_FILE, ADOPT, is_router, uses_doh, features_in_use, missing_features, packages_of,
+	orphans_of_upgrade, only_for, want_of, retry_after, want_view,
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,
 	parse_list, parse_simulate, no_space, parse_df, parse_feeds, removal_block, view_package,
