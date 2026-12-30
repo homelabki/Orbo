@@ -35,6 +35,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-quality` | cron, every minute | pings per uplink → `/tmp/orbo/quality`, 24 h in RAM (#254); automatic sign-in check (#291) |
 | `orbo-wifiquality` | cron, every minute | signal, link rate and moves of each Wi-Fi device → `/tmp/orbo/wifiquality`, 24 h in RAM (#355) |
 | `orbo-notify` | cron, hotplug, `orbo.apply` | notification sender and periodic checks (#253) |
+| `orbo-weekly` | `orbo-notify tick`, `orbo.notify` | weekly summary: record of the week, message (#398) |
 | `orbo-allowance` | cron, every minute; `init.d/orbo-allowance` (boot, clean restart) | monthly data allowance per uplink: count, alerts, cut-off (#363) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354) |

@@ -2471,6 +2471,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           call('orbo.notify.test', (t) =>
             notifyMock.test(st(t), channel, email(), Math.floor(t / 1000), 'orbo.notify.test'),
           ),
+        weeklyPreview: () => call('orbo.notify.weeklyPreview', (t) => ok(notifyMock.weekly(st(t), t))),
+        weeklySend: (channel: NotifyChannelId) =>
+          call('orbo.notify.weeklySend', (t) => {
+            const n = st(t);
+            const r = notifyMock.test(n, channel, email(), Math.floor(t / 1000), 'orbo.notify.weeklySend');
+            return r.ok ? ok({ ...r.data, ...notifyMock.weekly(n, t) }) : r;
+          }),
       };
     })(),
 

@@ -5,7 +5,8 @@
 // Notifications (#253): sends what is queued and runs the periodic checks. Runs and exits: no daemon.
 //   orbo-notify flush   send the queue now (started detached by orbo-event and orbo.apply)
 //   orbo-notify tick    busybox crond, once a minute: storage almost full, a sensor too hot, update available (once a
-//                       day, `apk update`), then flush (retries, end of quiet hours, rate limit)
+//                       day, `apk update`), the weekly summary when it has something to do (#398, orbo-weekly), then
+//                       flush (retries, end of quiet hours, rate limit)
 // Does nothing (no file, no request) while notifications are off. Exit status: 0, 2 usage.
 
 'use strict';
@@ -97,6 +98,8 @@ function check_updates(now) {
 	let item = null;
 
 	q.update((st) => {
+		st.update_ok = now;
+
 		const sig = it?.sig;
 
 		if (sig && sig != st.update_sig)
@@ -147,6 +150,14 @@ if (sub == 'tick') {
 	}
 
 	q.enqueue(items);
+
+	// weekly summary (#398): once an hour and at the chosen time; it only reads and queues.
+	if (N.wants_weekly(ctx.cfg, ctx.has_email)) {
+		const next = q.state().weekly_next;
+
+		if (type(next) != 'int' || now >= next || next - now > 3700)
+			system('/usr/libexec/orbo-weekly tick');
+	}
 }
 
 q.flush(ctx);
