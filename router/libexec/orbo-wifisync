@@ -13,6 +13,7 @@
 //
 // The same request brings what the user asked for in the main router's channel plan (#356): to look around
 // and describe this device's radios, or to change their channel, width or power (a safe apply of its own).
+// And, only when this device's switch is on, to run its own Orbo update (#394, orbo.apupdate).
 //
 // A change goes through safe apply and is kept only if the main router still answers after it, with its
 // key; otherwise it is undone and tried again later (S.may_try).
@@ -25,6 +26,8 @@ import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
 import * as P from 'orbo.chanplan'; // channel plan (#356)
 import * as W from 'orbo.wifipass'; // Wi-Fi passwords (#392)
+import * as A from 'orbo.apupdate'; // access point updates (#394)
+import { DIR as PKG_DIR } from 'orbo.packages';
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
 import { stations_of } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
@@ -49,7 +52,15 @@ const CALL_TIMEOUT = 60;
 
 const NULL_SID = '00000000000000000000000000000000';
 
+/** access point updates (#394): never a real session, as in orbo-wifisync.uc; UBUS_STATUS_NO_DATA, _INVALID_ARGUMENT. */
+const PROBE_SID = 'orbo-wifisync-probe';
+const NO_DATA = 5, INVALID = 2;
+/** Seconds a run waits for an apk job; longer: the next minute. */
+const JOB_WAIT = 60;
+
 let conn = null;
+/** The first valid reply of this run (#394). */
+let first = null;
 
 function call(object, method, args) {
 	try {
@@ -127,12 +138,36 @@ function ask(link, url, body, list) {
 }
 
 /**
+ * access point updates (#394): `wifi` with this device's Orbo version, its switch and how its update goes, for a
+ * main router that reads it. The version is read again only when packages changed.
+ */
+function with_update(link, run, wifi) {
+	if (!run.up_ok || !wifi)
+		return wifi;
+
+	const at = stat(APK_DB)?.mtime;
+
+	if (run.orbo == null || run.orbo_at != at) {
+		run.orbo = A.installed(readfile(APK_DB));
+		run.orbo_at = at;
+	}
+
+	const u = A.report(run.orbo, link.updates, run.update);
+
+	// The channel plan's answer (#356) is already in the long form.
+	return u ? (type(wifi) == 'object' ? { ...wifi, u } : S.pack(wifi, { update: u })) : wifi;
+}
+
+/**
  * Asks the main router, at the address that answered last first. Without a token (the first request since
  * this access point started) it asks twice: the first reply brings it. Keeps the token and the address in
  * `run`. `wifi`: this device's Wi-Fi devices (#355), sent with the request that has a token. Returns the reply, or null with run.error set.
  */
 function pull(link, run, state, wifi) {
 	const list = S.urls(link, gateway());
+
+	wifi = with_update(link, run, wifi); // access point updates (#394)
+
 	let error = 'unreachable';
 
 	if (run.url in list)
@@ -152,6 +187,7 @@ function pull(link, run, state, wifi) {
 			}
 
 			run.token = r[0].token;
+			run.up_ok = type(r[0].up) == 'object'; // access point updates (#394)
 			run.url = url;
 			run.checked = time();
 			delete run.error;
@@ -348,6 +384,8 @@ function sync(now) {
 		return save();
 	}
 
+	first = rep;
+
 	if (rep.wait) {
 		run.state = run.failed ? 'failed' : settled ? 'ok' : 'pending';
 		return save();
@@ -428,6 +466,93 @@ function sync(now) {
 	save();
 }
 
+/* ── access point updates (#394) ─────────────────────────────────────── */
+
+/** The status of a failed call. */
+function status_of() {
+	try {
+		return conn?.error(true);
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+const update_io = {
+	update: () => call('orbo.packages', 'update')?.id,
+	self: () => call('orbo.packages', 'self'),
+	idle: () => call('uci', 'confirm', { ubus_rpc_session: PROBE_SID }) == null && status_of() == NO_DATA,
+	upgrade: () => call('orbo.packages', 'upgrade', { packages: ['orbo'] })?.id ?? (status_of() == INVALID ? false : null),
+	version: () => A.installed(readfile(APK_DB)),
+	wait: (id) => {
+		for (let i = 0; ; i++) {
+			const j = call('orbo.packages', 'job', { id });
+
+			// Not "not found": the install restarts rpcd, whose methods are then missing for a moment.
+			if (!j)
+				return stat(`${PKG_DIR}/jobs/${id}`) ? null : 'gone';
+
+			if (j.state != 'running' || i >= JOB_WAIT / 2)
+				return j.state;
+
+			sleep(2000);
+		}
+	},
+};
+
+/**
+ * Runs the order of the reply `rep`, or goes on with it, whatever happened to the Wi-Fi settings: an update
+ * may be what repairs them. Before the install starts, the main router must still ask for it and this
+ * device's switch must still be on.
+ */
+function follow_update(rep) {
+	const link = F.load(FILE)?.link, all = F.load(RUN) ?? {}, run = all.link;
+
+	if (!link || !run || rep.wait)
+		return;
+
+	const save = () => {
+		if (F.load(FILE)?.link?.id == link.id)
+			F.save(RUN, all);
+	};
+	const id = A.is_id(rep.up?.id) ? rep.up.id : null;
+
+	if (id && run.update?.id != id && run.update?.step != 'installing')
+		run.update = A.take(id, link.updates);
+
+	const job = run.update;
+
+	if (job?.s == 'running' && job.step != 'installing') {
+		if (job.id != id)
+			delete run.update;
+		else if (link.updates !== true)
+			run.update = A.take(id, false);
+	}
+
+	if (!run.update)
+		return save();
+
+	while (run.update.s == 'running' && A.advance(run.update, update_io))
+		save();
+
+	// Read again for the answer, whatever the time of the file says.
+	delete run.orbo;
+	save();
+
+	const now = `${run.update.id} ${run.update.s}`;
+
+	// Only news: the main router already knows the rest.
+	if (now == run.told)
+		return;
+
+	log(`Orbo update: ${run.update.s}${run.update.e ? ` (${run.update.e})` : ''}`);
+
+	if (run.token && pull(link, run, run.state in ['ok', 'failed'] ? run.state : 'pending', devices())) {
+		run.told = now;
+		save();
+	}
+}
+
 function tick(now) {
 	if (!F.load(FILE)?.link || !is_client({ orbo: cursor().get_all('orbo') ?? {} }))
 		return 0;
@@ -442,7 +567,11 @@ function tick(now) {
 		return 0;
 
 	try {
+		first = null;
 		sync(now);
+
+		if (first)
+			follow_update(first); // access point updates (#394)
 	}
 	catch (e) {
 		warn(`orbo-wifisync: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);

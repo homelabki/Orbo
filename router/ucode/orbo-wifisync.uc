@@ -14,6 +14,11 @@
 //   plan        main router: the channel plan across its access points (#356, orbo.chanplan): suggestions only
 //   planLook    main router: looks around, and asks the access points to, for a new plan
 //   planSend    main router: what the user chose to apply on one access point; it fetches it and applies it itself
+//   updates     main router: the Orbo version of each access point, and the queue of updates (#394,
+//               orbo.apupdate); access point: whether it lets the main router update it
+//   updatesStart  main router: updates these access points, one at a time
+//   updatesStop   main router: no other one after the one being updated
+//   updatesAllow  access point: its switch, off until turned on here
 //   pull        main router, open to rpcd's `unauthenticated` group: what an access point asks, with its key
 //
 // Messages, keys and op generators in router/lib/orbo/wifisync.uc; the access point's cron job is
@@ -27,6 +32,7 @@ import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
 import { DIR as QUALITY_DIR } from 'orbo.wifiquality'; // Wi-Fi quality (#355)
 import * as P from 'orbo.chanplan'; // channel plan (#356)
+import * as A from 'orbo.apupdate'; // access point updates (#394)
 import * as U from 'orbo.uciops';
 import { is_client } from 'orbo.mesh';
 import { listen_ports } from 'orbo.safeapply';
@@ -50,6 +56,10 @@ const PLAN = getenv('ORBO_WIFIPLAN_FILE') ?? P.FILE;
 const deferred = R.deferred('orbo.wifisync');
 /** Looking around takes a few seconds per radio. */
 const L = R.caller(connect, 60, attempt);
+
+// access point updates (#394)
+const QUEUE = getenv('ORBO_APUPDATE_FILE') ?? A.FILE;
+const APK_DB = '/lib/apk/db/installed';
 
 const store = () => F.load(FILE) ?? {};
 const run = () => F.load(RUN) ?? {};
@@ -200,6 +210,125 @@ function m_plan_send(ctx, args) {
 	reply_plan(ctx, false);
 }
 
+/* ── access point updates (#394) ─────────────────────────────────────── */
+
+/** The queue as of now: a turn that lasted too long is seen here, whoever asks. */
+function queue_now() {
+	const q = F.load(QUEUE);
+
+	if (A.settle(q, time()))
+		F.save(QUEUE, q);
+
+	return q;
+}
+
+function updates_view(cfg) {
+	const s = store();
+	const out = { role: is_client(cfg) ? 'follower' : 'main', version: A.installed(readfile(APK_DB)) };
+
+	if (out.role == 'follower') {
+		if (s.link)
+			out.link = { main: s.link.name ?? s.link.address, allowed: s.link.updates === true };
+
+		return out;
+	}
+
+	const r = run(), q = queue_now(), now = time();
+
+	out.peers = [];
+
+	for (let id, p in s.peers ?? {}) {
+		const seen = r.peers?.[id];
+		const x = { id, name: p.name, updates: A.readiness(seen), away: seen?.at == null || now - seen.at > S.AWAY };
+
+		if (seen?.orbo) {
+			x.version = seen.orbo;
+			x.behind = out.version != null && A.compare(seen.orbo, out.version) < 0;
+		}
+
+		push(out.peers, x);
+	}
+
+	if (q)
+		out.queue = A.view(q);
+
+	return out;
+}
+
+const m_updates = () => updates_view(configs());
+
+function m_updates_start(req, args) {
+	const cfg = configs(), v = updates_view(cfg);
+
+	if (v.role != 'main')
+		return R.fail(req, 'invalid', 'access points are updated from the main router', { role: 'not-allowed' });
+
+	if (!v.version)
+		return R.fail(req, 'unknown', 'Orbo is not in the package database here');
+
+	const peers = {};
+
+	for (let p in v.peers)
+		peers[p.id] = { name: p.name, ready: p.updates, away: p.away };
+
+	const bad = A.start_errors(args.ids, peers);
+
+	if (bad)
+		return R.fail(req, 'invalid', 'nothing was started', bad);
+
+	if (v.queue?.state in ['running', 'stopping'])
+		return R.fail(req, 'conflict', 'access points are being updated');
+
+	const list = map(args.ids, (id) => ({ id, name: peers[id].name, order: random_hex(8) }));
+
+	if (length(filter(list, (p) => !p.order)))
+		return R.fail(req, 'unknown', 'no random bytes');
+
+	const q = A.start(list, v.version, time());
+
+	A.settle(q, time());
+
+	if (!F.save(QUEUE, q))
+		return R.fail(req, 'unknown', `cannot write ${QUEUE}`);
+
+	return updates_view(cfg);
+}
+
+function m_updates_stop(req) {
+	const q = queue_now();
+
+	if (!q || q.end)
+		return R.fail(req, 'not-found', 'no access point is being updated');
+
+	q.cancel = true;
+	A.settle(q, time());
+
+	if (!F.save(QUEUE, q))
+		return R.fail(req, 'unknown', `cannot write ${QUEUE}`);
+
+	return updates_view(configs());
+}
+
+function m_updates_allow(req, args) {
+	const cfg = configs(), s = store();
+
+	if (type(args.enabled) != 'bool')
+		return R.fail(req, 'invalid', 'enabled must be true or false', { enabled: 'bad-value' });
+
+	if (!is_client(cfg) || !s.link)
+		return R.fail(req, 'not-found', 'this router follows no other one');
+
+	if (args.enabled)
+		s.link.updates = true;
+	else
+		delete s.link.updates;
+
+	if (!F.save(FILE, s))
+		return R.fail(req, 'unknown', `cannot write ${FILE}`);
+
+	return updates_view(cfg);
+}
+
 /* ── main router ─────────────────────────────────────────────────────── */
 
 function m_add(req, args) {
@@ -248,6 +377,12 @@ function m_remove(req, args) {
 	unlink(devices_file(args.id));
 	forget_plan(args.id);
 
+	// access point updates (#394)
+	const q = F.load(QUEUE);
+
+	if (A.forget(q, args.id, time()))
+		F.save(QUEUE, q);
+
 	const r = run();
 
 	if (r.peers?.[args.id]) {
@@ -285,8 +420,12 @@ function m_pull(req) {
 			r.peers ??= {};
 			r.peers[args.id] ??= {};
 
+			let believed = false; // access point updates (#394)
+
 			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs(), readfile), rc != UBUS_STATUS_NO_DATA, time(), token,
 				(b) => {
+					believed = true;
+
 					if (b.devices)
 						save_devices(args.id, p.name, b.devices);
 
@@ -303,6 +442,25 @@ function m_pull(req) {
 			if (!reply.wait)
 				for (let k, v in P.to_send(plan_state(), args.id, time()))
 					reply[k] = v;
+
+			// access point updates (#394): `up` says that this Orbo reads the version. An order goes only to the
+			// access point whose turn it is, never for a replayed request.
+			const q = queue_now(), said = A.clean(body.update);
+
+			reply.up = {};
+
+			if (believed) {
+				A.note(r.peers[args.id], said, body.devices != null);
+
+				const told = A.heard(q, args.id, said, time());
+				const order = reply.wait ? [null, false] : A.to_send(q, args.id, time());
+
+				if (order[0])
+					reply.up.id = order[0];
+
+				if (told || order[1])
+					F.save(QUEUE, q);
+			}
 
 			save_run(r);
 			R.respond(ctx, S.seal_reply(p.key, args, nonce, reply));
@@ -376,6 +534,11 @@ return {
 		plan: { args: {}, call: deferred(m_plan) },
 		planLook: { args: {}, call: deferred(m_plan_look) },
 		planSend: { args: { id: '', radios: [] }, call: deferred(m_plan_send) },
+		// access point updates (#394)
+		updates: { args: {}, call: plain(m_updates) },
+		updatesStart: { args: { ids: [] }, call: plain(m_updates_start) },
+		updatesStop: { args: {}, call: plain(m_updates_stop) },
+		updatesAllow: { args: { enabled: false }, call: plain(m_updates_allow) },
 		pull: { args: { id: '', nonce: '', body: '', data: '', mac: '' }, call: m_pull },
 	},
 };

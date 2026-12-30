@@ -10,6 +10,7 @@
 import { test, eq, ok, done } from 't';
 import { make } from 'fakerpcd';
 import * as S from 'orbo.wifisync';
+import * as A from 'orbo.apupdate'; // access point updates (#394)
 import * as U from 'orbo.uciops';
 
 for (let k, v in {
@@ -825,6 +826,328 @@ test('another change waiting for Keep on the access point: next time', () => {
 	F.busy = false;
 	tick(F);
 	eq([peer(M).state, length(F.applied)], ['ok', 1]);
+});
+
+/* ── access point updates (#394) ─────────────────────────────────────── */
+
+const apkdb = (v) => `P:libc\nV:1.2.5-r4\n\nC:Q1x=\nP:orbo\nV:${v}\nT:Web UI\n\nP:orbo-ttyd\nV:9.9.9-r9\n`;
+const DB = '/lib/apk/db/installed';
+
+/** `n` access points on `from`, the main router on `to`; F.feed: what their feed offers. */
+function fleet(n, from, to) {
+	const M = main_router(), list = [];
+
+	M.files[DB] = apkdb(to);
+
+	for (let i = 0; i < n; i++) {
+		const F = access_point(M), real = F.call;
+		const r = call(M, 'addPeer', { name: `AP ${i + 1}` })[1];
+
+		F.id = r.id;
+		F.files[DB] = apkdb(from);
+		F.feed = to;
+		F.pkg = [];
+		F.jobs = {};
+		F.call = (object, method, args) => {
+			F.error = 0;
+
+			const no = (code) => { F.error = code; return null; };
+			const job = (action, state) => { const id = `j${length(F.pkg)}`; F.jobs[id] = state; return { id, action, state: 'running' }; };
+
+			switch (`${object} ${method}`) {
+			case 'uci confirm': return no(F.waiting ? 6 : 5);
+			case 'orbo.packages update': if (F.pkg_busy) return no(9); push(F.pkg, 'update'); return job('update', F.lists ?? 'done');
+			case 'orbo.packages self': return {
+				installed: A.installed(F.files[DB]), feed: F.nofeed ? false : true, key: true,
+				...(A.compare(F.feed, A.installed(F.files[DB])) > 0 ? { available: F.feed } : {}),
+			};
+			case 'orbo.packages upgrade':
+				push(F.pkg, `upgrade ${join(' ', args.packages)}`);
+				if (F.full) return no(2);
+				return job('upgrade', F.install ?? 'done');
+			case 'orbo.packages job': {
+				const s = F.jobs[args.id];
+				if (!s) return no(4);
+				if (s == 'done' && F.pkg[-1] == 'upgrade orbo') F.files[DB] = apkdb(F.installs ?? F.feed);
+				return { id: args.id, state: s };
+			}
+			}
+
+			return real(object, method, args);
+		};
+		eq(call(F, 'join', { code: r.code })[0], 0);
+		push(list, F);
+	}
+
+	return [M, ...list];
+}
+
+const updates = (M) => call(M, 'updates')[1];
+const states = (M) => map(updates(M).queue.items, (i) => i.error ? `${i.state} ${i.error}` : i.state);
+
+/** A minute: every access point asks. */
+function minute(M, list) {
+	M.wall += 60;
+	mono += 60;
+	for (let F in list)
+		tick(F);
+}
+
+function ready(n, from, to) {
+	const r = fleet(n, from, to), M = r[0], aps = slice(r, 1);
+
+	for (let F in aps)
+		eq(call(F, 'updatesAllow', { enabled: true })[1].link, { main: 'Orbo Home', allowed: true });
+
+	minute(M, aps);
+	minute(M, aps);
+
+	return [M, aps];
+}
+
+test('updates: versions compared as numbers, read from apk\'s database', () => {
+	eq([A.compare('1.10.0-r1', '1.9.3-r2'), A.compare('1.8.0-r1', '1.8.0-r2'), A.compare('1.8.0-r1', '1.8.0-r1'), A.compare('2.0-r1', '1.99.99-r9')], [1, -1, 0, 1]);
+	eq([A.installed(apkdb('1.8.0-r1')), A.installed('P:libc\nV:1\n'), A.installed(null), A.installed('P:orbo\nV:1.7.0-r1\n')], ['1.8.0-r1', null, null, '1.7.0-r1']);
+	eq(A.installed('P:orbo\nT:no version\n\nP:zlib\nV:1.3-r1\n'), null);
+});
+
+test('updates: off until turned on at the access point; its version is shown either way', () => {
+	const r = fleet(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	eq(updates(M).peers[0].updates, 'unknown');
+	minute(M, [F]);
+	minute(M, [F]);
+
+	const p = updates(M).peers[0];
+
+	eq([p.version, p.behind, p.updates, p.away, updates(M).version], ['1.8.0-r1', true, 'off', false, '1.8.1-r1']);
+	eq(call(M, 'updatesStart', { ids: [F.id] })[1].error.fields, { ids: 'off' });
+	eq(call(F, 'updates')[1], { role: 'follower', version: '1.8.0-r1', link: { main: 'Orbo Home', allowed: false } });
+	ok(index(sprintf('%J', F.last), '1.8.0') < 0, 'encrypted');
+	eq(F.pkg, []);
+});
+
+test('updates: another code turns the switch off again', () => {
+	const r = ready(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1][0];
+
+	call(F, 'join', { code: call(M, 'addPeer', { name: 'Again' })[1].code });
+	eq(call(F, 'updates')[1].link.allowed, false);
+	eq(call(M, 'updatesAllow', { enabled: true })[0], 4);
+	eq(call(F, 'updatesAllow', { enabled: 'yes' })[1].error.fields, { enabled: 'bad-value' });
+});
+
+test('updates: one at a time, the next only once the first is back with the version', () => {
+	const r = ready(3, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	eq(call(M, 'updatesStart', { ids: map(F, (f) => f.id) })[0], 0);
+	eq(call(M, 'updatesStart', { ids: [F[0].id] })[1].error.kind, 'conflict');
+	eq(states(M), ['waiting', 'waiting', 'waiting']);
+	// The others ask first: not their turn.
+	minute(M, [F[2], F[1], F[0]]);
+	eq([states(M), F[0].pkg, F[1].pkg, F[2].pkg], [['running', 'waiting', 'waiting'], ['update', 'upgrade orbo'], [], []]);
+	minute(M, [F[2], F[1], F[0]]);
+	eq([states(M), F[1].pkg], [['done', 'waiting', 'waiting'], []]);
+	minute(M, F);
+	minute(M, F);
+	minute(M, F);
+	minute(M, F);
+	eq([states(M), updates(M).queue.state], [['done', 'done', 'done'], 'done']);
+	eq(map(updates(M).peers, (p) => [p.version, p.behind]), [['1.8.1-r1', false], ['1.8.1-r1', false], ['1.8.1-r1', false]]);
+	eq(map(F, (f) => length(f.pkg)), [2, 2, 2], 'each once');
+	ok(index(sprintf('%J', updates(M)), json(M.files['/etc/orbo/apupdate.json']).items[0].order) < 0, 'the order\'s id is not shown');
+});
+
+test('updates: nothing but an id is sent', () => {
+	const r = ready(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1][0], sent = [];
+	const real = F.popen, link = json(F.files['/etc/orbo/wifisync.json']).link;
+
+	call(M, 'updatesStart', { ids: [F.id] });
+	F.popen = (cmd) => {
+		const q = json(F.files['/var/run/orbo/wifisync.req']).params[3], x = real(cmd);
+
+		push(sent, S.open_reply(link, q, json(x.out).result[1]).up);
+		return x;
+	};
+	minute(M, [F]);
+	eq([keys(sent[0]), length(sent[0].id)], [['id'], 16]);
+});
+
+test('updates: one that does not come back stops the queue, and says so later too', () => {
+	const r = ready(3, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+	minute(M, F);
+	// The first is gone for good; the browser is closed.
+	for (let i = 0; i < 17; i++)
+		minute(M, [F[1], F[2]]);
+
+	eq([states(M), updates(M).queue.state], [['failed timeout', 'skipped', 'skipped'], 'stopped']);
+	eq([F[1].pkg, F[2].pkg], [[], []]);
+	// Back at last: its version is right, what happened stays said, nothing starts again.
+	minute(M, F);
+	minute(M, F);
+	eq([states(M)[0], updates(M).peers[0].version, F[1].pkg], ['failed timeout', '1.8.1-r1', []]);
+});
+
+test('updates: one that never takes its order stops the queue', () => {
+	const r = ready(2, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+	for (let i = 0; i < 7; i++)
+		minute(M, [F[1]]);
+
+	eq([states(M), F[1].pkg], [['failed no-answer', 'skipped'], []]);
+	minute(M, F);
+	eq(F[0].pkg, [], 'too late: no order any more');
+	eq(call(M, 'updatesStart', { ids: [F[0].id] })[0], 0, 'and it can be started again');
+});
+
+test('updates: back with an old version, a refused install, no feed, a failed install: stopped, with the reason', () => {
+	for (let c in [
+		[{ feed: '1.8.0-r1' }, 'version'], [{ feed: '1.8.1-r1' }, 'version'], [{ full: true }, 'refused'], [{ nofeed: true }, 'feed'],
+		[{ install: 'failed' }, 'install'], [{ lists: 'failed', feed: '1.8.0-r1' }, 'lists'], [{ installs: '1.8.0-r1' }, 'install'],
+	]) {
+		const r = ready(2, '1.8.0-r1', '1.8.2-r1'), M = r[0], F = r[1];
+
+		for (let k, v in c[0])
+			F[0][k] = v;
+
+		call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+		for (let i = 0; i < 4; i++)
+			minute(M, F);
+
+		eq([states(M), F[1].pkg], [[`failed ${c[1]}`, 'skipped'], []], sprintf('%J', c));
+	}
+});
+
+test('updates: the switch turned off in between is obeyed by the access point', () => {
+	const r = ready(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1][0];
+
+	call(M, 'updatesStart', { ids: [F.id] });
+	call(F, 'updatesAllow', { enabled: false });
+	minute(M, [F]);
+	eq([states(M), F.pkg], [['failed off'], []]);
+});
+
+test('updates: waits for a change being kept and for another package job, on both sides', () => {
+	const r = ready(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1][0];
+
+	call(M, 'updatesStart', { ids: [F.id] });
+	M.apply_sid = 'someone';
+	minute(M, [F]);
+	eq([states(M), F.pkg], [['waiting'], []]);
+	M.apply_sid = null;
+	F.pkg_busy = true;
+	minute(M, [F]);
+	eq([states(M), F.pkg], [['running'], []]);
+	F.pkg_busy = false;
+	F.waiting = true;
+	minute(M, [F]);
+	eq(F.pkg, ['update']);
+	F.waiting = false;
+	minute(M, [F]);
+	minute(M, [F]);
+	eq([states(M), F.pkg], [['done'], ['update', 'upgrade orbo']]);
+});
+
+test('updates: an access point that restarts in the middle, and a main router that does', () => {
+	const r = ready(2, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+	minute(M, F);
+	F[0].files[DB] = apkdb('1.8.1-r1');
+	delete F[0].files['/var/run/orbo/wifisync.json'];
+	delete M.files['/var/run/orbo/wifisync.json'];
+
+	for (let i = 0; i < 7; i++)
+		minute(M, F);
+
+	eq([states(M), updates(M).queue.state], [['done', 'done'], 'done']);
+	eq(F[0].pkg, ['update', 'upgrade orbo', 'update'], 'looked again, nothing newer, not installed twice');
+});
+
+test('updates: stop leaves the one being updated finish, and starts no other', () => {
+	const r = ready(2, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	eq(call(M, 'updatesStop')[0], 4);
+	call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+	minute(M, F);
+	eq(call(M, 'updatesStop')[1].queue.state, 'stopping');
+	minute(M, F);
+	minute(M, F);
+	eq([states(M), updates(M).queue.state, F[1].pkg], [['done', 'skipped'], 'cancelled', []]);
+});
+
+test('updates: removing the one being updated stops the queue', () => {
+	const r = ready(2, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	call(M, 'updatesStart', { ids: map(F, (f) => f.id) });
+	minute(M, F);
+	call(M, 'removePeer', { id: F[0].id });
+	eq([states(M), updates(M).queue.state], [['failed removed', 'skipped'], 'stopped']);
+});
+
+test('updates: a replayed request takes no order and changes no version; an impostor gives none', () => {
+	const r = ready(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1][0], old = F.last;
+
+	minute(M, [F]);
+	call(M, 'updatesStart', { ids: [F.id] });
+
+	const before = M.files['/etc/orbo/apupdate.json'];
+
+	eq(call(M, 'pull', old)[0], 0);
+	eq([M.files['/etc/orbo/apupdate.json'], states(M)], [before, ['waiting']]);
+
+	F.popen = (cmd) => ({ out: sprintf('%J', { result: [0, S.seal_reply(OTHER, json(F.files['/var/run/orbo/wifisync.req']).params[3], N1, { token: T1, rev: T1, up: { id: hex('ab', 8) } })] }), rc: 0 });
+	minute(M, [F]);
+	eq(F.pkg, []);
+});
+
+test('updates: an access point with an earlier Orbo is told apart; one with an earlier main router says nothing new', () => {
+	const M = main_router(), link = S.decode_code(call(M, 'addPeer', { name: 'Old' })[1].code);
+	let token = null;
+
+	M.files[DB] = apkdb('1.8.0-r1');
+
+	for (let i = 0; i < 5; i++) {
+		const q = S.seal_request(link, N1, { state: 'ok', ...(token ? { token } : {}) }, []);
+
+		token = S.open_reply(link, q, call(M, 'pull', q)[1]).token;
+	}
+
+	eq(updates(M).peers[0].updates, 'old');
+	eq(updates(M).peers[0].version, null);
+	eq(call(M, 'updatesStart', { ids: [link.id] })[1].error.fields, { ids: 'old' });
+
+	// The access point's first request: it does not know yet whether the main router reads versions.
+	const r = fleet(1, '1.8.0-r1', '1.8.1-r1'), F = r[1], wifi = [];
+	const run = () => json(F.files['/var/run/orbo/wifisync.json']).link;
+
+	eq(run().up_ok, null);
+	tick(F);
+	eq(run().up_ok, true);
+});
+
+test('updates: what an access point says is rebuilt; what is asked is checked', () => {
+	eq(A.clean({ v: '1.8.0-r1', on: 1, x: 2, o: { id: hex('ab', 8), s: 'failed', e: '<b>' } }), { v: '1.8.0-r1', on: false, o: { id: hex('ab', 8), s: 'failed', e: 'install' } });
+	eq([A.clean({ v: 'x' }), A.clean({ v: '1.0\n2' }), A.clean('1'), A.clean({ v: '1.8.0-r1', on: true, o: { id: 'x', s: 'done' } })], [null, null, null, { v: '1.8.0-r1', on: true }]);
+
+	const peers = { a: { ready: 'on' }, b: { ready: 'on', away: true } };
+
+	eq(map([null, [], ['z'], [1], ['a', 'a'], ['b'], ['a']], (x) => A.start_errors(x, peers)?.ids), ['required', 'required', 'not-found', 'not-found', 'exists', 'away', null]);
+});
+
+test('updates: an access point without any radio (a switch) takes part', () => {
+	const r = fleet(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	F.uciconf.wireless = {};
+	call(F, 'updatesAllow', { enabled: true });
+	minute(M, [F]);
+	minute(M, [F]);
+	call(M, 'updatesStart', { ids: [F.id] });
+	minute(M, [F]);
+	minute(M, [F]);
+	eq(states(M), ['done']);
 });
 
 done();

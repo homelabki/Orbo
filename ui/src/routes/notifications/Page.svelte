@@ -22,6 +22,7 @@
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
   import { toast } from '$lib/toast.svelte';
+  import WeeklyCard from './WeeklyCard.svelte';
   import {
     EVENTS,
     RATE_CHOICES,
@@ -337,6 +338,17 @@
           {/if}
         {/each}
       </Card>
+
+      <WeeklyCard
+        bind:weekly={form.weekly}
+        quiet={form.quiet}
+        updates={form.events.update}
+        settings={s}
+        {err}
+        busy={saving || testing !== null}
+        save={() => save(true)}
+        onSent={() => void settings.reload()}
+      />
 
       <Card title={t('notify.quiet.title')}>
         <Toggle

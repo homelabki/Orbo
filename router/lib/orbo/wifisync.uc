@@ -159,14 +159,18 @@ function unpack_devices(list) {
 
 /**
  * What goes in a request's `data`: the Wi-Fi devices alone, or with what the channel plan (#356) adds:
- * { s: devices, r?: report, o?: order result }. That form only answers a main router that asked, so one with
+ * { s: devices, r?: report, o?: order result }, and access point updates (#394): u?: version and update. That form only answers a main router that asked, so one with
  * an earlier Orbo never gets it. The devices are left out when all of it would be too long.
  */
 function pack(devices, extra) {
 	if (!extra)
 		return devices;
 
-	const out = { s: devices ?? [], ...(extra.report ? { r: extra.report } : {}), ...(extra.order ? { o: extra.order } : {}) };
+	const out = {
+		s: devices ?? [],
+		...(extra.report ? { r: extra.report } : {}), ...(extra.order ? { o: extra.order } : {}),
+		...(extra.update ? { u: extra.update } : {}), // access point updates (#394)
+	};
 
 	if (length(sprintf('%J', out)) > MAX_DATA)
 		out.s = [];
@@ -205,6 +209,10 @@ function open_request(key, args) {
 
 			if (o && type(d.o) == 'object')
 				extra.order = d.o;
+
+			// access point updates (#394): checked by orbo.apupdate clean.
+			if (o && type(d.u) == 'object')
+				extra.update = d.u;
 		}
 	}
 	catch (e) {
