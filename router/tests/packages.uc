@@ -11,7 +11,7 @@
 // a second job while one runs). The flash check itself is unit-tested (tests/unit/packages.test.uc).
 
 import * as ubus from 'ubus';
-import { popen } from 'fs';
+import { popen, readfile, access } from 'fs';
 
 const conn = ubus.connect();
 const PKG = 'fping';
@@ -70,13 +70,23 @@ res = api('list', {});
 const orbo = filter(res[1]?.packages ?? [], (p) => p.name == 'orbo')[0] ?? filter(api('list', { query: 'orbo' })[1]?.packages ?? [], (p) => p.name == 'orbo')[0];
 check('orbo is listed as in use', orbo?.blocked == 'in-use' && length(orbo?.version) > 0, [orbo, substr(sh('head -c 600 /lib/apk/db/installed'), 0, 600)]);
 
+const dep = filter(api('list', { query: 'umdns' })[1]?.packages ?? [], (p) => p.name == 'umdns')[0];
+check('a dependency of orbo cannot be removed', dep?.blocked == 'required', dep);
 const mw = filter(api('list', { query: 'mwan3' })[1]?.packages ?? [], (p) => p.name == 'mwan3')[0];
-check('a dependency of orbo cannot be removed', mw?.blocked == 'required', mw);
+check('a router package can be removed (#403)', mw?.installed && mw?.blocked == null, mw);
+
+/* router packages (#403): tests/integration/run.sh installed them with `want` before these tests */
+res = api('wanted');
+check('wanted: nothing left to install', res[0] == 0 && res[1]?.state == 'none' && !length(res[1]?.features), res);
+res = api('want', { features: ['mwan3', 'doh'] });
+check('want: installed ones are not wanted', res[0] == 0 && res[1]?.state == 'none', res);
+check('want: no cron line, no file', index(readfile('/etc/crontabs/root') ?? '', 'orbo-packages') < 0 && !access('/etc/orbo/packages.json'));
+check('want: an unknown feature is refused', api('want', { features: ['nope'] })[0] == 2);
 
 res = api('features');
 const feat = {};
 for (let f in res[1]?.features ?? []) feat[f.id] = f;
-check('features: mwan3, sqm and wireguard installed', feat.mwan3?.installed && feat.sqm?.installed && feat.wireguard?.installed, res);
+check('features: mwan3, sqm, wireguard and doh installed', feat.mwan3?.installed && feat.sqm?.installed && feat.wireguard?.installed && feat.doh?.installed, res);
 
 res = api('list', { filter: 'available', query: PKG });
 const found = filter(res[1]?.packages ?? [], (p) => p.name == PKG)[0];

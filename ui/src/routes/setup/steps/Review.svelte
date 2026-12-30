@@ -30,7 +30,7 @@
   import RoleTag from '$lib/components/RoleTag.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import { describeError } from '$lib/states/describe';
-  import { wizard } from '../draft.svelte';
+  import { setSection, wizard } from '../draft.svelte';
   import { discardStaged, toDashboard } from '../leave';
   import { finishSetup } from '../status';
   import { STEPS, type StepId, type StepProps } from '../steps';
@@ -44,6 +44,8 @@
     uplinkNote,
   } from '../review/plan';
   import Reconnect from '../review/Reconnect.svelte';
+  import RouterPackages from '../review/RouterPackages.svelte'; // router packages (#403)
+  import WantedPackages from '$lib/states/WantedPackages.svelte'; // router packages (#403)
   import { BRIDGE_TIMEOUT } from '$lib/bridge/bridge'; // bridge mode (#232)
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
 
@@ -346,6 +348,7 @@
           </Button>
         {/snippet}
       </Banner>
+      <WantedPackages />
     {/if}
     {#if reconnect}
       <p class="note">{t('setup.review.done.rejoin')}</p>
@@ -577,6 +580,15 @@
             'warning',
           )}{/if}
       </Card>
+
+      <!-- router packages (#403) -->
+      <RouterPackages
+        {plan}
+        onchange={(all) => {
+          setSection('review', { router_packages: all });
+          void validate();
+        }}
+      />
     </div>
 
     {#if looseWarnings.length}

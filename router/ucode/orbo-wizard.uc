@@ -16,7 +16,7 @@
 
 'use strict';
 
-import { open, readfile, rename, mkdir, unlink, popen, access, writefile, lsdir } from 'fs';
+import { open, readfile, rename, mkdir, unlink, popen, access, writefile, lsdir, stat, readlink, realpath } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
@@ -27,6 +27,8 @@ import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
 import { sh_quote } from 'orbo.files';
+import * as K from 'orbo.packages';	// router packages (#403)
+import { pkgjobs } from 'orbo.pkgjobs';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const HELD_FILE = `${STATE_DIR}/wizard.json`;
@@ -110,6 +112,9 @@ function drop_held() {
 
 /* ── router facts ────────────────────────────────────────────────────── */
 
+/** router packages (#403) */
+const J = pkgjobs({ open, readfile, rename, mkdir, unlink, popen, lsdir, stat, readlink, realpath }, { dir: K.DIR, root: ROOT });
+
 function snapshot() {
 	const c = cursor(), cfg = {};
 
@@ -118,6 +123,8 @@ function snapshot() {
 
 	// dns (#56): read for `lan.dns.mode = encrypted` (the DoH instances); not part of a backup restore.
 	cfg['https-dns-proxy'] = c.get_all('https-dns-proxy') ?? {};
+	// router packages (#403): null without mwan3, so one uplink writes nothing for it.
+	cfg.mwan3 = c.get_all('mwan3');
 
 	return cfg;
 }
@@ -475,7 +482,7 @@ function m_stage(ctx, args) {
 		if (type(a.password) == 'string' && length(a.password))
 			admin.password = a.password;
 
-		if (!save_held({ sid: ctx.sid, at: time(), empty: !length(r.ops), admin }))
+		if (!save_held({ sid: ctx.sid, at: time(), empty: !length(r.ops), admin, features: W.router_features(plan) }))
 			return fail(ctx, 'unknown', `cannot write ${HELD_FILE}`);
 
 		respond(ctx, st);
@@ -553,6 +560,10 @@ function m_finish(ctx) {
 
 		if (err)
 			return fail(ctx, 'unknown', err);
+
+		// router packages (#403): installed now, or as soon as there is Internet.
+		if (type(h.features) == 'array')
+			J.want(h.features, 'setup', K.parse_installed(readfile(`${ROOT}/lib/apk/db/installed`)));
 
 		drop_held();
 		respond(ctx, wizard_status());

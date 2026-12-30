@@ -70,7 +70,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 
 - OpenWrt 25.12 or later (`apk` package manager)
 - arm64 (`aarch64_*`); the package itself is architecture-independent
-- About 1 MB of free flash for Orbo, plus its dependencies (mwan3, sqm-scripts, wireguard-tools, umdns, ...)
+- About 1 MB of free flash for Orbo, plus small OpenWrt packages it needs (uhttpd, rpcd, umdns, ...). On a router the setup wizard also installs dual WAN, smart queue, WireGuard and encrypted DNS (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy: about 4 MB with what they need); a switch or an access point goes without
 - LuCI keeps working on ports 80/443
 - Optional, from the same feed: `orbo-tailscale` (Tailscale for small flash) and `orbo-ttyd` (the Terminal page), aarch64 ([docs/install.md](docs/install.md))
 

@@ -15,15 +15,18 @@
   import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
+  import { features } from '$lib/states/features.svelte'; // router packages (#403)
+  import InstallCard from '$lib/states/InstallCard.svelte';
   import { dohArg, fieldError, splitList } from './model';
   import ProviderModal from './ProviderModal.svelte';
   import { stageDns, type Failure } from './stage';
 
   interface Props {
     status: DnsStatus;
+    onreload?: () => void;
   }
 
-  let { status }: Props = $props();
+  let { status, onreload }: Props = $props();
 
   const up = $derived(status.upstream);
   let doh = $state(false);
@@ -41,6 +44,13 @@
     if (k === base) return;
     base = k;
     reset();
+  });
+
+  // router packages (#403): installed from here or meanwhile.
+  $effect(() => void features.ensure());
+  const dohThere = $derived(features.get('doh')?.installed === true);
+  $effect(() => {
+    if (dohThere && !up.doh_available) onreload?.();
   });
 
   let busy = $state(false);
@@ -97,6 +107,14 @@
       </Button>
     {/if}
   {/snippet}
+
+  <!-- router packages (#403): the package is optional -->
+  {#if up.doh_pending}
+    <Banner tone="info" title={t('dns.up.pending')}>{t('dns.up.pendingText')}</Banner>
+  {/if}
+  {#if !up.doh_available}
+    <InstallCard feature="doh" />
+  {/if}
 
   <Toggle
     label={t('dns.up.doh')}

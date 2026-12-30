@@ -168,7 +168,7 @@ check('job installed', access(JOB, 'x'));
 check('exactly one cron line', length(filter(split(tab, '\n'), (l) => index(l, '/usr/libexec/orbo-dns tick') >= 0)) == 1, tab);
 check('orbo.dns exists, filtering off', get('orbo', 'dns') == 'dns' && get('orbo', 'dns', 'filtering') == '0');
 check('update time is spread out', match(get('orbo', 'dns', 'update_at') ?? '', /^0[345]:[0-5][0-9]$/) != null, get('orbo', 'dns', 'update_at'));
-check('https-dns-proxy is installed (orbo depends on it)', access('/etc/init.d/https-dns-proxy', 'x'));
+check('https-dns-proxy is installed (router packages, #403)', access('/etc/init.d/https-dns-proxy', 'x'));
 check('https-dns-proxy does not edit dnsmasq', get('https-dns-proxy', 'config', 'dnsmasq_config_update') == '-');
 check('https-dns-proxy does not redirect DNS', get('https-dns-proxy', 'config', 'force_dns') == '0');
 check('https-dns-proxy has no heartbeat', get('https-dns-proxy', 'config', 'heartbeat_domain') == '-');

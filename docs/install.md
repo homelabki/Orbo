@@ -37,6 +37,18 @@ apk add orbo
 
 Then open `http://<router-ip>:8888` (or `https://<router-ip>:8889`). Upgrades come with `apk upgrade` like any other package, or from **Settings › About**: *Check for updates* runs `apk update` and compares the installed version with the feed's, *Update Orbo* runs `apk upgrade orbo` and reloads the page once the new version answers. Orbo works with the Wi-Fi daemon the image already has (the stock `wpad-basic-mbedtls`) and does not replace it. To uninstall: `apk del orbo`.
 
+### Router packages
+
+Dual WAN (`mwan3`), smart queue (`sqm-scripts`), WireGuard (`wireguard-tools`) and encrypted DNS (`https-dns-proxy`) are not dependencies of `orbo`: a switch or an access point does not need them, and they take about 4 MB of flash with what they need themselves (measured on arm64, OpenWrt 25.12.6). The setup wizard installs them on a router, after its settings are kept and as soon as there is Internet; until then the Dashboard says what is missing and why, and a page that needs one shows an **Install** button. On a router with very little flash, turn *Install the router packages* off on the wizard's last step. By hand: `apk add mwan3 sqm-scripts wireguard-tools https-dns-proxy`. They stay when Orbo is removed; `apk del` the same names removes them.
+
+**Upgrading from 1.7 or earlier.** There Orbo depended on them, so apk removes them in the transaction that upgrades Orbo. On a router (and wherever one is in use) Orbo downloads them during the upgrade and puts them back right after, with your settings, asked for by name from then on. This takes under a minute, during which dual WAN, the smart queue and encrypted DNS may be off; without Internet it goes on by itself later. To avoid the gap, ask for them in the same command:
+
+```sh
+apk add orbo mwan3 sqm-scripts wireguard-tools https-dns-proxy
+```
+
+An access point or a satellite lets go of those it does not use.
+
 ## Direct install from a release
 
 Every GitHub Release has the signed `orbo-X.Y.Z-r1.apk` and a `SHA256SUMS` file. Copy the `.apk` to the router (for example with `scp -O`), then:
@@ -46,7 +58,7 @@ apk update
 apk add ./orbo-X.Y.Z-r1.apk
 ```
 
-Without the key from step 1, apk asks for `--allow-untrusted` (`apk add --allow-untrusted ./orbo-X.Y.Z-r1.apk`); check the file against `SHA256SUMS` first. The dependencies (uhttpd, rpcd, mwan3, sqm-scripts, wireguard-tools, ...) still come from the OpenWrt feeds, hence `apk update`. The package installs the key and the feed, so later updates come from the feed (check the key's fingerprint as in step 1).
+Without the key from step 1, apk asks for `--allow-untrusted` (`apk add --allow-untrusted ./orbo-X.Y.Z-r1.apk`); check the file against `SHA256SUMS` first. The dependencies (uhttpd, rpcd, ucode modules, umdns, ...) still come from the OpenWrt feeds, hence `apk update`. The package installs the key and the feed, so later updates come from the feed (check the key's fingerprint as in step 1).
 
 apk remembers a package added from a file as pinned to that file (`orbo><Q1…=` in `/etc/apk/world`), so `apk upgrade orbo` keeps the old version (#270). From 1.2.0, *Check for updates* and *Update Orbo* in Settings › About remove that pin first. By hand, or from an older version:
 

@@ -37,18 +37,18 @@ define Package/orbo
 	+rpcd-mod-iwinfo +rpcd-mod-luci +rpcd-mod-rpcsys +px5g-mbedtls +ucode-mod-fs \
 	+ucode-mod-uci +ucode-mod-ubus +ucode-mod-socket +uclient-fetch \
 	+ucode-mod-uclient +ucode-mod-uloop \
-	+mwan3 +sqm-scripts +wireguard-tools \
-	+https-dns-proxy +pppoe-discovery +umdns
+	+pppoe-discovery +umdns
 endef
 
 define Package/orbo/description
   Orbo is a static web UI served by its own uhttpd instance on port 8888
   (HTTP) and 8889 (HTTPS). It talks to OpenWrt through ubus and a few rpcd
   ucode plugins, applies every change with automatic rollback, and leaves
-  LuCI untouched. Dual WAN (mwan3), smart queue management (sqm-scripts),
-  WireGuard and DNS-over-HTTPS (https-dns-proxy, off until turned on) are
-  always installed. umdns answers <hostname>.local on the network. It works
-  with the Wi-Fi daemon the image already has (e.g. wpad-basic-mbedtls).
+  LuCI untouched. On a router the setup wizard adds dual WAN (mwan3), smart
+  queue management (sqm-scripts), WireGuard and DNS-over-HTTPS
+  (https-dns-proxy); a switch or an access point goes without. umdns answers
+  <hostname>.local on the network. It works with the Wi-Fi daemon the image
+  already has (e.g. wpad-basic-mbedtls).
 endef
 
 define Package/orbo/conffiles
@@ -155,8 +155,14 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
+	# lights (#400): the only writer of /sys/class/leds, run at boot, by orbo.leds and by busybox crond (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-leds $(1)/usr/libexec/orbo-leds
+	$(INSTALL_BIN) ./files/init.d/orbo-leds $(1)/etc/init.d/orbo-leds
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
+	# router packages (#403): installs mwan3, sqm-scripts, wireguard-tools and https-dns-proxy on a router,
+	# run by orbo.packages and, only while some are missing, by busybox crond once a minute (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-packages $(1)/usr/libexec/orbo-packages
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
@@ -202,6 +208,13 @@ define Package/orbo/postinst
 if [ -x /lib/netifd/proto/wireguard.sh ] && ! ubus call network get_proto_handlers 2>/dev/null | grep -q '"wireguard"'; then
 	( trap '' HUP; sleep 3; /etc/init.d/network restart ) </dev/null >/dev/null 2>&1 &
 fi
+# router packages (#403): up to 1.7 orbo depended on mwan3, sqm-scripts, wireguard-tools and
+# https-dns-proxy, so apk removes them later in this same transaction. On a router (or where they are in
+# use) `keep` downloads them now and `restore` puts them back, asked for by name, once apk is done.
+if [ -n "$${PKG_UPGRADE}" ]; then
+	/usr/libexec/orbo-packages keep
+	( trap '' HUP; /usr/libexec/orbo-packages restore ) </dev/null >/dev/null 2>&1 &
+fi
 # events (#63): dnsmasq passes leases to hotplug.d/dhcp only if a handler existed when it
 # started; a reload restarts it once with --dhcp-script (same config, leases kept).
 pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
@@ -230,6 +243,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # data allowance (#363): count at boot, save on a clean restart.
 /etc/init.d/orbo-allowance enable
 /etc/init.d/orbo-allowance restart
+# lights (#400): off at boot and at night when they should be; nothing is touched unless turned on.
+/etc/init.d/orbo-leds enable
+/etc/init.d/orbo-leds restart
 # device approval (#358): boot sync and reload triggers; nothing is enforced unless turned on.
 /etc/init.d/orbo-approval enable
 /etc/init.d/orbo-approval restart
@@ -269,6 +285,9 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-allowance disable 2>/dev/null
 # wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
 [ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
+# lights (#400): on again, as OpenWrt set them.
+/etc/init.d/orbo-leds disable 2>/dev/null
+[ -x /usr/libexec/orbo-leds ] && /usr/libexec/orbo-leds release
 exit 0
 endef
 
@@ -288,8 +307,8 @@ fi
 nft delete table inet orbo 2>/dev/null
 rm -f /tmp/orbo/traffic/*
 rmdir /tmp/orbo/traffic/lock /tmp/orbo/traffic 2>/dev/null
-# dns (#56): the cron line, the RAM lists and logs, and Orbo's dnsmasq options. DoH goes back to
-# the ISP's DNS: apk removes https-dns-proxy with Orbo, so 127.0.0.1#5053/#5054 would not answer.
+# dns (#56): the cron line, the RAM lists and logs, and Orbo's dnsmasq options. DoH stays while
+# https-dns-proxy does (#403); else back to the ISP's DNS: 127.0.0.1#5053/#5054 would not answer.
 if grep -qs '/usr/libexec/orbo-dns' /etc/crontabs/root; then
 	sed -i '/\/usr\/libexec\/orbo-dns/d' /etc/crontabs/root
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
@@ -301,7 +320,7 @@ if [ -n "$$dns_cfg" ]; then
 		uci -q delete dhcp.$$dns_cfg.logfacility
 		uci -q delete dhcp.$$dns_cfg.logqueries
 	fi
-	if uci -q get dhcp.$$dns_cfg.server | grep -q '127\.0\.0\.1#505[34]'; then
+	if ! grep -q '^https-dns-proxy' /etc/apk/world && uci -q get dhcp.$$dns_cfg.server | grep -q '127\.0\.0\.1#505[34]'; then
 		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5053'
 		uci -q del_list dhcp.$$dns_cfg.server='127.0.0.1#5054'
 		[ -n "$$(uci -q get dhcp.$$dns_cfg.server)" ] || uci -q delete dhcp.$$dns_cfg.noresolv
@@ -311,6 +330,12 @@ fi
 rm -f /tmp/orbo/dns/lists/* /tmp/orbo/dns/groups/* /tmp/orbo/dns/*.json /tmp/orbo/dns/request
 rmdir /tmp/orbo/dns/lists /tmp/orbo/dns/groups /tmp/orbo/dns/lock /tmp/orbo/dns/ulock /tmp/orbo/dns 2>/dev/null
 rm -f /tmp/orbo-dns-query.log /tmp/dnsmasq.*.d/.orbo-blocklist.servers
+# router packages (#403): the cron line and the list of those still to install go; installed ones stay.
+if grep -qs '/usr/libexec/orbo-packages' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-packages/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -f /etc/orbo/packages.json /tmp/orbo/packages/wanted.json
 # events (#63): the RAM event log goes with the package.
 rm -f /tmp/orbo/events/log /tmp/orbo/events/log.1 /tmp/orbo/events/seq /tmp/orbo/events/seq.tmp /tmp/orbo/events/lock
 rmdir /tmp/orbo/events 2>/dev/null
@@ -328,6 +353,8 @@ rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # (/etc/orbo/approved.json) stays with /etc/config/orbo.
 nft delete table inet orbo_approval 2>/dev/null
 rm -rf /tmp/orbo/approval
+# change history (#399): the RAM file goes; the history (/etc/orbo/history.log) stays with the settings.
+rm -f /var/run/orbo/history.json
 # captive portal (#185): the sign-in access (nftables table, routing rules) goes.
 nft delete table inet orbo_portal 2>/dev/null
 ip -4 rule del priority 790 2>/dev/null
@@ -388,6 +415,13 @@ if grep -qs '/usr/libexec/orbo-wifischedule' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
+# lights (#400): the cron line and the RAM state go (prerm turned them on again).
+if grep -qs '/usr/libexec/orbo-leds' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-leds/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -f /var/run/orbo/leds.json /var/run/orbo/leds.json.tmp
+rmdir /var/run/orbo/leds.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

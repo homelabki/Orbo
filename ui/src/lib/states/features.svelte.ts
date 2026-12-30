@@ -1,6 +1,6 @@
 // Which optional features are installed (`orbo.packages features`), and package installs in progress.
-// Every feature package is a dependency of `orbo`; this is the fallback for one removed by hand, and for
-// nlbwmon, which stays optional. One list call is shared by every <FeatureGate /> on the page.
+// Feature packages are optional: the setup wizard adds dual WAN, smart queue, WireGuard and encrypted DNS on a
+// router (#403, WantedPackages.svelte), the others come from their screens. One list call is shared by every <FeatureGate /> on the page.
 import { backend, type ApiError, type Backend, type Feature, type FeatureId, type PackageJob } from '$api';
 import { connection as globalConnection, type Connection } from './connection.svelte';
 import { checkInstallSpace, type SpaceCheck } from './install-space'; // install space (#210)

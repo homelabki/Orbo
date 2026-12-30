@@ -29,6 +29,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | Script | Started by | What |
 | --- | --- | --- |
 | `orbo-banip` | `orbo.banip`, `ifup` of an uplink, cron every 5 minutes | starts, refreshes and stops banIP, keeps its allow list up to date (#364) |
+| `orbo-packages` | `orbo.packages want`, `orbo.apply keep`, the package's post-upgrade; cron every minute only while something is missing | installs mwan3, sqm-scripts, wireguard-tools and https-dns-proxy on a router (#403) |
 | `orbo-traffic` | cron, every minute | traffic sampler (#41) |
 | `orbo-dns` | cron, every minute | blocklist downloads, DNS counters and query log (#56) |
 | `orbo-apps` | cron, every minute | per-app traffic from netifyd's export → `/tmp/orbo/apps` (#78) |
@@ -40,6 +41,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354); runs its own Orbo update when the main router asks and its switch is on (#394) |
 | `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
+| `orbo-leds` | `init.d/orbo-leds` (boot, `orbo` changes), `orbo.leds`; cron while there is something to do | the device's lights: off, off at night, blink (#400) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-approval` | `init.d/orbo-approval`, `hotplug/iface/95-orbo-approval`, `orbo.approval` | device approval: the list of approved devices, the nft table and events (#358) |

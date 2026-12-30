@@ -71,7 +71,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Logs** | Events in plain words (Internet went down, new device, blocked attempt…), the changes made to the settings, with undo, and the live system log. |
 | **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, setup wizard, About. |
 | **Integrations** | Home Assistant: the router shows up in Home Assistant by itself through your MQTT broker (presence of your devices, Internet up or down, speeds, connected devices, latency), with optional switches for Wi-Fi, guest Wi-Fi and pausing devices, and a restart button. |
-| **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset. |
+| **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset, and the device's lights: off always or at night, or blinking for a minute to find it (only on hardware whose lights OpenWrt can drive; some, often the port lights, stay on). To blink an access point, open Orbo on it. |
 | **Packages** | Installed packages, updates, search and install from the OpenWrt feeds, Orbo's optional features. |
 
 If a feature's package is missing (removed by hand, or optional like per-device traffic history),
