@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The device's lights (#400). No daemon: a procd service without an instance. At boot, after OpenWrt set the
+# LEDs up (done: 95, led: 96), and when procd reports a change of /etc/config/orbo (a restored backup), it runs
+# the one-shot script once. It exits at once when the lights are on and nothing blinks.
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/orbo-leds tick
+}
+
+reload_service() {
+	/usr/libexec/orbo-leds tick
+}
+
+service_triggers() {
+	procd_add_reload_trigger orbo
+}

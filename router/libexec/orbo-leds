@@ -1,0 +1,154 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The device's lights (#400), installed as /usr/libexec/orbo-leds: the only writer of /sys/class/leds in Orbo.
+// Logic in router/lib/orbo/leds.uc; see docs/api.md "orbo.leds". Not a daemon.
+//
+//   tick      init.d/orbo-leds (boot, a change of /etc/config/orbo), orbo.leds set, and busybox crond once a
+//             minute while STATE is there (off, a schedule, or a blink): makes the LEDs what they should be now
+//   blink     orbo.leds blink: all of them for a minute, then what they should be. One that dies on the way is
+//             finished by the next tick
+//   stop      ends a blink
+//   release   package removal: normal again, nothing will do it later
+
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as L from 'orbo.leds';
+import { parse_tz } from 'orbo.parental';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const S = L.sysfs(fs, getenv('ORBO_LEDS_SYSFS'));
+const LED_INIT = getenv('ORBO_LEDS_INIT') ?? '/etc/init.d/led';
+/** Longer than writing every LED of a 52-port switch and /etc/init.d/led take. */
+const LOCK_STALE = 60;
+
+const mono = () => clock(true)[0];
+
+function config() {
+	const c = cursor();
+	let tz = null;
+
+	c.foreach('system', 'system', (s) => { tz ??= s.timezone; });
+
+	return {
+		settings: L.settings(c.get_all('orbo', L.SECTION)),
+		env: { now: time(), mono: mono(), tz: parse_tz(tz), clock: length(filter(L.CLOCK, (f) => fs.stat(f))) > 0 },
+	};
+}
+
+/** Makes the LEDs what they should be. `change(state)` first alters the state (a blink); `forced`: normal. */
+function sync(change, forced) {
+	fs.mkdir('/var/run/orbo', 0700);
+
+	if (!F.lock(L.LOCK, LOCK_STALE, 100, 200))
+		return 1;
+
+	try {
+		const st = F.load(L.STATE) ?? {};
+
+		if (change)
+			change(st);
+
+		const cfg = config(), want = forced ? 'normal' : L.target(cfg.settings, st, cfg.env);
+
+		// Written before the LEDs, `pending` until they are done: what they were must survive a run that dies.
+		const save = () => F.save(L.STATE, st) || die(`cannot write ${L.STATE}`);
+
+		if (want != 'blink')
+			delete st.until;
+
+		if (want == 'normal') {
+			if (st.now) {
+				for (let led in S.names())
+					if (st.saved?.[led])
+						S.restore(led, st.saved[led]);
+
+				system(`${LED_INIT} start </dev/null >/dev/null 2>&1`);
+			}
+
+			// The file stays while the cron job is needed.
+			if (cfg.settings.mode != 'schedule' || forced)
+				fs.unlink(L.STATE);
+			else if (st.now || !fs.stat(L.STATE))
+				F.save(L.STATE, {});
+		}
+		else {
+			const settled = want == st.now && !st.pending, names = S.names();
+			let todo = names;
+
+			st.saved ??= {};
+			st.stuck ??= {};
+
+			// Lit by something else since (LuCI, a Wi-Fi restart, a LED that was not there): that is its new normal.
+			if (settled)
+				todo = want == 'dark' ? filter(names, (led) => !st.saved[led] || S.live(led, st.stuck[led])) : [];
+
+			for (let led in todo)
+				if (settled || !st.saved[led])
+					st.saved[led] = S.capture(led);
+
+			st.now = want;
+
+			if (length(todo)) {
+				st.pending = true;
+				save();
+
+				for (let led in todo) {
+					if (want == 'blink') {
+						S.blink(led);
+						continue;
+					}
+
+					S.off(led);
+
+					if (S.live(led))
+						st.stuck[led] = true;
+					else
+						delete st.stuck[led];
+				}
+
+				delete st.pending;
+				save();
+			}
+			else if (change || !fs.stat(L.STATE)) {
+				save();
+			}
+		}
+	}
+	catch (e) {
+		warn(`orbo-leds: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	fs.rmdir(L.LOCK);
+
+	return 0;
+}
+
+const blink = () => {
+	sync((st) => { st.until = mono() + L.BLINK; });
+	sleep((L.BLINK + 1) * 1000);
+
+	// Asked again meanwhile: still blinking, and that run ends it.
+	return sync();
+};
+
+const COMMANDS = {
+	tick: () => sync(),
+	blink,
+	stop: () => sync((st) => { delete st.until; }),
+	release: () => sync(null, true),
+};
+
+// router/tests/unit/leds.test.uc loads this file and calls the functions itself.
+if (global.ORBO_LEDS_TEST)
+	return COMMANDS;
+
+if (COMMANDS[ARGV[0]])
+	exit(COMMANDS[ARGV[0]]());
+
+warn('usage: orbo-leds tick | blink | stop | release\n');
+exit(2);
