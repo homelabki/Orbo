@@ -62,6 +62,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
+| **What's open** | Everything that can be reached from the Internet: port forwards, DMZ, ports opened by devices (UPnP), firewall rules, IPv6 openings, VPN. For each: where it leads, who opened it, an opinion (fine, check, close it) and a button to close it. Also says when your provider shares your address with other homes (CGNAT). It reads the router's own settings; no outside service scans you. |
 | **VPN** | The WireGuard server for your phone and laptop (QR code or config file per device), and VPN clients (WireGuard, OpenVPN) for home devices, with a kill switch. |
 | **DNS & filtering** | Encrypted DNS (DNS-over-HTTPS), ad and tracker blocklists, allowlist, top blocked domains and recent lookups. Names for your devices: `nas.lan`, `printer.lan` or a second name for either, and the names DHCP already gives. |
 | **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |
@@ -209,6 +210,18 @@ A name or password changed on the access point is put back within a minute: chan
 passwords travel encrypted, with a key that only that access point has. Removing an access point on the main
 router stops its key; change the Wi-Fi password too if the device was lost or stolen.
 
+**Updating Orbo on the access points.** The main router can start the Orbo update of the devices that follow it (access
+points, satellites, switches), from **Settings › Orbo on your access points**:
+
+1. Update each of them by hand once to a version that has this (1.8 or later): **Settings › About** on the device.
+2. On each one, **Settings › Updates from the main router**: turn on *Let the main router update Orbo here*. It is off
+   until you do.
+3. Update the main router first, then choose *Update* or *Update all* there.
+
+They are updated one at a time, about three minutes each, and you can close the page. If one does not come back with the
+new version within about 15 minutes, or cannot update, Orbo stops there, says why, and leaves the others as they are. Each
+device downloads the signed package itself: the main router can only say "update now". This updates Orbo, not OpenWrt.
+
 **Channel plan.** With at least one access point that follows this Wi-Fi, **Wi-Fi › Channel plan** suggests channels,
 widths and transmit power so that your routers do not disturb each other. *Make a plan* has each of them look around
 for a few seconds; the answers take about two minutes. Then apply the suggestions one router at a time, or all at
@@ -257,6 +270,18 @@ the Internet screen lifts it at once; it also ends by itself on the reset day.
 Your operator's count is the one that is billed and it can differ: rounding, other devices on the same plan, another
 reset hour. Type its figure in *Used so far this period* to match it. The count survives restarts; a power cut can
 lose up to the last hour. The cut-off comes a minute or two after 100 %, so leave a margin on expensive plans.
+
+## A summary every week
+
+**Notifications › Weekly summary** (off by default) sends one short message a week, on the day and time you choose:
+Internet outages and how long they lasted, new devices, data used per line and by the five busiest devices, updates
+and the last backup. *Preview* shows the message as it would leave now; *Send it now* sends it.
+
+- What the router has no data for is left out, and a part that does not cover the whole week says since when. The
+  first summary after you turn it on is therefore short. A restart clears the data counters, unless *Keep
+  history after reboot* is on in **Traffic**.
+- An access point or a switch has little to report: turn the summary on at your main router.
+- If the router was off or offline at that time, the summary leaves when it is back, within three days.
 
 ## Approving new devices
 

@@ -2024,6 +2024,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       status: () => call('orbo.reflector.status', () => ok(reflectorStatus())),
     },
 
+    /* what is open (#396) */
+    exposure: {
+      status: () => call('orbo.exposure.status', () => ok({ firewall: 'on', custom: [] })),
+    },
+
     /* system (#66) */
     maintenance: {
       sensors: () => call('orbo.system.sensors', () => ok({ sensors: rt.temperatures(ctx()) })), // #365
@@ -2481,6 +2486,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           call('orbo.notify.test', (t) =>
             notifyMock.test(st(t), channel, email(), Math.floor(t / 1000), 'orbo.notify.test'),
           ),
+        weeklyPreview: () => call('orbo.notify.weeklyPreview', (t) => ok(notifyMock.weekly(st(t), t))),
+        weeklySend: (channel: NotifyChannelId) =>
+          call('orbo.notify.weeklySend', (t) => {
+            const n = st(t);
+            const r = notifyMock.test(n, channel, email(), Math.floor(t / 1000), 'orbo.notify.weeklySend');
+            return r.ok ? ok({ ...r.data, ...notifyMock.weekly(n, t) }) : r;
+          }),
       };
     })(),
 
@@ -2576,6 +2588,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* wi-fi sync (#354): see mock/wifisync.ts. */
     wifiSync: (() => {
+      const ownOrbo = () => pk.selfView(pkSt(), state.start).installed;
       const run = <T>(method: string, fn: (s: syncMock.MockWifiSync, t: number) => syncMock.Reply<T>) =>
         call(`orbo.wifisync.${method}`, (t): Result<T> => {
           const r = fn((state.wifiSync ??= {}), t);
@@ -2590,6 +2603,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         join: (code) => run('join', (s, t) => syncMock.join(s, running(), code, t)),
         leave: () => run('leave', (s, t) => syncMock.leave(s, running(), t)),
         syncNow: () => run('syncNow', (s, t) => syncMock.syncNow(s, running(), t)),
+        // access point updates (#394)
+        updates: () => run('updates', (s, t) => syncMock.updates(s, running(), ownOrbo(), t)),
+        updatesStart: (ids) =>
+          run('updatesStart', (s, t) => syncMock.updatesStart(s, running(), ownOrbo(), ids, t)),
+        updatesStop: () => run('updatesStop', (s, t) => syncMock.updatesStop(s, running(), ownOrbo(), t)),
+        updatesAllow: (enabled) =>
+          run('updatesAllow', (s, t) => syncMock.updatesAllow(s, running(), ownOrbo(), enabled, t)),
         // channel plan (#356): see mock/wifiplan.ts.
         plan: () => call('orbo.wifisync.plan', (t) => ok(wifiPlan(t))),
         planLook: () =>
