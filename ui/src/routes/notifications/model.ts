@@ -22,6 +22,7 @@ export const EVENTS: NotifyEvent[] = [
   'update',
   'rollback',
   'allowance', // data allowance (#363)
+  'speed', // scheduled speed tests (#397)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
 export const RATE_CHOICES = [1, 3, 6, 10, 20, 30, 60];

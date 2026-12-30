@@ -709,6 +709,8 @@ File `router/ucode/orbo-speedtest.uc`, runner `router/libexec/orbo-speedtest` (i
 | `cancel` | | `SpeedtestStatus`. Asks the running test to stop after its current round (about 2 s); it then ends `cancelled`. Does nothing when no test runs. |
 | `history` | `limit?: number` (default 10, 1–30) | `{ results: SpeedtestResult[] }`, newest first. `fields: { limit: "out-of-range" }`. |
 | `settings` | | `SpeedtestSettings`: `persist`, `db`, `saved_at?`, `download_url`, `upload_url`, `ping_host`, `server`, `duration`, `streams`, `limit_mb`, `lines` (`[{ iface, device, primary }]`, the lines a test can run on), `mwan3` (installed). |
+| `schedule` | | `SpeedSchedule`: the scheduled tests and what the last ones said, see [below](#scheduled-speed-tests-397). |
+| `setSchedule` | `enabled`, `frequency` (`daily`, `weekly`), `day` (`sun`…`sat`, for `weekly`), `time` (`HH:MM`, router time), `lines: [{ iface, enabled, down_kbit, up_kbit, allow_metered }]` | `SpeedSchedule`. Saved at once in `/etc/config/orbo` (not network-affecting, so no safe apply) with the crontab line. Lines left out keep their settings. `invalid` with `fields`: `frequency`, `day`, `time`, `lines` (`bad-value`, or `required` when it is on without a line), `lines.<iface>.down_kbit` / `up_kbit` (`out-of-range`: 0 or 100 to 10^8). `conflict` while a change set waits for Keep: a rollback would undo it. |
 | `configure` | `persist: boolean` | Sets `orbo.speedtest.persist` and commits `/etc/config/orbo`. On: writes the results to flash now. Off: deletes the flash file. Returns `SpeedtestSettings`. `fields: { persist: "required" }`. |
 
 `SpeedtestResult`:
@@ -723,19 +725,56 @@ File `router/ucode/orbo-speedtest.uc`, runner `router/libexec/orbo-speedtest` (i
 - `grade` (bufferbloat, for QoS #60) from `bloat_ms`: **A** < 30, **B** < 60, **C** < 200, **D** < 400, **F** otherwise. Latency fields and `grade` are missing when the ping host did not answer.
 - `sqm`: sqm-scripts had an enabled queue on this line during the test. Tests are not routed around the smart queue: with SQM on, speeds are the shaped ones and the grade shows what SQM achieves; a test with `sqm: false` measures the raw line.
 - `bytes`: data the test moved (both directions).
+- `scheduled: true`: the test was run by the schedule (#397). `status` has it too while such a test runs.
 
 ### How a test runs (no daemon, never scheduled)
 
-- **Only on explicit user action.** Nothing schedules a test: no cron line, no hotplug hook. `start` takes a lock (`/tmp/orbo/speedtest/lock`), writes the initial state and launches `/usr/libexec/orbo-speedtest run <iface>` through `sh -c '… &'`, so the ubus call returns at once. The runner releases the lock when it ends; a lock whose runner died (checked through `/proc/<pid>`) is taken over by the next `start`, and `status` then reports the dead run as `failed` / `interrupted`.
+- **Only on explicit user action**, or at the time the user chose (off by default, [below](#scheduled-speed-tests-397)). `start` takes a lock (`/tmp/orbo/speedtest/lock`), writes the initial state and launches `/usr/libexec/orbo-speedtest run <iface>` through `sh -c '… &'`, so the ubus call returns at once. The runner releases the lock when it ends; a lock whose runner died (checked through `/proc/<pid>`) is taken over by the next test, and `status` then reports the dead run as `failed` / `interrupted`.
 - A run (about 25 s with the defaults): 5 pings for idle latency, then download and upload for `duration` seconds each. Each direction runs in rounds of `streams` parallel `uclient-fetch` requests (download: GET `download_url` with `{bytes}` replaced by the request size; upload: POST of a file of zeros in `/tmp/orbo/speedtest`) while `ping` runs alongside for loaded latency. Request sizes adapt so a round takes about 2 s (64 KiB up to 50 MiB down, up to 8 MiB up and at most an eighth of the free memory for all upload streams, since `uclient-fetch` holds a POST body in memory). The first round is left out of the speed when the others cover a second. A direction stops at `limit_mb` MB.
 - Progress and live speeds go to `/tmp/orbo/speedtest/state.json` after every round; `cancel` drops a flag file the runner checks between rounds.
 - When a test ends, `/usr/libexec/orbo-event record` adds an event (#63): type `system`, `events.speedtest.done` (`iface`, `down` and `up` in Mbit/s, `grade`) or, as a warning, `events.speedtest.failed` (`iface`, `reason`). A cancelled test records nothing.
 - A backup line (not the one with the lowest-metric default route) is tested with `mwan3 use <iface>` around each request and `ping -I <device>`.
-- Results: the last 30 in RAM (`/tmp/orbo/speedtest/history.json`, mode 0600 in a 0700 directory). Persistence: `orbo.speedtest.persist` (default `0`); when `1`, the list is also written to `orbo.speedtest.db` (default `/etc/orbo/speedtest.json`, only file names under `/etc/orbo/` are accepted, mode 0600) after each test, so at most one flash write per test the user started. After a reboot the saved list is the history. `apk del orbo` removes the RAM data; the flash file stays, like the certificate.
+- Results: the last 30 in RAM (`/tmp/orbo/speedtest/history.json`, mode 0600 in a 0700 directory). Persistence: `orbo.speedtest.persist` (default `0`); when `1`, the list is also written to `orbo.speedtest.db` (default `/etc/orbo/speedtest.json`, only file names under `/etc/orbo/` are accepted, mode 0600) after each test, so at most one flash write per test. After a reboot the saved list is the history. `apk del orbo` removes the RAM data; the flash file stays, like the certificate.
+
+### Scheduled speed tests (#397)
+
+Off by default. `/usr/libexec/orbo-speedsched run` is run by busybox crond at the chosen time; its crontab line exists only while the schedule is on with at least one line. Pure logic in `router/lib/orbo/speedsched.uc`. It tests one line after the other with the same runner (`orbo-speedtest run <iface> scheduled`), so the same server, history (`scheduled: true`), events and lock: there is never more than one test at a time, manual or scheduled.
+
+`SpeedSchedule`: `enabled`, `frequency`, `day`, `time`, `server`, `low_pct` (70), `alert_after` (3), `lines: [{ iface, up, testable, enabled, down_kbit, up_kbit, metered, allow_metered, estimate, low, alerted?, last? }]`. `down_kbit` and `up_kbit` are what the provider promises (0 = not given, that direction is not compared); `estimate` the bytes a test should take; `low` the low results in a row; `alerted` when the alert was given, until the line is well again; `last` `{ ts, verdict, reason?, low?, down_bps?, up_bps? }`.
+
+**Before a test**, a line is `skipped` when:
+
+- it has a data allowance (#363) and `allow_metered` is off (`allowance`), or it is on but the test would go past the allowance (`allowance-left`);
+- it is down (`down`), or it is not the main line and mwan3 is not installed (`mwan3`). With mwan3 and several lines up, every scheduled test goes through `mwan3 use <iface>`, the main line's too, since a balanced or failover policy could send it elsewhere;
+- the router's clock was not set since it started (`clock`, as for `orbo.allowance`);
+- another test runs (`running`) or the line is in use (`in-use`: over 5 % of the promise, and over 1 Mbit/s, during 5 s). These two are looked at again every 2 minutes for up to 20 minutes.
+
+**The verdict.** `ok` from 70 % of the promise in both directions. Under that, a direction is `unsure` when something known on the router may explain it, in this order: `in-use` (other traffic over 10 % of the promise during the transfer), `sqm` (the smart queue's limit is under the promise and the test reached at least 70 % of that limit), `link` (the same for the speed of the port), `cpu` (a core at least 85 % busy during the transfer), `test-limit` (the largest requests the router can make took under a second, for lack of memory or on a very fast line, or `limit_mb` ended the transfer in its first third), `wifi` (the line goes through Wi-Fi). Otherwise it is `low`, and so is the test. `unrated`: no promised speed. `failed`: `reason` is the test's `error`.
+
+**The alert** comes at the third `low` in a row: an event (`events.speedtest.slow`, warning) and a notification (`speed`, see `orbo.notify`), once. `unsure`, `skipped` and `failed` neither count nor clear anything; an `ok` before the alert starts the count again. The episode ends with two tests in a row from 80 % in both directions (`events.speedtest.recovered`, no notification); only then can another alert come. Another promised speed starts the count again. A weekly test therefore needs three weeks.
+
+The last verdicts are in RAM (`/tmp/orbo/speedtest/sched.json`). Only counts that are not zero go to flash (`/etc/orbo/speedsched.json`, about 100 bytes), when they change: a line in order never writes, and a restart does not lose a count.
+
+What it cannot know: a slow or far speed-test server, a limit in the operator's box or behind it, and traffic that hardware flow offloading hides from the counters.
+
+```
+config speedtest_schedule 'speedtest_schedule'
+	option enabled '1'
+	option frequency 'daily'   # or weekly, with day 'sun'…'sat'
+	option day 'sun'
+	option time '04:00'
+
+config speedtest_line 'speedtest_wan'
+	option iface 'wan'
+	option enabled '1'
+	option down_kbit '1000000'
+	option up_kbit '300000'
+	option allow_metered '0'
+```
 
 ### The speed test server: an exception to "no runtime external requests"
 
-Orbo makes no request to the internet on its own. Besides the [captive portal check](#captive-portal-sign-in-185), the speed test is the **only exception**, and only because the user starts it (the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
+Orbo makes no request to the internet on its own. Besides the [captive portal check](#captive-portal-sign-in-185), the speed test is the **only exception**, and only because the user starts it or turned on the [scheduled tests](#scheduled-speed-tests-397) (off by default; the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
 
 ```
 config speedtest 'speedtest'
@@ -1100,7 +1139,7 @@ File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, q
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `get` | | `NotifySettings` `{ enabled, lang, events, quiet: { enabled, start, end }, rate_limit, storage_pct, channels: { ntfy: { enabled, server, topic_set, token_set, ready }, telegram: { enabled, chat_id, token_set, ready }, email: { enabled, host, port, security, user, from, to, password_set, ready, installed } }, queued, last? }`. `events` has every id of `device-new`, `internet`, `failover`, `storage`, `temperature` (#365: a sensor reaches its own critical threshold; again only once 5 °C under it), `update`, `rollback`, `allowance` (#363) (true/false); an event Orbo added after the list was saved (`events_known`) is on until it is turned off. Secrets are never answered: `topic_set`, `token_set`, `password_set` say whether one is saved. `ready`: everything needed to send is saved; `installed`: `/usr/bin/msmtp` exists. `queued`: notifications waiting; `last`: `{ at, ok?, test?, channels: { <id>: "ok" \| reason } }` of the last send or test. |
+| `get` | | `NotifySettings` `{ enabled, lang, events, quiet: { enabled, start, end }, rate_limit, storage_pct, channels: { ntfy: { enabled, server, topic_set, token_set, ready }, telegram: { enabled, chat_id, token_set, ready }, email: { enabled, host, port, security, user, from, to, password_set, ready, installed } }, queued, last? }`. `events` has every id of `device-new`, `internet`, `failover`, `storage`, `temperature` (#365: a sensor reaches its own critical threshold; again only once 5 °C under it), `update`, `rollback`, `allowance` (#363), `speed` (#397) (true/false); an event Orbo added after the list was saved (`events_known`) is on until it is turned off. Secrets are never answered: `topic_set`, `token_set`, `password_set` say whether one is saved. `ready`: everything needed to send is saved; `installed`: `/usr/bin/msmtp` exists. `queued`: notifications waiting; `last`: `{ at, ok?, test?, channels: { <id>: "ok" \| reason } }` of the last send or test. |
 | `set` | `NotifyChanges`: any of `enabled`, `lang` (`en`, `fr`: the language of the messages; the UI sends its own), `events: { <id>: boolean }`, `quiet: { enabled?, start?, end? }` (`HH:MM` local time), `rate_limit` (1–60 messages per hour), `storage_pct` (50–99), `channels: { ntfy?: { enabled?, server?, topic?, token? }, telegram?: { enabled?, token?, chat_id? }, email?: { enabled?, host?, port?, security? (starttls, tls, none), user?, password?, from?, to? } }` | `NotifySettings`. Saved at once (`uci commit orbo_notify`, then `chmod 0600`): not network-affecting, so no safe apply. A secret left out keeps its value, `""` removes it. `invalid` with `fields` keyed by path (`channels.ntfy.topic`, `quiet.end`…): `required` (a channel turned on without its values: ntfy `topic`; Telegram `token`, `chat_id`; e-mail `host`, `from`, `to`), `bad-value` (ntfy topic `[A-Za-z0-9_-]{1,64}`; server `http(s)://host[:port][/path]`; ntfy token `[A-Za-z0-9_.-]{1,128}`; Telegram token `<digits>:<20–64 of [A-Za-z0-9_-]>`; chat id a number or `@channel`; any control character; quiet hours that start and end at the same time), `out-of-range`, `too-many` (more than 5 recipients), `too-long`, `not-allowed` (unknown key), `not-found` on `channels.email.enabled` without msmtp. The first time `device-new` can fire, the devices already there are remembered (dnsmasq's leases, ARP, static leases, Orbo's client names) so only later ones count. Turning notifications off empties the queue. |
 | `test` | `channel` (`ntfy`, `telegram`, `email`) | `{ sent: true, channel }`: a test message sent now through that saved channel, on or off, whatever the quiet hours and the rate limit (the UI saves first). `invalid` with `channel: "bad-value"` or `"required"` (not set up), `not-found` with `package: "not-found"` (e-mail without msmtp), `unknown` with `fields: { channel: <reason> }`: `auth` (HTTP 401/403, msmtp 77 or an authentication error), `not-found` (404), `rate-limited` (429), `network` (no connection, DNS), `tls` (certificate, TLS), `rejected` (any other refusal, e.g. Telegram's 400 for a wrong chat id), `missing` (no such program). Only the code comes back, never the command's output (Telegram's token is in its URL). Blocks the call for up to 15 s (the send timeout). |
 
@@ -1134,6 +1173,7 @@ config channel 'email'                  # enabled, host, port (587), security (s
 | Storage almost full (`storage`) | `orbo-notify tick` (busybox cron, every minute): `df /overlay` at or over `storage_pct`; once, again only after it dropped 5 points under. |
 | Update available (`update`) | `orbo-notify tick`, once a day (the first an hour after boot): `apk update` then `apk list --upgradable`: Orbo's new version and how many other packages can be upgraded; again only when that changes (or after a reboot). This is the only request besides the messages, made only while `update` is chosen and a channel is set up. |
 | Data allowance (`allowance`, #363) | `/usr/libexec/orbo-allowance` (busybox cron, every minute): an uplink reaches 80 %, then 100 % of its monthly allowance; each once per period. See `orbo.allowance`. |
+| Internet slower than promised (`speed`, #397) | `/usr/libexec/orbo-speedsched` (busybox cron, at the chosen time, only while the scheduled speed test is on): three low tests in a row on a line, once per episode. See [Scheduled speed tests](#scheduled-speed-tests-397). |
 | Change rolled back (`rollback`) | `orbo.apply`, when it records a rolled-back change set (`events.apply.rolled-back*`, #63), i.e. at the next status read after rpcd's rollback. |
 
 - Hotplug and `orbo.apply` only queue (`/tmp/orbo/notify/queue.json`, RAM, under a lock) and start `orbo-notify flush` detached; the sending never holds up hotplug or rpcd. `orbo-notify tick` runs every minute and flushes too: retries, the end of quiet hours, the rate limit. It does nothing while notifications are off.

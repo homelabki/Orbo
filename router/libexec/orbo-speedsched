@@ -1,0 +1,314 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Scheduled speed tests (#397), installed as /usr/libexec/orbo-speedsched. Pure logic in
+// router/lib/orbo/speedsched.uc; see docs/api.md "Scheduled speed tests". Not a daemon.
+//
+//   run     busybox crond, at the chosen time (the line exists only while the schedule is on): one line
+//           after the other, tests it with orbo-speedtest, compares with the promised speed, and alerts
+//           after several low results in a row. Waits a while for a line in use or a test already going on.
+//   cron    writes or removes the crontab line (orbo.speedtest setSchedule, uci-defaults)
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, readlink, lsdir, realpath } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as S from 'orbo.speedtest';
+import * as Q from 'orbo.speedsched';
+import * as A from 'orbo.allowance';
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
+import { proc } from 'orbo.proc';
+import { files, sh_quote } from 'orbo.files';
+
+const fs = { readfile, open, rename, mkdir, rmdir, unlink, stat, access };
+const F = files(fs);
+const P = proc({ readlink, lsdir, realpath });
+
+const DIR = getenv('ORBO_SPEEDTEST_DIR') ?? S.DIR;
+const DB = getenv('ORBO_SPEEDSCHED_DB') ?? Q.DB;
+const STATE = `${DIR}/${Q.STATE}`;
+const RUNNER = getenv('ORBO_SPEEDTEST_BIN') ?? '/usr/libexec/orbo-speedtest';
+const EVENT = getenv('ORBO_EVENT_BIN') ?? '/usr/libexec/orbo-event';
+const CRONTAB = getenv('ORBO_CRONTAB') ?? '/etc/crontabs/root';
+const MWAN3 = '/usr/sbin/mwan3';
+const LOCK = `${DIR}/sched.lock`;
+
+/** Longer than a whole run: every line may wait WAIT_MAX. */
+const LOCK_STALE = 21600;
+/** Waiting for a quiet line or another test: in all, and between two looks (seconds). */
+const WAIT_MAX = 1200, WAIT_STEP = 120;
+/** How long the traffic of the line is watched before a test (seconds). */
+const LOOK = 5;
+
+const mono = () => clock(true)[0];
+
+function is_running() {
+	return S.running(F.load(`${DIR}/state.json`), stat(`${DIR}/lock`)?.mtime,
+		(pid) => P.pid_running(pid, P.real('/usr/bin/ucode')), time());
+}
+
+/** Traffic of a device now, { down, up } in bit/s. */
+function rate_of(device) {
+	const at = () => map(['rx', 'tx'], (k) => +trim(readfile(`/sys/class/net/${device}/statistics/${k}_bytes`) ?? '0'));
+	const a = at();
+
+	sleep(LOOK * 1000);
+
+	const b = at();
+
+	return { down: max(0, b[0] - a[0]) * 8 / LOOK, up: max(0, b[1] - a[1]) * 8 / LOOK };
+}
+
+/** What limits the line on this side: its smart queue, its port, Wi-Fi. */
+function limits_of(cur, line, base) {
+	const queues = [], devs = filter([line.device, base], (d) => match(d ?? '', /^[A-Za-z0-9_.@-]{1,15}$/));
+	const env = { wifi: false };
+
+	cur.foreach('sqm', 'queue', (q) => push(queues, q));
+	env.sqm = Q.sqm_limits(queues, [line.iface, ...devs]);
+
+	for (let d in devs) {
+		const sys = `/sys/class/net/${d}`;
+
+		if (stat(`${sys}/phy80211`))
+			env.wifi = true;
+
+		// Mbit/s; -1 or an error without a link. A bridge has no speed of its own.
+		const n = stat(`${sys}/bridge`) ? 0 : +trim(readfile(`${sys}/speed`) ?? '0');
+
+		if (n > 0 && (!env.link_bps || n * 1000000 < env.link_bps))
+			env.link_bps = n * 1000000;
+	}
+
+	return env;
+}
+
+function last_of(iface) {
+	return filter(S.check_history(F.load(`${DIR}/history.json`)), (r) => r.iface == iface)[0];
+}
+
+/** Whether the line can be tested now → { line, base, l } or { skip: reason, wait: true when it may pass } or null (turned off). */
+function look(cur, iface) {
+	const cfg = Q.config(cur.get_all('orbo'));
+	const l = cfg.lines[iface];
+
+	if (!(iface in Q.wanted(cfg)))
+		return null;
+
+	if (!A.clock_ok(!!stat(A.CLOCK), mono(), time()))
+		return { l, skip: 'clock' };
+
+	const conn = connect(null, 5);
+	const dump = conn ? conn.call('network.interface', 'dump') : null;
+	const lines = S.wan_lines(dump);
+	const pick = S.pick_line(lines, iface, !!access(MWAN3, 'x'));
+
+	if (!pick[0])
+		return { l, skip: pick[1].iface == 'not-allowed' ? 'mwan3' : 'down' };
+
+	const al = A.config(cur.get_all(A.CONFIG))[iface];
+	const used = A.check_state(F.load(`${A.DIR}/state.json`) ?? F.load(A.DB)).uplinks[iface]?.used ?? 0;
+	const no = Q.metered(l, al?.limit, used,
+		Q.estimate(S, S.settings(cur.get_all('orbo', 'speedtest')), l, last_of(iface)));
+
+	if (no)
+		return { l, skip: no };
+
+	if (is_running())
+		return { l, skip: 'running', wait: true };
+
+	if (Q.in_use(l, rate_of(pick[0].device)))
+		return { l, skip: 'in-use', wait: true };
+
+	return { l, line: pick[0], base: filter(dump?.interface ?? [], (i) => i?.interface == iface)[0]?.device };
+}
+
+function record_event(e) {
+	if (access(EVENT, 'x'))
+		system(`${EVENT} record ${sh_quote(sprintf('%J', e))} >/dev/null 2>&1 </dev/null`);
+}
+
+/** The event log always, a notification for an alert. */
+function tell(cur, what, iface, l, r, low, now) {
+	const mbit = (v) => v >= 10000000 ? int(v / 1000000.0 + 0.5) : int(v / 100000.0 + 0.5) / 10.0;
+	const p = Q.plan(l);
+
+	record_event({
+		type: 'system', severity: what == 'alert' ? 'warning' : 'info', iface,
+		key: what == 'alert' ? 'events.speedtest.slow' : 'events.speedtest.recovered',
+		params: { iface, count: Q.ALERT_AFTER, down: mbit(r.down_bps), up: mbit(r.up_bps) },
+	});
+
+	if (what != 'alert' || !N.wants(NQ.settings(cur), 'speed', !!access(NQ.MSMTP)))
+		return;
+
+	const item = {
+		event: 'speed', kind: 'low', ts: now,
+		p: { iface: cur.get('orbo', iface, 'name') ?? iface, count: Q.ALERT_AFTER },
+	};
+
+	for (let d in low) {
+		item.p[d] = mbit(r[`${d}_bps`]);
+		item.p[`plan_${d}`] = mbit(p[d]);
+	}
+
+	if (NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR }).enqueue([item]))
+		NQ.spawn_flush();
+}
+
+/** Tests one line → what to remember as its last run, or null when it was turned off meanwhile. */
+function test_line(st, iface) {
+	const until = mono() + WAIT_MAX;
+	let cur, x;
+
+	while (true) {
+		cur = cursor();
+		x = look(cur, iface);
+
+		if (!x)
+			return null;
+
+		if (x.line && !S.claim(fs, DIR, is_running, {
+			state: 'running', phase: 'starting', progress: 0, started: time(), iface, scheduled: true,
+		}))
+			x = { l: x.l, skip: 'running', wait: true };
+
+		if (x.line || !x.wait || mono() + WAIT_STEP > until)
+			break;
+
+		sleep(WAIT_STEP * 1000);
+	}
+
+	if (!x.line)
+		return { l: x.l, last: { ts: time(), verdict: 'skipped', reason: x.skip } };
+
+	system(`${RUNNER} run ${sh_quote(iface)} scheduled </dev/null >/dev/null 2>&1`);
+
+	const s = F.load(`${DIR}/state.json`) ?? {};
+	const r = s.state == 'done' ? last_of(iface) : null;
+
+	if (!r || r.ts != s.result)
+		return { l: x.l, last: s.state == 'cancelled'
+			? { ts: time(), verdict: 'skipped', reason: 'cancelled' }
+			: { ts: time(), verdict: 'failed', reason: s.error ?? 'interrupted' } };
+
+	const j = Q.judge(x.l, r, s.probe, limits_of(cur, x.line, x.base));
+	const what = Q.record(st, iface, x.l, j, r.ts);
+
+	if (what)
+		tell(cur, what, iface, x.l, r, j.low, time());
+
+	return { l: x.l, last: {
+		ts: r.ts, verdict: j.verdict, down_bps: r.down_bps, up_bps: r.up_bps,
+		...(j.reason ? { reason: j.reason } : {}), ...(length(j.low) ? { low: j.low } : {}),
+	} };
+}
+
+function save(st) {
+	const now = Q.snapshot(st), was = F.load(DB);
+
+	F.save(STATE, st);
+
+	if (!length(now.lines)) {
+		if (was)
+			unlink(DB);
+	}
+	else if (sprintf('%J', now) != sprintf('%J', was)) {
+		mkdir('/etc/orbo', 0700);
+		F.save(DB, now);
+	}
+}
+
+function run() {
+	const todo = Q.wanted(Q.config(cursor().get_all('orbo')));
+
+	if (!length(todo))
+		return 0;
+
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	if (!F.lock(LOCK, LOCK_STALE))
+		return 0;
+
+	try {
+		const st = Q.check_state(F.load(STATE) ?? F.load(DB));
+
+		for (let i in keys(st.lines))
+			if (!(i in todo))
+				delete st.lines[i];
+
+		for (let i in todo) {
+			const t = test_line(st, i);
+
+			if (t) {
+				st.lines[i] ??= { plan: `${t.l.down_kbit}/${t.l.up_kbit}`, low: 0, good: 0 };
+				st.lines[i].last = t.last;
+			}
+
+			save(st);
+		}
+	}
+	catch (e) {
+		warn(`orbo-speedsched: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	rmdir(LOCK);
+
+	return 0;
+}
+
+function cron() {
+	const text = readfile(CRONTAB) ?? '';
+	const line = Q.cron_line(Q.config(cursor().get_all('orbo')));
+	const next = Q.crontab_merge(text, line);
+
+	if (next == text)
+		return 0;
+
+	const dir = replace(CRONTAB, /\/[^\/]*$/, '');
+
+	mkdir(dir, 0755);
+
+	const f = open(`${CRONTAB}.orbo`, 'w', 0600);
+
+	if (!f)
+		return 1;
+
+	f.write(next);
+	f.close();
+
+	if (!rename(`${CRONTAB}.orbo`, CRONTAB))
+		return 1;
+
+	// busybox crond re-reads the crontabs listed in cron.update within a minute.
+	const u = open(`${dir}/cron.update`, 'a', 0600);
+
+	if (u) {
+		u.write('root\n');
+		u.close();
+	}
+
+	if (line != null)
+		system('pidof crond >/dev/null || /etc/init.d/cron start >/dev/null 2>&1');
+
+	return 0;
+}
+
+// router/tests/unit/speedsched.test.uc loads this file and calls the functions itself.
+if (global.ORBO_SPEEDSCHED_TEST)
+	return { run, cron };
+
+switch (ARGV[0]) {
+case 'run':
+	exit(run());
+
+case 'cron':
+	exit(cron());
+}
+
+warn('usage: orbo-speedsched run | cron\n');
+exit(2);

@@ -230,6 +230,21 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
 
+## Is my line as fast as promised?
+
+**Internet › Speed test › Scheduled speed test** (off by default) runs the speed test every day or every week at the
+time you choose. For each line, type the speed of your plan. Orbo tells you once, through your notifications and in
+**Logs**, when three tests in a row are under 70 % of it.
+
+- Orbo does not blame your provider when the limit is on your side: the smart queue's own speed, a slow port or cable,
+  a router whose processor cannot keep up, Wi-Fi in between, or somebody using the line during the test. The card then
+  says which one, and the test does not count.
+- Each test uses data: up to 1 GB or more each way on a very fast line. The dialog shows how much per test and per
+  month. Lines with a data allowance (below) are skipped unless you say otherwise.
+- With several lines, testing one other than the main one needs multi-WAN (mwan3).
+- At that time the router contacts the speed-test server by itself. A far or busy server also gives low results: try a
+  test by hand at another hour before you call your provider.
+
 ## Data allowance for 4G and metered lines
 
 **Internet › Data allowance** counts what each Internet line uses per month, download and upload together. Set the

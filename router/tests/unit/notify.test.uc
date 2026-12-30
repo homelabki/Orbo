@@ -88,7 +88,7 @@ test('config: defaults without a file, everything off', () => {
 	const c = N.config(null);
 
 	eq([c.enabled, c.lang, c.rate_limit, c.storage_pct, c.quiet], [false, 'en', 10, 90, { enabled: false, start: '22:00', end: '07:00' }]);
-	eq(c.events, { 'device-new': true, internet: true, failover: true, storage: true, temperature: true, update: true, rollback: true, allowance: true });
+	eq(c.events, { 'device-new': true, internet: true, failover: true, storage: true, temperature: true, update: true, rollback: true, allowance: true, speed: true });
 	eq(c.channels.ntfy, { enabled: false, server: 'https://ntfy.sh', topic: '', token: '' });
 	eq(N.ready_channels(c, true), []);
 	eq(N.wants(c, 'internet', true), false);
@@ -155,12 +155,19 @@ test('check_set: invalid arguments', () => {
 	eq(N.check_set(cfg(), { quiet: { enabled: true, start: '07:00', end: '07:00' } }, true).fields, { 'quiet.end': 'bad-value' });
 });
 
+test('compose: a line slower than promised (#397), only the low directions', () => {
+	const it = { event: 'speed', kind: 'low', ts: 0, p: { iface: 'Fiber', count: 3, down: 210, plan_down: 1000 } };
+
+	eq(N.compose(it, { lang: 'en' }).body, 'Fiber: the last 3 scheduled speed tests were clearly below the speed of your plan. Latest: 210 of 1000 Mbps down. Nothing on the router explains it: ask your provider.');
+	ok(index(N.compose({ ...it, p: { ...it.p, up: 9.5, plan_up: 20 } }, { lang: 'fr' }).body, '210 sur 1000 Mbit/s en réception, 9.5 sur 20 Mbit/s en envoi') > 0);
+});
+
 test('check_set: events become a list; all off is stored as such', () => {
 	const r = N.check_set(cfg(), { events: { update: false, storage: false } }, false);
 
-	eq(r.sets, [['main', 'events', ['device-new', 'internet', 'failover', 'temperature', 'rollback', 'allowance']], ['main', 'events_known', N.EVENTS]]);
+	eq(r.sets, [['main', 'events', ['device-new', 'internet', 'failover', 'temperature', 'rollback', 'allowance', 'speed']], ['main', 'events_known', N.EVENTS]]);
 
-	const off = { 'device-new': false, internet: false, failover: false, storage: false, temperature: false, update: false, rollback: false, allowance: false };
+	const off = { 'device-new': false, internet: false, failover: false, storage: false, temperature: false, update: false, rollback: false, allowance: false, speed: false };
 
 	eq(N.check_set(cfg(), { events: off }, false).sets, [['main', 'events', []], ['main', 'events_known', N.EVENTS]]);
 });

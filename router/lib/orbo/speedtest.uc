@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Speed test (#61): pure logic shared by the rpcd plugin (router/ucode/orbo-speedtest.uc) and the
-// one-shot runner (router/libexec/orbo-speedtest). No I/O here: settings, command lines, parsers,
+// one-shot runner (router/libexec/orbo-speedtest). No I/O here (claim() gets fs from its caller): settings, command lines, parsers,
 // throughput and latency aggregation, the bufferbloat grade, history and the status view.
 //
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
@@ -10,14 +10,14 @@
 
 'use strict';
 
-import { sh_quote } from 'orbo.files';
+import { files, sh_quote } from 'orbo.files';
 
 /** Where the runner keeps its state, progress and the RAM history. */
 const DIR = '/tmp/orbo/speedtest';
 
 /**
  * Defaults of the `orbo.speedtest` UCI section. The server is, with the portal check, an exception to "no runtime
- * external requests" (docs/api.md): it is contacted only when the user starts a test.
+ * external requests" (docs/api.md): it is contacted only by a test the user started or scheduled (#397).
  */
 const DEFAULTS = {
 	download_url: 'https://speed.cloudflare.com/__down?bytes={bytes}',
@@ -182,9 +182,14 @@ function sqm_on(sections, line) {
 
 /* ── command lines ───────────────────────────────────────────────────── */
 
+/** The test must be sent through mwan3 to leave by this line (`forced`: a scheduled test with several lines up, #397). */
+function routed(line) {
+	return line?.primary === false || !!line?.forced;
+}
+
 /** Prefix that routes a command over a line other than the primary one. */
 function wrap(line) {
-	return line?.primary === false ? `/usr/sbin/mwan3 use ${line.iface} ` : '';
+	return routed(line) ? `/usr/sbin/mwan3 use ${line.iface} ` : '';
 }
 
 /**
@@ -204,7 +209,7 @@ function round_cmd(url, streams, line, post, timeout) {
 
 /** Ping command; `-I <device>` for a line other than the primary one. */
 function ping_cmd(host, count, line, deadline) {
-	const dev = line?.primary === false ? `-I ${line.device} ` : '';
+	const dev = routed(line) ? `-I ${line.device} ` : '';
 	const w = deadline ? ` -w ${deadline}` : '';
 
 	return `ping ${dev}-c ${count} -W 2${w} ${sh_quote(host)}`;
@@ -328,6 +333,58 @@ function upload_cap(meminfo, streams) {
 	return clamp(cap - cap % 65536, CHUNK.up.lo, CHUNK.up.hi);
 }
 
+/** /proc/stat → { cpu0: [busy, total] } ticks per core (#397). */
+function parse_cpu(text) {
+	const out = {};
+
+	for (let l in split(text ?? '', '\n')) {
+		const m = match(l, /^(cpu[0-9]+) +(.*)$/);
+
+		if (!m)
+			continue;
+
+		// user nice system idle iowait irq softirq steal (guest time is in user already)
+		const f = map(slice(split(trim(m[2]), / +/), 0, 8), (v) => +v);
+		let total = 0;
+
+		for (let v in f)
+			total += v;
+
+		out[m[1]] = [total - (f[3] ?? 0) - (f[4] ?? 0), total];
+	}
+
+	return out;
+}
+
+/**
+ * What a scheduled test saw on the router in one direction (#397): { cpu (percent, the busiest core),
+ * other_bps (traffic on the line that was not the test; a tenth is left for headers), capped (the
+ * largest request the router can make took under a second, or the data limit came early: the test cannot
+ * show the line's speed) }.
+ */
+function probe(cpu0, cpu1, dev0, dev1, bytes, secs, capped) {
+	const out = {};
+	let cpu = null;
+
+	for (let c, a in cpu0 ?? {}) {
+		const b = cpu1?.[c];
+
+		if (b && b[1] > a[1])
+			cpu = max(cpu ?? 0, int((b[0] - a[0]) * 100 / (b[1] - a[1])));
+	}
+
+	if (cpu != null)
+		out.cpu = cpu;
+
+	if (dev0 != null && dev1 != null && dev1 >= dev0 && secs > 0)
+		out.other_bps = int(max(0, dev1 - dev0 - bytes * 1.1) * 8 / secs);
+
+	if (capped)
+		out.capped = true;
+
+	return out;
+}
+
 /** Bufferbloat grade from the extra latency under load (ms); null without a measurement. */
 function grade(bloat) {
 	if (bloat == null)
@@ -360,6 +417,9 @@ function make_result(m) {
 		up_bps: m.up?.bps ?? 0,
 		bytes: (m.down?.bytes ?? 0) + (m.up?.bytes ?? 0),
 	};
+
+	if (m.scheduled)
+		r.scheduled = true;
 
 	if (idle) {
 		r.idle_ms = idle.ms;
@@ -454,6 +514,38 @@ function running(st, lock, alive, now) {
 	return now - lock <= START_GRACE;
 }
 
+/**
+ * Takes the lock of the one test at a time (#397: rpcd and cron both start tests, so taking over the
+ * lock of a dead run is done under a flock) and writes the first state. `is_running()`: the run
+ * holding the lock is alive. Released by the runner (rmdir). → true when taken.
+ */
+function claim(fs, dir, is_running, state) {
+	fs.mkdir('/tmp/orbo', 0700);
+	fs.mkdir(dir, 0700);
+
+	const guard = fs.open(`${dir}/claim`, 'a', 0600);
+
+	if (type(guard?.lock) == 'function')
+		guard.lock('x');
+
+	let got = fs.mkdir(`${dir}/lock`, 0700);
+
+	// The previous run died without cleaning up: take over its lock.
+	if (!got && !is_running()) {
+		fs.rmdir(`${dir}/lock`);
+		got = fs.mkdir(`${dir}/lock`, 0700);
+	}
+
+	if (got) {
+		fs.unlink(`${dir}/cancel`);
+		files(fs).save(`${dir}/state.json`, state);
+	}
+
+	guard?.close();
+
+	return !!got;
+}
+
 /** The `status` reply. st = state.json, run = running(), last = newest result. */
 function view(st, run, last, cfg) {
 	const out = {
@@ -466,7 +558,7 @@ function view(st, run, last, cfg) {
 	if (type(st) == 'object' && st.state in STATES) {
 		out.state = st.state;
 
-		for (let k in ['phase', 'started', 'finished', 'iface'])
+		for (let k in ['phase', 'started', 'finished', 'iface', 'scheduled'])
 			if (st[k] != null)
 				out[k] = st[k];
 
@@ -522,7 +614,7 @@ export {
 	DIR, DEFAULTS, LIMITS, MAX_HISTORY, CHUNK, IDLE_PINGS, START_GRACE, RUN_MAX, STATES, ERRORS,
 	settings, url_host, download_url, wan_lines, pick_line, sqm_on,
 	wrap, round_cmd, ping_cmd, round_ok,
-	parse_ping, median, latency, loaded_latency, throughput, next_chunk, upload_cap, grade, make_result,
+	parse_ping, median, latency, loaded_latency, throughput, next_chunk, upload_cap, parse_cpu, probe, grade, make_result,
 	check_history, history_add, snapshot,
-	progress, estimate, running, view, event_of, event_failed
+	progress, estimate, running, claim, view, event_of, event_failed
 };

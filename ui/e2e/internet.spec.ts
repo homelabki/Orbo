@@ -428,3 +428,28 @@ test('data allowance: set a limit already used up with the cut-off, then allow u
   await card.getByRole('button', { name: 'Cut off again' }).click();
   await expect(card.getByText('Cut off', { exact: true })).toBeVisible();
 });
+
+// scheduled speed tests (#397)
+test('scheduled speed test: off by default, set up with the promised speed, metered line left out', async ({
+  page,
+}) => {
+  await start(page);
+  const card = page.locator('#speedtest');
+  await expect(card).toContainText('Off. Orbo can test your lines at night');
+  await card.getByRole('button', { name: 'Set up the scheduled speed test' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scheduled speed test' });
+  await expect(dialog).toContainText('speed.cloudflare.com');
+  await expect(dialog.getByRole('switch', { name: 'Fiber' })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Cable' })).not.toBeChecked();
+  await dialog.getByRole('group', { name: 'Fiber' }).getByLabel('Promised download').fill('quick');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('Type a speed in Mbps')).toBeVisible();
+  await dialog.getByRole('group', { name: 'Fiber' }).getByLabel('Promised download').fill('1000');
+  await dialog.getByText('Cable', { exact: true }).click();
+  await expect(dialog.getByText('This line has a data allowance')).toBeVisible();
+  await dialog.getByLabel('Time').fill('03:20');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('Every day at 03:20');
+  // Not a pending change: nothing to apply or keep.
+  await expect(page.getByText(/pending changes?:/)).toBeHidden();
+});

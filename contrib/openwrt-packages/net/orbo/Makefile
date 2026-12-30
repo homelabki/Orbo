@@ -112,8 +112,10 @@ define Package/orbo/install
 	$(INSTALL_CONF) ./files/config/orbo_parental $(1)/etc/config/orbo_parental
 	# wan (#28): print-only udhcpc script for orbo.wan detect
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
-	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
+	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# scheduled speed tests (#397): run by busybox crond at the chosen time, only while turned on
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-speedsched $(1)/usr/libexec/orbo-speedsched
 	# connection check (#357): the one-shot runner orbo.check start / tool launches (never scheduled)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-check $(1)/usr/libexec/orbo-check
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
@@ -360,7 +362,10 @@ rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifip
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # data allowance (#363): the cron line, the cut-off and the RAM count go; the settings and the saved
 # count (/etc/orbo/allowance.json) stay.
-orbo_uncron '/usr/libexec/orbo-allowance'
+if grep -qs '/usr/libexec/orbo-allowance' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-allowance/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
 nft delete table inet orbo_allowance 2>/dev/null
 rm -rf /tmp/orbo/allowance
 # banip (#364): the cron line and the RAM state go; banIP (its own package) keeps its settings.
@@ -385,6 +390,11 @@ if grep -qs '/usr/libexec/orbo-wifischedule' /etc/crontabs/root; then
 fi
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
+# scheduled speed tests (#397): the cron line goes; the counts (/etc/orbo/speedsched.json) stay.
+if grep -qs '/usr/libexec/orbo-speedsched' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-speedsched/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

@@ -284,6 +284,14 @@ orbo_allowance() {
 	orbo_cron '/usr/libexec/orbo-allowance' "$ORBO_ALLOWANCE_CRON"
 }
 
+# scheduled speed tests (#397): their cron line exists only while they are turned on (off by default);
+# orbo-speedsched writes it from orbo.speedtest_schedule, so a reinstall brings it back.
+orbo_speedsched() {
+	[ "$(uci -q get orbo.speedtest_schedule.enabled)" = 1 ] || return 0
+	[ -x /usr/libexec/orbo-speedsched ] && /usr/libexec/orbo-speedsched cron
+	return 0
+}
+
 # banip (#364): the cron line of /usr/libexec/orbo-banip (every 5 minutes, never twice; postrm removes
 # it). It exits at once unless banIP (optional) is installed and turned on.
 ORBO_BANIP_CRON='*/5 * * * * /usr/libexec/orbo-banip tick'
@@ -330,6 +338,7 @@ orbo_wifiquality
 orbo_homeassistant
 orbo_wifisync
 orbo_allowance
+orbo_speedsched
 orbo_banip
 orbo_guestpass
 orbo_wifischedule
