@@ -9,7 +9,7 @@
 // - Everything is a pure function of the clock and the seed; tests pass a manual clock.
 // - In the demo build, `window.__orboDemo` exposes the `demo` controls for e2e and curious people.
 import type { Backend, R } from '../api/contract';
-import { err, ok, type ApiError, type Result } from '../api/errors';
+import { err, map, ok, type ApiError, type Result } from '../api/errors';
 import type {
   ApplyStatus,
   ChangeOp,
@@ -29,6 +29,7 @@ import type { TrafficSettings } from '../api/types'; // traffic (#41)
 import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
+import type { Account } from '../api/types'; // two-step sign-in (#395)
 import type { ApprovalStatus, Client } from '../api/types'; // device approval (#358)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
@@ -94,6 +95,7 @@ import * as planMock from './wifiplan'; // channel plan (#356)
 import * as passMock from './guestpass'; // guest access (#359)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as acc from './accounts'; // accounts (#257)
+import * as ts from './twostep'; // two-step sign-in (#395)
 import * as qualityMock from './quality'; // connection quality (#254)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -109,6 +111,8 @@ interface MockSession {
   username: string;
   /** accounts (#257); absent = admin (state saved before it existed). */
   role?: acc.Role;
+  /** two-step (#395): the code has not been checked yet. */
+  code?: boolean;
   /** Idle timeout, seconds (absent in state saved before it existed). */
   timeout?: number;
   /** ms */
@@ -152,6 +156,8 @@ export interface MockState {
   wifiScans?: Record<string, number>;
   /** accounts (#257): rpcd logins besides root (DEMO_ACCOUNTS until changed). */
   accounts?: acc.MockAccount[];
+  /** two-step sign-in (#395), by account. */
+  twostep?: ts.MockTwoStep;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
   /** dns (#56): last "Update now" (ms). */
@@ -387,7 +393,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
       // accounts (#257): rpcd refuses a read-only session every write of the ACL (uhttpd answers -32002),
       // and a family session (#263) everything outside the orbo-family group.
-      if (acc.denied(s.role, name)) {
+      if (s.code ? acc.deniedBeforeCode(name) : acc.denied(s.role, name)) {
         save();
         return err('permission-denied', 'Access denied', { call: name, code: -32002 });
       }
@@ -508,6 +514,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     });
   }
   /* accounts (#257) */
+  const withTwoStep = (l: Account[]) => l.map((a) => ({ ...a, twostep: !!state.twostep?.users[a.username] }));
   const accounts = () => (state.accounts ??= acc.DEMO_ACCOUNTS.map((a) => ({ ...a })));
   /* settings (#64) */
   const adminStatus = (): AdminStatus => ({
@@ -922,13 +929,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             if (!role || !password || password === WRONG_PASSWORD)
               return err('permission-denied', 'Access denied', { call: 'session.login', code: -32002 });
             const timeout = opts?.timeout ?? SESSION_TIMEOUT;
-            state.session = { id: sessionId(), username, role, timeout, expiresAt: t + timeout * 1000 };
+            const code = !!state.twostep?.users[username];
+            state.session = { id: sessionId(), username, role, code, timeout, expiresAt: t + timeout * 1000 };
             return ok({
               ubus_rpc_session: state.session.id,
               timeout,
               expires: timeout,
               data: { username },
-              acls: acc.aclFor(role),
+              acls: code ? acc.ACL_BEFORE_CODE : acc.aclFor(role),
             });
           },
           { auth: false },
@@ -952,7 +960,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
-      acl: () => call('session.acl', () => ok(acc.aclFor(state.session?.role ?? 'admin'))), // accounts (#257)
+      acl: () =>
+        call('session.acl', () =>
+          ok(state.session?.code ? acc.ACL_BEFORE_CODE : acc.aclFor(state.session?.role ?? 'admin')),
+        ), // accounts (#257), two-step (#395)
     },
 
     system: {
@@ -2719,18 +2730,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* accounts (#257) */
     accounts: {
-      list: () => call('orbo.accounts.list', () => ok(acc.list(accounts()))),
-      add: (a) => call('orbo.accounts.add', () => acc.add(accounts(), a, 'orbo.accounts.add')),
+      list: () => call('orbo.accounts.list', () => ok(withTwoStep(acc.list(accounts())))),
+      add: (a) =>
+        call('orbo.accounts.add', () => map(acc.add(accounts(), a, 'orbo.accounts.add'), withTwoStep)),
       update: (username, changes) =>
-        call('orbo.accounts.update', () => acc.update(accounts(), username, changes, 'orbo.accounts.update')),
+        call('orbo.accounts.update', () =>
+          map(acc.update(accounts(), username, changes, 'orbo.accounts.update'), withTwoStep),
+        ),
       remove: (username) =>
         call('orbo.accounts.remove', () => {
           const r = acc.remove(accounts(), username, 'orbo.accounts.remove');
           // rpcd keeps a removed account's sessions until they time out; the demo ends them now.
           if (r.ok && state.session?.username === username) state.session = null;
-          return r;
+          if (r.ok) delete state.twostep?.users[username];
+          return map(r, withTwoStep);
         }),
     },
+
+    /* two-step sign-in (#395): see mock/twostep.ts for the codes the demo accepts. */
+    twostep: ts.mockTwoStep(
+      call,
+      () => (state.twostep ??= { users: {} }),
+      () => state.session,
+    ),
 
     /* home assistant (#258): not set up in the demo home; see mock/homeassistant.ts. */
     homeassistant: (() => {

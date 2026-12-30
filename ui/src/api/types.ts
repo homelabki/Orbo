@@ -2880,6 +2880,39 @@ export interface Account {
   /** rpcd's ACL group patterns, as in the file. */
   read: string[];
   write: string[];
+  /** two-step sign-in (#395): Orbo asks this account for a code after the password. */
+  twostep?: boolean;
+}
+
+/* ── two-step sign-in (#395) ─────────────────────────────────────────── */
+
+/** `orbo.twostep challenge`: what this session still has to pass. */
+export interface TwoStepChallenge {
+  username: string;
+  required: boolean;
+  /** A time server set the router's clock since it started (codes depend on the time). */
+  clock: boolean;
+  /** Seconds before the next app code is looked at, after several wrong ones. */
+  wait: number;
+}
+
+/** Two-step sign-in of the account that is signed in. */
+export interface TwoStepStatus {
+  username: string;
+  on: boolean;
+  /** Unix time; 0 when off. */
+  since: number;
+  /** Unused recovery codes. */
+  codes_left: number;
+  clock: boolean;
+  /** false: the account's rights were edited by hand in a way two-step sign-in cannot work with. */
+  available: boolean;
+}
+
+/** Recovery codes, shown once: the router keeps only their hashes. */
+export interface TwoStepCodes {
+  codes: string[];
+  status: TwoStepStatus;
 }
 
 /* ── home assistant (#258) ───────────────────────────────────────────── */

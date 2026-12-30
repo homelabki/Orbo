@@ -279,6 +279,26 @@ it is ("Orbo access point", "Ubiquiti access point"…), whether it is online an
 its address: when it has no fixed IP yet, the card offers to give it one. Orbo guesses from the maker, so it can
 be wrong: the switch *This device is an access point* on any device's page marks or unmarks it.
 
+## Two-step sign-in
+
+Settings › Two-step sign-in asks for a 6-digit code from an authenticator app (Google Authenticator, Aegis,
+1Password, the iPhone's Passwords app…) after your password. Turn it on, scan the QR code, type the code the app
+shows, and save the ten recovery codes: each one signs you in once without the phone. Each account turns it on for
+itself; family accounts do not have it.
+
+**What it protects, and what it does not.** The router itself refuses Orbo to anyone who only has the password. But
+**LuCI and SSH still open with the password alone**, and whoever gets in there can change everything, this setting
+included. For a real gain, also use a strong password and an SSH key (Settings › SSH with keys only).
+
+- **Lost your phone?** Use a recovery code, then turn two-step sign-in off or on again with the new phone.
+- **Lost the codes too?** Another admin can turn it off for you in Settings › Accounts. Or connect over SSH,
+  which does not ask for a code, and run `/usr/libexec/orbo-twostep off root` (or your user name).
+- **After a power cut without Internet** the router may not know the time yet. It then goes by the clock of your phone
+  or computer; a recovery code always works.
+- **Backups** do not contain the secret. After a factory reset, or on another router, the password alone works again:
+  turn two-step sign-in on once more. A firmware upgrade that keeps the settings keeps it on.
+- **Going back to an Orbo older than 1.8**: turn it off first, that version does not know it.
+
 ## Themes and language
 
 Orbo follows the light or dark setting of your device; Settings › Appearance can force one. The

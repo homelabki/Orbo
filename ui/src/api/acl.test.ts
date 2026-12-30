@@ -21,6 +21,9 @@ const anon = acl.unauthenticated!;
 /** family accounts (#263): pause / resume a parental group, nothing else. */
 const family = acl['orbo-family']!;
 
+/** two-step (#395): all an account with two-step sign-in may call before its code is checked. */
+const step = acl['orbo-twostep']!;
+
 /** "object method" for every ubus grant in a scope. */
 function grants(scope: Scope | undefined): string[] {
   return Object.entries(scope?.ubus ?? {}).flatMap(([obj, fns]) => fns.map((f) => `${obj} ${f}`));
@@ -61,7 +64,7 @@ function usedByBackend(): Set<string> {
 
 describe('rpcd ACL router/acl/orbo.json', () => {
   it('defines the "orbo" group with read and write scopes, and two unauthenticated calls (#237, #354)', () => {
-    expect(Object.keys(acl)).toEqual(['orbo', 'orbo-family', 'unauthenticated']);
+    expect(Object.keys(acl)).toEqual(['orbo', 'orbo-family', 'orbo-twostep', 'unauthenticated']);
     expect(Object.keys(anon).sort()).toEqual(['description', 'read']);
     expect(anon.read).toEqual({
       ubus: { 'orbo.apply': ['reconnect'], 'orbo.wifisync': ['pull'] },
@@ -85,7 +88,7 @@ describe('rpcd ACL router/acl/orbo.json', () => {
     const granted = [...grants(group.read), ...grants(group.write), ...grants(anon.read)];
     expect(new Set(granted).size).toBe(granted.length); // no call in both read and write
     const famWrite = grants(family.write);
-    expect(new Set([...granted, ...famWrite])).toEqual(documented());
+    expect(new Set([...granted, ...famWrite, ...grants(step.read)])).toEqual(documented());
   });
 
   it('gives the family group (#263) the Parental status and pause / resume of a group, nothing else', () => {
@@ -106,12 +109,32 @@ describe('rpcd ACL router/acl/orbo.json', () => {
     for (const c of grants(family.write)) expect(orbo, c).not.toContain(c);
   });
 
+  // two-step sign-in (#395): a new group must go behind the code too (accounts.uc GATED).
+  it('puts every group behind the code but the second step itself and the null session', () => {
+    expect(Object.keys(step).sort()).toEqual(['description', 'read']);
+    expect(step.read).toEqual({
+      ubus: { session: ['access', 'destroy'], 'orbo.twostep': ['challenge', 'verify'] },
+    });
+    const m = /^const GATED = \[([^\]]*)\]/m.exec(repo('router/lib/orbo/accounts.uc'));
+    const gated = [...(m?.[1] ?? '').matchAll(/'([\w-]+)'/g)].map((x) => x[1]);
+    expect(gated.sort()).toEqual(
+      Object.keys(acl)
+        .filter((g) => g !== 'unauthenticated' && g !== 'orbo-twostep')
+        .sort(),
+    );
+    // Nothing the second step needs is behind it, nothing behind it is in the open part.
+    const open = new Set([...grants(step.read), ...grants(anon.read)]);
+    for (const c of [...grants(group.read), ...grants(group.write), ...grants(family.write)])
+      if (!c.startsWith('session ')) expect(open, c).not.toContain(c);
+  });
+
   it('covers every call the router backend makes', () => {
     const granted = new Set([
       ...grants(group.read),
       ...grants(group.write),
       ...grants(anon.read),
       ...grants(family.write),
+      ...grants(step.read),
     ]);
     for (const c of usedByBackend()) expect(granted, c).toContain(c);
   });

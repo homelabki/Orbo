@@ -295,6 +295,43 @@ root_again=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc 00000000000000000000000
   json "d['result'][0]" 2>/dev/null || true)
 [ "$root_again" = 0 ] && pass "accounts: root still signs in" || fail "accounts: root still signs in"
 
+# --- two-step sign-in (#395): the password alone over HTTP, on Orbo's port and on LuCI's ---
+ts_pass="ts-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+ts_login() {
+  ubus_call "$1" "$(rpc 00000000000000000000000000000000 session login "{\"username\":\"orbo-ts\",\"password\":\"$ts_pass\"}")" |
+    json "d['result'][1]['ubus_rpc_session'] if d.get('result',[1])[0]==0 else ''" 2>/dev/null || true
+}
+# ts_code <secret> <offset>: the authenticator app (RFC 6238), `offset` seconds from now.
+ts_code() {
+  python3 -c "import base64,hashlib,hmac,struct,sys,time
+h=hmac.new(base64.b32decode(sys.argv[1]),struct.pack('>Q',int(time.time()+int(sys.argv[2]))//30),hashlib.sha1).digest()
+o=h[19]&15
+print('%06d'%((struct.unpack('>I',h[o:o+4])[0]&0x7fffffff)%1000000))" "$1" "$2"
+}
+vm "ubus call orbo.accounts add '{\"username\":\"orbo-ts\",\"password\":\"$ts_pass\",\"role\":\"admin\"}'" >/dev/null 2>&1
+ts=$(ts_login "http://127.0.0.1:$p_http")
+ts_secret=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc "$ts" orbo.twostep start)" | json "d['result'][1]['secret']" 2>/dev/null || true)
+got=$(rpc_code "http://127.0.0.1:$p_http" "$ts" orbo.twostep confirm "{\"code\":\"$(ts_code "$ts_secret" 0)\",\"time\":$(date +%s)}")
+[ "$got" = 0 ] && pass "two-step: turned on with an app's code" || fail "two-step: turned on with an app's code (got $got)"
+for port in "$p_http" "$p_luci"; do
+  ts=$(ts_login "http://127.0.0.1:$port")
+  [ -n "$ts" ] || fail "two-step: the password signs in on $port"
+  for c in "orbo.clients list" "orbo.apply status" "orbo.accounts list" "orbo.admin setPassword" "orbo.twostep status" "orbo.twostep disable" "session grant" "session set"; do
+    got=$(rpc_code "http://127.0.0.1:$port" "$ts" "${c% *}" "${c#* }")
+    [ "$got" = -32002 ] && pass "two-step: the password alone gets access denied on $c ($port)" || fail "two-step: the password alone on $c ($port): got $got"
+  done
+done
+got=$(rpc_code "http://127.0.0.1:$p_http" "$ts" orbo.twostep verify '{"code":"000000","time":0}')
+[ "$got" = 2 ] && pass "two-step: a wrong code is refused" || fail "two-step: a wrong code is refused (got $got)"
+got=$(rpc_code "http://127.0.0.1:$p_http" "$ts" orbo.twostep verify "{\"code\":\"$(ts_code "$ts_secret" 30)\",\"time\":$(( $(date +%s) + 30 ))}")
+[ "$got" = 0 ] && pass "two-step: the next code is accepted" || fail "two-step: the next code is accepted (got $got)"
+for c in "orbo.clients list" "orbo.apply status" "orbo.accounts list"; do
+  got=$(rpc_code "http://127.0.0.1:$p_http" "$ts" "${c% *}" "${c#* }")
+  [ "$got" = 0 ] && pass "two-step: then $c answers" || fail "two-step: then $c answers (got $got)"
+done
+vm "ubus call orbo.accounts remove '{\"username\":\"orbo-ts\"}'" >/dev/null 2>&1 && pass "two-step: account removed" || fail "two-step: account removed"
+[ "$(vm "grep -c orbo-ts /etc/orbo/twostep.json" 2>/dev/null)" = 0 ] && pass "two-step: its secret went too" || fail "two-step: its secret went too"
+
 # --- family accounts (#263): pause / resume a parental group, nothing else, over HTTP -----
 fam_pass="fam-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 vm "uci -q delete orbo_parental.fam_http; uci set orbo_parental.fam_http=group && uci set orbo_parental.fam_http.name='Family HTTP' && uci add_list orbo_parental.fam_http.mac=02:0f:a0:00:02:64 && uci commit orbo_parental" >/dev/null 2>&1

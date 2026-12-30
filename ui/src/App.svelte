@@ -109,7 +109,7 @@
   <div class="boot" aria-busy="true">
     <Logo size={40} /><span class="sr-only">{t('common.loading')}</span>
   </div>
-{:else if session.phase === 'login'}
+{:else if session.phase === 'login' || session.phase === 'code'}
   {#await loginScreen() then { default: Login }}
     <Login reason={session.reason} error={session.error} />
   {/await}
