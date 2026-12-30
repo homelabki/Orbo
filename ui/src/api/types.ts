@@ -1755,6 +1755,8 @@ export interface SpeedtestResult {
   /** `loaded_ms - idle_ms`, never negative. */
   bloat_ms?: number;
   grade?: BufferbloatGrade;
+  /** Run by the schedule (#397). */
+  scheduled?: boolean;
 }
 
 export interface SpeedtestEstimate {
@@ -1773,6 +1775,8 @@ export interface SpeedtestStatus {
   started?: number;
   finished?: number;
   iface?: string;
+  /** The run was started by the schedule (#397). */
+  scheduled?: boolean;
   /** Measured so far in this run. */
   live?: { idle_ms?: number; down_bps?: number; up_bps?: number };
   error?: SpeedtestError;
@@ -1806,6 +1810,72 @@ export interface SpeedtestSettings {
   limit_mb: number;
   lines: SpeedtestLine[];
   mwan3: boolean;
+}
+
+/* ── scheduled speed tests (#397) ────────────────────────────────────── */
+
+/**
+ * What a scheduled test said about the line: `ok`, `low` (clearly under the promise, nothing on the router
+ * explains it), `unsure` (under it, but the router may be the limit: `reason`), `unrated` (no promised speed
+ * given), `failed`, `skipped`.
+ */
+export type SpeedVerdict = 'ok' | 'low' | 'unsure' | 'unrated' | 'failed' | 'skipped';
+
+export interface SpeedScheduleLast {
+  ts: number;
+  verdict: SpeedVerdict;
+  /**
+   * unsure: `sqm`, `link`, `cpu`, `test-limit`, `wifi`, `in-use`; skipped: `allowance`, `allowance-left`, `down`,
+   * `mwan3`, `running`, `in-use`, `clock`, `cancelled`; failed: a `SpeedtestError`.
+   */
+  reason?: string;
+  /** The directions that are under the promise. */
+  low?: ('down' | 'up')[];
+  down_bps?: number;
+  up_bps?: number;
+}
+
+export interface SpeedScheduleLine {
+  iface: string;
+  /** The line has an Internet connection now. */
+  up: boolean;
+  /** The router can test it: the main line, or any line with mwan3. */
+  testable: boolean;
+  enabled: boolean;
+  /** What the provider promises, kbit/s; 0 = not given. */
+  down_kbit: number;
+  up_kbit: number;
+  /** Has a data allowance (#363): skipped unless `allow_metered`. */
+  metered: boolean;
+  allow_metered: boolean;
+  /** Bytes a test should take. */
+  estimate: number;
+  /** Low results in a row (at most `alert_after`). */
+  low: number;
+  /** When the alert was given, until the line is well again. */
+  alerted?: number;
+  last?: SpeedScheduleLast;
+}
+
+export interface SpeedSchedule {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly';
+  /** For `weekly`. */
+  day: ParentalDay;
+  /** HH:MM, the router's local time. */
+  time: string;
+  /** Host name of the server the tests contact. */
+  server: string;
+  /** Under this percentage of the promise a result is low. */
+  low_pct: number;
+  /** Low results in a row before the alert. */
+  alert_after: number;
+  lines: SpeedScheduleLine[];
+}
+
+export interface SpeedScheduleInput extends Pick<SpeedSchedule, 'enabled' | 'frequency' | 'day' | 'time'> {
+  /** Lines left out keep their settings. */
+  lines: Pick<SpeedScheduleLine, 'iface' | 'enabled' | 'down_kbit' | 'up_kbit' | 'allow_metered'>[];
 }
 
 /* ── upnp (#51): UPnP / NAT-PMP mappings (orbo.upnp) ─────────────────── */
@@ -2317,7 +2387,15 @@ export interface TailscaleStatus {
 /* ── notifications (#253): ntfy, Telegram and e-mail (orbo.notify) ───────── */
 
 export type NotifyEvent =
-  'device-new' | 'internet' | 'failover' | 'storage' | 'temperature' | 'update' | 'rollback' | 'allowance'; // data allowance (#363)
+  | 'device-new'
+  | 'internet'
+  | 'failover'
+  | 'storage'
+  | 'temperature'
+  | 'update'
+  | 'rollback'
+  | 'allowance'
+  | 'speed'; // data allowance (#363), scheduled speed tests (#397)
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
