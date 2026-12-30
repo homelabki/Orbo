@@ -536,6 +536,10 @@ function upstream_ops(cfg, req) {
 	});
 	doh_build(b, doh);
 
+	// router packages (#403): this choice replaces the one waiting for https-dns-proxy.
+	if (U.opt(cfg?.orbo?.dns, 'doh_pending') != null)
+		b.set('orbo', 'dns', { doh_pending: '' });
+
 	return [b.ops(), null];
 }
 

@@ -3,6 +3,7 @@
 // truth): read a plan from the config, validate a plan, and turn it into change ops for safe apply.
 import type {
   ChangeOp,
+  FeatureId,
   PortInfo,
   PortRole,
   PortRoles,
@@ -31,7 +32,7 @@ const DEFAULT_SUBNET = {
   iot: { address: '192.168.30.1', mask: 24 },
 };
 const IFACE_PREFIX = { lan: 'home', guest: 'guest', iot: 'iot' } as const;
-const ENCRYPTED_DNS = ['127.0.0.1#5053', '127.0.0.1#5054'];
+export const ENCRYPTED_DNS = ['127.0.0.1#5053', '127.0.0.1#5054'];
 export const WIZARD_LABEL = 'Setup wizard';
 export const PORTS_LABEL = 'Port roles';
 export const UI_PORT = 8888;
@@ -235,8 +236,9 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   const start = net + +(opt(pool, 'start') ?? 100);
   const dnsmasq = sections(cfg, 'dhcp', 'dnsmasq')[0];
   const servers = list(dnsmasq, 'server');
-  const dns: NonNullable<WizardPlan['lan']>['dns'] =
-    opt(dnsmasq, 'noresolv') !== '1'
+  const dns: NonNullable<WizardPlan['lan']>['dns'] = opt(cfg.orbo?.dns, 'doh_pending') // router packages (#403)
+    ? { mode: 'encrypted' }
+    : opt(dnsmasq, 'noresolv') !== '1'
       ? { mode: 'provider' }
       : servers.every((s) => ENCRYPTED_DNS.includes(s))
         ? { mode: 'encrypted' }
@@ -341,6 +343,8 @@ export interface PlanContext {
   meshWpad?: boolean;
   /** mesh networks (#367): the vxlan package is installed. */
   vxlan?: boolean;
+  /** router packages (#403): https-dns-proxy is installed (default: yes). */
+  doh?: boolean;
 }
 
 /** bridge mode (#232): the plan relays the upstream Wi-Fi to the LAN ports. */
@@ -561,6 +565,9 @@ export function validatePlan(
       else if (lan.dns.servers.length > 2) e('lan.dns.servers', 'too-many');
       (lan.dns.servers ?? []).forEach((d, i) => isIpv4(d) || e(`lan.dns.servers.${i}`, 'bad-value'));
     } else if (lan.dns?.mode !== 'encrypted' && lan.dns?.mode !== 'provider') e('lan.dns.mode', 'bad-value');
+    // router packages (#403): encrypted DNS starts once its package is there
+    if (lan.dns?.mode === 'encrypted' && ctx.doh === false && routerPlan(plan))
+      w('lan.dns.mode', 'later', { package: 'https-dns-proxy' });
   }
 
   // wifi
@@ -819,7 +826,20 @@ function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
   }
 }
 
-function lanOps(o: Ops, cfg: Configs, plan: WizardPlan, carried: string[]) {
+/* router packages (#403): mirrors router_plan and router_features of router/lib/orbo/wizard.uc. */
+const routerPlan = (plan: WizardPlan) =>
+  ['single', 'dual', 'wwan'].includes(plan.internet?.mode ?? 'single') && !plan.internet?.wwan?.bridge;
+
+export function routerFeatures(plan: WizardPlan): FeatureId[] {
+  if (!routerPlan(plan)) return [];
+  if (plan.router_packages !== false) return ['mwan3', 'sqm', 'wireguard', 'doh'];
+  return [
+    ...(plan.internet?.mode === 'dual' ? (['mwan3'] as const) : []),
+    ...(plan.lan?.dns.mode === 'encrypted' ? (['doh'] as const) : []),
+  ];
+}
+
+function lanOps(o: Ops, cfg: Configs, plan: WizardPlan, carried: string[], doh = true) {
   const lan = plan.lan!;
   o.set('network', 'lan', { ipaddr: `${lan.address}/${lan.mask}` });
   const net = netOf(lan.address, lan.mask);
@@ -831,7 +851,10 @@ function lanOps(o: Ops, cfg: Configs, plan: WizardPlan, carried: string[]) {
   });
   const dnsmasq = sections(cfg, 'dhcp', 'dnsmasq')[0];
   if (dnsmasq) {
-    const dns = lan.dns;
+    const later = lan.dns.mode === 'encrypted' && !doh && routerPlan(plan); // router packages (#403)
+    const dns = later ? { mode: 'provider' as const } : lan.dns;
+    if (later || opt(cfg.orbo?.dns, 'doh_pending'))
+      o.set('orbo', 'dns', { doh_pending: later ? 'setup' : '' });
     o.set('dhcp', dnsmasq['.name'], {
       domain: lan.domain,
       local: `/${lan.domain}/`,
@@ -910,7 +933,7 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
   );
   internetOps(o, cfg, plan);
   if (!satellite && !ap) meshMock.satelliteOps(o, cfg, false);
-  lanOps(o, cfg, plan, side);
+  lanOps(o, cfg, plan, side, ctx?.doh !== false);
   // bridge mode (#232)
   const bridged = bridgedPlan(plan);
   bridgeOps(o, cfg, bridged, {

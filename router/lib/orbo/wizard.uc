@@ -13,6 +13,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import * as K from 'orbo.packages';	// router packages (#403)
 import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
@@ -359,6 +360,23 @@ function ap_plan(inet) {
 	return type(inet) == 'object' && inet.mode == 'ap';
 }
 
+/** The plan makes this device route (#403): not bridge mode, a satellite, an access point or any other role. */
+function router_plan(inet) {
+	return type(inet) == 'object' && inet.mode in ['single', 'dual', 'wwan'] && !(inet.mode == 'wwan' && inet.wwan?.bridge === true);
+}
+
+/**
+ * router packages (#403): the features to install once `plan` is kept. All of them on a router; only those its
+ * answers need when the plan says `router_packages: false`; none in another role.
+ */
+function router_features(plan) {
+	if (!router_plan(plan?.internet))
+		return [];
+
+	return filter(K.ROUTER_FEATURES, (id) => plan.router_packages !== false ||
+		(id == 'mwan3' && plan.internet.mode == 'dual') || (id == 'doh' && plan.lan?.dns?.mode == 'encrypted'));
+}
+
 /** mesh (#250): the LAN address a satellite (or an access point, #345) saved for router mode, or null. */
 function satellite_routed_lan(cfg) {
 	return M.is_client(cfg) ? U.parse_cidr(U.opt(cfg?.orbo?.[M.STATE], 'lan_ipaddr')) : null;
@@ -455,7 +473,9 @@ function defaults_of(cfg, ports, ssh) {
 	const servers = U.list(dnsmasq, 'server');
 	let dns;
 
-	if (U.opt(dnsmasq, 'noresolv') != '1')
+	if (U.opt(cfg?.orbo?.dns, 'doh_pending') != null)
+		dns = { mode: 'encrypted' };	// #403
+	else if (U.opt(dnsmasq, 'noresolv') != '1')
 		dns = { mode: 'provider' };
 	else if (length(servers) && !length(filter(servers, (s) => !(s in ENCRYPTED_DNS))))
 		dns = { mode: 'encrypted' };
@@ -658,6 +678,10 @@ function validate_plan(plan, ctx) {
 		if (s.theme != null && !(s.theme in ['system', 'light', 'dark']))
 			e('system.theme', 'bad-value');
 	}
+
+	// router packages (#403)
+	if (plan.router_packages != null && type(plan.router_packages) != 'bool')
+		e('router_packages', 'bad-value');
 
 	for (let k in ['ports', 'internet', 'lan', 'wifi'])
 		if (type(plan[k]) != 'object')
@@ -970,9 +994,10 @@ function validate_plan(plan, ctx) {
 					e(`lan.dns.servers.${i}`, 'bad-value');
 		}
 		else if (mode == 'encrypted') {
-			// DNS over HTTPS goes through https-dns-proxy (127.0.0.1#5053/5054): without it nothing resolves.
-			if (ctx.doh === false)
-				e('lan.dns.mode', 'not-found', { package: 'https-dns-proxy' });
+			// router packages (#403): DNS over HTTPS goes through https-dns-proxy (127.0.0.1#5053/5054). A router
+			// gets it after setup and uses the provider's DNS until then.
+			if (ctx.doh === false && router_plan(plan.internet))
+				w('lan.dns.mode', 'later', { package: 'https-dns-proxy' });
 		}
 		else if (mode != 'provider')
 			e('lan.dns.mode', 'bad-value');
@@ -1151,7 +1176,8 @@ function subnet_value(b, id, sub) {
 	b.set('network', id, { ipaddr: `${sub.address}/${sub.mask}`, netmask: '' });
 }
 
-function lan_ops(b, lan) {
+/** `doh`: https-dns-proxy is there; `later`: it comes after setup (#403). */
+function lan_ops(b, lan, doh, later) {
 	const cfg = b.cfg;
 
 	if (b.has('network', 'lan'))
@@ -1173,7 +1199,13 @@ function lan_ops(b, lan) {
 	const dnsmasq = U.sections(cfg, 'dhcp', 'dnsmasq')[0];
 
 	if (dnsmasq) {
-		const dns = lan.dns;
+		const wait = lan.dns.mode == 'encrypted' && !doh;
+		const dns = wait ? { mode: 'provider' } : lan.dns;
+
+		if (wait && later)
+			b.ensure('orbo', 'dns', 'dns', { doh_pending: 'setup' });
+		else if (U.opt(cfg?.orbo?.dns, 'doh_pending') != null)
+			b.set('orbo', 'dns', { doh_pending: '' });
 
 		b.set('dhcp', dnsmasq['.name'], {
 			domain: lan.domain,
@@ -1327,7 +1359,7 @@ function plan_ops(plan, ctx) {
 	if (!satellite && !ap)
 		M.satellite_ops(b, false);
 
-	lan_ops(b, plan.lan);
+	lan_ops(b, plan.lan, ctx.doh !== false, router_plan(plan.internet));
 
 	// bridge mode (#232): the plan's LAN address is the one saved for router mode (and put back when off).
 	const bridged = bridged_plan(plan.internet);
@@ -1446,6 +1478,7 @@ export {
 	reconnect_of,
 	wifi_qr,
 	plan_ops,
+	router_features,
 	restore_ops,
 	archive_entries
 };

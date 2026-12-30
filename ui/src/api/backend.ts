@@ -241,6 +241,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       self: () => call('orbo.packages', 'self', {}, { timeoutMs: 30_000 }),
       // install space (#210)
       estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 60_000 }),
+      // router packages (#403)
+      wanted: () => call('orbo.packages', 'wanted'),
+      want: (features) => call('orbo.packages', 'want', { features }),
     },
 
     // events (#63)

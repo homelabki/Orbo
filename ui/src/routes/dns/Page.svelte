@@ -29,7 +29,7 @@
   import { stageDns, type Failure } from './stage';
   import UpstreamCard from './UpstreamCard.svelte';
 
-  /** Configs this screen reads; https-dns-proxy may be missing on a hand-made install. */
+  /** Configs this screen reads; https-dns-proxy is optional (#403). */
   const CONFIGS = ['dhcp', 'orbo', 'https-dns-proxy', 'system'];
 
   const loadConfigs = () => readConfigs<Configs>(CONFIGS, 'dhcp');
@@ -159,7 +159,7 @@
         <Banner tone="danger" flat>{allowFailure.message}</Banner>
       {/if}
     </div>
-    <div class="half" id="dns-upstream"><UpstreamCard status={s} /></div>
+    <div class="half" id="dns-upstream"><UpstreamCard status={s} onreload={dns.reload} /></div>
     <div class="half" id="adblock"><ListsCard status={s} {now} onreload={dns.reload} /></div>
 
     <div class="wide" id="dns-query-log">

@@ -175,8 +175,51 @@ test('lan: router inside the pool, overlapping guest subnet, DoH needs https-dns
 
 	eq(codes(errors(p, router)), { 'lan.dhcp.start': 'lan:overlap', 'lan.guest.address': 'lan:overlap' });
 	eq(codes(errors(p, F.ctx_of(F.stock_router(), F.ROUTER_PORTS, { doh: false }))), {
-		'lan.dhcp.start': 'lan:overlap', 'lan.guest.address': 'lan:overlap', 'lan.dns.mode': 'lan:not-found',
+		'lan.dhcp.start': 'lan:overlap', 'lan.guest.address': 'lan:overlap',
 	});
+});
+
+test('router packages (#403): without https-dns-proxy, encrypted DNS comes after setup', () => {
+	const p = F.router_plan(), ctx = F.ctx_of(F.stock_router(), F.ROUTER_PORTS, { doh: false });
+
+	p.lan.dns = { mode: 'encrypted' };
+	eq(codes(W.validate_plan(p, ctx).warnings)['lan.dns.mode'], 'lan:later');
+
+	const ops = W.plan_ops(p, ctx);
+	const dns = filter(ops, (o) => (o.config == 'orbo' && (o.name ?? o.section) == 'dns') || o.config == 'https-dns-proxy');
+
+	eq(map(dns, (o) => o.values), [{ doh_pending: 'setup' }]);
+	ok(!length(filter(ops, (o) => o.config == 'dhcp' && o.values?.server != null)), 'the provider\'s DNS until then');
+	ok(!('lan.dns.mode' in keys(codes(W.validate_plan(p, router).warnings))), 'installed: nothing to say');
+
+	const cfg = F.stock_router();
+
+	cfg.orbo.dns = { '.type': 'dns', '.name': 'dns', doh_pending: 'setup' };
+	eq(W.defaults_of(cfg, F.ROUTER_PORTS, null).lan.dns, { mode: 'encrypted' }, 'reads back as chosen');
+});
+
+test('router packages (#403): what each role installs', () => {
+	const p = F.router_plan();
+
+	p.lan.dns = { mode: 'provider' };
+	eq(W.router_features(p), ['mwan3', 'sqm', 'wireguard', 'doh']);
+	p.router_packages = false;
+	eq(W.router_features(p), []);
+	p.lan.dns = { mode: 'encrypted' };
+	eq(W.router_features(p), ['doh'], 'an answer that needs one keeps it');
+	eq(W.router_features({ ...F.dual_plan(), router_packages: false, lan: p.lan }), ['mwan3', 'doh']);
+	p.router_packages = 'no';
+	eq(codes(errors(p, router)).router_packages != null, true);
+
+	for (let inet in [{ mode: 'ap' }, { mode: 'satellite', satellite: {} }, { mode: 'switch' }, { mode: 'wwan', wwan: { bridge: true } }])
+		eq(W.router_features({ ...p, router_packages: true, internet: inet }), [], inet.mode);
+});
+
+test('router packages (#403): one uplink writes nothing for a missing mwan3', () => {
+	const cfg = F.stock_router();
+
+	cfg.mwan3 = null;
+	eq(length(filter(W.plan_ops(F.router_plan(), F.ctx_of(cfg, F.ROUTER_PORTS)), (o) => o.config == 'mwan3')), 0);
 });
 
 test('reconnect: new LAN address and new home Wi-Fi', () => {

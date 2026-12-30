@@ -15,6 +15,7 @@
     type PackageJob,
   } from '$api';
   import { t } from '$i18n';
+  import WantedPackages from '$lib/states/WantedPackages.svelte'; // router packages (#403)
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -39,6 +40,7 @@
     mwan3: { icon: 'internet', route: '/internet' },
     sqm: { icon: 'qos', route: '/qos' },
     wireguard: { icon: 'vpn', route: '/vpn' },
+    doh: { icon: 'dns', route: '/dns' }, // router packages (#403)
     nlbwmon: { icon: 'traffic', route: '/traffic' },
     ddns: { icon: 'dns', route: '/internet' },
     openvpn: { icon: 'vpn', route: '/vpn' },
@@ -288,6 +290,8 @@
       {#if listsAt}<span class="muted">{t('pkg.feeds.updated', { when: listsAt })}</span>{/if}
     </div>
   </section>
+
+  <WantedPackages />
 
   <Card title={t('pkg.features.title')} meta={t('pkg.features.meta')}>
     <ul class="features">

@@ -139,11 +139,8 @@ orbo_traffic() {
 
 # dns (#56): the orbo.dns section (filtering off, no list: nothing is downloaded until the user
 # adds and enables a list), the cron line of /usr/libexec/orbo-dns (once a minute, never twice;
-# postrm removes it), and Orbo taking over https-dns-proxy. That package's defaults point dnsmasq at
-# it on install (dnsmasq_config_update '*'), redirect LAN DNS (force_dns) and resolve a heartbeat
-# domain; Orbo turns all three off, undoes the dnsmasq change, and keeps no proxy instance unless
-# dnsmasq already forwards to one (DoH chosen in the wizard or on the DNS page). So the proxy makes
-# no request until the user turns DNS-over-HTTPS on.
+# postrm removes it), and Orbo taking over https-dns-proxy when it is there (it is optional, #403):
+# see doh_takeover in /usr/libexec/orbo-packages.
 ORBO_DNS_CRON='* * * * * /usr/libexec/orbo-dns tick'
 
 orbo_dns() {
@@ -164,24 +161,11 @@ orbo_dns() {
 
 	orbo_cron '/usr/libexec/orbo-dns' "$ORBO_DNS_CRON"
 
-	[ -f /etc/config/https-dns-proxy ] && [ -x /etc/init.d/https-dns-proxy ] || return 0
-
-	# Its own start saved dnsmasq's servers in doh_backup_*; its stop puts them back.
-	uci -q show dhcp | grep -q '\.doh_backup_' && /etc/init.d/https-dns-proxy stop >/dev/null 2>&1
-
-	[ "$(uci -q get https-dns-proxy.config)" = main ] || uci set https-dns-proxy.config=main
-	uci set https-dns-proxy.config.dnsmasq_config_update='-'
-	uci set https-dns-proxy.config.force_dns='0'
-	uci set https-dns-proxy.config.heartbeat_domain='-'
-	case " $(uci -q get dhcp.@dnsmasq[0].server) " in
-		*' 127.0.0.1#5053 '*|*' 127.0.0.1#5054 '*) ;;
-		*) while uci -q delete https-dns-proxy.@https-dns-proxy[0]; do :; done ;;
-	esac
-	uci commit https-dns-proxy
-	# Enabled even without instances, so procd keeps its config trigger: applying a DoH change
-	# (orbo.apply) then starts or stops the instances.
-	/etc/init.d/https-dns-proxy enable
-	/etc/init.d/https-dns-proxy restart >/dev/null 2>&1
+	# router packages (#403): both in one image, or a package the kept configuration needs missing from it.
+	if [ -x /usr/libexec/orbo-packages ]; then
+		[ -x /etc/init.d/https-dns-proxy ] && /usr/libexec/orbo-packages doh
+		/usr/libexec/orbo-packages reconcile
+	fi
 	return 0
 }
 

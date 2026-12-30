@@ -26,6 +26,7 @@ import type {
   WizardValidation,
 } from '../api/types';
 import type { TrafficSettings } from '../api/types'; // traffic (#41)
+import type { WantedPackages } from '../api/types'; // router packages (#403)
 import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
@@ -143,6 +144,8 @@ export interface MockState {
   installed: Record<string, boolean>;
   jobs: Record<string, Job>;
   jobSeq: number;
+  /** router packages (#403): features still to install, started at once in the demo. */
+  wanted?: { features: FeatureId[]; reason: 'setup' | 'upgrade' };
   /** While set and in the future, the router is rebooting and unreachable. */
   rebootUntil?: number;
   // clients (#40)
@@ -226,7 +229,7 @@ export interface MockWizard {
   /** settings (#64): last password change (clock ms); absent = the Settings board's 22 Nov 2026. */
   passwordChangedAt?: number;
   /** `admin` held by `stage` until `finish`; `empty` when the plan changed nothing in UCI. */
-  held?: { admin: WizardAdmin; at: number; empty: boolean };
+  held?: { admin: WizardAdmin; at: number; empty: boolean; features?: FeatureId[] };
   /** ms */
   finishedAt?: number;
 }
@@ -749,6 +752,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     relayd: !!state.installed.relayd, // bridge mode (#232)
     meshWpad: !!state.installed.mesh, // mesh (#250)
     vxlan: !!state.installed.vxlan, // mesh networks (#367)
+    doh: !!state.installed.doh, // router packages (#403)
     ...(wwanAddress() ? { wwan: wwanAddress() } : {}),
   });
 
@@ -768,6 +772,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     view: current(),
     now: Math.floor(t / 1000),
     start: Math.floor(state.start / 1000),
+    doh: !!state.installed.doh, // router packages (#403)
     ...(state.dnsUpdatedAt !== undefined ? { updatedAt: Math.floor(state.dnsUpdatedAt / 1000) } : {}),
   });
   /** Stage a DNS change set (label "DNS") like orbo.dns does through orbo.apply. */
@@ -884,6 +889,44 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     const reconnect = wz.reconnectOf(plan, warnings, planCtx());
     if (reconnect) out.reconnect = reconnect;
     return out;
+  }
+
+  /* router packages (#403) */
+  function want(ids: FeatureId[], reason: 'setup' | 'upgrade', t: number): void {
+    const missing = ids.filter((id) => !state.installed[id]);
+    if (!missing.length) {
+      delete state.wanted;
+      return;
+    }
+    state.wanted = { features: missing, reason };
+    for (const id of missing)
+      if (
+        !Object.entries(state.jobs).some(([j, x]) => x.feature === id && jobView(j, t)?.state === 'running')
+      )
+        state.jobs[`job-${++state.jobSeq}`] = { feature: id, startedAt: t };
+  }
+
+  function wantedView(t: number): WantedPackages {
+    // Finish jobs that ran out while nobody polled.
+    const jobs = Object.keys(state.jobs).map((id) => ({ id: state.jobs[id]!.feature, job: jobView(id, t) }));
+    if (state.installed.doh && state.committed.orbo?.dns?.doh_pending) {
+      delete state.committed.orbo.dns.doh_pending;
+      const sec = Object.values(state.committed.dhcp ?? {}).find((s) => s['.type'] === 'dnsmasq');
+      if (sec) Object.assign(sec, { noresolv: '1', server: [...wz.ENCRYPTED_DNS] });
+    }
+    const w = state.wanted;
+    const left = w?.features.filter((id) => !state.installed[id]) ?? [];
+    if (!w || !left.length) {
+      delete state.wanted;
+      return { features: [], state: 'none' };
+    }
+    const job = jobs.find((j) => j.id === left[0] && j.job?.state === 'running')?.job;
+    return {
+      features: left,
+      reason: w.reason,
+      state: job ? 'installing' : 'waiting',
+      ...(job ? { job } : {}),
+    };
   }
 
   function wizardStatus(): WizardStatus {
@@ -1384,6 +1427,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           return err(e.kind, e.message, { call: name, code: 2, ...(e.fields ? { fields: e.fields } : {}) });
         }),
       job: (id) => call('orbo.packages.job', (t) => found('orbo.packages.job', anyJob(id, t), `Job "${id}"`)),
+      // router packages (#403)
+      wanted: () => call('orbo.packages.wanted', (t) => ok(wantedView(t))),
+      want: (features) =>
+        call('orbo.packages.want', (t) => {
+          const i = features.findIndex((id) => !FEATURES.some((f) => f.id === id));
+          if (i >= 0)
+            return err('invalid', `Unknown feature "${features[i]}"`, {
+              call: 'orbo.packages.want',
+              fields: { [`features.${i}`]: 'unknown' },
+            });
+          want(features, 'setup', t);
+          return ok(wantedView(t));
+        }),
       // self-update (#225)
       self: () =>
         call('orbo.packages.self', (t) => {
@@ -1439,7 +1495,12 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           // The wizard's change set replaces whatever this session had staged.
           if (state.apply.phase === 'staged') machine.discard(state.apply);
           const ops = wz.planOps(plan, current(), planCtx());
-          state.wizard.held = { admin: plan.admin, at: t, empty: ops.length === 0 };
+          state.wizard.held = {
+            admin: plan.admin,
+            at: t,
+            empty: ops.length === 0,
+            features: wz.routerFeatures(plan), // router packages (#403)
+          };
           if (ops.length) {
             const e = stageSet(name, ops, wz.WIZARD_LABEL);
             if (e) {
@@ -1465,6 +1526,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const main = state.committed.orbo?.main;
           if (main) main.configured = '1';
           state.wizard.finishedAt = t;
+          if (held.features?.length) want(held.features, 'setup', t); // router packages (#403)
           delete state.wizard.held;
           return ok(wizardStatus());
         }),
