@@ -27,6 +27,7 @@
   import OnlineUpgrade from './OnlineUpgrade.svelte'; // firmware (#252)
   import { fromBase64, saveFile, upload } from './upload';
   import AutoBackups from './AutoBackups.svelte'; // backups (#255)
+  import LedsCard from './LedsCard.svelte'; // lights (#400)
 
   const status = resource(() => backend.maintenance.status());
   const board = resource(() => backend.system.board());
@@ -432,6 +433,9 @@
     <div>
       <OnlineUpgrade onChange={() => void status.reload()} onInstall={() => (confirmFlash = true)} />
     </div>
+
+    <!-- lights (#400): nothing without a LED -->
+    <LedsCard />
 
     <div class="w4">
       <Card title={t('maint.sched.title')}>

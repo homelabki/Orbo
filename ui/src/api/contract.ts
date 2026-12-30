@@ -136,6 +136,7 @@ import type { WifiPlan, WifiPlanChange } from './types';
 // guest access (#359)
 import type { GuestPassInput, GuestPassStatus } from './types';
 import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
+import type { LedsInput, LedsStatus } from './types'; // lights (#400)
 
 // data allowance (#363)
 import type { AllowanceInput, AllowanceStatus, UplinkId } from './types';
@@ -847,6 +848,16 @@ export interface Backend {
      * or follow its schedule again. `not-found` without a schedule; `invalid` `fields`: `iface`, `role`.
      */
     override(iface: string, on: boolean): R<WifiScheduleStatus>;
+  };
+
+  /* lights (#400) */
+  /** The device's own LEDs (`orbo.leds`). Saved right away; the router writes the LEDs in the background. */
+  leds: {
+    status(): R<LedsStatus>;
+    /** `invalid` `fields`: `mode`, `start`, `stop`; `not-found` without a LED. */
+    set(s: LedsInput): R<LedsStatus>;
+    /** All of them for a minute, or `stop`. `not-found` without a LED. */
+    blink(stop: boolean): R<LedsStatus>;
   };
 
   /* guided connection check (#357) */

@@ -93,6 +93,7 @@ import * as syncMock from './wifisync'; // wi-fi sync (#354)
 import * as planMock from './wifiplan'; // channel plan (#356)
 import * as passMock from './guestpass'; // guest access (#359)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
+import * as ledsMock from './leds'; // lights (#400)
 import * as acc from './accounts'; // accounts (#257)
 import * as qualityMock from './quality'; // connection quality (#254)
 
@@ -186,6 +187,8 @@ export interface MockState {
   guestPass?: passMock.MockGuestPass;
   /** wi-fi schedules (#360): networks off by schedule, or kept on. */
   wifiSchedule?: schedMock.MockWifiSchedule;
+  /** lights (#400): the settings and the end of a blink. */
+  leds?: ledsMock.MockLeds;
   /** guided connection check (#357): when it was started, the last tool. */
   check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
@@ -2697,6 +2700,26 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
                   fields: bad.fields,
                 })
               : view(t);
+          }),
+      };
+    })(),
+
+    /* lights (#400): see mock/leds.ts. */
+    leds: (() => {
+      const st = () => (state.leds ??= {});
+      return {
+        status: () => call('orbo.leds.status', (t) => ok(ledsMock.status(st(), t))),
+        set: (input) =>
+          call('orbo.leds.set', (t) => {
+            const fields = ledsMock.set(st(), input);
+            return fields
+              ? err('invalid', 'bad LED settings', { call: 'orbo.leds.set', fields })
+              : ok(ledsMock.status(st(), t));
+          }),
+        blink: (stop) =>
+          call('orbo.leds.blink', (t) => {
+            st().until = stop ? t : t + 60_000;
+            return ok(ledsMock.status(st(), t));
           }),
       };
     })(),
