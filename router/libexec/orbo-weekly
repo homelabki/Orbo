@@ -1,0 +1,258 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Weekly summary (#398), installed as /usr/libexec/orbo-weekly. Runs and exits: no daemon.
+//   tick      started by `orbo-notify tick` once an hour and at the chosen time, only while the summary is
+//             on: brings the record of the week up to date, queues the summary when it is due
+//   preview   prints { title, body }: the message as it would be sent now (orbo.notify weeklyPreview, weeklySend)
+// Everything comes from what the router already recorded; nothing is requested from outside. Its own script,
+// so that neither rpcd nor the notification job of every minute loads the traffic history.
+
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as A from 'orbo.allowance';
+import * as B from 'orbo.backup';
+import * as C from 'orbo.clients';
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
+import * as PK from 'orbo.packages';
+import * as Q from 'orbo.quality';
+import * as T from 'orbo.traffic';
+import * as W from 'orbo.weekly';
+import { files } from 'orbo.files';
+import OUI from 'orbo.oui';
+
+const F = files(fs);
+const TRAFFIC = getenv('ORBO_TRAFFIC_DIR') ?? '/tmp/orbo/traffic';
+const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
+
+/** The update check runs once a day: an older result is not "available updates" any more. */
+const UPDATE_FRESH = 2 * 86400;
+/** A device is in the list from this many bytes. */
+const MIN_BYTES = 1000000;
+
+let oui = null;
+
+function vendor(mac) {
+	oui ??= C.oui_decode(OUI);
+	return C.vendor(oui, mac);
+}
+
+const cur = cursor();
+const ctx = NQ.context(fs, cur, vendor);
+const q = NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR });
+
+const samples = () => Q.ring_check(F.load(`${QUALITY}/ring.json`));
+
+/** mac (lower case) → name: given in Orbo, else a fixed address's name, else what the device calls itself. */
+function device_names() {
+	const out = {};
+
+	for (let l in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		const f = split(l, ' ');
+
+		if (length(f) > 3 && f[3] != '*')
+			out[lc(f[1])] = f[3];
+	}
+
+	cur.foreach('dhcp', 'host', (h) => {
+		for (let m in (type(h.mac) == 'array' ? h.mac : split(h.mac ?? '', /[ ,]+/)))
+			if (h.name)
+				out[lc(m)] = h.name;
+	});
+
+	const meta = F.load('/etc/orbo/clients.json');
+
+	for (let m, v in (meta?.meta ?? meta) ?? {})
+		if (type(v?.name) == 'string' && length(v.name))
+			out[lc(m)] = v.name;
+
+	return out;
+}
+
+function data_used(names, uplinks, from, now) {
+	const st = T.check_state(F.load(`${TRAFFIC}/state.json`));
+
+	if (st.since == null)
+		return null;
+
+	const h1 = T.ring_check('h1', F.load(`${TRAFFIC}/h1.json`));
+	const sum = (key) => {
+		const v = T.window_sum(h1, st.acc.h1, key, from, now + 1);
+
+		return v.down + v.up;
+	};
+	const seen = {};
+
+	for (let k in keys(h1.s))
+		seen[k] = true;
+
+	for (let b, kv in st.acc.h1)
+		for (let k in keys(kv))
+			seen[k] = true;
+
+	const lines = [], top = [];
+
+	// Only Internet lines: an access point's own LAN address is not one.
+	for (let id in A.UPLINKS) {
+		const n = seen[`i:${id}`] ? sum(`i:${id}`) : 0;
+
+		if (n >= MIN_BYTES)
+			push(lines, [uplinks[id], n]);
+	}
+
+	for (let k in keys(seen)) {
+		if (substr(k, 0, 2) != 'c:')
+			continue;
+
+		const n = sum(k), id = substr(k, 2);
+
+		if (n < MIN_BYTES)
+			continue;
+
+		const mac = st.meta[id]?.mac;
+
+		push(top, [mac ? (names[lc(mac)] ?? W.nameless(ctx.lang, lc(mac), vendor(mac))) : id, n]);
+	}
+
+	const out = { lines, top: slice(sort(top, (a, b) => b[1] - a[1]), 0, W.TOP) };
+
+	if (st.since > from + 3600)
+		out.since = st.since;
+
+	return out;
+}
+
+/** What the last daily check (event `update`) found, minus what was installed since. Reads local files only. */
+function updates(now) {
+	const at = q.state().update_ok;
+
+	if (!ctx.cfg.events.update || type(at) != 'int' || now - at > UPDATE_FRESH)
+		return null;
+
+	const r = F.run('/usr/bin/apk --no-network list --upgradable 2>/dev/null');
+
+	return r[1] == 0 ? NQ.update_item(PK.parse_upgradable(r[0]), now)?.p : null;
+}
+
+function backup() {
+	const last = F.load(`${B.FLASH_DIR}/state.json`)?.last;
+	const m = B.usb_mount(fs.readfile('/proc/mounts'));
+	let good = null;
+
+	for (let dir in [B.FLASH_DIR, ...(m ? [`${m}/${B.USB_SUB}`] : [])])
+		for (let e in B.entries_of(F.load(`${dir}/index.json`)))
+			if (good == null || e.time > good)
+				good = e.time;
+
+	// `last` is the last scheduled or manual run; a run that found nothing to save counts as done.
+	if (type(last?.time) == 'int' && (good == null || last.time >= good))
+		return last.ok ? { ts: last.time, ok: true } : { ts: last.time, ok: false, ...(good ? { good } : {}) };
+
+	return good == null ? null : { ts: good, ok: true };
+}
+
+/** The message for the seven days before `now`; `st`: the record, up to date. */
+function build(st, now) {
+	const from = now - W.WEEK;
+	const names = device_names(), uplinks = {};
+
+	for (let id in A.UPLINKS)
+		uplinks[id] = cur.get('orbo', id, 'name') ?? uc(id);
+
+	const d = {
+		now, from, names: uplinks,
+		internet: W.internet(st, from, now),
+		data: data_used(names, uplinks, from, now),
+		update: updates(now),
+		backup: backup(),
+	};
+	const fresh = filter(st.new, (x) => x.ts > from);
+
+	if (length(fresh))
+		d.new = {
+			total: length(fresh),
+			list: map(reverse(fresh), (x) => names[x.mac] ?? x.name ?? W.nameless(ctx.lang, x.mac, vendor(x.mac))),
+			...(st.since > from + 3600 ? { since: st.since } : {}),
+		};
+
+	return W.text(d, ctx.lang, ctx.tz);
+}
+
+const item = (body, now, slot) => ({ event: 'weekly', kind: 'weekly', ts: now, p: { body, slot } });
+
+function preview() {
+	const now = time();
+	const st = W.check(q.weekly_read()) ?? W.fresh(now);
+
+	W.fold(st, samples(), now);
+
+	const m = N.message([item(build(st, now), now, null)], ctx);
+
+	return { title: m.title, body: m.body };
+}
+
+function tick() {
+	const now = time(), w = ctx.cfg.weekly;
+
+	if (!N.wants_weekly(ctx.cfg, ctx.has_email))
+		return 0;
+
+	// Right after a start the clock may be hours off: no date is trusted until a time server answered.
+	if (!A.clock_ok(!!fs.stat(A.CLOCK), clock(true)[0], now)) {
+		q.update((s) => { s.weekly_next = now + 60; });
+		return 0;
+	}
+
+	let st = null;
+
+	q.weekly((old) => {
+		st = W.check(old) ?? W.fresh(now);
+
+		// The clock was ahead when this was written.
+		if (st.handled > now + 86400)
+			st.handled = now;
+
+		const flash = W.save_due(st, W.fold(st, samples(), now), now) || old == null;
+
+		if (flash)
+			st.saved = now;
+
+		return { st, flash };
+	});
+
+	const slot = W.due(st, ctx.tz, w, now);
+	let next = min(now + W.FOLD_EVERY, W.next_slot(ctx.tz, w, now));
+
+	if (slot != null && q.state().weekly_queued != slot) {
+		// Without Internet it could not leave: write it once the line is back, with that outage in it.
+		if (W.down_now(st, now))
+			next = now + 60;
+		else
+			q.enqueue_weekly(item(build(st, now), now, slot));
+	}
+
+	q.update((s) => { s.weekly_next = next; });
+
+	return 0;
+}
+
+// router/tests/unit/weekly-script.test.uc loads this file and calls the functions itself.
+if (global.ORBO_WEEKLY_TEST)
+	return { tick, preview };
+
+switch (ARGV[0]) {
+case 'tick':
+	exit(tick());
+
+case 'preview':
+	printf('%J\n', preview());
+	exit(0);
+
+default:
+	warn('usage: orbo-weekly tick | preview\n');
+	exit(2);
+}

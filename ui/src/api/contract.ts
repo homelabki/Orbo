@@ -87,6 +87,7 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { UpnpStatus } from './types';
 // casting and printers (#362)
 import type { ReflectorStatus } from './types';
+import type { ExposureStatus } from './types'; // what is open (#396)
 // apps (#78)
 import type { AppsStatus } from './types';
 // banip (#364)
@@ -100,7 +101,7 @@ import type { StorageSpace } from './types';
 // terminal (#202)
 import type { TerminalSession } from './types';
 // notifications (#253)
-import type { NotifyChanges, NotifyChannelId, NotifySettings } from './types';
+import type { NotifyChanges, NotifyChannelId, NotifySettings, NotifyWeeklyMessage } from './types';
 // tailscale (#209)
 import type { TailscaleOptions, TailscaleStatus } from './types';
 // system (#66)
@@ -129,6 +130,7 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+import type { ApUpdates } from './types'; // access point updates (#394)
 // channel plan (#356)
 import type { WifiPlan, WifiPlanChange } from './types';
 // guest access (#359)
@@ -554,6 +556,12 @@ export interface Backend {
     status(): R<ReflectorStatus>;
   };
 
+  /* what is open (#396) */
+  /** What UCI cannot tell the "What's open" screen (`orbo.exposure`): firewall loaded, files Orbo does not read. */
+  exposure: {
+    status(): R<ExposureStatus>;
+  };
+
   /* system (#66) */
   /**
    * Backup, firmware upgrade, scheduled reboot and factory reset (`orbo.system`). Uploads go to RAM
@@ -712,6 +720,12 @@ export interface Backend {
     set(changes: NotifyChanges): R<NotifySettings>;
     /** Sends a test message now through a saved channel. `unknown` with `fields.channel` = the reason (NotifyOutcome). */
     test(channel: NotifyChannelId): R<{ sent: boolean; channel: NotifyChannelId }>;
+    /** Weekly summary (#398): the message as it would be sent now. */
+    weeklyPreview(): R<NotifyWeeklyMessage>;
+    /** Sends the summary now through a saved channel and answers it; errors like `test`. */
+    weeklySend(
+      channel: NotifyChannelId,
+    ): R<{ sent: boolean; channel: NotifyChannelId } & NotifyWeeklyMessage>;
   };
 
   /* backups (#255) */
@@ -780,6 +794,14 @@ export interface Backend {
      * apply. This router's own radios go through `apply.stage`. `invalid` `fields`: `radios`; `not-found`: `id`.
      */
     planSend(id: string, radios: ({ radio: string } & WifiPlanChange)[]): R<WifiPlan>;
+    /** #394: the Orbo of each access point and the queue of updates, or this access point's own switch. */
+    updates(): R<ApUpdates>;
+    /** #394, main router: one at a time, in this order. `invalid` `fields`: `ids`, `role`; `conflict`: one runs. */
+    updatesStart(ids: string[]): R<ApUpdates>;
+    /** #394, main router: no other one after the one being updated. */
+    updatesStop(): R<ApUpdates>;
+    /** #394, access point: whether its main router may start its Orbo update. */
+    updatesAllow(enabled: boolean): R<ApUpdates>;
   };
 
   /* device approval (#358) */

@@ -6,6 +6,7 @@ import { backend } from '$api';
 const ROUTER_ONLY = new Set([
   'internet',
   'firewall',
+  'exposure',
   'vpn',
   'tailscale',
   'dns',

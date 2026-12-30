@@ -123,7 +123,9 @@ it('hides the screens a switch has no use for', async () => {
   backend.demo.switchScenario();
   await backend.session.login('root', 'demo');
   await loadSwitchMode();
-  expect(['internet', 'firewall', 'wifi', 'dns', 'traffic'].every((i) => switchMode.hides(i))).toBe(true);
+  expect(
+    ['internet', 'firewall', 'exposure', 'wifi', 'dns', 'traffic'].every((i) => switchMode.hides(i)),
+  ).toBe(true);
   expect(['dashboard', 'lan', 'clients', 'settings', 'logs'].some((i) => switchMode.hides(i))).toBe(false);
 });
 

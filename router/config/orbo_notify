@@ -15,6 +15,10 @@ config notify 'main'
 	option rate_limit '10'
 	# Storage almost full: flash use in percent (50-99).
 	option storage_pct '90'
+	# Weekly summary (#398): day (sun mon tue wed thu fri sat) and local time.
+	option weekly '0'
+	option weekly_day 'mon'
+	option weekly_time '09:00'
 
 config channel 'ntfy'
 	option enabled '0'

@@ -13,7 +13,8 @@
 //   4. hotplug: a new unknown device is notified once; Internet down then back (with the outage)
 //   5. quiet hours hold a notification, the cron tick sends it once they end
 //   6. e-mail through msmtp to a ucode SMTP server (msmtp added from the feed; skipped without it)
-//   7. off: nothing is queued or sent
+//   7. weekly summary (#398): preview, the same message sent, once at the chosen time also after a restart
+//   8. off: nothing is queued or sent
 // The settings and the known-device list are restored at the end.
 
 import * as ubus from 'ubus';
@@ -273,7 +274,66 @@ else {
 	sh(`kill $(cat ${T}/smtp.pid) 2>/dev/null`);
 }
 
-/* 7. off */
+/* 7. weekly summary (#398) */
+
+const WREC = '/etc/orbo/notify-weekly.json', CLOCK = '/var/run/orbo/clock';
+const had_clock = stat(CLOCK) != null;
+const weekly_sent = () => length(filter(entries('http'), (e) => index(e.head, 'Weekly%20summary') >= 0));
+
+check('weekly: off by default, no record', call('get')?.weekly?.enabled === false && !stat(WREC));
+
+if (!had_clock) {
+	sh('mkdir -p -m 0700 /var/run/orbo');
+	writefile(CLOCK, '');
+}
+
+const past = localtime(time() - 120);
+
+r = call('set', { weekly: { enabled: true, day: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][past.wday % 7], time: sprintf('%02d:%02d', past.hour, past.min) } });
+check('weekly: saved', r?.weekly?.enabled === true, [r, err]);
+check('weekly: record on flash, root only', substr(sh(`ls -l ${WREC}`), 0, 10) == '-rw-------', sh(`ls -l ${WREC}`));
+
+sh('/usr/libexec/orbo-notify tick');
+check('weekly: nothing for a time already passed', weekly_sent() == 0 && call('get')?.queued == 0);
+
+const pv = call('weeklyPreview');
+
+check('weekly: preview', index(pv?.title ?? '', ': Weekly summary') > 0 && length(pv?.body) > 10, [pv, err]);
+note(`weekly preview:\n${pv?.body}`);
+check('weekly: package lists read without the network', index(sh('apk --no-network list --upgradable >/dev/null; echo rc=$?'), 'rc=0') >= 0, sh('apk --no-network list --upgradable'));
+
+r = call('weeklySend', { channel: 'ntfy' });
+
+const ws = wait_until(() => received('http', 'Weekly%20summary'), 5);
+
+check('weekly: sent now, exactly the message answered', r?.sent === true && ws?.body == r?.body, [r, err, ws]);
+
+/** As if it had been turned on long ago. */
+function age_record() {
+	const rec = json(readfile(WREC));
+
+	rec.handled = 1;
+	rec.since = 1;
+	writefile(WREC, sprintf('%J', rec));
+	sh('rm -f /tmp/orbo/notify/weekly.json /tmp/orbo/notify/state.json');
+}
+
+age_record();
+sh('/usr/libexec/orbo-notify tick');
+check('weekly: sent at the chosen time', wait_until(() => weekly_sent() == 2, 5), weekly_sent());
+
+sh('rm -f /tmp/orbo/notify/*.json');
+sh('/usr/libexec/orbo-notify tick');
+sleep(1500);
+check('weekly: not again after a restart', weekly_sent() == 2 && call('get')?.queued == 0, weekly_sent());
+
+call('set', { weekly: { enabled: false } });
+check('weekly: off removes the record', !stat(WREC) && !stat('/tmp/orbo/notify/weekly.json'));
+
+if (!had_clock)
+	unlink(CLOCK);
+
+/* 8. off */
 
 call('set', { enabled: false });
 

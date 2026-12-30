@@ -115,3 +115,20 @@ for (const theme of ['light', 'dark'] as const)
       expect(r.violations.map((v) => `${s}: ${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
     }
   });
+
+test('follows the main router from Settings, and stops', async ({ page }) => {
+  await start(page, (d) => d.switchScenario(), '#/settings');
+  const card = page.locator('#ap-updates');
+  const code = await page.evaluate(
+    () =>
+      'ORBOW1-' +
+      btoa(
+        JSON.stringify({ v: 1, i: 'a'.repeat(16), k: 'b'.repeat(64), a: '192.168.1.1', p: 8888, q: 8889 }),
+      ),
+  );
+  await card.getByRole('textbox').fill(code);
+  await card.getByRole('button').first().click();
+  await expect(card.getByRole('switch').or(card.getByRole('checkbox'))).toBeVisible();
+  await card.getByRole('button', { name: 'Stop following' }).click();
+  await expect(card.getByRole('textbox')).toBeVisible();
+});

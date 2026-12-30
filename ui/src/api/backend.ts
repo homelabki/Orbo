@@ -369,6 +369,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     reflector: {
       status: () => call('orbo.reflector', 'status'),
     },
+    /* what is open (#396) */
+    exposure: {
+      status: () => call('orbo.exposure', 'status'),
+    },
 
     /* storage (#77) */
     storage: {
@@ -448,6 +452,8 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       get: () => call('orbo.notify', 'get'),
       set: (changes) => call('orbo.notify', 'set', { ...changes }),
       test: (channel) => call('orbo.notify', 'test', { channel }),
+      weeklyPreview: () => call('orbo.notify', 'weeklyPreview'),
+      weeklySend: (channel) => call('orbo.notify', 'weeklySend', { channel }),
     },
 
     /* backups (#255) */
@@ -496,6 +502,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       plan: () => call('orbo.wifisync', 'plan'),
       planLook: () => call('orbo.wifisync', 'planLook', {}, { timeoutMs: WIFI_SCAN_TIMEOUT_MS }),
       planSend: (id, radios) => call('orbo.wifisync', 'planSend', { id, radios }),
+      // access point updates (#394)
+      updates: () => call('orbo.wifisync', 'updates'),
+      updatesStart: (ids) => call('orbo.wifisync', 'updatesStart', { ids }),
+      updatesStop: () => call('orbo.wifisync', 'updatesStop'),
+      updatesAllow: (enabled) => call('orbo.wifisync', 'updatesAllow', { enabled }),
     },
 
     /* device approval (#358) */
