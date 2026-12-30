@@ -75,3 +75,39 @@ describe('access point', () => {
     expect(unwrap(await b.wifiSync.leave()).link).toBeUndefined();
   });
 });
+
+describe('access point updates (#394)', () => {
+  it('updates those that allow it, one at a time, and says which are too old', async () => {
+    const ids: string[] = [];
+    for (const n of ['One', 'Two', 'Three', 'Four']) ids.push(unwrap(await b.wifiSync.addPeer(n)).id);
+    clock.advance(61_000);
+    const u = unwrap(await b.wifiSync.updates());
+    expect(u.peers?.map((p) => p.updates)).toEqual(['on', 'off', 'old', 'on']);
+    expect(u.peers?.[0]).toMatchObject({ behind: true, away: false });
+    expect(await fields(b.wifiSync.updatesStart([ids[1]!]))).toEqual({ ids: 'off' });
+    expect(await fields(b.wifiSync.updatesStart([]))).toEqual({ ids: 'required' });
+    const states = async () => unwrap(await b.wifiSync.updates()).queue?.items.map((i) => i.state);
+    unwrap(await b.wifiSync.updatesStart([ids[0]!, ids[3]!]));
+    clock.advance(30_000);
+    expect(await states()).toEqual(['running', 'waiting']);
+    expect(await b.wifiSync.updatesStart([ids[0]!])).toMatchObject({ error: { kind: 'conflict' } });
+    expect(unwrap(await b.wifiSync.updatesStop()).queue?.state).toBe('stopping');
+    clock.advance(40_000);
+    const end = unwrap(await b.wifiSync.updates());
+    expect([end.queue?.state, end.peers?.[0]?.behind, end.peers?.[3]?.behind]).toEqual([
+      'cancelled',
+      false,
+      true,
+    ]);
+  });
+
+  it('is off on an access point until turned on there', async () => {
+    await accessPoint();
+    expect(await b.wifiSync.updatesAllow(true)).toMatchObject({ error: { kind: 'not-found' } });
+    const code = { v: 1, i: '0123456789abcdef', k: 'a1'.repeat(32), a: '192.168.1.1', p: 8888 } as const;
+    unwrap(await b.wifiSync.join(encodeCode(code)));
+    expect(unwrap(await b.wifiSync.updates()).link).toEqual({ main: '192.168.1.1', allowed: false });
+    expect(unwrap(await b.wifiSync.updatesAllow(true)).link?.allowed).toBe(true);
+    expect(await fields(b.wifiSync.updatesStart(['x']))).toEqual({ role: 'not-allowed' });
+  });
+});

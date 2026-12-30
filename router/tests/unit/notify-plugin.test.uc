@@ -117,6 +117,34 @@ test('test: unknown or unconfigured channel, e-mail without msmtp', () => {
 	eq(call('test', { channel: 'email' }).data.error.fields, { channel: 'required' });
 });
 
+test('weekly summary (#398): turning it on starts its record, preview and send are the same message', () => {
+	const rec = '/etc/orbo/notify-weekly.json';
+
+	eq(call('get').data.weekly, { enabled: false, day: 'mon', time: '09:00' });
+	call('set', { weekly: { enabled: true, day: 'sun' } });
+
+	const st = json(global.FAKE.files[rec]);
+
+	ok(st.handled >= global.FAKE.wall && st.since == st.handled, 'nothing due for a time already passed');
+	call('set', { rate_limit: 9 });
+	eq(json(global.FAKE.files[rec]).since, st.since);
+
+	const popen = global.FAKE.popen;
+
+	global.FAKE.popen = (cmd) => index(cmd, 'orbo-weekly') > 0 ? { out: '{ "title": "OrboHome: S", "body": "a\\nb" }\n', rc: 0 } : popen(cmd);
+	global.FAKE.sent = [];
+	eq(call('weeklyPreview').data, { title: 'OrboHome: S', body: 'a\nb' });
+	eq(length(global.FAKE.sent), 0);
+	eq(call('weeklySend', { channel: 'ntfy' }).data, { sent: true, channel: 'ntfy', title: 'OrboHome: S', body: 'a\nb' });
+	eq(global.FAKE.sent[0].body, 'a\nb');
+	eq(call('weeklySend', { channel: 'sms' }).data.error.fields, { channel: 'bad-value' });
+	global.FAKE.popen = popen;
+	eq(call('weeklyPreview').data.error.kind, 'unknown');
+
+	call('set', { weekly: { enabled: false } });
+	eq(global.FAKE.files[rec], null, 'record removed');
+});
+
 test('set: turning notifications off clears the queue', () => {
 	global.FAKE.files['/tmp/orbo/notify/queue.json'] = '[{"id":1,"event":"storage","ts":1795176000,"p":{}}]';
 	eq(call('get').data.queued, 1);

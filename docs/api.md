@@ -80,7 +80,7 @@ Security notes:
 - Single use: `reconnect` deletes it before calling rpcd, whatever the outcome. An expired token is deleted when tried.
 - Five wrong tokens burn the stored one (`locked`): Keep then needs the session that applied it (or the countdown reverts the change, the safe outcome). Brute force is not practical anyway (2^128).
 - It is in the URL fragment, which browsers never send to the server and which the app removes from the address bar and history entry at startup. A leaked link (history, screenshot) is worth at most one Keep or Revert of a change the user is already applying, for a few minutes.
-- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` and `orbo.wifisync pull` (#354, below) (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
+- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` and `orbo.wifisync pull` (#354, below; #394 adds none) (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
 - Over plain HTTP (8888) anyone who can read the LAN traffic can read the token, as they could the session id or the password at sign-in; HTTPS (8889) avoids that.
 
 `ApplyStatus`:
@@ -843,6 +843,30 @@ Off sets `reflect 0` and deletes every `firewall.orbo_mdns_*`; removing the pack
 
 <!-- /casting and printers (#362) -->
 
+## `orbo.exposure` (what is open from the Internet, #396)
+
+<!-- what is open (#396) -->
+
+File `router/ucode/orbo-exposure.uc`. Type `ExposureStatus`. Read only; nothing outside the router is asked.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `ExposureStatus`: `firewall` (`on`: `nft list tables inet` lists `fw4`; `off`: it does not; `unknown`: nft did not answer), `custom` (at most 20 paths: files of `/etc/nftables.d` and `/usr/share/nftables.d`, and enabled `include` sections of `firewall`, that hold more than comments; Orbo's own and miniupnpd's are left out). |
+
+The What's open screen (`#/exposure`, `ui/src/routes/exposure/model.ts`) puts it together with `uci get` (`network`, `firewall`, `orbo`, `wireless`, `dhcp`, `upnpd`, staged changes included), `network.interface dump`, `orbo.upnp status`, `orbo.tailscale status` and the DHCP leases and host hints (device names).
+
+- **Uplink zones**: fw4 zones named `wan*` / `wwan*`, or holding an uplink network (`wan*`, `wwan*`, or a protocol only an uplink uses; `dhcp` too, except on `lan`, `guest`, `iot`) by name or device. An uplink in no zone follows the global `input` policy.
+- **Listed**: uplink zones with `input ACCEPT`; global `forward ACCEPT`; `forwarding` and ACCEPT `rule` sections from an uplink zone or `*` (to the router, a local zone or `*`); DNAT `redirect` sections (without `src_dport`: DMZ); UPnP mappings, and UPnP itself while it runs; WireGuard (the rule for an interface's `listen_port`); Tailscale while signed in.
+- **Opinion**: `close` (every port, the router's own sign-in, SSH or DNS, services that are attacked all the time), `check` (SSH, unencrypted pages, more than 100 ports, a whole network, an unknown device or one without a fixed address, an address list), `fine`. ICMP, IGMP, DHCP renewal and OpenWrt's IPsec rules are recognised by what they let in, not by their name, and listed apart as normal. Disabled entries are listed apart too.
+- **Close** stages `enabled '0'` on the section (label `Close: <name>`), `input` or `forward` `REJECT` for a policy, `upnpd.<section>.enabled '0'` for UPnP. Orbo's WireGuard server and Tailscale link to their screen.
+- **Line**: from the uplink's own IPv4 address: 100.64.0.0/10, 192.0.0.0/24 or proto `map` is CGNAT, a private address means another router in front.
+- **Unknown**: a source that failed, or files Orbo does not read, are named, and the screen then never says that nothing is open. `network` unreadable: no report at all.
+- Access point, satellite and bridge mode, or no uplink network: the screen says the main router decides.
+
+Limits: blocking rules, banIP and device approval are not subtracted (an entry can be less open than it says); a VPN client's provider side, Tailscale Funnel, IPv6 ports opened by UPnP and MAP port ranges are not looked at.
+
+<!-- /what is open (#396) -->
+
 ## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
 
 File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started detached a few seconds after the reply. Uploads live in RAM (`/tmp/orbo/system/upload`, state in `upload.json`).
@@ -1143,6 +1167,9 @@ File `router/ucode/orbo-notify.uc`, pure logic in `router/lib/orbo/notify.uc`, q
 | `set` | `NotifyChanges`: any of `enabled`, `lang` (`en`, `fr`: the language of the messages; the UI sends its own), `events: { <id>: boolean }`, `quiet: { enabled?, start?, end? }` (`HH:MM` local time), `rate_limit` (1–60 messages per hour), `storage_pct` (50–99), `channels: { ntfy?: { enabled?, server?, topic?, token? }, telegram?: { enabled?, token?, chat_id? }, email?: { enabled?, host?, port?, security? (starttls, tls, none), user?, password?, from?, to? } }` | `NotifySettings`. Saved at once (`uci commit orbo_notify`, then `chmod 0600`): not network-affecting, so no safe apply. A secret left out keeps its value, `""` removes it. `invalid` with `fields` keyed by path (`channels.ntfy.topic`, `quiet.end`…): `required` (a channel turned on without its values: ntfy `topic`; Telegram `token`, `chat_id`; e-mail `host`, `from`, `to`), `bad-value` (ntfy topic `[A-Za-z0-9_-]{1,64}`; server `http(s)://host[:port][/path]`; ntfy token `[A-Za-z0-9_.-]{1,128}`; Telegram token `<digits>:<20–64 of [A-Za-z0-9_-]>`; chat id a number or `@channel`; any control character; quiet hours that start and end at the same time), `out-of-range`, `too-many` (more than 5 recipients), `too-long`, `not-allowed` (unknown key), `not-found` on `channels.email.enabled` without msmtp. The first time `device-new` can fire, the devices already there are remembered (dnsmasq's leases, ARP, static leases, Orbo's client names) so only later ones count. Turning notifications off empties the queue. |
 | `test` | `channel` (`ntfy`, `telegram`, `email`) | `{ sent: true, channel }`: a test message sent now through that saved channel, on or off, whatever the quiet hours and the rate limit (the UI saves first). `invalid` with `channel: "bad-value"` or `"required"` (not set up), `not-found` with `package: "not-found"` (e-mail without msmtp), `unknown` with `fields: { channel: <reason> }`: `auth` (HTTP 401/403, msmtp 77 or an authentication error), `not-found` (404), `rate-limited` (429), `network` (no connection, DNS), `tls` (certificate, TLS), `rejected` (any other refusal, e.g. Telegram's 400 for a wrong chat id), `missing` (no such program). Only the code comes back, never the command's output (Telegram's token is in its URL). Blocks the call for up to 15 s (the send timeout). |
 
+| `weeklyPreview` | | `{ title, body }`: the weekly summary (#398) exactly as it would be sent now, in the saved language, on or off. Read scope. `unknown` when it could not be made. |
+| `weeklySend` | `channel` | `{ sent: true, channel, title, body }`: the summary written and sent now through that saved channel; errors and waiting like `test`. It does not replace the next scheduled one. |
+
 ### UCI (`/etc/config/orbo_notify`, mode 0600)
 
 ```
@@ -1156,6 +1183,9 @@ config notify 'main'
 	option quiet_end '07:00'
 	option rate_limit '10'
 	option storage_pct '90'
+	option weekly '0'                   # weekly summary (#398)
+	option weekly_day 'mon'             # sun mon tue wed thu fri sat
+	option weekly_time '09:00'          # local time
 config channel 'ntfy'                   # enabled, server (https://ntfy.sh), topic*, token*
 config channel 'telegram'               # enabled, token*, chat_id
 config channel 'email'                  # enabled, host, port (587), security (starttls), user, password*, from, to
@@ -1181,6 +1211,25 @@ config channel 'email'                  # enabled, host, port (587), security (s
 - Messages are written on the router in English or French (`lang`), titled `<hostname>: …`; a new device shows its DHCP name, else the vendor from the OUI table.
 - ntfy: `POST <server>/<topic>?title=…&priority=…&tags=…` with the message as the body, `Authorization: Bearer <token>` when one is set. Telegram: `POST https://api.telegram.org/bot<token>/sendMessage` (`chat_id`, `text`, form-encoded). E-mail: `msmtp -C <rc> -t` with a config written 0600 to `/tmp/orbo/notify/msmtprc` for the send and removed after (`tls_trust_file /etc/ssl/certs/ca-certificates.crt`); `From: Orbo <from>`, UTF-8 plain text.
 - Residual risk: uclient-fetch takes the URL and headers on its command line, so the Telegram token, the ntfy topic and token are readable in `/proc/<pid>/cmdline` by local processes for the second or two a send takes. The message body and msmtp's password are only in 0600 files.
+
+### Weekly summary (#398)
+
+Off by default. `/usr/libexec/orbo-weekly` (started by `orbo-notify tick` once an hour and at the chosen time, never a daemon) writes it from what the router already recorded; texts and rules in `router/lib/orbo/weekly.uc`. `NotifySettings.weekly` is `{ enabled, day, time }`, and `set` takes any of the three (`weekly.day`, `weekly.time`: `bad-value`).
+
+| Section | Source | How long it is kept |
+| --- | --- | --- |
+| Outages | the connection samples (`orbo.quality`, one a minute, 24 h in RAM), added every hour to the record of the week | the record: RAM, copied to flash once a day and when an outage begins or ends (an hour apart at least). A restart loses at most what came after the last copy. |
+| New devices | the dhcp hotplug call that also makes the `device-new` notification (chosen or not) | the record, on flash at once. Only a router that gives the addresses (DHCP) sees them. |
+| Data used, top 5 devices | `orbo.traffic`, hourly, 30 days in RAM | lost by a restart unless traffic history is saved to flash; Internet lines only |
+| Updates | the daily check of the `update` event, read again with `apk --no-network` | RAM, two days. Left out while `update` is off or before the first check (an hour after a start). **The summary never fetches anything.** |
+| Last backup | `orbo.backup` (`/etc/orbo-backups`, USB drive) | flash |
+
+- A section without data is left out. One that covers less than the week says so: "Measured for 3 of 7 days", "Data used since 19 Nov 12:00", "New devices since 18 Nov". With nothing at all (a switch, an access point) the message is "Nothing to report this week."
+- Outage: two minutes or more without an answer to any ping, on every line. It begins only after a minute with an answer, so a provider that blocks pings and a router that is starting count as nothing (the section is then left out), and it goes on across a restart of up to an hour. With dual WAN, a line with outages of its own gets its own line.
+- The record is `/tmp/orbo/notify/weekly.json` and `/etc/orbo/notify-weekly.json` (0600, a few KB: outages and new devices of eight days, and the last chosen time handled). Turning the summary or the notifications off removes it.
+- When: the latest chosen time not handled yet. A router that was off or offline then sends it when it is back, within three days; later that week is skipped. Nothing goes out before a time server set the clock (or an hour after the start), nor while the Internet is down. Turning it on, or changing the day or time, never sends for a time already passed.
+- Once: a chosen time is queued once, and marked on flash as soon as one channel took the message, so a restart does not repeat it. A send that the service accepted but that timed out is sent again, like any notification.
+- It is its own message, never part of a digest; quiet hours and the hourly limit apply. Plain text on every channel (no Markdown or HTML mode), so names with `*`, `_` or `<` arrive as they are; names are cut at 40 bytes and lists at five, about 1.5 KB at most (ntfy takes 4096 bytes, Telegram 4096 characters).
 
 ### Outbound requests: an opt-in exception
 
@@ -1270,7 +1319,7 @@ The UI turns satellite mode on and off through the setup wizard (the Internet sc
 <!-- wi-fi sync (#354) -->
 ## `orbo.wifisync` (access points follow the main router's Wi-Fi, #354)
 
-Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.uc`, the access point's job `router/libexec/orbo-wifisync` (installed as `/usr/libexec/orbo-wifisync`). Backend namespace `wifiSync`. Wi-Fi settings only: an Orbo router does not manage another one.
+Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.uc`, the access point's job `router/libexec/orbo-wifisync` (installed as `/usr/libexec/orbo-wifisync`). Backend namespace `wifiSync`. Wi-Fi settings, and Orbo's own update when the access point allows it (#394): an Orbo router does not manage another one.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
@@ -1283,6 +1332,10 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 | `plan` | | `WifiPlan` (#356, below). Main router: `{ looked?, waiting, routers: { id?, name, state, radios, order? }[] }`, this router first. No routers when nobody asked in the last hour. Never scans. |
 | `planLook` | | `WifiPlan`. Main router: looks around, and asks the access points to at their next request. `invalid` with `fields`: `role` `not-allowed` (a follower). |
 | `planSend` | `id`, `radios: { radio, channel?, width?, power? }[]` | `WifiPlan`. Main router: what the user chose for one access point, which fetches it and applies it itself. `not-found`; `invalid` with `fields`: `radios` `no-report` (it has not answered since `planLook`), `empty`, `radio`, `pinned`, `channel`, `width`, `power` (not in what that radio's driver lists). |
+| `updates` | | `ApUpdates` (#394, below). Main router: `{ role, version, peers: { id, name, version?, behind?, updates, away }[], queue? }`; `updates` `on`, `off` (the access point's switch), `old` (an Orbo before this: update it by hand once), `unknown` (no news yet). `queue` `{ at, state, items: { id, name, state, error?, version? }[] }`. Access point: `{ role, version, link?: { main, allowed } }`. |
+| `updatesStart` | `ids: string[]` | `ApUpdates`. Main router: updates these access points in this order, one at a time. `invalid` with `fields`: `ids` `required`, `not-found`, `exists` (twice), `off`, `old`, `unknown`, `away`; `role` `not-allowed` (a follower). `conflict` while a queue runs. |
+| `updatesStop` | | `ApUpdates`. The one being updated finishes, no other starts. `not-found` when none runs. |
+| `updatesAllow` | `enabled: boolean` | `ApUpdates`. Access point: whether its main router may start its Orbo update. Off until turned on here, and again after `join`. `not-found` when it follows no router. |
 | `pull` | `id`, `nonce`, `body`, `data`, `mac` | Open to rpcd's `unauthenticated` group (no session): an access point's request, below. `permission-denied` for an unknown id, a bad `mac` or a malformed request alike, with nothing written. |
 
 - **Files**: `/etc/orbo/wifisync.json` (0600; keys, names, and on an access point the last settings received; kept by sysupgrade like the rest of `/etc/orbo`) and `/var/run/orbo/wifisync.json` (RAM: last news, tokens, retries). Keys are never in UCI.
@@ -1303,6 +1356,14 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 - **Left alone** (`pinned`): a radio with a mesh link (`mesh`) or a client interface (`uplink`), since the other end must follow; one on a radar channel that never looked around (`no-scan`), unless another of the user's routers is in the same air.
 - **Power** is only ever lowered: a radio another router of the user's hears above −55 dBm goes down towards −62 dBm, by 3 to 10 dB, to a listed value, not under 10 dBm (2.4 GHz) or 14 dBm (5 and 6 GHz). *Use full power* (Wi-Fi › Radios) removes `txpower`.
 - **Applied**: on the main router an ordinary `orbo.apply stage`; on an access point its unattended safe apply (`Channel plan from the main router`, 120 s rollback), kept only once every radio is back on the channel given (a radar check takes a minute) and the main router answers. What was undone is not tried again.
+
+**Updating access points (#394).** Pure logic in `router/lib/orbo/apupdate.uc`. Updates of Orbo only, for access points, satellites and switches that follow this router.
+
+- **Pull, nothing new is open.** The main router never connects to an access point, and an access point has no method reachable without a sign-in. The order travels in the reply of `pull`, which the access point already asks for once a minute, so it has that message's guarantees: made with this access point's key, encrypted, and tied to the random nonce of this very request (an old reply is refused).
+- **Exchange.** Every reply carries `up: {}`: this Orbo reads versions. From then on the request's `data` is `{ s: devices, u: { v: version, on: switch, o?: { id, s, e? } } }`. An order is `up: { id }`, a random id and nothing else: no package, version, address or option. A main router before #394 never sends `up`, so it never gets the longer form; an access point before #394 ignores `up`, and after three requests without `u` it is shown `old`.
+- **On the access point** (`orbo-wifisync`), only with its switch on (`link.updates` in `/etc/orbo/wifisync.json`; a new code turns it off): `orbo.packages` `update`, `self`, then `upgrade { packages: ["orbo"] }`, as Settings › About does, from its own feed list, checked by apk against its own keys. Not without the Orbo feed and key; not while a change waits for Keep or another package job runs. Until the install starts it goes on only while each reply still carries the order. An id is run once; after a restart it may be run again, and then finds nothing newer.
+- **Queue** (`/etc/orbo/apupdate.json`, 0600, about four small writes per access point; it survives a closed browser and a restart of the main router). No timer: it moves when an access point asks or when `updates` is read. Item states: `waiting`, `sent`, `running`, `done`, `failed`, `skipped`. The next one gets its order only once this one says `done` with a version that is the main router's (at the start of the queue) or newer. Otherwise the queue is `stopped`, the rest `skipped`, with `error`: `no-answer` (did not take its order in 5 minutes), `timeout` (not back 15 minutes after), `version` (its feed has nothing as new as this router), `off`, `feed` (no Orbo feed or key there), `lists` (`apk update` failed), `refused` (no room, or apk refused), `install`, `removed`. Queue states: `running`, `stopping`, `cancelled`, `done`, `stopped`.
+- **Trust.** Orders and news count only with the current token, so a replayed request takes no order. Whoever has an access point's key can at most have that access point install the newest signed Orbo of its feed, when its switch is on; apk never installs an older one.
 
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->

@@ -11,9 +11,10 @@
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { popen, readfile, writefile, unlink, stat } from 'fs';
+import { popen, readfile, writefile, unlink, stat, rename } from 'fs';
 import * as S from 'orbo.wifisync';
 import { safe_apply } from 'orbo.unattended';
+import * as A from 'orbo.apupdate'; // access point updates (#394)
 
 const conn = ubus.connect(null, 60);
 const NULL_SID = '00000000000000000000000000000000';
@@ -136,12 +137,36 @@ plan = call('orbo.wifisync', 'plan');
 check('and its result comes back', plan?.routers?.[1]?.order == 'ok', plan);
 check('the job\'s survey answers', type(call('orbo.wifi', 'survey', { scan: false })?.radios) == 'array');
 
+// Access point updates (#394): the version an access point says, an order for its turn only, how it went.
+const own = A.installed(readfile('/lib/apk/db/installed'));
+const waits = call('orbo.wifisync', 'updates');
+
+check('this router knows its own version', own != null && waits?.version == own, [own, waits]);
+check('no version from an access point yet', waits?.peers?.[0]?.version == null, waits);
+check('replies say that versions are read', type(rep?.up) == 'object' && rep.up.id == null, rep);
+exchange({ update: { v: '0.0.1-r1', on: false } });
+check('refused while its switch is off', call('orbo.wifisync', 'updatesStart', { ids: [link.id] }) == null);
+exchange({ update: { v: '0.0.1-r1', on: true } });
+
+let ups = call('orbo.wifisync', 'updates');
+
+check('its version and switch are shown', ups?.peers?.[0]?.version == '0.0.1-r1' && ups.peers[0].behind === true && ups.peers[0].updates == 'on', ups);
+ups = call('orbo.wifisync', 'updatesStart', { ids: [link.id] });
+check('updatesStart', ups?.queue?.state == 'running' && ups.queue.items[0].state == 'waiting', ups ?? conn.error());
+
+const up = exchange({ update: { v: '0.0.1-r1', on: true } })?.up;
+
+check('the order is an id and nothing else', A.is_id(up?.id) && length(up) == 1, rep);
+exchange({ update: { v: own, on: true, o: { id: up?.id, s: 'done' } } });
+ups = call('orbo.wifisync', 'updates');
+check('back with the version: done', ups?.queue?.state == 'done' && ups.queue.items[0].state == 'done', ups);
+
 h = post(HTTP, 'pull', { ...req, mac: replace(req.mac, /^./, substr(req.mac, 0, 1) == '0' ? '1' : '0') });
 check('a bad mac is refused', h?.result?.[0] == 6, h);
 h = post(HTTP, 'pull', {});
 check('an empty request is refused', h?.result?.[0] == 6, h);
 
-for (let m in ['status', 'addPeer', 'join', 'plan', 'planLook', 'planSend']) {
+for (let m in ['status', 'addPeer', 'join', 'plan', 'planLook', 'planSend', 'updates', 'updatesStart', 'updatesStop', 'updatesAllow']) {
 	h = post(HTTP, m, {});
 	check(`${m} needs a sign-in`, h?.error != null && h?.result == null, h);
 }
@@ -172,6 +197,37 @@ for (let i = 0; i < 30; i++) {
 
 check('the job synced with the main router', st?.state == 'ok' && st?.synced > 0, st);
 check('no request left behind', stat('/var/run/orbo/wifisync.req') == null);
+
+// Access point updates (#394): this router asks itself. Its switch, the order, the real `apk update` and `self` of
+// orbo.packages. The Orbo feed is put aside meanwhile, so that whatever it offers, this test never installs it.
+check('its switch is off at first', call('orbo.wifisync', 'updates')?.link?.allowed === false);
+check('its switch', call('orbo.wifisync', 'updatesAllow', { enabled: true })?.link?.allowed === true, conn.error());
+
+const role = (r) => { const u = cursor(); u.set('orbo', 'mesh', 'role', r); u.commit('orbo'); };
+const run_tick = () => { const p = popen('/usr/libexec/orbo-wifisync tick now 2>&1', 'r'), out = p.read('all'); p.close(); return out; };
+const FEED = '/etc/apk/repositories.d/orbo.list';
+let logged = run_tick() + run_tick();
+
+role('main');
+ups = call('orbo.wifisync', 'updates');
+check('the job sends its version', ups?.peers?.[0]?.version == own && ups.peers[0].updates == 'on', [ups, logged]);
+ups = call('orbo.wifisync', 'updatesStart', { ids: [link.id] });
+check('started for the job', ups?.queue?.state == 'running', ups ?? conn.error());
+role('ap');
+rename(FEED, `${FEED}.off`);
+
+for (let i = 0; i < 4; i++)
+	logged += run_tick();
+
+rename(`${FEED}.off`, FEED);
+role('main');
+ups = call('orbo.wifisync', 'updates');
+check('the job ran the self-update and said how it went', ups?.queue?.items?.[0]?.state == 'failed' &&
+	ups.queue.items[0].error == 'feed' && ups.queue.items[0].version == own, [ups, logged]);
+printf('     %J\n', ups?.queue);
+check('Orbo is the same as before', A.installed(readfile('/lib/apk/db/installed')) == own);
+role('ap');
+
 check('leave', call('orbo.wifisync', 'leave')?.link == null);
 
 /* ── unattended safe apply ───────────────────────────────────────────── */
@@ -204,6 +260,7 @@ else
 
 unlink(S.RUN);
 unlink('/var/run/orbo/wifiplan.json');
+unlink(A.FILE);
 unlink(`/tmp/orbo/wifiquality/ap-${link?.id}.json`);
 unlink('/tmp/orbo/wifiquality/ring.json');
 

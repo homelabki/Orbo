@@ -11,6 +11,8 @@ import type {
   NotifyOutcome,
   NotifySecurity,
   NotifySettings,
+  NotifyWeekly,
+  NotifyWeeklyMessage,
 } from '../api/types';
 
 export const EVENTS: NotifyEvent[] = [
@@ -34,6 +36,7 @@ export interface MockNotify {
   quiet: { enabled: boolean; start: string; end: string };
   rate_limit: number;
   storage_pct: number;
+  weekly: NotifyWeekly;
   ntfy: { enabled: boolean; server: string; topic: string; token: string };
   telegram: { enabled: boolean; token: string; chat_id: string };
   email: {
@@ -67,6 +70,7 @@ export function demoNotify(nowSec: number): MockNotify {
     quiet: { enabled: true, start: '22:00', end: '07:00' },
     rate_limit: 10,
     storage_pct: 90,
+    weekly: { enabled: false, day: 'mon', time: '09:00' },
     ntfy: { enabled: true, server: 'https://ntfy.sh', topic: 'maple-harbor-alerts', token: '' },
     telegram: { enabled: false, token: '', chat_id: '' },
     email: {
@@ -111,6 +115,7 @@ export function view(n: MockNotify, emailInstalled: boolean, queued = 0): Notify
     quiet: { ...n.quiet },
     rate_limit: n.rate_limit,
     storage_pct: n.storage_pct,
+    weekly: { ...n.weekly },
     channels: {
       ntfy: {
         enabled: n.ntfy.enabled,
@@ -239,6 +244,13 @@ export function apply(
     if (!Number.isInteger(v) || v < lo || v > hi) f[k] = 'out-of-range';
     else next[k] = v;
   };
+  for (const [k, v] of Object.entries(a.weekly ?? {})) {
+    if (k === 'enabled' && typeof v === 'boolean') next.weekly.enabled = v;
+    else if (k === 'day' && WEEKLY_DAYS.includes(v as NotifyWeekly['day']))
+      next.weekly.day = v as NotifyWeekly['day'];
+    else if (k === 'time' && RE.hhmm.test(String(v))) next.weekly.time = String(v);
+    else f[`weekly.${k}`] = ['enabled', 'day', 'time'].includes(k) ? 'bad-value' : 'not-allowed';
+  }
   range('rate_limit', 1, 60);
   range('storage_pct', 50, 99);
   for (const [id, c] of Object.entries(a.channels ?? {})) {
@@ -265,6 +277,56 @@ export function apply(
     }
   }
   return Object.keys(f).length ? { fields: f } : { next };
+}
+
+const WEEKLY_DAYS: NotifyWeekly['day'][] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/** The demo's weekly summary (#398), written like router/lib/orbo/weekly.uc does. */
+export function weekly(n: MockNotify, now: number): NotifyWeeklyMessage {
+  const fr = n.lang === 'fr';
+  const day = (back: number) =>
+    new Date(now - back * 86400000).toLocaleDateString(fr ? 'fr' : 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+    });
+  const lines = fr
+    ? [
+        `Du ${day(7)} au ${day(0)}`,
+        '',
+        `Internet : 1 coupure, 12 min (${day(3)} 14:05)`,
+        '',
+        'Nouveaux appareils : 2',
+        '- Pixel-9',
+        '- Appareil Sonos (…3f:2a)',
+        '',
+        'Données utilisées',
+        '- Fiber : 312,4 Go',
+        '- 4G : 1,2 Go',
+        'Appareils les plus gourmands',
+        '- Living Room TV : 121,7 Go',
+        '- Emma’s MacBook : 64,3 Go',
+        ...(n.events.update ? ['', 'Mises à jour disponibles : 3 paquets'] : ['']),
+        `Dernière sauvegarde : ${day(2)} 03:30`,
+      ]
+    : [
+        `${day(7)} to ${day(0)}`,
+        '',
+        `Internet: 1 outage, 12 min (${day(3)} 14:05)`,
+        '',
+        'New devices: 2',
+        '- Pixel-9',
+        '- Sonos device (…3f:2a)',
+        '',
+        'Data used',
+        '- Fiber: 312.4 GB',
+        '- 4G: 1.2 GB',
+        'Top devices',
+        '- Living Room TV: 121.7 GB',
+        '- Emma’s MacBook: 64.3 GB',
+        ...(n.events.update ? ['', 'Updates available: 3 packages'] : ['']),
+        `Last backup: ${day(2)} 03:30`,
+      ];
+  return { title: `OrboHome: ${fr ? 'Résumé de la semaine' : 'Weekly summary'}`, body: lines.join('\n') };
 }
 
 /** A test send: what the router would answer. */

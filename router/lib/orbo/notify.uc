@@ -31,6 +31,7 @@ const CHANNELS = ['ntfy', 'telegram', 'email'];
 const SECRETS = { ntfy: ['topic', 'token'], telegram: ['token'], email: ['password'] };
 
 const LANGS = ['en', 'fr'];
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const SECURITY = ['starttls', 'tls', 'none'];
 
 const DEFAULTS = {
@@ -40,6 +41,8 @@ const DEFAULTS = {
 	quiet_end: '07:00',
 	ntfy_server: 'https://ntfy.sh',
 	email_port: 587,
+	weekly_day: 'mon',
+	weekly_time: '09:00',
 };
 
 /** Messages per hour (`rate_limit`). */
@@ -49,6 +52,8 @@ const STORAGE_MIN = 50, STORAGE_MAX = 99;
 /** Queued notifications older than this are dropped unsent (seconds). */
 const MAX_AGE = 86400;
 const MAX_QUEUE = 50;
+/** The weekly summary (#398) waits longer: it is sent once a week. */
+const WEEKLY_MAX_AGE = 3 * 86400;
 
 /** Longest message body sent (bytes): ntfy keeps 4096, Telegram 4096 characters. */
 const MAX_BODY = 3500;
@@ -192,6 +197,12 @@ function config(raw) {
 		},
 		rate_limit: int_in(m.rate_limit, RATE_MIN, RATE_MAX, DEFAULTS.rate_limit),
 		storage_pct: int_in(m.storage_pct, STORAGE_MIN, STORAGE_MAX, DEFAULTS.storage_pct),
+		// weekly summary (#398): off by default
+		weekly: {
+			enabled: on(m.weekly),
+			day: m.weekly_day in DAYS ? m.weekly_day : DEFAULTS.weekly_day,
+			time: minutes(m.weekly_time) != null ? m.weekly_time : DEFAULTS.weekly_time,
+		},
 		channels: {
 			ntfy: {
 				enabled: on(n.enabled),
@@ -244,6 +255,20 @@ function wants(cfg, event, has_email) {
 	return !!cfg?.enabled && !!cfg.events?.[event] && length(ready_channels(cfg, has_email)) > 0;
 }
 
+/** The weekly summary (#398) is on and can be sent. */
+function wants_weekly(cfg, has_email) {
+	return !!cfg?.enabled && !!cfg.weekly?.enabled && length(ready_channels(cfg, has_email)) > 0;
+}
+
+/** A queued notification still to be sent at `now`: chosen, and not too old. */
+function current(cfg, item, now) {
+	if (type(item?.ts) != 'int')
+		return false;
+
+	return item.event == 'weekly' ? !!cfg.weekly?.enabled && now - item.ts <= WEEKLY_MAX_AGE
+		: !!cfg.events[item.event] && now - item.ts <= MAX_AGE;
+}
+
 /**
  * What `orbo.notify get` answers: the settings without secrets (`<secret>_set` instead), whether
  * msmtp is installed (`installed` on email), and the delivery state (`queued`, `last`).
@@ -272,6 +297,7 @@ function view(cfg, st) {
 		quiet: { ...cfg.quiet },
 		rate_limit: cfg.rate_limit,
 		storage_pct: cfg.storage_pct,
+		weekly: { ...cfg.weekly },
 		channels: ch,
 		queued: st?.queued ?? 0,
 	};
@@ -415,6 +441,24 @@ function check_set(cfg, a, has_email) {
 			if (next.quiet.enabled && next.quiet.start == next.quiet.end)
 				f['quiet.end'] = 'bad-value';
 		}
+	}
+
+	// weekly summary (#398)
+	if (a.weekly != null) {
+		if (type(a.weekly) != 'object')
+			f.weekly = 'bad-value';
+		else
+			for (let k, v in a.weekly) {
+				const good = { enabled: type(v) == 'bool', day: v in DAYS, time: type(v) == 'string' && minutes(v) != null }[k];
+
+				if (!good) {
+					f[`weekly.${k}`] = good == null ? 'not-allowed' : 'bad-value';
+					continue;
+				}
+
+				next.weekly[k] = v;
+				push(sets, ['main', k == 'enabled' ? 'weekly' : `weekly_${k}`, k == 'enabled' ? (v ? '1' : '0') : v]);
+			}
 	}
 
 	for (let k in [['rate_limit', RATE_MIN, RATE_MAX], ['storage_pct', STORAGE_MIN, STORAGE_MAX]])
@@ -657,6 +701,7 @@ const TEXT = {
 		speed: ['Internet slower than promised', '{iface}: the last {count} scheduled speed tests were clearly below the speed of your plan. Latest: {result}. Nothing on the router explains it: ask your provider.'],
 		'speed.down': '{got} of {plan} Mbps down', 'speed.up': '{got} of {plan} Mbps up',
 		rollback: ['A change was undone', '{what} was not kept in time, so the router went back to the previous settings at {time}.'],
+		weekly: ['Weekly summary', '{body}'],	// #398, the text: router/lib/orbo/weekly.uc
 		digest: ['{count} notifications', ''],
 		unknown: 'An unknown device',
 		vendor: 'A {vendor} device',
@@ -683,6 +728,7 @@ const TEXT = {
 		speed: ['Internet plus lent que promis', '{iface} : les {count} derniers tests de débit programmés sont nettement sous le débit de votre offre. Dernier test : {result}. Rien ne l’explique du côté du routeur : contactez votre opérateur.'],
 		'speed.down': '{got} sur {plan} Mbit/s en réception', 'speed.up': '{got} sur {plan} Mbit/s en envoi',
 		rollback: ['Une modification a été annulée', '{what} n’a pas été confirmé à temps : le routeur est revenu aux réglages précédents à {time}.'],
+		weekly: ['Résumé de la semaine', '{body}'],
 		digest: ['{count} notifications', ''],
 		unknown: 'Un appareil inconnu',
 		vendor: 'Un appareil {vendor}',
@@ -695,7 +741,9 @@ function fill(tpl, p) {
 	return replace(tpl, /\{([a-z_]+)\}/g, (all, k) => p[k] != null ? `${p[k]}` : all);
 }
 
-function duration(T, secs) {
+function duration(lang, secs) {
+	const T = TEXT[lang] ?? TEXT.en;
+
 	secs = max(int(secs), 0);
 
 	if (secs >= 3600)
@@ -767,7 +815,7 @@ function compose(item, ctx) {
 			tags = 'white_check_mark';
 
 			if (p.since != null) {
-				p.duration = duration(T, item.ts - p.since);
+				p.duration = duration(ctx?.lang, item.ts - p.since);
 				p.since = clock(ctx?.tz, p.since);
 			}
 		}
@@ -811,6 +859,10 @@ function compose(item, ctx) {
 			(d) => fill(T[`speed.${d}`], { got: p[d], plan: p[`plan_${d}`] })));
 		prio = 3;
 		tags = 'snail';
+		break;
+
+	case 'weekly':
+		tags = 'calendar';
 		break;
 
 	case 'rollback':
@@ -994,12 +1046,12 @@ function classify(id, rc, out) {
 }
 
 export {
-	EVENTS, CHANNELS, SECRETS, LANGS, SECURITY, DEFAULTS, MAX_AGE, MAX_QUEUE, MAX_BODY, TIMEOUT,
-	UPDATE_EVERY, UPDATE_FIRST, STORAGE_HYSTERESIS,
+	EVENTS, CHANNELS, SECRETS, LANGS, DAYS, SECURITY, DEFAULTS, MAX_AGE, MAX_QUEUE, MAX_BODY, TIMEOUT,
+	WEEKLY_MAX_AGE, UPDATE_EVERY, UPDATE_FIRST, STORAGE_HYSTERESIS,
 	urlencode, cut, addresses,
-	config, complete, ready_channels, wants, view, check_set,
+	config, complete, ready_channels, wants, wants_weekly, current, view, check_set,
 	clock, in_quiet, rate_ok, recent, backoff,
 	uplink_of, uplink_change, device_new, rollbacks,
-	compose, message,
+	fill, duration, compose, message,
 	request, msmtprc, mail, classify
 };
