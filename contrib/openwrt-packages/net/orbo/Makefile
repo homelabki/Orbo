@@ -158,7 +158,7 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# router packages (#403): installs mwan3, sqm-scripts, wireguard-tools and https-dns-proxy on a router,
 	# run by orbo.packages and, only while some are missing, by busybox crond once a minute (no daemon)
-	$(INSTALL_BIN) ./files/libexec/orbo-packages $(1)/usr/libexec/orbo-packages
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-packages $(1)/usr/libexec/orbo-packages
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-asu $(1)/usr/libexec/orbo-asu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-space $(1)/usr/libexec/orbo-space
