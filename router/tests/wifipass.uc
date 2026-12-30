@@ -61,6 +61,14 @@ const ins = run('rmmod mac80211_hwsim; insmod mac80211_hwsim radios=3');
 check('three simulated radios', wait_for(() => length(lsdir('/sys/class/ieee80211') ?? []) == 3, 10), [lsdir('/sys/class/ieee80211'), ins]);
 sleep(3000);	// OpenWrt's own detection writes /etc/config/wireless
 
+// hostapd runs as `network`: ubusd lets it in by a file it reads when it starts, which came with wpad after that.
+const on_ubus = () => length(conn.list('hostapd') ?? []) && length(conn.list('wpa_supplicant') ?? []);
+
+if (!on_ubus())
+	run('kill -HUP $(pidof ubusd); sleep 1; /etc/init.d/wpad restart');
+
+check('hostapd is on ubus', wait_for(on_ubus, 20), run('ls /usr/share/acl.d; ps w | grep -E "hostapd|wpa_supp|ubusd"'));
+
 // netifd loads its Wi-Fi part when it starts, and this image started without a radio.
 if (!length(conn.list('network.wireless') ?? [])) {
 	run('/etc/init.d/network restart');
