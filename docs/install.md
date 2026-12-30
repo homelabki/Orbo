@@ -21,7 +21,7 @@ free | awk '/^Mem/ {print int($2 / 1024) " MB of memory (100 or more: fine)"}'
 df -k /overlay | awk 'END {print $4 " KB of flash free (3000 or more: fine)"}'
 ```
 
-apk itself refuses an install that does not fit on the flash. It cannot refuse one for lack of memory: on a device with less than 128 MB the install ends with a warning, and the setup wizard repeats it.
+Do check: `apk` does not. On a full flash it writes what fits and leaves broken packages behind (seen with apk 3.0.5); free some space, then run `apk fix`, or remove Orbo with `apk del orbo`. On a device with less than 128 MB of RAM the install ends with a warning, and the setup wizard repeats it. Packages you add from Orbo afterwards are checked against the free space first.
 
 **Architectures.** The `orbo` package has no compiled code. What has been run:
 
