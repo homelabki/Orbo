@@ -1,17 +1,20 @@
 // wi-fi sync (#354): `orbo.wifisync` in the demo, following router/ucode/orbo-wifisync.uc and
 // router/lib/orbo/wifisync.uc (the source of truth, unit-tested there). There is no second router: an
 // access point added here reports in a minute later, up to date; one that joins is synced after 3 s.
-import type { WifiSyncLink, WifiSyncPeer, WifiSyncStatus } from '../api/types';
+import type { ApUpdateItem, ApUpdates, WifiSyncLink, WifiSyncPeer, WifiSyncStatus } from '../api/types';
 import { isClient } from './mesh';
 import type { Configs } from './uci';
 
 export interface MockWifiSync {
   peers?: { id: string; name: string; added: number }[];
-  link?: { address: string; main?: string; at: number };
+  link?: { address: string; main?: string; at: number; updates?: boolean };
+  /** access point updates (#394): started at, unix seconds. */
+  updates?: { at: number; to: string; ids: string[]; stop?: number };
 }
 
 export type Reply<T> =
-  { ok: true; data: T } | { ok: false; kind: 'invalid' | 'not-found'; fields: Record<string, string> };
+  | { ok: true; data: T }
+  | { ok: false; kind: 'invalid' | 'not-found' | 'conflict'; fields: Record<string, string> };
 
 const PREFIX = 'ORBOW1-';
 const FIRST_NEWS = 60;
@@ -63,7 +66,7 @@ export function status(s: MockWifiSync, cfg: Configs, t: number): Reply<WifiSync
   const now = Math.floor(t / 1000);
   if (isClient(cfg)) {
     if (!s.link) return { ok: true, data: { role: 'follower' } };
-    const { at, ...who } = s.link;
+    const { at, updates: _, ...who } = s.link;
     const done = now - at >= SYNC;
     const link: WifiSyncLink = { ...who, state: done ? 'ok' : 'pending' };
     if (done) Object.assign(link, { synced: at + SYNC, checked: now });
@@ -82,7 +85,7 @@ export function status(s: MockWifiSync, cfg: Configs, t: number): Reply<WifiSync
   };
 }
 
-const bad = (fields: Record<string, string>, kind: 'invalid' | 'not-found' = 'invalid') =>
+const bad = (fields: Record<string, string>, kind: 'invalid' | 'not-found' | 'conflict' = 'invalid') =>
   ({ ok: false, kind, fields }) as const;
 
 const hex = (seed: number, n: number) => {
@@ -145,4 +148,114 @@ export function syncNow(s: MockWifiSync, cfg: Configs, t: number): Reply<WifiSyn
   if (!isClient(cfg) || !s.link) return bad({}, 'not-found');
   s.link.at = Math.floor(t / 1000);
   return status(s, cfg, t);
+}
+
+/* ── access point updates (#394) ─────────────────────────────────────── */
+
+/** What each one takes: to come and ask, then to install. */
+const TAKE = 20;
+const INSTALL = 40;
+
+/** The release before `v`: what an access point of the demo runs until it is updated. */
+export function previousOrbo(v: string): string {
+  const [major = 1, minor = 0, patch = 0] = v.split(/[.-]/).map(Number);
+  if (patch) return `${major}.${minor}.${patch - 1}-r1`;
+  return minor ? `${major}.${minor - 1}.0-r1` : `${Math.max(0, major - 1)}.9.0-r1`;
+}
+
+function items(s: MockWifiSync, now: number): ApUpdateItem[] {
+  const u = s.updates;
+  if (!u) return [];
+  return u.ids.map((id, i): ApUpdateItem => {
+    const name = s.peers?.find((p) => p.id === id)?.name ?? '';
+    const from = u.at + i * (TAKE + INSTALL);
+    if (u.stop != null && from + TAKE > u.stop) return { id, name, state: 'skipped' };
+    if (now >= from + TAKE + INSTALL) return { id, name, state: 'done', version: u.to };
+    return { id, name, state: now >= from + TAKE ? 'running' : 'waiting' };
+  });
+}
+
+/** In the demo the first access point lets this router update it, the second does not, the third is too old. */
+export function updates(s: MockWifiSync, cfg: Configs, own: string, t: number): Reply<ApUpdates> {
+  const now = Math.floor(t / 1000);
+  if (isClient(cfg)) {
+    const l = s.link;
+    return {
+      ok: true,
+      data: {
+        role: 'follower',
+        version: own,
+        ...(l ? { link: { main: l.main ?? l.address, allowed: l.updates === true } } : {}),
+      },
+    };
+  }
+  const list = items(s, now);
+  const data: ApUpdates = {
+    role: 'main',
+    version: own,
+    peers: (s.peers ?? []).map((p, i) => {
+      if (now - p.added < FIRST_NEWS) return { id: p.id, name: p.name, updates: 'unknown', away: true };
+      if (i % 3 === 2) return { id: p.id, name: p.name, updates: 'old', away: false };
+      const version = list.find((x) => x.id === p.id)?.version ?? previousOrbo(own);
+      const behind = version !== own;
+      return { id: p.id, name: p.name, updates: i % 3 ? 'off' : 'on', away: false, version, behind };
+    }),
+  };
+  if (s.updates) {
+    const busy = list.some((x) => x.state === 'waiting' || x.state === 'running');
+    const stop = s.updates.stop != null;
+    data.queue = {
+      at: s.updates.at,
+      state: busy
+        ? stop
+          ? 'stopping'
+          : 'running'
+        : list.some((x) => x.state === 'skipped')
+          ? 'cancelled'
+          : 'done',
+      items: list,
+    };
+  }
+  return { ok: true, data };
+}
+
+export function updatesStart(
+  s: MockWifiSync,
+  cfg: Configs,
+  own: string,
+  ids: string[],
+  t: number,
+): Reply<ApUpdates> {
+  const v = updates(s, cfg, own, t);
+  if (!v.ok) return v;
+  if (v.data.role !== 'main') return bad({ role: 'not-allowed' });
+  if (!ids.length) return bad({ ids: 'required' });
+  for (const id of ids) {
+    const p = v.data.peers?.find((x) => x.id === id);
+    if (!p) return bad({ ids: 'not-found' });
+    if (p.updates !== 'on') return bad({ ids: p.updates });
+  }
+  if (v.data.queue && ['running', 'stopping'].includes(v.data.queue.state)) return bad({}, 'conflict');
+  s.updates = { at: Math.floor(t / 1000), to: own, ids: [...ids] };
+  return updates(s, cfg, own, t);
+}
+
+export function updatesStop(s: MockWifiSync, cfg: Configs, own: string, t: number): Reply<ApUpdates> {
+  const v = updates(s, cfg, own, t);
+  if (!v.ok) return v;
+  if (!s.updates || v.data.queue?.state !== 'running') return bad({}, 'not-found');
+  s.updates.stop = Math.floor(t / 1000);
+  return updates(s, cfg, own, t);
+}
+
+export function updatesAllow(
+  s: MockWifiSync,
+  cfg: Configs,
+  own: string,
+  enabled: boolean,
+  t: number,
+): Reply<ApUpdates> {
+  if (!isClient(cfg) || !s.link) return bad({}, 'not-found');
+  s.link.updates = enabled;
+  return updates(s, cfg, own, t);
 }

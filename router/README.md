@@ -38,7 +38,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-weekly` | `orbo-notify tick`, `orbo.notify` | weekly summary: record of the week, message (#398) |
 | `orbo-allowance` | cron, every minute; `init.d/orbo-allowance` (boot, clean restart) | monthly data allowance per uplink: count, alerts, cut-off (#363) |
 | `orbo-homeassistant` | cron, hotplug; `listen` by `init.d/orbo-homeassistant` | MQTT discovery and state, commands (#258) |
-| `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354) |
+| `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354); runs its own Orbo update when the main router asks and its switch is on (#394) |
 | `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |

@@ -349,6 +349,8 @@ rm -rf /var/run/orbo/homeassistant
 # wi-fi sync (#354): the cron line and the RAM state go; the keys (/etc/orbo/wifisync.json) stay.
 orbo_uncron '/usr/libexec/orbo-wifisync'
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
+# access point updates (#394): the queue goes.
+rm -f /etc/orbo/apupdate.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # data allowance (#363): the cron line, the cut-off and the RAM count go; the settings and the saved
 # count (/etc/orbo/allowance.json) stay.

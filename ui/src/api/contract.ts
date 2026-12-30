@@ -129,6 +129,7 @@ import type { WifiQuality, WifiQualityOf } from './types';
 import type { MeshBackhaul, MeshStatus, SatelliteChange } from './types';
 // wi-fi sync (#354)
 import type { WifiSyncStatus } from './types';
+import type { ApUpdates } from './types'; // access point updates (#394)
 // channel plan (#356)
 import type { WifiPlan, WifiPlanChange } from './types';
 // guest access (#359)
@@ -786,6 +787,14 @@ export interface Backend {
      * apply. This router's own radios go through `apply.stage`. `invalid` `fields`: `radios`; `not-found`: `id`.
      */
     planSend(id: string, radios: ({ radio: string } & WifiPlanChange)[]): R<WifiPlan>;
+    /** #394: the Orbo of each access point and the queue of updates, or this access point's own switch. */
+    updates(): R<ApUpdates>;
+    /** #394, main router: one at a time, in this order. `invalid` `fields`: `ids`, `role`; `conflict`: one runs. */
+    updatesStart(ids: string[]): R<ApUpdates>;
+    /** #394, main router: no other one after the one being updated. */
+    updatesStop(): R<ApUpdates>;
+    /** #394, access point: whether its main router may start its Orbo update. */
+    updatesAllow(enabled: boolean): R<ApUpdates>;
   };
 
   /* device approval (#358) */

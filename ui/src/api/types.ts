@@ -2743,6 +2743,49 @@ export interface WifiSyncStatus {
 }
 /* /wi-fi sync (#354) */
 
+/* access point updates (#394) */
+/** An access point that follows this router, and its Orbo (`orbo.wifisync updates`). */
+export interface ApUpdatePeer {
+  id: string;
+  name: string;
+  /** Its Orbo, `1.8.0-r1`; absent until it said so. */
+  version?: string;
+  /** Older than this router's. */
+  behind?: boolean;
+  /**
+   * `on`: this router may start its update; `off`: its own switch is off; `old`: its Orbo is too old for this,
+   * update it by hand once; `unknown`: no news yet.
+   */
+  updates: 'on' | 'off' | 'old' | 'unknown';
+  /** Silent for 3 minutes. */
+  away: boolean;
+}
+
+export interface ApUpdateItem {
+  id: string;
+  name: string;
+  state: 'waiting' | 'sent' | 'running' | 'done' | 'failed' | 'skipped';
+  error?: 'no-answer' | 'timeout' | 'version' | 'off' | 'feed' | 'lists' | 'refused' | 'install' | 'removed';
+  version?: string;
+}
+
+export interface ApUpdates {
+  role: 'main' | 'follower';
+  /** This router's own Orbo; null when apk did not install it. */
+  version: string | null;
+  peers?: ApUpdatePeer[];
+  /** The updates started last. `stopped`: one failed, the rest was left alone; `cancelled`: by the user. */
+  queue?: {
+    /** Unix seconds. */
+    at: number;
+    state: 'running' | 'stopping' | 'cancelled' | 'done' | 'stopped';
+    items: ApUpdateItem[];
+  };
+  /** Access point: the main router it follows, and whether that one may update it. */
+  link?: { main: string; allowed: boolean };
+}
+/* /access point updates (#394) */
+
 /* channel plan (#356) */
 /** What is suggested for a radio: `channel` and `width` come together. Absent: keep. */
 export interface WifiPlanChange {
