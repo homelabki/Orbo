@@ -47,6 +47,18 @@ test('set up Telegram, send tests, save quiet hours; secrets are never shown bac
   await expect(page.getByRole('button', { name: /Install msmtp/ })).toBeVisible();
 });
 
+test('weekly summary: choose the day, preview, saved', async ({ page }) => {
+  await signIn(page, './#/notifications');
+  await page.getByLabel('Send a weekly summary').check();
+  await page.getByLabel('Day', { exact: true }).selectOption('sun');
+  await page.getByLabel('Time', { exact: true }).fill('23:00');
+  await expect(page.getByText('goes out when they end, at 07:00')).toBeVisible();
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(page.getByTestId('weekly-message')).toContainText('Last backup:');
+  await page.reload();
+  await expect(page.getByLabel('Day', { exact: true })).toHaveValue('sun');
+});
+
 test('the System group links to notifications', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the sidebar is a drawer on phones');
   await signIn(page, './#/dashboard');

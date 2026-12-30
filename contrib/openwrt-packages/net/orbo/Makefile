@@ -136,6 +136,7 @@ define Package/orbo/install
 	# notifications (#253): sender and periodic checks run by busybox crond and hotplug (no daemon);
 	# the settings hold secrets: INSTALL_CONF installs them 0600
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-notify $(1)/usr/libexec/orbo-notify
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-weekly $(1)/usr/libexec/orbo-weekly
 	$(INSTALL_CONF) ./files/config/orbo_notify $(1)/etc/config/orbo_notify
 	# wi-fi sync (#354): the access point's job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifisync $(1)/usr/libexec/orbo-wifisync
@@ -380,6 +381,8 @@ if grep -qs '/usr/libexec/orbo-wifisync' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -f /var/run/orbo/wifisync.json /var/run/orbo/wifisync.req /var/run/orbo/wifiplan.json
+# access point updates (#394): the queue goes.
+rm -f /etc/orbo/apupdate.json
 rmdir /var/run/orbo/wifisync.lock 2>/dev/null
 # data allowance (#363): the cron line, the cut-off and the RAM count go; the settings and the saved
 # count (/etc/orbo/allowance.json) stay.
