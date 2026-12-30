@@ -1119,6 +1119,8 @@ export {
 	op_call,
 	label_key,
 	same_value,
+	sim_of,	// history (#399)
+	sim_entry,
 	stage_plan,
 	resolve_op,
 	rename_labels,
