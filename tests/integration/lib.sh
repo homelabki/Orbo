@@ -92,8 +92,9 @@ qemu_args() {
   fwd=
   for f in "$@"; do fwd="$fwd,hostfwd=tcp:127.0.0.1:$f"; done
   if [ "$VM_ARCH" = mips ]; then
-    # malta: no virtio driver in its kernel; an IDE disk and two PCnet cards. Always emulated.
-    echo "-M malta -cpu 24Kc -m 128 -no-reboot -kernel $KERNEL" \
+    # malta: no virtio driver in its kernel; an IDE disk and two PCnet cards. No screen (its default
+    # card needs a ROM Ubuntu packages apart). Always emulated.
+    echo "-M malta -cpu 24Kc -m 128 -vga none -no-reboot -kernel $KERNEL" \
       "-append 'root=/dev/sda rootfstype=ext4 rootwait console=ttyS0 noinitrd'" \
       "-drive file=$img,format=raw,if=ide,index=0" \
       "-netdev user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100$fwd" \
