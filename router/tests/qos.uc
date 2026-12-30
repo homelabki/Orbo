@@ -72,7 +72,7 @@ const wan = filter(dump.interface ?? [], (i) => i.interface == 'wan')[0];
 const dev = wan?.l3_device ?? wan?.device;
 
 check('the VM has a WAN device', dev != null, dump);
-check('sqm-scripts is installed (orbo depends on it)', length(sh('ls /etc/init.d/sqm 2>/dev/null')) > 0);
+check('sqm-scripts is installed (router packages, #403)', length(sh('ls /etc/init.d/sqm 2>/dev/null')) > 0);
 
 const before = cursor().get_all('sqm');
 

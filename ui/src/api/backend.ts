@@ -241,6 +241,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       self: () => call('orbo.packages', 'self', {}, { timeoutMs: 30_000 }),
       // install space (#210)
       estimate: (target) => call('orbo.packages', 'estimate', { ...target }, { timeoutMs: 60_000 }),
+      // router packages (#403)
+      wanted: () => call('orbo.packages', 'wanted'),
+      want: (features) => call('orbo.packages', 'want', { features }),
     },
 
     // events (#63)
@@ -533,6 +536,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     wifiSchedule: {
       status: () => call('orbo.wifischedule', 'status'),
       override: (iface, on) => call('orbo.wifischedule', 'override', { iface, on }),
+    },
+
+    /* lights (#400) */
+    leds: {
+      status: () => call('orbo.leds', 'status'),
+      set: ({ mode, start, stop }) => call('orbo.leds', 'set', { mode, start, stop }),
+      blink: (stop) => call('orbo.leds', 'blink', { stop }),
     },
 
     /* guided connection check (#357) */

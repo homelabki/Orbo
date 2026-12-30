@@ -132,6 +132,10 @@ function lsdir(path) {
 
 // wizard (#35)
 function writefile(path, data) {
+	// leds (#400): FAKE.kernel(path, data) stands in for sysfs; true when it took the write.
+	if (global.FAKE.kernel?.(path, `${data}`))
+		return length(`${data}`);
+
 	global.FAKE.files[path] = `${data}`;
 	return length(`${data}`);
 }

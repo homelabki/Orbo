@@ -324,6 +324,7 @@ export type FeatureId =
   | 'mwan3'
   | 'sqm'
   | 'wireguard'
+  | /* router packages (#403) */ 'doh'
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
@@ -475,6 +476,26 @@ export interface InstallEstimate {
   fits: boolean;
 }
 /* /install space (#210) */
+
+/* router packages (#403) */
+/**
+ * `orbo.packages wanted`: the packages a router should have (dual WAN, smart queue, WireGuard, encrypted DNS)
+ * and does not yet. The router installs them on its own once there is Internet.
+ */
+export interface WantedPackages {
+  /** Features still missing; empty with `none`. */
+  features: FeatureId[];
+  state: 'none' | 'waiting' | 'installing' | 'offline' | 'failed';
+  /** `setup`: chosen in the wizard; `upgrade`: put back after an upgrade or a new firmware image. */
+  reason?: 'setup' | 'upgrade';
+  /** With `failed`. `dns`: installed, but the encrypted DNS does not answer yet. */
+  error?: 'no-space' | 'not-found' | 'install' | 'dns';
+  message?: string;
+  /** With `failed`: the next automatic try (Unix seconds). */
+  retry_at?: number;
+  job?: PackageJob;
+}
+/* /router packages (#403) */
 
 /* ── clients (#40): client inventory (orbo.clients) ──────────────────── */
 
@@ -1096,6 +1117,11 @@ export interface WizardPlan {
   lan?: WizardLan;
   wifi?: WizardWifi;
   system: WizardSystem;
+  /**
+   * router packages (#403): `false` leaves out those no answer needs (a small flash). Default: a router gets
+   * all four, another role none.
+   */
+  router_packages?: boolean;
 }
 
 /** One problem with a plan: the step to send the user back to and the field to mark. */
@@ -1307,8 +1333,10 @@ export interface DnsUpstream {
   servers: string[];
   /** https-dns-proxy instances, by port (empty unless DoH is on). */
   doh: DohProvider[];
-  /** https-dns-proxy is installed (always, with the full package). */
+  /** https-dns-proxy is installed (optional, #403). */
   doh_available: boolean;
+  /** Encrypted DNS was chosen and starts once https-dns-proxy is installed (#403). */
+  doh_pending?: true;
   /** At least one instance runs. */
   doh_running: boolean;
 }
@@ -2996,6 +3024,35 @@ export interface WifiScheduleStatus {
   networks: WifiScheduleState[];
 }
 /* /wi-fi schedules (#360) */
+
+/* lights (#400) */
+/** `schedule`: off from `start` to `stop` every day. */
+export type LedsMode = 'on' | 'off' | 'schedule';
+
+export interface LedsInput {
+  mode: LedsMode;
+  /** HH:MM, router time; a stop before the start is the next day. Used with `schedule`. */
+  start: string;
+  stop: string;
+}
+
+export interface LedsStatus extends LedsInput {
+  /** LEDs the router lets Orbo drive. 0: nothing to show. */
+  count: number;
+  /** The clock was set by NTP since the start. Until then a schedule does nothing. */
+  clock: boolean;
+  /** They should be off now. */
+  due: boolean;
+  /** They were turned off. */
+  dark: boolean;
+  /** Those that still say they are lit while `dark`: the hardware or another program drives them. */
+  lit: string[];
+  /** Seconds of blinking left. */
+  blink: number;
+  /** OpenWrt's own setting (`system.leds_off`) keeps them off. */
+  system_off: boolean;
+}
+/* /lights (#400) */
 
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 

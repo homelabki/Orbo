@@ -21,7 +21,7 @@ Conventions: `R` is the router's LAN address (default `192.168.1.1`). Commands r
   ```sh
   apk update && apk add orbo
   ```
-  Expected: no error, no prompt, dependencies pulled (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy…), `wpad-basic-mbedtls` left in place (`apk info -e wpad-basic-mbedtls`).
+  Expected: no error, no prompt, dependencies pulled (not mwan3, sqm-scripts, wireguard-tools or https-dns-proxy: the wizard installs those on a router, #403), `wpad-basic-mbedtls` left in place (`apk info -e wpad-basic-mbedtls`).
 - [ ] Time it: `time apk add orbo` (record it). Free flash before/after: `df -h /overlay`.
 - [ ] Ports: `netstat -lnt | grep -E ':(80|443|8888|8889) '` shows 8888 and 8889 next to 80/443.
 - [ ] Laptop: `http://R:8888` opens Orbo; `https://R:8889` opens it after accepting the self-signed certificate (check the certificate names the router's hostname and LAN IP).
@@ -85,6 +85,7 @@ Mark each OK / issue. Use real devices for clients.
 - [ ] **Scheduled speed test** (#397): Internet page, Speed test › Set up: a time 3 minutes from now, the real speed of the plan. The test runs by itself, the card says "in line with your plan" or why it cannot tell (a small router on a fast line: its processor). Start a big download before the time: the test waits. With dual WAN, each line gets its own speed. Turn it off at the end.
 - [ ] **Weekly summary** (#398): Notifications page, turn it on, Preview, Send it now: the phone shows the same text. Set the day to today and the time to two minutes from now, save: it arrives once. Restart the router: it does not come again. Unplug the Internet for 5 minutes, wait an hour: Preview lists the outage.
 - [ ] **Data allowance** (#363): Internet page, set a limit on the 4G or backup line with *Used so far* just under 100 % and the cut-off on; use a little data: notification, then "is cut off" within 2 minutes. With dual WAN the traffic moves to the other line; Orbo still opens from the LAN; *Allow until the reset* brings it back. Restart the router: the count is still there. Remove the limit at the end.
+- [ ] **Lights** (#400): Maintenance › Lights (absent when `ls /sys/class/leds` shows nothing). Note `for l in /sys/class/leds/*; do echo "$l $(cat $l/brightness) $(grep -o '\[.*\]' $l/trigger)"; done` first. *Blink the lights*: they flash for a minute, then the same command prints the same triggers. *Always off*, save: which lights stay on (ports, power)? Restart: they go off again at the end of the start. *On*: all as before, port and Wi-Fi lights follow traffic. *Off at night* over the current time: off within a minute; pull the power, they go off again once the clock is set. Unplug the power during a blink: normal after the start.
 - [ ] **Logs**: events for what you did today; the live system log scrolls.
 - [ ] **Settings**: change the password; SSH key-only (only after adding a key!); Force HTTPS (from the HTTPS page); router name; time zone; theme; language (French).
 - [ ] **Maintenance**: download a backup, restore it; firmware upgrade (see 7); scheduled restart saves; restart.
