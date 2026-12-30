@@ -68,6 +68,13 @@ function sections(config, type_) {
 	return out;
 }
 
+// A test before this one may leave a change of a script that nobody but that script keeps, 5 s later at least
+// (guestpass.uc, `end`): orbo.apply refuses any other change meanwhile.
+for (let i = 0; i < 90 && api('status')?.state == 'confirming'; i++)
+	sleep(1000);
+
+check('no change waits for Keep at the start', api('status')?.state != 'confirming', api('status'));
+
 const rules = () => map(sections('firewall', 'rule'), (r) => r.name);
 const rule = (name) => filter(sections('firewall', 'rule'), (r) => r.name == name)[0];
 const sys = sections('system', 'system')[0]['.name'];
