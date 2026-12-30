@@ -126,7 +126,8 @@
 <Card title={t('wifi.pw.title')}>
   <div class="body">
     <p class="muted">{t('wifi.pw.lead')}</p>
-    {#if s.passwords.length}
+    <!-- An access point that follows does not know their names. -->
+    {#if s.ready && s.passwords.length}
       <ul>
         {#each s.passwords as p (p.id)}
           <li>
@@ -156,17 +157,15 @@
                   {t('wifi.show')}
                 </Button>
               {/if}
-              {#if s.ready}
-                <Button
-                  size="sm"
-                  variant="danger-quiet"
-                  disabled={busy}
-                  aria-label={t('wifi.pw.revokeName', { name: p.name })}
-                  onclick={() => open({ kind: 'revoke', pass: p })}
-                >
-                  {t('wifi.pw.revoke')}
-                </Button>
-              {/if}
+              <Button
+                size="sm"
+                variant="danger-quiet"
+                disabled={busy}
+                aria-label={t('wifi.pw.revokeName', { name: p.name })}
+                onclick={() => open({ kind: 'revoke', pass: p })}
+              >
+                {t('wifi.pw.revoke')}
+              </Button>
             </div>
           </li>
         {/each}
