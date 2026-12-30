@@ -55,9 +55,18 @@ let apk = null;
 if (!wait_for(() => { apk = run('apk add kmod-mac80211-hwsim ucode-mod-nl80211 iw; echo rc=$?'); return index(apk, 'rc=0') >= 0; }, 5))
 	check('simulated radios installed', false, apk);
 
-run('rmmod mac80211_hwsim; modprobe mac80211_hwsim radios=3 || insmod mac80211_hwsim radios=3');
-check('three simulated radios', wait_for(() => length(lsdir('/sys/class/ieee80211') ?? []) == 3, 10), lsdir('/sys/class/ieee80211'));
+// (modprobe takes no parameter here.)
+const ins = run('rmmod mac80211_hwsim; insmod mac80211_hwsim radios=3');
+
+check('three simulated radios', wait_for(() => length(lsdir('/sys/class/ieee80211') ?? []) == 3, 10), [lsdir('/sys/class/ieee80211'), ins]);
 sleep(3000);	// OpenWrt's own detection writes /etc/config/wireless
+
+// netifd loads its Wi-Fi part when it starts, and this image started without a radio.
+if (!length(conn.list('network.wireless') ?? [])) {
+	run('/etc/init.d/network restart');
+	check('netifd knows Wi-Fi', wait_for(() => length(conn.list('network.wireless') ?? []) && call('network.interface.lan', 'status')?.up, 60),
+		run('logread | grep -i wireless | tail -n 5'));
+}
 
 const phys = sort(lsdir('/sys/class/ieee80211') ?? []), PHY = phys[0];
 const c0 = cursor();
@@ -102,7 +111,7 @@ const master = (i) => basename(readlink(`/sys/class/net/${i}/master`) ?? '');
 const beacons = () => index(run(`iw dev ${ifname()} info`), `ssid ${SSID}`) >= 0;
 
 function diag() {
-	print(run(`cat /etc/config/wireless; ubus call network.wireless status; iw dev; cat /var/run/hostapd-${PHY}.conf | grep -v -i pass; ls -la /etc/orbo-wifi-*; ps w | grep -E "hostapd|wpa_supp"; logread | grep -E "hostapd|wifi|netifd|wpa_supp" | tail -n 60`), '\n');
+	print(run(`ubus list | grep -E "wireless|hostapd"; cat /etc/config/wireless; ubus call network.wireless status; iw dev; cat /var/run/hostapd-${PHY}.conf | grep -v -i pass; ls -la /etc/orbo-wifi-*; ps w | grep -E "hostapd|wpa_supp"; logread | grep -E "hostapd|wifi|netifd|wpa_supp" | tail -n 60`), '\n');
 }
 
 if (!check('the access point is on', wait_for(() => ifname() && beacons(), 60)))
@@ -151,10 +160,13 @@ check('the file: root and hostapd only', st?.perm != null && !st.perm.other_read
 /* ── devices ─────────────────────────────────────────────────────────── */
 
 function device(n, key) {
-	const phy = phys[n], dev = (lsdir(`/sys/class/ieee80211/${phy}/device/net`) ?? [])[0];
+	const dev = `orbosta${n}`, out = run(`iw phy ${phys[n]} interface add ${dev} type managed`);
 
+	check(`device ${n}`, stat(`/sys/class/net/${dev}`) != null, out);
 	writefile(`/tmp/orbo-sta${n}.conf`, `network={\n\tssid="${SSID}"\n\tpsk="${key}"\n\tkey_mgmt=WPA-PSK\n\tscan_freq=2412\n}\n`);
-	run(`ip link set ${dev} up; wpa_supplicant -B -P /tmp/orbo-sta${n}.pid -D nl80211 -i ${dev} -c /tmp/orbo-sta${n}.conf`);
+	const sup = run(`ip link set ${dev} up; wpa_supplicant -B -P /tmp/orbo-sta${n}.pid -D nl80211 -i ${dev} -c /tmp/orbo-sta${n}.conf; echo rc=$?`);
+
+	check(`device ${n}: wpa_supplicant runs`, index(sup, 'rc=0') >= 0, sup);
 
 	return lc(trim(readfile(`/sys/class/net/${dev}/address`) ?? ''));
 }
