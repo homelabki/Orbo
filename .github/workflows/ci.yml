@@ -112,7 +112,7 @@ jobs:
   # the `integration` job.
   apk:
     name: Build .apk (OpenWrt 25.12 SDK, aarch64)
-    # TEMPORARY (#392) needs: ui
+    needs: ui
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
