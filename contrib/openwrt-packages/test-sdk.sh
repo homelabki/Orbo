@@ -10,10 +10,21 @@
 #   3. builds that feed package the way openwrt/packages would, without ORBO_ROOT,
 #   4. compares its installed tree with the one package/orbo/Makefile just produced: any file
 #      missing, extra or different fails the job (the two Makefiles must install the same thing).
+#   5. compares the package scripts of the two Makefiles, which the installed tree does not show (#415).
 #   test-sdk.sh
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 sdk=$root/.cache/sdk/sdk
+# A postrm that called a function only package/orbo/Makefile defined left Orbo's cron lines behind (#415).
+section() { sed -n "/^define Package\/orbo\/$2\$/,/^endef\$/p" "$root/$1"; }
+for s in conffiles postinst prerm postrm; do
+  [ -n "$(section package/orbo/Makefile "$s")" ] || { echo "no $s in package/orbo/Makefile" >&2; exit 1; }
+  if [ "$(section package/orbo/Makefile "$s")" != "$(section contrib/openwrt-packages/net/orbo/Makefile "$s")" ]; then
+    echo "::error::$s differs between package/orbo/Makefile and contrib/openwrt-packages/net/orbo/Makefile: copy it" >&2
+    exit 1
+  fi
+done
+
 [ -d "$sdk/build_dir" ] || { echo "no SDK build in $sdk: run scripts/build-apk.sh first" >&2; exit 1; }
 version=$(sed -n 's/^PKG_VERSION:=//p' "$root/package/orbo/Makefile")
 work=$(mktemp -d)
