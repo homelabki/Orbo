@@ -87,6 +87,7 @@ import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './type
 import type { UpnpStatus } from './types';
 // casting and printers (#362)
 import type { ReflectorStatus } from './types';
+import type { ExposureStatus } from './types'; // what is open (#396)
 // apps (#78)
 import type { AppsStatus } from './types';
 // banip (#364)
@@ -553,6 +554,12 @@ export interface Backend {
    */
   reflector: {
     status(): R<ReflectorStatus>;
+  };
+
+  /* what is open (#396) */
+  /** What UCI cannot tell the "What's open" screen (`orbo.exposure`): firewall loaded, files Orbo does not read. */
+  exposure: {
+    status(): R<ExposureStatus>;
   };
 
   /* system (#66) */

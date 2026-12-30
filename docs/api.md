@@ -804,6 +804,30 @@ Off sets `reflect 0` and deletes every `firewall.orbo_mdns_*`; removing the pack
 
 <!-- /casting and printers (#362) -->
 
+## `orbo.exposure` (what is open from the Internet, #396)
+
+<!-- what is open (#396) -->
+
+File `router/ucode/orbo-exposure.uc`. Type `ExposureStatus`. Read only; nothing outside the router is asked.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `ExposureStatus`: `firewall` (`on`: `nft list tables inet` lists `fw4`; `off`: it does not; `unknown`: nft did not answer), `custom` (at most 20 paths: files of `/etc/nftables.d` and `/usr/share/nftables.d`, and enabled `include` sections of `firewall`, that hold more than comments; Orbo's own and miniupnpd's are left out). |
+
+The What's open screen (`#/exposure`, `ui/src/routes/exposure/model.ts`) puts it together with `uci get` (`network`, `firewall`, `orbo`, `wireless`, `dhcp`, `upnpd`, staged changes included), `network.interface dump`, `orbo.upnp status`, `orbo.tailscale status` and the DHCP leases and host hints (device names).
+
+- **Uplink zones**: fw4 zones named `wan*` / `wwan*`, or holding an uplink network (`wan*`, `wwan*`, or a protocol only an uplink uses; `dhcp` too, except on `lan`, `guest`, `iot`) by name or device. An uplink in no zone follows the global `input` policy.
+- **Listed**: uplink zones with `input ACCEPT`; global `forward ACCEPT`; `forwarding` and ACCEPT `rule` sections from an uplink zone or `*` (to the router, a local zone or `*`); DNAT `redirect` sections (without `src_dport`: DMZ); UPnP mappings, and UPnP itself while it runs; WireGuard (the rule for an interface's `listen_port`); Tailscale while signed in.
+- **Opinion**: `close` (every port, the router's own sign-in, SSH or DNS, services that are attacked all the time), `check` (SSH, unencrypted pages, more than 100 ports, a whole network, an unknown device or one without a fixed address, an address list), `fine`. ICMP, IGMP, DHCP renewal and OpenWrt's IPsec rules are recognised by what they let in, not by their name, and listed apart as normal. Disabled entries are listed apart too.
+- **Close** stages `enabled '0'` on the section (label `Close: <name>`), `input` or `forward` `REJECT` for a policy, `upnpd.<section>.enabled '0'` for UPnP. Orbo's WireGuard server and Tailscale link to their screen.
+- **Line**: from the uplink's own IPv4 address: 100.64.0.0/10, 192.0.0.0/24 or proto `map` is CGNAT, a private address means another router in front.
+- **Unknown**: a source that failed, or files Orbo does not read, are named, and the screen then never says that nothing is open. `network` unreadable: no report at all.
+- Access point, satellite and bridge mode, or no uplink network: the screen says the main router decides.
+
+Limits: blocking rules, banIP and device approval are not subtracted (an entry can be less open than it says); a VPN client's provider side, Tailscale Funnel, IPv6 ports opened by UPnP and MAP port ranges are not looked at.
+
+<!-- /what is open (#396) -->
+
 ## `orbo.system` (backup, restore, sysupgrade and scheduled reboot, #66)
 
 File `router/ucode/orbo-system.uc`, pure logic in `router/lib/orbo/system.uc`. No daemon: sysupgrade, the factory reset and the Wi-Fi restart are one-shot commands started detached a few seconds after the reply. Uploads live in RAM (`/tmp/orbo/system/upload`, state in `upload.json`).

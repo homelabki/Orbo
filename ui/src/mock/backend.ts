@@ -2014,6 +2014,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       status: () => call('orbo.reflector.status', () => ok(reflectorStatus())),
     },
 
+    /* what is open (#396) */
+    exposure: {
+      status: () => call('orbo.exposure.status', () => ok({ firewall: 'on', custom: [] })),
+    },
+
     /* system (#66) */
     maintenance: {
       sensors: () => call('orbo.system.sensors', () => ok({ sensors: rt.temperatures(ctx()) })), // #365

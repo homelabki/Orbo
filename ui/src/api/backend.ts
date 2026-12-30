@@ -369,6 +369,10 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
     reflector: {
       status: () => call('orbo.reflector', 'status'),
     },
+    /* what is open (#396) */
+    exposure: {
+      status: () => call('orbo.exposure', 'status'),
+    },
 
     /* storage (#77) */
     storage: {
