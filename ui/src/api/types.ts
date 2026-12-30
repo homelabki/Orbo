@@ -1820,6 +1820,15 @@ export interface ReflectorStatus {
   networks: string[];
 }
 
+/* ── what is open (#396): orbo.exposure ─────────────────────────────── */
+
+export interface ExposureStatus {
+  /** fw4's rules are loaded in the kernel; `unknown` when nft did not answer. */
+  firewall: 'on' | 'off' | 'unknown';
+  /** Firewall files with rules Orbo does not read (nftables snippets, includes), at most 20. */
+  custom: string[];
+}
+
 /* ── system (#66): backup, uploads, sysupgrade, scheduled reboot (orbo.system) ── */
 
 export type RebootDay = 'daily' | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
