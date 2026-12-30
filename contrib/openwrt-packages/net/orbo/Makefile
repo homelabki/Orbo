@@ -157,6 +157,9 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
 	# cable health (#393): link speed, errors and loops, once a minute by busybox crond (no daemon)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-cables $(1)/usr/libexec/orbo-cables
+	# lights (#400): the only writer of /sys/class/leds, run at boot, by orbo.leds and by busybox crond (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-leds $(1)/usr/libexec/orbo-leds
+	$(INSTALL_BIN) ./files/init.d/orbo-leds $(1)/etc/init.d/orbo-leds
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# firmware (#252): the one-shot online upgrade runner orbo.firmware check/build launches (no daemon)
@@ -232,6 +235,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # data allowance (#363): count at boot, save on a clean restart.
 /etc/init.d/orbo-allowance enable
 /etc/init.d/orbo-allowance restart
+# lights (#400): off at boot and at night when they should be; nothing is touched unless turned on.
+/etc/init.d/orbo-leds enable
+/etc/init.d/orbo-leds restart
 # device approval (#358): boot sync and reload triggers; nothing is enforced unless turned on.
 /etc/init.d/orbo-approval enable
 /etc/init.d/orbo-approval restart
@@ -271,6 +277,9 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-allowance disable 2>/dev/null
 # wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
 [ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
+# lights (#400): on again, as OpenWrt set them.
+/etc/init.d/orbo-leds disable 2>/dev/null
+[ -x /usr/libexec/orbo-leds ] && /usr/libexec/orbo-leds release
 exit 0
 endef
 
@@ -396,6 +405,13 @@ if grep -qs '/usr/libexec/orbo-cables' /etc/crontabs/root; then
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
 fi
 rm -rf /tmp/orbo/cables
+# lights (#400): the cron line and the RAM state go (prerm turned them on again).
+if grep -qs '/usr/libexec/orbo-leds' /etc/crontabs/root; then
+	sed -i '/\/usr\/libexec\/orbo-leds/d' /etc/crontabs/root
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
+fi
+rm -f /var/run/orbo/leds.json /var/run/orbo/leds.json.tmp
+rmdir /var/run/orbo/leds.lock 2>/dev/null
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

@@ -64,6 +64,10 @@ config portal 'portal'
 # off time starts), start and stop (HH:MM; a stop not after the start is the next day), enabled.
 # See docs/api.md › orbo.wifischedule.
 
+# lights (#400): `config leds 'leds'`, written by Maintenance > Lights (orbo.leds set): mode 'on', 'off' or
+# 'schedule' (off from start to stop, HH:MM, every day; a stop before the start is the next day). OpenWrt's own
+# `led` sections in /etc/config/system are not touched. See docs/api.md › orbo.leds.
+
 # backups (#255): `config backup 'backup'`, created by /etc/uci-defaults/90-orbo and changed from
 # Maintenance › Automatic backups (orbo.backup configure). schedule 'off'|'daily'|'weekly', day
 # (sun…sat), time (HH:MM): a full `sysupgrade -b` copy, by busybox crond (`# orbo-backup` line).
