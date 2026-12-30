@@ -496,6 +496,11 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       plan: () => call('orbo.wifisync', 'plan'),
       planLook: () => call('orbo.wifisync', 'planLook', {}, { timeoutMs: WIFI_SCAN_TIMEOUT_MS }),
       planSend: (id, radios) => call('orbo.wifisync', 'planSend', { id, radios }),
+      // access point updates (#394)
+      updates: () => call('orbo.wifisync', 'updates'),
+      updatesStart: (ids) => call('orbo.wifisync', 'updatesStart', { ids }),
+      updatesStop: () => call('orbo.wifisync', 'updatesStop'),
+      updatesAllow: (enabled) => call('orbo.wifisync', 'updatesAllow', { enabled }),
     },
 
     /* device approval (#358) */

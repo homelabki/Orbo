@@ -195,6 +195,18 @@ A name or password changed on the access point is put back within a minute: chan
 passwords travel encrypted, with a key that only that access point has. Removing an access point on the main
 router stops its key; change the Wi-Fi password too if the device was lost or stolen.
 
+**Updating Orbo on the access points.** The main router can start the Orbo update of the devices that follow it (access
+points, satellites, switches), from **Settings › Orbo on your access points**:
+
+1. Update each of them by hand once to a version that has this (1.8 or later): **Settings › About** on the device.
+2. On each one, **Settings › Updates from the main router**: turn on *Let the main router update Orbo here*. It is off
+   until you do.
+3. Update the main router first, then choose *Update* or *Update all* there.
+
+They are updated one at a time, about three minutes each, and you can close the page. If one does not come back with the
+new version within about 15 minutes, or cannot update, Orbo stops there, says why, and leaves the others as they are. Each
+device downloads the signed package itself: the main router can only say "update now". This updates Orbo, not OpenWrt.
+
 **Channel plan.** With at least one access point that follows this Wi-Fi, **Wi-Fi › Channel plan** suggests channels,
 widths and transmit power so that your routers do not disturb each other. *Make a plan* has each of them look around
 for a few seconds; the answers take about two minutes. Then apply the suggestions one router at a time, or all at

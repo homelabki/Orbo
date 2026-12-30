@@ -81,3 +81,38 @@ test('About: check the key, update Orbo to the next release', async ({ page }) =
   await about.getByRole('button', { name: 'Check for updates' }).click();
   await expect(page.getByText('Orbo is up to date')).toBeVisible({ timeout: 20_000 });
 });
+
+// access point updates (#394)
+test('update Orbo on the access points that allow it, one at a time', async ({ page }) => {
+  await start(page);
+  await expect(page.getByRole('region', { name: 'Orbo on your access points' })).toHaveCount(0);
+  await page.goto('./#/wifi');
+  const sync = page.getByRole('region', { name: 'Access points that follow this Wi-Fi' });
+  for (const name of ['Attic', 'Garage', 'Barn', 'Desk']) {
+    await sync.getByLabel('Name of the access point').fill(name);
+    await sync.getByRole('button', { name: 'Add an access point' }).click();
+    await page
+      .getByRole('dialog', { name: `Code for ${name}` })
+      .getByRole('button', { name: 'Done' })
+      .click();
+  }
+  const forward = (s: number) =>
+    page.evaluate(
+      (n) =>
+        (window as unknown as { __orboDemo: { fastForward(s: number): void } }).__orboDemo.fastForward(n),
+      s,
+    );
+  await forward(90);
+  await page.goto('./#/settings');
+  const card = page.getByRole('region', { name: 'Orbo on your access points' });
+  await expect(card.getByText(/updates from here are off/)).toBeVisible();
+  await expect(card.getByText(/Update this one by hand once/)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Update Garage' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Update all' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(card.getByText('Updating, one at a time')).toBeVisible();
+  await expect(card.getByText('Waiting', { exact: true }).first()).toBeVisible();
+  await forward(150);
+  await expect(card.getByText('Last update: all done')).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByText('Updated', { exact: true })).toHaveCount(2);
+});

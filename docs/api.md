@@ -80,7 +80,7 @@ Security notes:
 - Single use: `reconnect` deletes it before calling rpcd, whatever the outcome. An expired token is deleted when tried.
 - Five wrong tokens burn the stored one (`locked`): Keep then needs the session that applied it (or the countdown reverts the change, the safe outcome). Brute force is not practical anyway (2^128).
 - It is in the URL fragment, which browsers never send to the server and which the app removes from the address bar and history entry at startup. A leaked link (history, screenshot) is worth at most one Keep or Revert of a change the user is already applying, for a few minutes.
-- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` and `orbo.wifisync pull` (#354, below) (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
+- ACL: the `unauthenticated` group in `router/acl/orbo.json` grants only `orbo.apply reconnect` and `orbo.wifisync pull` (#354, below; #394 adds none) (checked by `ui/src/api/acl.test.ts`). rpcd gives that group to every session, LuCI's port included; the method does nothing without the token.
 - Over plain HTTP (8888) anyone who can read the LAN traffic can read the token, as they could the session id or the password at sign-in; HTTPS (8889) avoids that.
 
 `ApplyStatus`:
@@ -1230,7 +1230,7 @@ The UI turns satellite mode on and off through the setup wizard (the Internet sc
 <!-- wi-fi sync (#354) -->
 ## `orbo.wifisync` (access points follow the main router's Wi-Fi, #354)
 
-Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.uc`, the access point's job `router/libexec/orbo-wifisync` (installed as `/usr/libexec/orbo-wifisync`). Backend namespace `wifiSync`. Wi-Fi settings only: an Orbo router does not manage another one.
+Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.uc`, the access point's job `router/libexec/orbo-wifisync` (installed as `/usr/libexec/orbo-wifisync`). Backend namespace `wifiSync`. Wi-Fi settings, and Orbo's own update when the access point allows it (#394): an Orbo router does not manage another one.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
@@ -1243,6 +1243,10 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 | `plan` | | `WifiPlan` (#356, below). Main router: `{ looked?, waiting, routers: { id?, name, state, radios, order? }[] }`, this router first. No routers when nobody asked in the last hour. Never scans. |
 | `planLook` | | `WifiPlan`. Main router: looks around, and asks the access points to at their next request. `invalid` with `fields`: `role` `not-allowed` (a follower). |
 | `planSend` | `id`, `radios: { radio, channel?, width?, power? }[]` | `WifiPlan`. Main router: what the user chose for one access point, which fetches it and applies it itself. `not-found`; `invalid` with `fields`: `radios` `no-report` (it has not answered since `planLook`), `empty`, `radio`, `pinned`, `channel`, `width`, `power` (not in what that radio's driver lists). |
+| `updates` | | `ApUpdates` (#394, below). Main router: `{ role, version, peers: { id, name, version?, behind?, updates, away }[], queue? }`; `updates` `on`, `off` (the access point's switch), `old` (an Orbo before this: update it by hand once), `unknown` (no news yet). `queue` `{ at, state, items: { id, name, state, error?, version? }[] }`. Access point: `{ role, version, link?: { main, allowed } }`. |
+| `updatesStart` | `ids: string[]` | `ApUpdates`. Main router: updates these access points in this order, one at a time. `invalid` with `fields`: `ids` `required`, `not-found`, `exists` (twice), `off`, `old`, `unknown`, `away`; `role` `not-allowed` (a follower). `conflict` while a queue runs. |
+| `updatesStop` | | `ApUpdates`. The one being updated finishes, no other starts. `not-found` when none runs. |
+| `updatesAllow` | `enabled: boolean` | `ApUpdates`. Access point: whether its main router may start its Orbo update. Off until turned on here, and again after `join`. `not-found` when it follows no router. |
 | `pull` | `id`, `nonce`, `body`, `data`, `mac` | Open to rpcd's `unauthenticated` group (no session): an access point's request, below. `permission-denied` for an unknown id, a bad `mac` or a malformed request alike, with nothing written. |
 
 - **Files**: `/etc/orbo/wifisync.json` (0600; keys, names, and on an access point the last settings received; kept by sysupgrade like the rest of `/etc/orbo`) and `/var/run/orbo/wifisync.json` (RAM: last news, tokens, retries). Keys are never in UCI.
@@ -1263,6 +1267,14 @@ Files `router/ucode/orbo-wifisync.uc`, pure logic in `router/lib/orbo/wifisync.u
 - **Left alone** (`pinned`): a radio with a mesh link (`mesh`) or a client interface (`uplink`), since the other end must follow; one on a radar channel that never looked around (`no-scan`), unless another of the user's routers is in the same air.
 - **Power** is only ever lowered: a radio another router of the user's hears above −55 dBm goes down towards −62 dBm, by 3 to 10 dB, to a listed value, not under 10 dBm (2.4 GHz) or 14 dBm (5 and 6 GHz). *Use full power* (Wi-Fi › Radios) removes `txpower`.
 - **Applied**: on the main router an ordinary `orbo.apply stage`; on an access point its unattended safe apply (`Channel plan from the main router`, 120 s rollback), kept only once every radio is back on the channel given (a radar check takes a minute) and the main router answers. What was undone is not tried again.
+
+**Updating access points (#394).** Pure logic in `router/lib/orbo/apupdate.uc`. Updates of Orbo only, for access points, satellites and switches that follow this router.
+
+- **Pull, nothing new is open.** The main router never connects to an access point, and an access point has no method reachable without a sign-in. The order travels in the reply of `pull`, which the access point already asks for once a minute, so it has that message's guarantees: made with this access point's key, encrypted, and tied to the random nonce of this very request (an old reply is refused).
+- **Exchange.** Every reply carries `up: {}`: this Orbo reads versions. From then on the request's `data` is `{ s: devices, u: { v: version, on: switch, o?: { id, s, e? } } }`. An order is `up: { id }`, a random id and nothing else: no package, version, address or option. A main router before #394 never sends `up`, so it never gets the longer form; an access point before #394 ignores `up`, and after three requests without `u` it is shown `old`.
+- **On the access point** (`orbo-wifisync`), only with its switch on (`link.updates` in `/etc/orbo/wifisync.json`; a new code turns it off): `orbo.packages` `update`, `self`, then `upgrade { packages: ["orbo"] }`, as Settings › About does, from its own feed list, checked by apk against its own keys. Not without the Orbo feed and key; not while a change waits for Keep or another package job runs. Until the install starts it goes on only while each reply still carries the order. An id is run once; after a restart it may be run again, and then finds nothing newer.
+- **Queue** (`/etc/orbo/apupdate.json`, 0600, about four small writes per access point; it survives a closed browser and a restart of the main router). No timer: it moves when an access point asks or when `updates` is read. Item states: `waiting`, `sent`, `running`, `done`, `failed`, `skipped`. The next one gets its order only once this one says `done` with a version that is the main router's (at the start of the queue) or newer. Otherwise the queue is `stopped`, the rest `skipped`, with `error`: `no-answer` (did not take its order in 5 minutes), `timeout` (not back 15 minutes after), `version` (its feed has nothing as new as this router), `off`, `feed` (no Orbo feed or key there), `lists` (`apk update` failed), `refused` (no room, or apk refused), `install`, `removed`. Queue states: `running`, `stopping`, `cancelled`, `done`, `stopped`.
+- **Trust.** Orders and news count only with the current token, so a replayed request takes no order. Whoever has an access point's key can at most have that access point install the newest signed Orbo of its feed, when its switch is on; apk never installs an older one.
 
 Unit tests: `router/tests/unit/wifisync.test.uc` (RFC 4231 vectors, messages, ops, and the job against the plugin on two fake routers); QEMU: `router/tests/wifisync.uc` (the real rpcd and uhttpd; no radio there, so the Wi-Fi itself needs two real routers, #69).
 <!-- /wi-fi sync (#354) -->
