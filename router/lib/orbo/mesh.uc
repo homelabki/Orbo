@@ -26,6 +26,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import { fit } from 'orbo.wifipass'; // Wi-Fi passwords (#392): no 802.11r where one leads elsewhere
 import { carry_ops, carried, VLAN, BRIDGE } from 'orbo.ports';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
@@ -684,7 +685,7 @@ function host_ops(b, on, opts) {
 	});
 
 	for (let s in aps_of(b.cfg, 'lan'))
-		b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+		b.set('wireless', s['.name'], fit(b.cfg, s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption'))));
 
 	if (opts.side != null)
 		host_side_ops(b, opts.side);
@@ -947,12 +948,12 @@ function satellite_ops(b, on, opts) {
 	const homes = live('lan');
 
 	for (let a in opts.home_aps ?? [])
-		b.set('wireless', a.name, roaming_values(opts.wnm, a.band == '6g' ? 'sae' : (ap ? a.encryption : pair.e)));
+		b.set('wireless', a.name, fit(b.cfg, a.name, roaming_values(opts.wnm, a.band == '6g' ? 'sae' : (ap ? a.encryption : pair.e))));
 
 	// access point mode (#345): this device's own Home Wi-Fi, with fast roaming.
 	if (ap && !opts.home_aps)
 		for (let s in homes)
-			b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+			b.set('wireless', s['.name'], fit(b.cfg, s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption'))));
 
 	for (let r in (opts.home_aps || ap ? [] : radios_of(b.cfg))) {
 		if (!(r.band in ['2g', '5g', '6g']))
@@ -964,7 +965,7 @@ function satellite_ops(b, on, opts) {
 
 		if (length(mine))
 			for (let s in mine)
-				b.set('wireless', s['.name'], v);
+				b.set('wireless', s['.name'], fit(b.cfg, s['.name'], v));
 		else
 			b.ensure('wireless', 'wifi-iface', b.has('wireless', `lan_${r.band}`) ? `orbo_lan_${r.band}` : `lan_${r.band}`, { device: r.name, mode: 'ap', network: 'lan', ...v });
 
@@ -980,7 +981,7 @@ function satellite_ops(b, on, opts) {
 
 		if (ap) {
 			for (let s in mine)
-				b.set('wireless', s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption')));
+				b.set('wireless', s['.name'], fit(b.cfg, s['.name'], roaming_values(opts.wnm, U.opt(s, 'encryption'))));
 
 			continue;
 		}
@@ -1007,7 +1008,7 @@ function satellite_ops(b, on, opts) {
 
 			if (length(here))
 				for (let s in here)
-					b.set('wireless', s['.name'], v);
+					b.set('wireless', s['.name'], fit(b.cfg, s['.name'], v));
 			else
 				b.ensure('wireless', 'wifi-iface', `${net}_${r.band}`, { device: r.name, mode: 'ap', network: net, ...v });
 		}

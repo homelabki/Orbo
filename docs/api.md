@@ -1316,6 +1316,30 @@ Files `router/ucode/orbo-guestpass.uc`, pure logic in `router/lib/orbo/guestpass
 Unit tests: `router/tests/unit/guestpass.test.uc`; QEMU: `router/tests/guestpass.uc` (the real rpcd, safe apply and ntpd hook; no radio there).
 <!-- /guest access (#359) -->
 
+<!-- wi-fi passwords (#392) -->
+## `orbo.wifipass` (several passwords on one Wi-Fi name, #392)
+
+Files `router/ucode/orbo-wifipass.uc`, pure logic in `router/lib/orbo/wifipass.uc`. Backend namespace `wifiPass`. Any wpad works, the stock `wpad-basic-mbedtls` included.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `WifiPassStatus`, from the committed config, never a password: `ready`, else `reason: "follower"` (this access point copies the main router's Wi-Fi, #354: add them there); `max` (32); `networks[]`: `section`, `ssid`, `network`, `reason?` (`open`, `unsupported`: another security type, or passwords set outside Orbo, `6g`: WPA3 only) or `targets: { lan, guest, iot }` (`ok`, `no-network`, `radio`: the driver cannot, `off`: not known while the Wi-Fi is off), `wpa2`, `roaming`, `six`, `passwords`, `away`; `passwords[]`: `id`, `name`, `ssid`, `section?`, `to`, `added`, `state` (`ok`, `lost`, `security`, `roaming`, `network`, `off`). |
+| `add` | `section` (an access point of the network), `name`, `to` (`lan`, `guest`, `iot`), `key?` (8–63 printable ASCII without a space; made by the router when absent) | `ApplyStatus`, staged in the caller's session. `invalid` with `fields`: `section` (`not-found` or a `reason`), `name` / `key` `required` / `bad-value` / `exists`, `to` (`required`, `bad-value` or as in `targets`), `passwords` `too-many`, `role` `not-allowed`. |
+| `show` | `id` | `{ id, ssid, password }`. In the **write** scope of the ACL: a read-only account cannot call it. |
+| `revoke` | `id` | `ApplyStatus`, staged. `not-found` for an unknown one. |
+
+- **Where the passwords are**: `/etc/orbo-wifi-<random>.psk` (0640, `root:network`: hostapd runs as `network`), named by `wireless.<ap>.wpa_psk_file` on the 2.4 and 5 GHz access points. Not in UCI (`wifi-station`), which every account may read. A file never changes: each change makes a new one, so a rollback finds the old one. Files no config names are removed after 7 days. Kept by sysupgrade (`/lib/upgrade/keep.d/orbo-wifi`) and in the full backup (write scope), not in the history of changes: an old copy put back may show passwords as `lost`. Without its file a network still starts, with its own password.
+- **UCI**: `orbo.wifi_pass_<id>` (`name`, `to`, `ssid`, `added`); `wireless.orbo_vlan_<net>` (`wifi-vlan`: `name` `h`/`g`/`s`, `vid` 101/102/103, `network`, `iface`), for every network it could lead to at once, since adding one later restarts the radio.
+- **WPA2 only**: with WPA3 (SAE) the device never says which password it uses, and hostapd takes the first one. `add` therefore sets `psk2` on the network; 6 GHz (WPA3 only) keeps the network's own password. The Wi-Fi screen, the wizard and the mesh keep it (`fit`).
+- **802.11r** is turned off on a network with a password that leads elsewhere: when a device roams, hostapd forgets its VLAN and it would land on the network's own. It stays on when every password leads to the network itself.
+- **Drivers**: leading elsewhere needs AP_VLAN, asked to the driver through nl80211 (`supported_iftypes`). ath11k and ath12k do not have it (some ath10k firmware neither), and a network with a `wifi-vlan` would not start there, so it is refused (`radio`).
+- **Revoking**: hostapd reads the new file without restarting and disconnects the devices whose password is gone; the others stay. A password being revoked cannot be added again in the same change set.
+- **Access points that follow** (#354) get the passwords with the settings (`u: { <net>: [[id, to, password]] }`, sealed like the rest), into a file of their own. Those that lead to a network the access point does not have are left out; on a radio that cannot lead elsewhere they are refused.
+- Two devices on Guest through such passwords, on the same radio, may reach each other: client isolation is a setting of the access point, not of the VLAN.
+
+Unit tests: `router/tests/unit/wifipass.test.uc`; QEMU: `router/tests/wifipass.uc` (real netifd, hostapd and wpa_supplicant on simulated radios, `mac80211_hwsim`).
+<!-- /wi-fi passwords (#392) -->
+
 <!-- wi-fi schedules (#360) -->
 ## `orbo.wifischedule` (hours when a Wi-Fi network is off, #360)
 

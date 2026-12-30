@@ -16,6 +16,7 @@ router/
   config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify, orbo_allowance
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  keep.d/orbo-wifi       Wi-Fi passwords (#392): the same for /etc/orbo-wifi-*.psk
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
   init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on

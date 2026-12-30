@@ -159,4 +159,11 @@ function realpath(path) {
 	return path;
 }
 
-export { realpath, readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };
+// Wi-Fi passwords (#392): the last owner set per path.
+function chown(path, uid, gid) {
+	global.FAKE.owners ??= {};
+	global.FAKE.owners[path] = [uid, gid];
+	return true;
+}
+
+export { chown, realpath, readlink, readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen, writefile, lsdir, chmod };

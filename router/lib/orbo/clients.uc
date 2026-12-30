@@ -293,7 +293,7 @@ function radios(status) {
 	const out = {};
 
 	for (let radio, r in status ?? {})
-		for (let i in r?.interfaces ?? [])
+		for (let i in r?.interfaces ?? []) {
 			if (i.ifname)
 				out[i.ifname] = {
 					band: r.config?.band,
@@ -301,6 +301,12 @@ function radios(status) {
 					mode: i.config?.mode,
 					networks: i.config?.network ?? [],
 				};
+
+			// Wi-Fi passwords (#392): devices whose password leads elsewhere are on an interface of their own.
+			for (let v in i.vlans ?? [])
+				if (v.ifname)
+					out[v.ifname] = { band: r.config?.band, ssid: i.config?.ssid, mode: 'ap', networks: v.config?.network ?? [] };
+		}
 
 	return out;
 }

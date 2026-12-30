@@ -133,6 +133,7 @@ import type { WifiSyncStatus } from './types';
 import type { WifiPlan, WifiPlanChange } from './types';
 // guest access (#359)
 import type { GuestPassInput, GuestPassStatus } from './types';
+import type { WifiPassInput, WifiPassSecret, WifiPassStatus } from './types'; // wi-fi passwords (#392)
 import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 
 // data allowance (#363)
@@ -811,6 +812,18 @@ export interface Backend {
     start(pass: GuestPassInput): R<ApplyStatus>;
     /** Ends it now, in the background, without Keep. */
     end(): R<GuestPassStatus>;
+  };
+
+  /* wi-fi passwords (#392) */
+  /** Several passwords on one Wi-Fi name (`orbo.wifipass`). */
+  wifiPass: {
+    status(): R<WifiPassStatus>;
+    /** Staged into safe apply. `invalid` `fields`: `section`, `name`, `to`, `key`, `passwords`, `role`. */
+    add(pass: WifiPassInput): R<ApplyStatus>;
+    /** One password (not for read-only accounts). */
+    show(id: string): R<WifiPassSecret>;
+    /** Staged; its devices are disconnected when it is applied. */
+    revoke(id: string): R<ApplyStatus>;
   };
 
   /* wi-fi schedules (#360) */

@@ -61,7 +61,8 @@
 
   const uid = $props.id();
   // mesh (#250): 802.11r needs a password and a wpad built with it (every one but wpad-mini).
-  const canRoam = $derived(encryption !== 'none' && wpad?.ft !== false);
+  // wi-fi passwords (#392): not where one leads elsewhere.
+  const canRoam = $derived(encryption !== 'none' && wpad?.ft !== false && !n?.away);
   const radios = $derived(readRadios(cfg));
   const reconnect = $derived(
     !!n && n.network === 'lan' && n.enabled && (ssid !== n.ssid || (encryption !== 'none' && key !== n.key_)),
@@ -125,9 +126,13 @@
     {/if}
     <Select
       label={t('wifi.net.security')}
-      options={ENCRYPTIONS.map((x) => ({ value: x, label: securityLabel(x) }))}
+      options={ENCRYPTIONS.map((x) => ({
+        value: x,
+        label: securityLabel(x),
+        disabled: !!n?.pskFile && x !== 'psk2',
+      }))}
       bind:value={encryption}
-      hint={t(`wifi.security.${encryption}.hint`)}
+      hint={n?.pskFile ? t('wifi.pw.lock.security') : t(`wifi.security.${encryption}.hint`)}
     />
     {#if encryption !== 'none'}
       <TextField
@@ -160,25 +165,31 @@
             <input
               type="checkbox"
               checked={bands.includes(r.band)}
+              disabled={n?.away && r.band !== '6g' && !n.bands.includes(r.band)}
               onchange={(e) => toggleBand(r.band, e.currentTarget.checked)}
             />
             <span>{bandLabel(r.band)}</span>
           </label>
         {/each}
       </div>
+      {#if n?.away && radios.some((r) => r.band !== '6g' && !n.bands.includes(r.band))}
+        <span class="hint">{t('wifi.pw.lock.bands')}</span>
+      {/if}
       {#if errors.bands}<span class="error" id="{uid}-bands">{err('bands')}</span>{/if}
     </fieldset>
     <Toggle label={t('wifi.form.hidden')} description={t('wifi.form.hiddenText')} bind:checked={hidden} />
     <!-- mesh (#250): fast roaming 802.11r/k/v -->
     <Toggle
       label={t('wifi.form.roaming')}
-      description={encryption === 'none'
-        ? t('wifi.form.roamingOpen')
-        : wpad?.ft === false
-          ? t('wifi.form.roamingNoFt', { package: wpad.package ?? 'wpad' })
-          : wpad && !wpad.wnm
-            ? t('wifi.form.roamingBasic', { package: wpad.package ?? 'wpad' })
-            : t('wifi.form.roamingText')}
+      description={n?.away
+        ? t('wifi.pw.lock.roaming')
+        : encryption === 'none'
+          ? t('wifi.form.roamingOpen')
+          : wpad?.ft === false
+            ? t('wifi.form.roamingNoFt', { package: wpad.package ?? 'wpad' })
+            : wpad && !wpad.wnm
+              ? t('wifi.form.roamingBasic', { package: wpad.package ?? 'wpad' })
+              : t('wifi.form.roamingText')}
       disabled={!canRoam}
       bind:checked={roaming}
     />
@@ -248,6 +259,10 @@
   .check:has(input:focus-visible) {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--ink-muted);
   }
   .error {
     font-size: 12px;
