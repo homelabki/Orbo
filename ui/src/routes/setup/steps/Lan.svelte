@@ -9,6 +9,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { backend, type WizardDns, type WizardLan, type WizardPlan, type WizardSubnet } from '$api';
   import { t } from '$i18n';
+  import { features } from '$lib/states/features.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -27,6 +28,9 @@
 
   const SIZES = [24, 23, 22];
   const SIDE_IDS = ['guest', 'iot'] as const;
+  // router packages (#403): https-dns-proxy is installed after the setup.
+  $effect(() => void features.ensure());
+  const dohMissing = $derived(features.get('doh')?.installed === false);
   const DNS_MODES = ['encrypted', 'provider', 'custom'] as const;
   const DNS_ICON: Record<WizardDns['mode'], IconName> = {
     encrypted: 'dns',
@@ -450,6 +454,7 @@
                     {mode === 'provider' && uplinkName
                       ? t('setup.lan.dns.provider.named', { name: uplinkName })
                       : t(`setup.lan.dns.${mode}.text`)}
+                    {#if mode === 'encrypted' && dohMissing}{t('setup.lan.dns.encrypted.later')}{/if}
                   </span>
                 </span>
                 <span class="radio" aria-hidden="true"></span>

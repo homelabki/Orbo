@@ -168,7 +168,7 @@ function m_status(ctx) {
 			max_domains: set.max_domains,
 			query_log: D.query_log_active(sec),
 			rebind_protection: U.opt(sec, 'rebind_protection') != '0',
-			upstream: { ...up, doh_available: !!access(DOH_INIT), doh_running: doh_running() },
+			upstream: { ...up, doh_available: !!access(DOH_INIT), doh_running: doh_running(), ...(U.opt(cfg.orbo?.dns, 'doh_pending') != null ? { doh_pending: true } : {}) },
 			stats: D.stats_view(load('stats'), metrics_total(), now),
 			updating: busy('ulock', 1800),
 			queued: !!access(`${DIR}/request`),
@@ -222,6 +222,10 @@ function m_stats(ctx, args) {
 }
 
 function m_set_upstream(ctx, args) {
+	// router packages (#403): without the proxy nothing would resolve.
+	if (args.mode == 'encrypted' && !access(DOH_INIT))
+		return fail(ctx, 'invalid', 'https-dns-proxy is not installed', { mode: 'not-found' });
+
 	stage(ctx, (cfg) => D.upstream_ops(cfg, args));
 }
 

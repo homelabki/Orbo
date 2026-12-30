@@ -248,6 +248,9 @@ test('stage → apply → keep → finish', () => {
 
 	r = call('finish', {}, A);
 	eq(r.code, 0, 'finish after Keep');
+	// router packages (#403): none is in the fake apk database.
+	eq(json(global.FAKE.files['/etc/orbo/packages.json'] ?? '{}').features, ['mwan3', 'sqm', 'wireguard', 'doh']);
+	ok(length(filter(global.FAKE.systems ?? [], (c) => index(c, 'orbo-packages tick now') >= 0)) == 1, 'starts now');
 	eq([r.data.configured, r.data.password_set, r.data.pending, r.data.finished_at], [true, true, false, global.FAKE.wall]);
 	eq(global.FAKE.passwords, ['copper-lantern-river-42']);
 	eq(global.FAKE.files['/etc/dropbear/authorized_keys'], F.KEY + '\n');

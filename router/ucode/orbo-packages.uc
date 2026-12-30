@@ -13,20 +13,16 @@
 
 import { readfile, open, rename, mkdir, unlink, popen, stat, lsdir, readlink, realpath } from 'fs';
 import * as P from 'orbo.packages';
-import { proc } from 'orbo.proc';
+import { pkgjobs } from 'orbo.pkgjobs';
 import * as R from 'orbo.rpc';
 import { files, sh_quote } from 'orbo.files';
 
 const F = files({ readfile, open, rename, popen });
 const load = F.load, save = F.save, run = F.run;
 
-const Proc = proc({ readlink, lsdir, realpath });
-
 const DIR = getenv('ORBO_PACKAGES_DIR') ?? P.DIR;
-const JOBS = `${DIR}/jobs`;
 const ROOT = getenv('ORBO_ROOT') ?? '';
 const APK = '/usr/bin/apk';
-const KEEP_JOBS = 5;
 const UPGRADABLE_TTL = 60;
 const SIZES_TTL = 600;
 
@@ -76,18 +72,6 @@ function rom_world() {
 	return t == null ? null : P.parse_world(t);
 }
 
-function flash() {
-	for (let dir in ['/overlay', '/']) {
-		const r = run(`df -k ${dir} 2>/dev/null`);
-		const d = r[1] == 0 ? P.parse_df(r[0]) : null;
-
-		if (d)
-			return d;
-	}
-
-	return null;
-}
-
 function feeds() {
 	const texts = [readfile(`${ROOT}/etc/apk/repositories`)];
 
@@ -98,137 +82,9 @@ function feeds() {
 	return P.parse_feeds(texts);
 }
 
-/** Newest time the package lists were fetched (apk's cache), or null. */
-function lists_at() {
-	let t = null;
-
-	for (let dir in ['/var/cache/apk', '/etc/apk/cache'])
-		for (let f in lsdir(`${ROOT}${dir}`) ?? []) {
-			const s = match(f, /^APKINDEX\.|\.adb$/) ? stat(`${ROOT}${dir}/${f}`) : null;
-
-			if (s && (t == null || s.mtime > t))
-				t = s.mtime;
-		}
-
-	return t;
-}
-
-/* ── jobs ────────────────────────────────────────────────────────────── */
-
-function job_dirs() {
-	return sort(filter(lsdir(JOBS) ?? [], (n) => match(n, /^j[0-9]+$/)));
-}
-
-/**
- * The job's shell still runs (#241: by executable, not cmdline). The pid file holds the `sh -c` that
- * runs apk and then writes rc ($$), so the job counts as running until its exit code is written.
- * Just started (#339: Proc.alive's grace), the pid file may not exist yet or be empty (`echo $$ >pid`
- * creates it before writing).
- */
-function alive(dir, started) {
-	return Proc.alive(readfile(`${dir}/pid`), Proc.real('/bin/sh'), started);
-}
-
-function job_view(id) {
-	const dir = `${JOBS}/${id}`;
-	const meta = load(`${dir}/meta.json`);
-
-	if (meta == null)
-		return null;
-
-	const rc = readfile(`${dir}/rc`);
-	const live = rc == null && alive(dir, meta.started);
-
-	return P.job_view(meta, rc == null ? null : +trim(rc), live, readfile(`${dir}/log`), readfile(`${dir}/progress`));
-}
-
-function running_job() {
-	for (let id in job_dirs()) {
-		const v = job_view(id);
-
-		if (v?.state == 'running')
-			return v;
-	}
-
-	return null;
-}
-
-function last_job() {
-	const ids = job_dirs();
-
-	return length(ids) ? job_view(ids[-1]) : null;
-}
-
-/** Starts `apk <args>` detached; returns the job view. */
-function start_job(action, packages, args, after) {
-	mkdir('/tmp/orbo', 0700);
-	mkdir(DIR, 0700);
-	mkdir(JOBS, 0700);
-
-	const ids = job_dirs();
-
-	for (let i = 0; i < length(ids) - KEEP_JOBS + 1; i++)
-		system(`rm -rf ${sh_quote(`${JOBS}/${ids[i]}`)}`);
-
-	let n = time();
-
-	while (stat(`${JOBS}/j${n}`))
-		n++;
-
-	const id = `j${n}`;
-	const dir = `${JOBS}/${id}`;
-
-	mkdir(dir, 0700);
-	save(`${dir}/meta.json`, { id, action, packages, started: time() });
-	unlink(`${DIR}/upgradable.json`);
-
-	// mesh (#250): `after` runs once apk succeeded (`wifi` after a wpad swap); the job's code stays apk's.
-	// The braces below matter: without them the redirections would only cover `after`, and apk stops
-	// at once (exit 4, no log) because its progress descriptor is closed.
-	const cmd = `${APK} --progress-fd 3 ${args}${after ? ` && { ${after} >/dev/null 2>&1; true; }` : ''}`;
-
-	system(`sh -c ${sh_quote(`echo $$ >"$0/pid"; { ${cmd}; } 3>"$0/progress" >"$0/log" 2>&1; echo $? >"$0/rc"`)} ${sh_quote(dir)} </dev/null >/dev/null 2>&1 &`);
-
-	return job_view(id);
-}
-
-function quote_all(names) {
-	return join(' ', map(names, sh_quote));
-}
-
-/* install space (#210) */
-/**
- * Simulates `apk <verb>` for `names` → [estimate, null] (P.estimate: what it adds, dependencies
- * included, against `df /overlay`) or [null, [kind, message, fields]] when apk refuses. The size is
- * apk's own "After this operation" figure (installed sizes from the feed index, new dependencies
- * and upgrades it pulls included); without it, `apk info -s` of the packages it would install.
- */
-function estimate_for(verb, names) {
-	const cmd = `${APK} ${verb} --simulate -v ${quote_all(names)} 2>&1`;
-	let r = run(cmd);
-
-	// #221: package lists live in RAM (/var/cache/apk) and are gone after a reboot until
-	// `apk update`; then apk cannot find anything. Fetch them once and try again.
-	if (r[1] != 0 && verb == 'add' && lists_at() == null) {
-		run(`${APK} update 2>&1`);
-		r = run(cmd);
-	}
-
-	if (r[1] != 0)
-		return [null, ['invalid', P.apk_error(r[0]), { packages: 'not-found' }]];
-
-	const sim = P.parse_simulate(r[0]);
-	let needed = sim.delta;
-
-	if (needed == null && length(sim.install)) {
-		const i = run(`${APK} info -s ${quote_all(sim.install)} 2>/dev/null`);
-
-		needed = i[1] == 0 ? P.parse_info_sizes(i[0]) : null;
-	}
-
-	return [P.estimate(needed, sim.install, flash()), null];
-}
-/* /install space (#210) */
+const J = pkgjobs({ readfile, open, rename, popen, mkdir, unlink, stat, lsdir, readlink, realpath }, { dir: DIR, root: ROOT });
+const flash = J.flash, lists_at = J.lists_at, quote_all = J.quote_all, estimate_for = J.estimate;
+const job_view = J.view, running_job = J.running, last_job = J.last, start_job = J.start;
 
 /**
  * Simulates `apk add`/`upgrade` and checks the flash: null when fine, else [kind, message, fields].
@@ -544,6 +400,30 @@ function m_self(req) {
 	return P.self_view(db(), up, feeds(), pem != null, pem != null ? key_fingerprint(pem) : null, lists_at(), running_job() ?? last_job());
 }
 
+/* router packages (#403) */
+/** What is still to install, and how that goes. */
+function m_wanted(req) {
+	return P.want_view(P.want_of(load(`${ROOT}${P.WANT_FILE}`)), load(`${DIR}/wanted.json`), running_job());
+}
+
+/** Sets the features to install when there is Internet (now if there is); [] gives up on them. */
+function m_want(req, args) {
+	const ids = args.features;
+
+	if (type(ids) != 'array')
+		return fail(req, 'invalid', 'features must be a list', { features: 'required' });
+
+	for (let i, id in ids)
+		if (!(id in P.ROUTER_FEATURES))
+			return fail(req, 'invalid', `Unknown router feature "${id}"`, { [`features.${i}`]: 'unknown' });
+
+	if (!J.want(ids, 'setup', db()))
+		return fail(req, 'unknown', `cannot write ${P.WANT_FILE}`);
+
+	return m_wanted(req);
+}
+/* /router packages (#403) */
+
 /* install space (#210) */
 function m_estimate(req, args) {
 	let names = args.packages;
@@ -602,5 +482,8 @@ return {
 		self: { args: {}, call: guard(m_self) },
 		// install space (#210)
 		estimate: { args: { feature: '', packages: [] }, call: guard(m_estimate) },
+		// router packages (#403)
+		wanted: { args: {}, call: guard(m_wanted) },
+		want: { args: { features: [] }, call: guard(m_want) },
 	},
 };
