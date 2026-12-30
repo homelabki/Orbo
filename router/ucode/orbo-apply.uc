@@ -16,7 +16,7 @@
 
 'use strict';
 
-import { open, readfile, rename, mkdir } from 'fs';
+import { open, readfile, rename, mkdir, access, writefile } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as L from 'orbo.safeapply';
@@ -332,6 +332,11 @@ function m_stage(ctx, args) {
 		fail(ctx, kind, message, fields);
 	};
 
+	// router packages (#403): the package that brings this config comes later; its own file then stays aside.
+	for (let c in configs)
+		if (c in ['https-dns-proxy', 'mwan3', 'sqm'] && !access(`/etc/config/${c}`))
+			writefile(`/etc/config/${c}`, '');
+
 	// 1. Sections that exist for this session (committed + staged), per config.
 	seq(ctx, gets, (rc, got, at) => {
 		if (rc != UBUS_STATUS_OK) {
@@ -567,6 +572,11 @@ function conclude(ctx, s, method, outcome, sid) {
 		const s2 = L.finish(s, outcome, null, time());
 
 		save(s2);
+
+		// router packages (#403): installs those the kept configuration needs, when some are missing.
+		if (outcome == 'kept')
+			system('/usr/libexec/orbo-packages reconcile now </dev/null >/dev/null 2>&1 &');
+
 		reply_status(ctx, s2);
 	});
 }

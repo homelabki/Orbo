@@ -199,16 +199,17 @@ describe('Dual WAN details page', () => {
     expect(valid).toBe(true);
   });
 
-  it('shows the install card when mwan3 is missing', async () => {
+  // router packages (#403): the router installs mwan3 after the setup.
+  it('does not block when mwan3 is missing: it comes after the setup', async () => {
     vi.spyOn(backend.features, 'list').mockResolvedValue(
       ok([{ id: 'mwan3', installed: false, packages: ['mwan3'] }]),
     );
     mount();
     await waitFor(() => expect(valid).toBe(true));
     expect(await next!()).toBe(false);
-    await screen.findByRole('button', { name: /Install/ });
-    expect(screen.queryByText('Which line comes first')).toBeNull();
-    expect(valid).toBe(false);
+    await screen.findByText('Uses mwan3, installed after the setup');
+    expect(screen.getByText('Which line comes first')).toBeTruthy();
+    expect(valid).toBe(true);
   });
 
   it('maps the router’s issues to the details fields', async () => {

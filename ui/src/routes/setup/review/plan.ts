@@ -1,6 +1,7 @@
 // Review step (#34): turn the wizard's draft into the one `WizardPlan` the router stages, and the plain-language
 // lines of the summary cards. Pure functions (no runes), so they are unit tested on their own.
 import type {
+  FeatureId,
   PortInfo,
   PortRole,
   WizardIssue,
@@ -35,7 +36,23 @@ export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
   if (internet) plan.internet = internet;
   if (lan) plan.lan = lan;
   if (wifi) plan.wifi = wifi;
+  // router packages (#403)
+  if (obj(sections.review) && sections.review.router_packages === false) plan.router_packages = false;
   return plan;
+}
+
+/**
+ * router packages (#403): the optional packages the router installs after this setup, like `router_features` of
+ * router/lib/orbo/wizard.uc. An access point, a satellite, bridge mode or a switch needs none.
+ */
+export function routerFeatures(plan: WizardPlan): FeatureId[] {
+  const inet = plan.internet;
+  if (!['single', 'dual', 'wwan'].includes(inet?.mode ?? 'single') || inet?.wwan?.bridge) return [];
+  if (plan.router_packages !== false) return ['mwan3', 'sqm', 'wireguard', 'doh'];
+  const ids: FeatureId[] = [];
+  if (inet?.mode === 'dual') ids.push('mwan3');
+  if (plan.lan?.dns.mode === 'encrypted') ids.push('doh');
+  return ids;
 }
 
 /** The step to send the user to for an issue: its own step when shown, else Welcome. */
@@ -65,6 +82,7 @@ const ISSUE_CODES = new Set([
   'no-home',
   'uplink-port',
   'no-trunk',
+  'later', // router packages (#403)
 ]);
 
 /** One sentence for a validation issue, e.g. "Too short: at least 10 characters." */

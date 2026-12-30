@@ -28,7 +28,6 @@
   import Icon from '$lib/components/Icon.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
-  import FeatureGate from '$lib/states/FeatureGate.svelte';
   import { features } from '$lib/states/features.svelte';
   import { setSection, wizard } from '../draft.svelte';
   import { rolesForMode } from '../ports/roles'; // switch mode (#401)
@@ -119,6 +118,8 @@
   const errors = $derived(
     page === 2 ? allErrors : Object.fromEntries(Object.entries(allErrors).filter(([f]) => !onPage2(f))),
   );
+  // router packages (#403): installed after the setup, once there is Internet.
+  $effect(() => void features.ensure());
   const mwan3Missing = $derived(features.get('mwan3')?.installed === false);
   // bridge mode (#232): relayd must be installed first (the choice shows its install card).
   const relaydMissing = $derived(mode === 'wwan' && bridged && features.get('relayd')?.installed === false);
@@ -129,13 +130,7 @@
       (features.get('mesh')?.installed === false ||
         (carriesSide(sat) && features.get('vxlan')?.installed === false)), // #367
   );
-  const valid = $derived(
-    loaded &&
-      Object.keys(errors).length === 0 &&
-      !(page === 2 && mwan3Missing) &&
-      !relaydMissing &&
-      !meshMissing,
-  );
+  const valid = $derived(loaded && Object.keys(errors).length === 0 && !relaydMissing && !meshMissing);
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
   function probe(id: WiredId, again = false) {
@@ -330,34 +325,34 @@
   <Skeleton lines={5} announce />
 {:else if page === 2}
   <div class="step" {onfocusout}>
-    <FeatureGate feature="mwan3">
-      <div class="badges">
-        <Badge tone="info" dot={false}>{t('setup.internet.dual.page')}</Badge>
-        <Badge tone="success">{t('setup.internet.dual.installed')}</Badge>
-      </div>
-      {#if unplaced.length}
-        <Banner tone="danger" title={t('setup.internet.error.title')}>
-          <ul class="list">
-            {#each unplaced as m (m)}<li>{m}</li>{/each}
-          </ul>
-        </Banner>
-      {/if}
-      <DualDetails
-        dual={dual ?? defaultDual()}
-        {wwan}
-        names={{ wan: nameOf('wan'), wan2: nameOf('wan2') }}
-        ports={byRole}
-        {live}
-        {err}
-        {fieldId}
-        onChange={setDual}
-        onWwan={setWwan}
-      />
-      <details class="adv">
-        <summary>{t('setup.internet.advanced')}</summary>
-        <pre>{preview(section, byRole)}</pre>
-      </details>
-    </FeatureGate>
+    <div class="badges">
+      <Badge tone="info" dot={false}>{t('setup.internet.dual.page')}</Badge>
+      <Badge tone={mwan3Missing ? 'neutral' : 'success'}>
+        {t(mwan3Missing ? 'setup.internet.dual.later' : 'setup.internet.dual.installed')}
+      </Badge>
+    </div>
+    {#if unplaced.length}
+      <Banner tone="danger" title={t('setup.internet.error.title')}>
+        <ul class="list">
+          {#each unplaced as m (m)}<li>{m}</li>{/each}
+        </ul>
+      </Banner>
+    {/if}
+    <DualDetails
+      dual={dual ?? defaultDual()}
+      {wwan}
+      names={{ wan: nameOf('wan'), wan2: nameOf('wan2') }}
+      ports={byRole}
+      {live}
+      {err}
+      {fieldId}
+      onChange={setDual}
+      onWwan={setWwan}
+    />
+    <details class="adv">
+      <summary>{t('setup.internet.advanced')}</summary>
+      <pre>{preview(section, byRole)}</pre>
+    </details>
   </div>
 {:else}
   <div class="step" {onfocusout}>

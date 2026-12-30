@@ -10,6 +10,7 @@
   import { untrack } from 'svelte';
   import { backend, type TemperatureSensor, type WanStatus } from '$api';
   import { t } from '$i18n';
+  import WantedPackages from '$lib/states/WantedPackages.svelte'; // router packages (#403)
   import AreaChart from '$lib/components/AreaChart.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -403,6 +404,9 @@
     </span>
   </a>
 </section>
+
+<!-- router packages (#403) -->
+<WantedPackages />
 
 <div class="grid">
   {#if !sw}<div class="wide">

@@ -82,10 +82,6 @@ export const BASE: Pkg[] = [
     world: true,
     blocked: 'required',
   }),
-  p('https-dns-proxy', '2025.06.22-r1', 41, 'DNS-over-HTTPS to Quad9 and Cloudflare', {
-    world: true,
-    blocked: 'required',
-  }),
   p('kernel', '6.12.58-1-r1', 3400, 'Linux kernel', { rom: true, blocked: 'required' }),
   p('kmod-mt7915e', '6.12.58.2025.10.01-r1', 380, 'MediaTek MT7915e Wi-Fi driver', {
     rom: true,
@@ -127,19 +123,21 @@ export const BASE: Pkg[] = [
 export const FEATURE_PKGS: Pkg[] = [
   p('mwan3', '2.11.18-r1', 63, 'Dual WAN failover and load balancing', {
     world: true,
-    blocked: 'required',
     next: '2.11.19-r1',
     feature: 'mwan3',
   }),
   p('sqm-scripts', '1.6.0-r3', 34, 'Smart queue management', {
     world: true,
-    blocked: 'required',
     feature: 'sqm',
   }),
   p('wireguard-tools', '1.0.20250521-r1', 46, 'WireGuard VPN tools', {
     world: true,
-    blocked: 'required',
     feature: 'wireguard',
+  }),
+  // router packages (#403)
+  p('https-dns-proxy', '2025.06.22-r1', 41, 'DNS-over-HTTPS to Quad9 and Cloudflare', {
+    world: true,
+    feature: 'doh',
   }),
   p('nlbwmon', '2025.07.14-r1', 184, 'Per-device traffic history', { world: true, feature: 'nlbwmon' }),
   p('ddns-scripts', '2.8.2-r67', 80, 'Dynamic DNS client scripts', { world: true, feature: 'ddns' }),

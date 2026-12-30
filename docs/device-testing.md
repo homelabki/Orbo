@@ -21,7 +21,7 @@ Conventions: `R` is the router's LAN address (default `192.168.1.1`). Commands r
   ```sh
   apk update && apk add orbo
   ```
-  Expected: no error, no prompt, dependencies pulled (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy…), `wpad-basic-mbedtls` left in place (`apk info -e wpad-basic-mbedtls`).
+  Expected: no error, no prompt, dependencies pulled (not mwan3, sqm-scripts, wireguard-tools or https-dns-proxy: the wizard installs those on a router, #403), `wpad-basic-mbedtls` left in place (`apk info -e wpad-basic-mbedtls`).
 - [ ] Time it: `time apk add orbo` (record it). Free flash before/after: `df -h /overlay`.
 - [ ] Ports: `netstat -lnt | grep -E ':(80|443|8888|8889) '` shows 8888 and 8889 next to 80/443.
 - [ ] Laptop: `http://R:8888` opens Orbo; `https://R:8889` opens it after accepting the self-signed certificate (check the certificate names the router's hostname and LAN IP).
