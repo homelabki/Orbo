@@ -106,7 +106,8 @@ vm() { ssh $ssh_opts root@127.0.0.1 "$@"; }
 
 # apk_install <log> <apk path in the VM> (#187): Orbo's postinst may restart the network, which
 # drops the LAN (and this SSH session) for a while. Run apk detached in the VM, poll for its
-# exit code through new sessions, then wait until netifd is back with the WireGuard handler.
+# exit code through new sessions, then wait until netifd is back (with the WireGuard handler when
+# wireguard-tools is there, #403).
 apk_install() {
   vm "rm -f /tmp/orbo-install.rc /tmp/orbo-install.log; ( trap '' HUP; apk add --allow-untrusted $2 >/tmp/orbo-install.log 2>&1; echo \$? >/tmp/orbo-install.rc ) </dev/null >/dev/null 2>&1 &" ||
     { echo "cannot start apk add" >"$1"; return 1; }
@@ -118,7 +119,7 @@ apk_install() {
     rc=$(vm 'cat /tmp/orbo-install.rc 2>/dev/null' 2>/dev/null || true)
   done
   deadline=$(( $(date +%s) + 300 ))
-  until [ "$rc" != 0 ] || vm "ubus call network get_proto_handlers | grep -q '\"wireguard\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
+  until [ "$rc" != 0 ] || vm "{ [ ! -e /lib/netifd/proto/wireguard.sh ] || ubus call network get_proto_handlers | grep -q '\"wireguard\"'; } && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
     [ "$(date +%s)" -lt "$deadline" ] || { echo "network not back 300 s after apk add" >>"$1"; return 1; }
     sleep 5
   done
@@ -177,8 +178,10 @@ else
 fi
 installed() { vm "apk list --installed $1 2>/dev/null | grep -q '^$1-[0-9]'"; }
 installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls kept" || fail "wpad-basic-mbedtls kept"
-for p in mwan3 sqm-scripts wireguard-tools; do
-  installed "$p" && pass "$p installed" || fail "$p installed"
+# router packages (#403): orbo alone does not bring them.
+router_pkgs="mwan3 sqm-scripts wireguard-tools https-dns-proxy"
+for p in $router_pkgs; do
+  installed "$p" && fail "$p not installed with orbo" || pass "$p not installed with orbo"
 done
 log "ubus objects from orbo plugins: $(vm "ubus list 'orbo.*'" 2>&1 | tr '\n' ' ')"
 if ! vm "ubus list 'orbo.*'" >/dev/null 2>&1; then
@@ -377,6 +380,34 @@ ssh_back() {
   done
   [ "$i" = 0 ] || log "SSH back after $i tries"
 }
+# router packages (#403): what the setup wizard does on a router (orbo.packages want). The router tests below
+# need them. netifd restarts for WireGuard, so poll through new sessions.
+# router_ready: nothing left to install, the four asked for by name, netifd knows WireGuard, LAN up.
+router_ready() {
+  vm "ubus call orbo.packages wanted | grep -q '\"state\": \"none\"' && ! pidof apk >/dev/null &&
+    [ \"\$(grep -cE '^(mwan3|sqm-scripts|wireguard-tools|https-dns-proxy)$' /etc/apk/world)\" = 4 ] &&
+    ubus call network get_proto_handlers | grep -q '\"wireguard\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null
+}
+wait_router_ready() {
+  deadline=$(( $(date +%s) + 600 ))
+  until router_ready; do
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 5
+  done
+}
+router_pkgs_log() {
+  vm 'ubus call orbo.packages wanted; cat /etc/orbo/packages.json /tmp/orbo/packages/wanted.json; grep orbo-packages /etc/crontabs/root;
+    for d in /tmp/orbo/packages/jobs/*/; do echo "== $d rc=$(cat "$d/rc" 2>&1)"; cat "$d/meta.json" "$d/log"; done; logread | grep orbo-packages; cat /etc/apk/world' >"$1" 2>&1 || true
+}
+vm "ubus call orbo.packages want '{\"features\":[\"mwan3\",\"sqm\",\"wireguard\",\"doh\"]}'" >/dev/null 2>&1 || true
+t0=$(date +%s)
+if wait_router_ready; then
+  pass "router packages installed on demand ($(( $(date +%s) - t0 )) s)"
+else
+  router_pkgs_log "$logs/apk-router-packages.log"
+  fail "router packages installed on demand (see apk-router-packages.log)"
+fi
+vm "grep -q orbo-packages /etc/crontabs/root" && fail "router packages: no cron line once installed" || pass "router packages: no cron line once installed"
 # mesh networks (#367), for meshnet.uc: the VXLAN package the way the UI installs it. netifd must know the
 # protocol afterwards (the job restarts the network, so poll through new sessions). ip-full and kmod-veth are
 # only for the test's network namespace.
@@ -551,6 +582,56 @@ vm 'apk del orbo' >"$logs/apk-uninstall.log" 2>&1 && pass "apk del orbo (uninsta
 installed orbo && fail "orbo removed by the uninstall command" || pass "orbo removed by the uninstall command"
 installed wpad-basic-mbedtls && pass "wpad-basic-mbedtls still installed after uninstall" || fail "wpad-basic-mbedtls still installed after uninstall"
 expect_code "LuCI still answers on 80 after uninstall" 200 "http://127.0.0.1:$p_luci/"
+
+# --- upgrade from 1.7 (#403) ----------------------------------------------------------
+# Up to 1.7 orbo depended on the router packages: apk removes them in the transaction that upgrades it. A
+# router must end up with them again, by itself, with its settings, and with DNS working meanwhile and after.
+for p in $router_pkgs; do
+  installed "$p" && pass "$p stays after apk del orbo" || fail "$p stays after apk del orbo"
+done
+old_url=https://github.com/homelabki/Orbo/releases/download/v1.7.0/orbo-1.7.0-r1.apk
+old_sha=8a21b5321ccb29569852274b700866b349298694dc3011610b00c9e23afc2669
+if curl -fsSL --retry 5 --retry-all-errors -o "$work/orbo-old.apk" "$old_url" && echo "$old_sha  $work/orbo-old.apk" | sha256sum -c - >/dev/null; then
+  vm 'cat > /tmp/orbo-old.apk' < "$work/orbo-old.apk"
+  vm "apk del $router_pkgs; rm -f /etc/config/sqm /etc/config/mwan3 /etc/config/https-dns-proxy" >"$logs/apk-del-router.log" 2>&1 || true
+  apk_install "$logs/apk-old.log" /tmp/orbo-old.apk && pass "upgrade: Orbo 1.7.0 installed" || fail "upgrade: Orbo 1.7.0 installed (see apk-old.log)"
+  # A router that uses them: SQM on, DNS over HTTPS on (set as orbo.dns does).
+  vm 'uci set orbo.main.configured=1; uci -q delete orbo.mesh; uci commit orbo
+    uci set sqm.orbo_up=queue; uci set sqm.orbo_up.enabled=1; uci set sqm.orbo_up.interface=eth1; uci set sqm.orbo_up.download=90000
+    uci set sqm.orbo_up.upload=20000; uci set sqm.orbo_up.qdisc=cake; uci set sqm.orbo_up.script=piece_of_cake.qos; uci commit sqm
+    uci set https-dns-proxy.orbo_doh1=https-dns-proxy; uci set https-dns-proxy.orbo_doh1.resolver_url=https://dns.quad9.net/dns-query
+    uci set https-dns-proxy.orbo_doh1.bootstrap_dns=9.9.9.9,149.112.112.112; uci set https-dns-proxy.orbo_doh1.listen_addr=127.0.0.1
+    uci set https-dns-proxy.orbo_doh1.listen_port=5053; uci commit https-dns-proxy
+    uci set dhcp.@dnsmasq[0].noresolv=1; uci -q delete dhcp.@dnsmasq[0].server; uci add_list dhcp.@dnsmasq[0].server="127.0.0.1#5053"; uci commit dhcp
+    k=$(wg genkey); uci set network.wg0=interface; uci set network.wg0.proto=wireguard; uci set network.wg0.private_key="$k"
+    uci set network.wg0.listen_port=51820; uci add_list network.wg0.addresses=10.8.0.1/24; uci commit network; /etc/init.d/network reload
+    /etc/init.d/https-dns-proxy restart; /etc/init.d/dnsmasq restart; sleep 5; nslookup openwrt.org 127.0.0.1' >"$logs/upgrade-before.log" 2>&1 &&
+    pass "upgrade: DNS over HTTPS answers with 1.7.0" || log "note: DNS over HTTPS does not answer from this host, see upgrade-before.log"
+  conf_sum() { vm 'for c in sqm mwan3 network; do uci show $c; done | md5sum' 2>/dev/null; }
+  conf_before=$(conf_sum)
+  apk_install "$logs/apk-upgrade.log" "/tmp/orbo-apk/$apk_file" && pass "upgrade: from 1.7.0 to this build" || fail "upgrade: from 1.7.0 to this build (see apk-upgrade.log)"
+  t0=$(date +%s)
+  if wait_router_ready; then
+    pass "upgrade: the router packages are back on their own ($(( $(date +%s) - t0 )) s after apk)"
+  else
+    fail "upgrade: the router packages are back on their own (see apk-restore.log)"
+  fi
+  router_pkgs_log "$logs/apk-restore.log"
+  for p in $router_pkgs; do
+    installed "$p" && pass "upgrade: $p installed" || fail "upgrade: $p installed"
+  done
+  [ "$(conf_sum)" = "$conf_before" ] && pass "upgrade: SQM, dual WAN and network settings unchanged" || fail "upgrade: SQM, dual WAN and network settings unchanged"
+  vm 'uci show https-dns-proxy.orbo_doh1.resolver_url | grep -q quad9' && pass "upgrade: DNS over HTTPS provider kept" || fail "upgrade: DNS over HTTPS provider kept"
+  vm 'i=0; until wg show wg0 >/dev/null 2>&1 && ifstatus wg0 | grep -q "\"up\": true"; do i=$((i+1)); [ $i -lt 12 ] || exit 1; sleep 5; done' >/dev/null 2>&1 &&
+    pass "upgrade: the WireGuard tunnel is up" || fail "upgrade: the WireGuard tunnel is up: $(vm 'ifstatus wg0; wg show; lsmod | grep wireguard' 2>&1 | tr '\n' ' ')"
+  vm 'tc qdisc show dev eth1 | grep -q cake' && pass "upgrade: SQM shapes eth1" || fail "upgrade: SQM shapes eth1: $(vm 'tc qdisc show dev eth1; logread | grep -i sqm | tail -n 5' 2>&1 | tr '\n' ' ')"
+  vm 'ls /etc/rc.d/S*mwan3 /etc/rc.d/S*sqm /etc/rc.d/S*https-dns-proxy' >/dev/null 2>&1 && pass "upgrade: their services start at boot" || fail "upgrade: their services start at boot"
+  vm 'i=0; until nslookup openwrt.org 127.0.0.1; do i=$((i+1)); [ $i -lt 12 ] || exit 1; sleep 5; done' >"$logs/upgrade-dns.log" 2>&1 &&
+    pass "upgrade: names resolve" || fail "upgrade: names resolve (see upgrade-dns.log)"
+  vm "ls /etc/config/*.apk-new /var/cache/apk/*.apk" 2>/dev/null | grep -qE '(sqm|mwan3|https-dns-proxy)' && fail "upgrade: no leftovers" || pass "upgrade: no leftovers"
+else
+  fail "upgrade: cannot fetch Orbo 1.7.0 ($old_url)"
+fi
 
 # --- wrap up ------------------------------------------------------------------------
 
