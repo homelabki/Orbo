@@ -1,1 +1,0 @@
-export{t as default}from"./insights-CMGKBNF5.js";
