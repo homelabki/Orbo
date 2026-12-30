@@ -47,6 +47,20 @@ const lists = () => {
 	return out;
 };
 
+/** `verify` through uhttpd, as the browser does: conn.call() drops the body of an error. Its fields. */
+function refused(sid, args) {
+	const body = sprintf('%J', { jsonrpc: '2.0', id: 1, method: 'call', params: [sid, 'orbo.twostep', 'verify', args] });
+	const out = sh(`uclient-fetch -q -O - --post-data='${body}' http://127.0.0.1:8888/ubus`);
+
+	try {
+		const r = json(out)?.result;
+		return r?.[0] == 2 ? r[1]?.error?.fields : { unexpected: out };
+	}
+	catch (e) {
+		return { unexpected: out };
+	}
+}
+
 let secret = null, last = 0;
 /** The app's next code: waits for a new time step, a code is never taken twice. */
 function code() {
@@ -133,7 +147,8 @@ r = two(sid, 'verify', { code: c, time: time() });
 check('the right code opens this session', r[0] == 0 && orbo_rights(sid), r);
 let next = login();
 check('and no other', length(no_orbo_rights(next)) == 0);
-check('a code works once', two(next, 'verify', { code: c, time: time() })[1]?.error?.fields?.code == 'used');
+r = refused(next, { code: c, time: time() });
+check('a code works once', r?.code == 'used' && length(no_orbo_rights(next)) == 0, r);
 
 waiting(sid, () => {
 	const s = login();
@@ -153,8 +168,10 @@ check('and the others still have none', length(no_orbo_rights(next)) == 0, no_or
 /* ── recovery codes, wrong codes ────────────────────────────────────────── */
 
 for (let i = 0; i < 5; i++)
-	r = two(next, 'verify', { code: '000000' });
-check('the fifth wrong code makes the account wait', r[1]?.error?.fields?.wait == '30', r[1]);
+	r = refused(next, { code: '000000' });
+check('the fifth wrong code makes the account wait', r?.code == 'bad-code' && r?.wait == '30', r);
+r = refused(next, { code: code(), time: time() });
+check('even with a right code', r?.code == 'wait' && length(no_orbo_rights(next)) == 0, r);
 check('a recovery code still works', two(next, 'verify', { code: codes[0] })[1]?.codes_left == 9 && orbo_rights(next));
 check('once', two(login(), 'verify', { code: codes[0] })[0] == 2);
 
