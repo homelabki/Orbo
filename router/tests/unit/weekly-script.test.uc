@@ -77,7 +77,10 @@ const record = (handled) => sprintf('%J', { v: 1, since: NOW - 30 * D, handled, 
 
 test('first run: the record starts, nothing is sent for a time already passed', () => {
 	load().tick();
-	eq([length(queue()), json(F[FLASH]).handled], [0, NOW]);
+	const handled = json(F[FLASH]).handled;
+
+	// The script reads the real clock, which may have moved on since NOW.
+	eq([length(queue()), handled >= NOW && handled <= NOW + 60], [0, true]);
 });
 
 test('due: queued once, with what the router recorded', () => {
