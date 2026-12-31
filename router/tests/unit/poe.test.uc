@@ -53,8 +53,8 @@ test('view: ports, power, total and budget', () => {
 	eq(E.view(INFO, index_of(CFG), []), {
 		available: true,
 		ports: {
-			lan1: { enabled: true, state: 'searching', watts: 0.0, standard: 'PoE+' },
-			lan2: { enabled: true, state: 'on', watts: 11.3, standard: 'PoE+' },
+			lan1: { enabled: true, state: 'searching', watts: 0.0 },
+			lan2: { enabled: true, state: 'on', watts: 11.3 },
 			lan3: { enabled: false, state: 'off', watts: 0.0 },
 		},
 		used: 11.3, budget: 170.0,

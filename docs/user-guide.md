@@ -166,6 +166,17 @@ before moving either to another network, and if you lose the connection the chan
 Screens for things the main router does (firewall, DNS, VPN…) are hidden. To update
 Orbo on the switch from an Orbo main router, paste that router's code in **Settings** on the switch and allow it there. Link aggregation is not supported yet.
 
+**Power over Ethernet (PoE).** On a device with PoE ports that OpenWrt can drive (most Realtek PoE switches), the same
+screen shows the power used in all against what the device can give, a bolt on each port that gives power, and the
+watts of the port you pick. There you can:
+
+- **Restart the device**: cuts the power of the port for about ten seconds, for an access point or a camera that no
+  longer answers. The power always comes back by itself, even if you close the page.
+- **Turn PoE off** or on for good. Like any change it waits for *Review and apply*.
+
+Both ask first, with a warning on the port you are connected through and on the port of the main router. When OpenWrt
+does not know how much power the device can give, Orbo says so. Nothing of this shows on a device without PoE.
+
 **Guest and Smart home on access points.** Behind an Orbo router, access points can serve these networks too:
 
 1. On the main router, **LAN & VLANs › VLANs**: turn on *Share Guest and Smart home with access points*. Its LAN

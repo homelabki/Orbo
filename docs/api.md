@@ -10,7 +10,7 @@ Rules:
 - `session-expired` (JSON-RPC `-32002` with a session) clears the session and fires `backend.session.onExpired` handlers.
 - uhttpd-mod-ubus adds `ubus_rpc_session` to the arguments of every call, so `orbo.*` plugins know the caller's session and can call `uci` on its behalf.
 - Adding a method: extend `contract.ts` and `types.ts`, list it here, implement it in both backends, and add the narrowest ACL entry to `router/acl/orbo.json` (`ui/src/api/acl.test.ts` checks that this table and the ACL match exactly).
-- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed), `ksmbd` and `minidlna` (USB & sharing, #77, when ksmbd-server / minidlna are installed). A feature that edits another config adds it there.
+- UCI configs the UI may read and write (ACL `uci` scope): `ddns` (Internet screen, when ddns-scripts is installed), `dhcp`, `firewall`, `https-dns-proxy` (dns, #56), `mwan3`, `network`, `orbo`, `system`, `wireless`, `orbo_parental` (parental controls, #58), `sqm` (QoS screen, #60), `upnpd` (UPnP on/off, #51, when miniupnpd is installed), `ksmbd` and `minidlna` (USB & sharing, #77, when ksmbd-server / minidlna are installed), `poe` (PoE per port, #402, on hardware with it). A feature that edits another config adds it there.
 
 ## OpenWrt objects
 
@@ -1484,6 +1484,33 @@ Files `router/ucode/orbo-leds.uc`, logic in `router/lib/orbo/leds.uc`, the job `
 
 Unit tests: `router/tests/unit/leds.test.uc` (a fake LED class); QEMU: `router/tests/leds.uc` (real rpcd, cron line and init script; the image has no LED, so plain files stand in).
 <!-- /lights (#400) -->
+
+<!-- PoE (#402) -->
+## `orbo.poe` (Power over Ethernet, #402)
+
+Files `router/ucode/orbo-poe.uc`, logic in `router/lib/orbo/poe.uc`, the job `router/libexec/orbo-poe` (installed as `/usr/libexec/orbo-poe`). Backend namespace `poe`. UI: the ports card of LAN & VLANs.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `status` | | `PoeStatus`: `available` (false without PoE hardware: the UI shows nothing), `ports` by device name: `enabled` (config, with what the session staged), `state` (`off`, `searching`, `requesting`, `on`, `fault`, `unknown`), `watts` (missing while `unknown`), `restarting`; `used` (W, all ports; missing until the controller answered), `budget` (W; missing when unknown). |
+| `setPort` | `port`, `enabled`, `force?: boolean` | `ApplyStatus`. Stages `poe.<port section>.enable` through `orbo.apply` (safe apply: a rollback gives the power back). |
+| `restart` | `port`, `force?: boolean` | `PoeStatus` with `restarting` on the port. Cuts the power for about ten seconds, in the background. `conflict` while the port restarts; `invalid` `port` `off` when its config gives no power. |
+
+Without `force`, cutting power answers `invalid` with `fields.port`: `request-port` (the caller's connection comes through this port, also behind an access point on it), `uplink-port` (the main router is behind it), `unchecked` (neither is known on any port). Turning on never needs it. An unknown port is `not-found`.
+
+**Where it comes from.** ubus `poe`, the object of OpenWrt's [realtek-poe](https://github.com/Hurricos/realtek-poe) (packages feed, part of the images of the Realtek switches with PoE). Read in its sources at 1.3.2:
+
+- `poe info`: `firmware` (`v0.0` until the controller answered), `mcu`, `budget`, `consumption`, `ports.<device>`: `priority`, `mode`, `status` (`Disabled`, `Searching`, `Requesting power`, `Delivering power`, `Fault`, `Other fault`, `unknown`), `consumption` (left out at 0). Asked from the controller every 2 s; when it stops answering, the last values stay.
+- `budget` is what `/etc/config/poe` says (`global.budget`, written from the board's description on the first start), not a measurement. Without that option the daemon answers 31 or 65 of its own: Orbo then leaves `budget` out.
+- `poe manage { port, enable }`: power on or off at once, not saved. Ignored without an error for a port whose config says off; up to 1.3.1 a success answers ubus status 12. So the status is ignored, and `poe info` says whether it worked.
+- `poe reload`: reads the `port` sections again and sends them to every port, without a restart of the daemon. Its init script calls it on each change of `/etc/config/poe`, which is how a safe apply and its rollback reach the ports.
+
+`poemgr` (UniFi Flex, Plasma Cloud) has no ubus object: not supported.
+
+**A restart always ends with the power on.** `restart` only uses `poe manage`: the config still says on, so a restart of the device or of the daemon, or any `poe reload`, turns the port on too. Before the cut, `orbo.poe` writes `/var/run/orbo/poe/<port>` (RAM) with the time from which others may step in; if it cannot, nothing is cut. The job cuts, waits, turns on, and removes the file only once `poe info` says that the port is on again; after two tries it uses `poe reload`. The browser plays no part. If the job dies, cron (`[ ! -e /var/run/orbo/poe ] || /usr/libexec/orbo-poe tick`, once a minute) turns the port on within about a minute and a half, and goes on until it is. When the controller never confirmed the cut, a later "on" proves nothing: cron then repeats the command for ten minutes. `apk del orbo` turns the ports on first (`orbo-poe release`).
+
+Unit tests: `router/tests/unit/poe.test.uc` (a stand-in for the daemon; the job killed at every second, the controller hanging, the daemon restarting); QEMU: `router/tests/poe.uc` (the real rpcd, safe apply, procd trigger and cron, with a stand-in for the daemon). No test on real PoE hardware yet.
+<!-- /PoE (#402) -->
 
 <!-- connection check (#357) -->
 ## `orbo.check` ("Why isn't it working?", #357)

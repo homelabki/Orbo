@@ -3069,6 +3069,35 @@ export interface LedsStatus extends LedsInput {
 }
 /* /lights (#400) */
 
+/* PoE (#402) */
+/**
+ * `searching`: no device that takes power; `requesting`: one asks and gets none (budget used up);
+ * `unknown`: the power controller has not answered.
+ */
+export type PoeState = 'off' | 'searching' | 'requesting' | 'on' | 'fault' | 'unknown';
+
+export interface PoePort {
+  /** May give power, with what is staged. */
+  enabled: boolean;
+  /** What the port does now. */
+  state: PoeState;
+  watts?: number;
+  /** Its power is cut for a few seconds (`restart`). */
+  restarting?: boolean;
+}
+
+export interface PoeStatus {
+  /** false: no PoE hardware that OpenWrt drives, nothing to show. */
+  available: boolean;
+  /** Watts all ports take together; missing until the controller answered. */
+  used?: number;
+  /** Watts the power supply can give; missing when OpenWrt does not know it. */
+  budget?: number;
+  /** By device name; only the ports with PoE. */
+  ports?: Record<string, PoePort>;
+}
+/* /PoE (#402) */
+
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 
 /**

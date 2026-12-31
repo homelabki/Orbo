@@ -65,9 +65,6 @@ function view(info, cfg, restarting) {
 		if (state != 'unknown')
 			out.watts = tenth(num(p.consumption) ?? 0);
 
-		if (type(p.mode) == 'string')
-			out.standard = p.mode;
-
 		if (d in restarting)
 			out.restarting = true;
 	}
