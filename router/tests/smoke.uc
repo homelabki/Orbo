@@ -9,9 +9,9 @@ import * as ubus from 'ubus';
 
 const conn = ubus.connect(null, 40);
 /** Read methods that take no arguments. */
-const READS = /^(status|list|get|getRoles|settings|summary|features|wanted|self|sensors|defaults|timezones|diff|space|quality|plan|survey|log|stats|history|series)$/;
-/** `get` and the like that need an argument. */
-const SKIP = { 'orbo.clients': ['get'] };
+const READS = /^(status|list|get|getRoles|settings|summary|features|wanted|self|sensors|defaults|timezones|diff|space|quality|plan|survey|log|stats|history|series|health)$/;
+/** `get` and the like that need an argument, or (two-step sign-in) a signed-in session: twostep.uc tests it. */
+const SKIP = { 'orbo.clients': ['get'], 'orbo.twostep': ['status'] };
 const LIMIT_MS = 15000;
 let failures = 0, calls = 0;
 

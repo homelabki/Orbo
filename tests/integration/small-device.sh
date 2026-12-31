@@ -103,7 +103,7 @@ pass "Orbo answers on port 8888"
 # --- every screen's data ----------------------------------------------------------
 
 tar -C "$root/router" -cf - . | vm 'mkdir -p /tmp/orbo-src && tar -C /tmp/orbo-src -xf -'
-for t in smoke accounts; do
+for t in smoke accounts twostep; do
   if vm "ucode /tmp/orbo-src/tests/$t.uc" > "$logs/router-test-$t.log" 2>&1; then pass "router/tests/$t.uc"; else
     cat "$logs/router-test-$t.log"; fail "router/tests/$t.uc"
   fi

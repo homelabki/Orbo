@@ -93,7 +93,9 @@ eval "set -- $args"
 qemu_pid=$!
 st_pid=
 relay_pid=
+preload_pid=
 cleanup() {
+  [ -z "$preload_pid" ] || kill "$preload_pid" 2>/dev/null || true # package preload
   kill "$qemu_pid" 2>/dev/null || true
   wait "$qemu_pid" 2>/dev/null || true
   [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
@@ -167,6 +169,16 @@ until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
   [ "$(date +%s)" -lt "$deadline" ] || die "apk update keeps failing, see $logs/apk-update.log"
   sleep 10
 done
+
+# The mirror sometimes stalls for a minute in the middle of a file, longer than the VM's wget waits. So the relay
+# gets what the tests install now, in the background: it is complete by the time a test asks for it.
+vm 'for p in tailscale ttyd mosquitto-ssl mosquitto-client-ssl mosquitto-client-nossl msmtp ksmbd-server minidlna \
+    banip netifyd miniupnpd-nftables avahi-nodbus-daemon ccrypt relayd ip-full kmod-veth mwan3 sqm-scripts \
+    wireguard-tools https-dns-proxy; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
+  sed -n 's|^http://10\.0\.2\.2:|http://127.0.0.1:|p' | sort -u >"$work/preload.txt" || true
+log "preloading $(wc -l <"$work/preload.txt" | tr -d ' ') packages"
+xargs -n 1 -P 4 curl -s -o /dev/null <"$work/preload.txt" >/dev/null 2>&1 &
+preload_pid=$!
 
 # --- install, the way a user with a Wi-Fi image does ----------------------------
 # Stock Wi-Fi images ship wpad-basic-mbedtls, and orbo must install next to it.
