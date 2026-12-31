@@ -14,6 +14,7 @@ const OPTIONS = [
   'htmode',
   'txpower',
   'encryption',
+  'enable',
   'enabled',
   'disabled',
   'ipaddr',
@@ -30,7 +31,7 @@ const OPTIONS = [
   'download',
   'upload',
 ];
-const SWITCH = new Set(['enabled', 'disabled']);
+const SWITCH = new Set(['enable', 'enabled', 'disabled']);
 
 /** "Wi-Fi" for wireless; a config without a plain name shows its file name. */
 export function area(config: string): string {
