@@ -453,3 +453,25 @@ test('scheduled speed test: off by default, set up with the promised speed, mete
   // Not a pending change: nothing to apply or keep.
   await expect(page.getByText(/pending changes?:/)).toBeHidden();
 });
+
+test('public address: named service, one lookup per line, then kept up to date (#426)', async ({ page }) => {
+  await start(page);
+  const fiber = page.getByRole('region', { name: 'Public address of Fiber' });
+  const cable = page.getByRole('region', { name: 'Public address of Cable' });
+  await expect(fiber).toContainText('Your router asks RIPEstat (RIPE NCC)');
+  await expect(fiber).not.toContainText('Provider');
+
+  await fiber.getByRole('button', { name: 'Look up the public address of Fiber' }).click();
+  await expect(fiber).toContainText('Example Fiber · AS64500');
+  await expect(fiber).toContainText('Lyon, France');
+  await expect(fiber).toContainText('it is not your home');
+  await expect(fiber.getByRole('button', { name: 'Check the public address of Fiber again' })).toBeEnabled();
+  await expect(cable).not.toContainText('Provider');
+
+  const auto = page.getByRole('switch', { name: 'Keep public addresses up to date' });
+  await expect(auto).toHaveCount(1);
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  await expect(auto).toBeChecked();
+  await expect(cable).toContainText('Example Cable · AS64501');
+});

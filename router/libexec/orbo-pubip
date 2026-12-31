@@ -1,0 +1,250 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Public address lookup (#426), installed as /usr/libexec/orbo-pubip. Not a daemon and not in cron:
+//   run <uplink>                the user pressed the button (orbo.pubip lookup)
+//   event <interface> <action>  a line came up or its address changed (hotplug), only while the automatic
+//                               mode is on; waits a few seconds for the rest of the line (IPv6, dual WAN)
+//   all [clock]                 the automatic mode was just turned on, or the clock was just set
+//   clean                       removes the rules and tables of a lookup that was killed
+//
+// A lookup asks RIPEstat over HTTPS which address it sees, then what is known about that address. The
+// requests leave through the uplink looked at (an ip rule for the service's addresses, removed at the end),
+// and nothing but the address is sent. The result stays in RAM: /tmp/orbo/pubip/<uplink>.json.
+
+'use strict';
+
+import { readfile, open, rename, mkdir, rmdir, unlink, stat, access, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as P from 'orbo.pubip';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename, popen, mkdir, rmdir, stat });
+const DIR = getenv('ORBO_PUBIP_DIR') ?? P.DIR;
+const IP = getenv('ORBO_IP') ?? 'ip';
+const TLS = ['/lib/libustream-ssl.so', '/usr/lib/libustream-ssl.so'];
+const SETTLE_MS = 15000;
+
+function dump() {
+	return connect(null, 5)?.call('network.interface', 'dump');
+}
+
+/** Addresses of the service in one family (8 at most), from the router's DNS. */
+function resolve(host, family) {
+	const S = require('socket');
+	const out = [];
+
+	for (let a in S.addrinfo(host, '443', { family: family == 'ipv6' ? S.AF_INET6 : S.AF_INET, socktype: S.SOCK_STREAM }) ?? []) {
+		const ip = a?.addr?.address;
+
+		if (P.family_of(ip) == family && !(ip in out) && length(out) < 8)
+			push(out, ip);
+	}
+
+	return out;
+}
+
+/** One family: { addr?, place?, via?, elsewhere?, partial?, error? }. `want_place`: ask where it
+ *  is; `uplinks`: the devices of every uplink. */
+function look(cfg, line, family, want_place, until, uplinks) {
+	const f = family == 'ipv6' ? '-6' : '-4';
+	const ask = (what, ip) => time() >= until ? { error: 'unreachable' }
+		: P.answer(F.run(P.fetch_cmd(`${cfg.url}/${what}/data.json${ip ? `?resource=${ip}` : ''}`, family))[0]);
+	const to = resolve(cfg.service, family);
+
+	if (!length(to))
+		return { error: 'dns' };
+
+	const leads = (a) => P.route_dev(F.run(`${IP} ${f} route get ${a} 2>/dev/null`)[0]);
+	const usual = leads(to[0]);
+
+	F.run(P.route_cmd(IP, family, line[family], to));
+
+	for (let a in to)
+		if (leads(a) != line[family].device)
+			return { error: 'other-line' };
+
+	const r = {};
+
+	// The router's own traffic usually goes through a VPN.
+	if (usual && !(usual in uplinks))
+		r.via = usual;
+
+	const seen = ask('whats-my-ip');
+
+	if (seen.error)
+		return { error: seen.error };
+
+	const ip = P.parse_ip(seen.data, family);
+
+	if (!ip)
+		return { error: 'bad-answer' };
+
+	// The name may lead elsewhere by now: a request to an address without a rule took the usual way.
+	if (length(filter(resolve(cfg.service, family), (a) => !(a in to))))
+		return { error: 'other-line' };
+
+	if (P.is_elsewhere(line, family, ip))
+		return { elsewhere: true };
+
+	const net = ask('prefix-overview', ip), name = ask('reverse-dns-ip', ip);
+
+	r.addr = { ip, ...P.parse_network(net.data, ip) };
+
+	const host = P.parse_name(name.data);
+
+	if (host)
+		r.addr.name = host;
+
+	r.partial = !!(net.error || name.error);
+
+	if (want_place) {
+		const geo = ask('maxmind-geo-lite', ip);
+
+		r.place = P.parse_place(geo.data);
+
+		if (!r.place) {
+			const reg = ask('rir-geo', ip);
+
+			r.place = P.parse_registry(reg.data);
+			r.partial ||= !!reg.error;
+		}
+	}
+
+	return r;
+}
+
+/** A whole lookup of `id`; saves its record. */
+function lookup(cfg, id, line, uplinks) {
+	const rec = { tried: time() }, path = `${DIR}/${id}.json`;
+	const save = () => F.save(path, rec);
+
+	if (!line) {
+		rec.error = 'offline';
+		return save();
+	}
+
+	rec.own = line.own;
+
+	if (!access(TLS[0]) && !access(TLS[1])) {
+		rec.error = 'no-tls';
+		return save();
+	}
+
+	const until = time() + P.LOOKUP, res = { at: rec.tried };
+	let error = null, found = false;
+
+	for (let family in P.FAMILIES) {
+		if (!line[family])
+			continue;
+
+		const r = look(cfg, line, family, !res.place, until, uplinks);
+
+		// The IPv4 failure says more: a line whose IPv6 does not work is common.
+		error ??= r.error;
+
+		if (r.elsewhere)
+			push(res.elsewhere ??= [], family);
+
+		if (r.addr) {
+			res[family] = r.addr;
+			found = true;
+		}
+
+		if (r.place)
+			res.place = r.place;
+
+		if (r.via)
+			res.via ??= r.via;
+
+		if (r.partial || r.error)
+			res.partial = true;
+	}
+
+	if (found || res.elsewhere)
+		rec.result = res;
+	else
+		rec.error = error ?? 'unreachable';
+
+	return save();
+}
+
+/** Looks `id` up, one lookup at a time on the router. `why` as for P.due. */
+function work(id, auto, why) {
+	mkdir('/tmp/orbo', 0700);
+	mkdir(DIR, 0700);
+
+	const mark = `${DIR}/${id}.run`;
+
+	if (!F.lock(`${DIR}/lock`, P.STALE, 60, 1000)) {
+		unlink(mark);
+		return 1;
+	}
+
+	try {
+		const cfg = P.settings(cursor().get_all('orbo', 'pubip'));
+		const d = dump(), line = P.line_of(d, id), uplinks = [];
+
+		for (let u in P.UPLINKS) {
+			const l = P.line_of(d, u);
+
+			push(uplinks, ...filter([l?.ipv4?.device, l?.ipv6?.device], (x) => x));
+		}
+
+		if (!auto || P.due(cfg, F.load(`${DIR}/${id}.json`), line, time(), why)) {
+			F.save(mark, { started: time() });
+			F.run(P.unroute_cmd(IP));
+			lookup(cfg, id, line, uplinks);
+		}
+	}
+	catch (e) {
+		warn(`orbo-pubip: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+		F.save(`${DIR}/${id}.json`, { tried: time(), error: 'internal' });
+	}
+
+	F.run(P.unroute_cmd(IP));
+	unlink(mark);
+	rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+function main(argv) {
+	const id = argv[0] == 'event' ? P.uplink_of(argv[1]) : argv[1];
+
+	switch (argv[0]) {
+	case 'run':
+		return id in P.UPLINKS ? work(id, false) : 2;
+
+	case 'event':
+		if (!id)
+			return 0;
+
+		sleep(SETTLE_MS);
+
+		return work(id, true, argv[2]);
+
+	case 'all':
+		for (let u in P.UPLINKS)
+			work(u, true, argv[1]);
+
+		return 0;
+
+	case 'clean':
+		F.run(P.unroute_cmd(IP));
+
+		return 0;
+	}
+
+	warn('usage: orbo-pubip run <uplink> | event <interface> <action> | all [clock] | clean\n');
+
+	return 2;
+}
+
+// router/tests/unit/pubip.test.uc loads this file and calls main() itself.
+if (global.ORBO_PUBIP_TEST)
+	return { main };
+
+exit(main(ARGV));

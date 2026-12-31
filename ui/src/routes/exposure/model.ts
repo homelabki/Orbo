@@ -22,6 +22,7 @@ import type {
 import { t } from '$i18n';
 import { portList, protoLabel, protosOf, readDevices, type Range } from '../firewall/forwards';
 import { BUILTIN, list, opt, policyOf, readZones, sectionsOf, zoneOf, type Configs } from '../firewall/model';
+import { addressKind, ipv4, type LineState } from '../internet/address';
 import { modeOf, type RouterMode } from '../internet/mode';
 
 export interface Sources {
@@ -59,7 +60,7 @@ export interface Item {
   link?: { path: string; label: string };
 }
 
-export type LineState = 'public' | 'cgnat' | 'private' | 'none';
+export { addressKind, type LineState };
 export interface Line {
   id: string;
   name: string;
@@ -112,25 +113,6 @@ const deviceOf = (cfg: Configs, ifaces: NetworkInterface[] | undefined, net: str
   const d = opt(cfg.network?.[net], 'device');
   return d?.startsWith('@') ? deviceOf(cfg, ifaces, d.slice(1)) : d;
 };
-
-const ipv4 = (ip: string): number[] | null => {
-  const p = ip.split('.').map(Number);
-  return p.length === 4 && p.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? p : null;
-};
-
-/**
- * What an uplink's own IPv4 address says: 100.64.0.0/10 is carrier-grade NAT (RFC 6598), 192.0.0.0/24 the
- * router's end of DS-Lite or 464XLAT (the provider's NAT too); a private address means another router in
- * front, the provider's box or the provider itself.
- */
-export function addressKind(ip: string | undefined): LineState {
-  const p = ip ? ipv4(ip) : null;
-  if (!p) return 'none';
-  const [a, b, c] = p as [number, number, number, number];
-  if ((a === 100 && b >= 64 && b < 128) || (a === 192 && b === 0 && c === 0)) return 'cgnat';
-  if (a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168)) return 'private';
-  return a === 0 || a === 127 || (a === 169 && b === 254) ? 'none' : 'public';
-}
 
 const isGlobal6 = (a: string) => /^[23][0-9a-f]{3}:/i.test(a);
 
