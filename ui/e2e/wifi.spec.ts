@@ -239,6 +239,48 @@ test('temporary guest access ends by itself', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'Orbo-Guest on' })).toBeChecked();
 });
 
+// wi-fi passwords (#392)
+test('a password of its own that leads to Guest: said before, shown, revoked', async ({ page }) => {
+  await start(page);
+  const card = page.getByRole('region', { name: 'Passwords per person or device' });
+  await card.getByRole('button', { name: 'Add a password' }).click();
+  const add = page.getByRole('dialog', { name: 'Add a Wi-Fi password' });
+  await add.getByRole('button', { name: 'Add password' }).click();
+  await expect(add.getByText(/^Enter a name/)).toBeVisible();
+  await add.getByLabel('Name', { exact: true }).fill('Emma');
+  await add.getByLabel('Leads to').selectOption({ label: 'Guests' });
+  await expect(add.getByText(/^Orbo-Home becomes WPA2/)).toBeVisible();
+  await expect(add.getByText(/^On 6 GHz only/)).toBeVisible();
+  await add.getByRole('button', { name: 'Add password' }).click();
+  await expect(add).toBeHidden();
+  await applyAndKeep(page);
+
+  await expect(card.getByText('Orbo-Home → Guests')).toBeVisible();
+  await card.getByRole('button', { name: 'Show the password of Emma' }).click();
+  const show = page.getByRole('dialog', { name: 'Password of Emma' });
+  await expect(show.getByRole('img', { name: 'QR code to join Orbo-Home' })).toBeVisible();
+  await expect(show.getByText(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/)).toBeVisible();
+  await show.getByRole('button', { name: 'Done' }).click();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  // The network's own settings: WPA2 only, no fast roaming.
+  await page.getByRole('button', { name: 'Edit Orbo-Home' }).click();
+  const edit = page.getByRole('dialog', { name: /Orbo-Home/ });
+  await expect(edit.getByLabel('Security')).toHaveValue('psk2');
+  await expect(edit.getByText(/^This network has passwords per person or device/)).toBeVisible();
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  await card.getByRole('button', { name: 'Revoke the password of Emma' }).click();
+  await page
+    .getByRole('dialog', { name: 'Revoke the password of Emma?' })
+    .getByRole('button', { name: 'Revoke' })
+    .click();
+  await applyAndKeep(page);
+  await expect(card.getByText('Orbo-Home → Guests')).toBeHidden();
+});
+
 // wi-fi schedules (#360)
 test('schedule a network: warning, off by schedule, on until tomorrow', async ({ page }) => {
   await start(page);

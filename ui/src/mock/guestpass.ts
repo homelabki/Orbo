@@ -17,7 +17,7 @@ export interface MockGuestPass {
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
-function password(): string {
+export function password(): string {
   let out = '';
   while (out.length < 14) {
     if (out.length % 5 === 4) out += '-';

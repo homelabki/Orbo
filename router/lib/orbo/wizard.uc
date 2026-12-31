@@ -13,6 +13,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import { fit } from 'orbo.wifipass'; // Wi-Fi passwords (#392): their network stays WPA2
 import * as K from 'orbo.packages';	// router packages (#403)
 import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
@@ -1294,7 +1295,7 @@ function wifi_ops(b, wifi) {
 
 			const enc = band == '6g' ? 'sae' : n.encryption;
 
-			b.ensure('wireless', 'wifi-iface', name, {
+			b.ensure('wireless', 'wifi-iface', name, fit(cfg, name, {
 				device: radio,
 				mode: 'ap',
 				network,
@@ -1304,7 +1305,7 @@ function wifi_ops(b, wifi) {
 				disabled: n.enabled === false ? '1' : '',
 				hidden: n.hidden ? '1' : '',
 				isolate: network == 'lan' ? '' : '1',
-			});
+			}));
 
 			if (n.enabled !== false)
 				b.set('wireless', radio, { disabled: '' });
