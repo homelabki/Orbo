@@ -130,6 +130,10 @@ Set `orbo.port_lan1.label` / `port_lan2.label` to match the case if the image na
 
 `ucode/orbo-banip.uc` (pure logic in `lib/orbo/banip.uc`) drives the optional package `banip` (feature `banip`, installed with `--no-scripts` so the install neither enables nor starts it). banIP's own scripts query rpcd, so the plugin never runs them: it writes the configuration and launches `libexec/orbo-banip` detached. See [docs/api.md](../docs/api.md#orbobanip-known-malicious-addresses-364) for what Orbo sets and keeps. Unit tests: `tests/unit/banip.test.uc`; on the router: `tests/banip.uc` (its lists are served by the router itself).
 
+## Change history (#399)
+
+`ucode/orbo-apply.uc` records each kept change set through `lib/orbo/history.uc` (what may be stored, the bounded file `/etc/orbo/history.log`, the undo plan); `ucode/orbo-history.uc` lists it and stages an undo through `orbo.apply`. A new non-secret option belongs in the `SAFE` list of `history.uc`: values of options it does not know are hidden, and then cannot be undone. See [docs/api.md](../docs/api.md#orbohistory-change-history-399). Unit tests: `tests/unit/history.test.uc` (both plugins on the fake rpcd); in the VM `tests/history.uc`.
+
 ## UPnP (#51)
 
 `ucode/orbo-upnp.uc` (pure parsing in `lib/orbo/upnp.uc`) reads miniupnpd's lease file and clears it (stop, empty, flush its `inet fw4` chains, start). miniupnpd itself is the optional package `miniupnpd-nftables` (feature `upnp`); Orbo starts nothing of its own. On/off is `upnpd.<section>.enabled`, staged through `orbo.apply` (`upnpd` is one of its configs). Unit tests: `tests/unit/upnp.test.uc`, `tests/unit/orbo-upnp.test.uc`; in the VM `tests/upnp.uc` installs miniupnpd, turns it on and off through safe apply, reads and clears mappings, applies a DMZ redirect and removes it all again.

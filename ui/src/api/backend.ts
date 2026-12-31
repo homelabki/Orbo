@@ -580,6 +580,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       set: (input) => call('orbo.allowance', 'set', { ...input }),
       lift: (uplink, lifted) => call('orbo.allowance', 'lift', { uplink, lifted }),
     },
+
+    /* change history (#399) */
+    history: {
+      list: (o) => call('orbo.history', 'list', { ...o }),
+      undo: (id, label) => call('orbo.history', 'undo', label ? { id, label } : { id }),
+    },
   };
 }
 
