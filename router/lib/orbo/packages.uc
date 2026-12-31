@@ -539,6 +539,9 @@ function own_builds(db) {
 	return true;
 }
 
+/** The feature's package is one of Orbo's own builds, and there is none for this router's architecture. */
+const no_build = (f, db) => length(filter(f.packages, (p) => match(p, /^orbo-/))) > 0 && !own_builds(db);
+
 /**
  * tailscale (#209): the packages of a feature: { packages, variant? }. A feature with a `stock`
  * alternative reports variant 'small' (Orbo's build, what install adds) or 'stock' (installed).
@@ -559,7 +562,7 @@ function feature_packages(f, db) {
 	if (!f.stock)
 		return { packages: [...f.packages] };
 
-	if (!all_in(db, f.packages) && (all_in(db, f.stock) || !own_builds(db)))
+	if (!all_in(db, f.packages) && (all_in(db, f.stock) || no_build(f, db)))
 		return { packages: [...f.stock], variant: 'stock' };
 
 	return { packages: [...f.packages], variant: 'small' };

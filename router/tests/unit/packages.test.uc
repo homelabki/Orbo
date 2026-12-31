@@ -604,6 +604,13 @@ test('Orbo\'s own builds are aarch64 only (#403): OpenWrt\'s packages elsewhere'
 	eq(P.feature_packages(term, mips), { packages: ['ttyd'], variant: 'stock' });
 	eq(P.install_packages(term, { ...mips, ttyd: {} }).packages, ['ttyd']);
 	eq(P.install_packages(ts, mips).packages, ['tailscale']);
+	// Home Assistant's client is OpenWrt's either way: the plain one, not the TLS alternative.
+	eq(P.install_packages(P.feature('mqtt'), mips), { packages: ['mosquitto-client-nossl'], variant: 'small' });
+
+	for (let id in map(P.features(mips, {}, {}), (x) => x.id))
+		if (!length(filter(P.feature(id).packages, (p) => match(p, /^orbo-/))))
+			eq(P.install_packages(P.feature(id), mips), P.install_packages(P.feature(id), arm), id);
+
 
 	const f = filter(P.features({ ...mips, ttyd: {} }, {}, {}), (x) => x.id == 'terminal')[0];
 
