@@ -12,7 +12,7 @@ import type {
 } from '$api';
 import { providerOf } from '$lib/uplink/uplink';
 import { t } from '$i18n';
-import { rolesForMode, tvUplink } from '../ports/roles';
+import { rolesForMode, tvProvider } from '../ports/roles';
 import type { StepId } from '../steps';
 
 type Sections = Partial<Record<StepId, unknown>>;
@@ -34,11 +34,12 @@ export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
   const wifi = pick(sections.wifi, base.wifi);
   // switch mode (#401): a role of the other mode, chosen before the mode changed.
   // TV box port (#425): the provider was changed for one without a TV service.
-  if (ports)
-    plan.ports = {
-      ...ports,
-      roles: rolesForMode(ports.roles, internet?.mode === 'switch', !!tvUplink(internet)),
-    };
+  if (ports) {
+    const tv = tvProvider(internet);
+    plan.ports = { ...ports, roles: rolesForMode(ports.roles, internet?.mode === 'switch', !!tv) };
+    // The serial number of a Livebox: for no other provider.
+    if (tv !== 'orange') delete plan.ports.tv;
+  }
   if (internet) plan.internet = internet;
   if (lan) plan.lan = lan;
   if (wifi) plan.wifi = wifi;

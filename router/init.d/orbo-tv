@@ -14,6 +14,7 @@ USE_PROCD=1
 
 PROG=/usr/sbin/igmpproxy
 CONF=/var/etc/orbo-igmpproxy.conf
+LINE=/var/run/orbo/tv-line
 
 # The package's service: 0 when out of the way.
 orbo_tv_stock() {
@@ -30,7 +31,13 @@ orbo_tv_stock() {
 }
 
 start_service() {
-	[ -n "$(uci -q get network.orbo_tv_up)" ] && [ -x "$PROG" ] || {
+	local tv
+	tv="$(uci -q get network.orbo_tv)"
+	# The box keeps to the provider's line, with or without igmpproxy.
+	if [ -n "$tv" ] || [ -e "$LINE" ]; then
+		/usr/libexec/orbo-tv line
+	fi
+	[ -n "$tv" ] && [ -x "$PROG" ] || {
 		rm -f "$CONF"
 		return 0
 	}
@@ -48,10 +55,13 @@ start_service() {
 
 service_stopped() {
 	rm -f "$CONF"
+	[ ! -e "$LINE" ] || /usr/libexec/orbo-tv line off
 }
 
 service_triggers() {
 	procd_add_reload_trigger orbo network
 	procd_add_reload_interface_trigger orbo_tv
 	procd_add_reload_interface_trigger orbo_tv_up
+	procd_add_reload_interface_trigger wan
+	procd_add_reload_interface_trigger wan2
 }

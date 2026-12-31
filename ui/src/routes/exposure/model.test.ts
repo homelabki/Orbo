@@ -407,6 +407,37 @@ describe('a provider profile (#425)', () => {
   });
 });
 
+describe('the TV service on the Internet line (#425)', () => {
+  it('multicast to the TV box is normal, the same rule for any address is not', () => {
+    const rule = (dest_ip: string) => {
+      const s = sources();
+      s.cfg.firewall = {
+        ...s.cfg.firewall,
+        ...sections([
+          ['zone', 'orbo_tv', { name: 'orbo_tv', input: 'REJECT' }],
+          [
+            'rule',
+            'orbo_tvwan_streams',
+            {
+              name: 'Allow-TV-Streams',
+              src: 'wan',
+              dest: 'orbo_tv',
+              proto: 'udp',
+              dest_ip,
+              target: 'ACCEPT',
+            },
+          ],
+        ]),
+      };
+      const r = analyse(s);
+      return [...r.normal, ...r.items].find((i) => i.id === 'orbo_tvwan_streams')?.verdict;
+    };
+    expect(rule('224.0.0.0/4')).toBe('normal');
+    expect(rule('239.1.2.3')).toBe('normal');
+    for (const ip of ['', '192.168.50.2', '224.0.0.0/3', '22.0.0.0/8']) expect(rule(ip)).not.toBe('normal');
+  });
+});
+
 describe('a line Orange refuses (#425)', () => {
   it('has no Internet, and is not behind another router', () => {
     const s = sources();

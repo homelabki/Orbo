@@ -1857,7 +1857,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           uplinkMock.uplinkOps(o, uplink);
           // TV box port (#425): with another provider the TV ports are Home ports again.
           const line = tvMock.service(cfg, false)?.uplink;
-          if (line === uplink.interface && !(uplink.proto === 'dhcp' && uplink.orange)) {
+          if (line === uplink.interface && tvMock.planned(uplink)) {
+            tvMock.tvOps(o, cfg, wz.rolesOf(cfg), tvMock.planned(uplink));
+          } else if (line === uplink.interface) {
             const roles = Object.entries(wz.rolesOf(cfg)).map(([d, r]) => [d, r === 'tv' ? 'lan' : r]);
             if (tvMock.portsOf(cfg).length) wz.portOps(o, cfg, Object.fromEntries(roles) as PortRoles);
             tvMock.tvOps(o, cfg, {}, undefined);

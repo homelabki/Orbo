@@ -13,7 +13,7 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import type { StepProps } from '../steps';
   import RolesEditor from '../ports/RolesEditor.svelte';
-  import { portIssues, rolesForMode, tvUplink } from '../ports/roles';
+  import { portIssues, rolesForMode, tvProvider } from '../ports/roles';
   import { setSection, wizard } from '../draft.svelte';
 
   interface Section {
@@ -42,7 +42,7 @@
   const isSwitch = $derived((wizard.sections.internet as { mode?: string } | undefined)?.mode === 'switch');
   /** The answers of the Internet step, which comes later, else how the router is set up now. */
   const internet = $derived((wizard.sections.internet as WizardPlan['internet']) ?? base?.internet);
-  const tv = $derived(!isSwitch && !!tvUplink(internet)); // #425
+  const tv = $derived(isSwitch ? undefined : tvProvider(internet)); // #425
   /** No WAN port of its own: any port can be the Internet one. */
   function useAsRouter() {
     setSection('internet', { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] });
@@ -59,7 +59,7 @@
   function seed(list: PortInfo[], now: PortRoles) {
     const start: PortRoles = {};
     for (const p of list) start[p.device] = roles?.[p.device] ?? now[p.device] ?? p.role;
-    roles = rolesForMode(start, isSwitch, tv);
+    roles = rolesForMode(start, isSwitch, !!tv);
   }
 
   async function load() {
@@ -109,7 +109,9 @@
   const section = (): Section | undefined =>
     roles && {
       roles: $state.snapshot(roles),
-      ...(Object.values(roles).includes('tv') && serial.trim() ? { tv: { serial: serial.trim() } } : {}),
+      ...(tv === 'orange' && Object.values(roles).includes('tv') && serial.trim()
+        ? { tv: { serial: serial.trim() } }
+        : {}),
     };
 
   async function next(): Promise<boolean> {

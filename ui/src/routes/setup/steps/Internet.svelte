@@ -30,7 +30,7 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import { features } from '$lib/states/features.svelte';
   import { setSection, wizard } from '../draft.svelte';
-  import { rolesForMode, tvUplink } from '../ports/roles'; // switch mode (#401), TV box port (#425)
+  import { rolesForMode, tvProvider } from '../ports/roles'; // switch mode (#401), TV box port (#425)
   import type { StepProps } from '../steps';
   import {
     WIRED,
@@ -113,6 +113,8 @@
     if (mode === 'ap' && side) v.ap = { side };
     return v;
   });
+  const tvFrom = $derived(tvProvider(section)); // TV box port (#425)
+
   /** Fields of the Dual WAN details page: checked there, not on the first page. */
   const onPage2 = (f: string) =>
     f.startsWith('internet.dual') || (mode === 'dual' && f.startsWith('internet.wwan'));
@@ -437,13 +439,13 @@
       </section>
     {/if}
 
-    {#if tvUplink(section)}
+    {#if tvFrom}
       <!-- TV box port (#425): the ports come before this step -->
       {const tvPorts = $derived(ports.filter((p) => roles[p.device] === 'tv').map((p) => p.label))}
       <p class="line">
         <Icon name="tv" size={16} />
         <span>
-          {tvPorts.length ? t('tv.setup.port', { list: tvPorts.join(', ') }) : t('tv.setup.none')}
+          {tvPorts.length ? t('tv.setup.port', { list: tvPorts.join(', ') }) : t(`tv.${tvFrom}.setup`)}
           <Button variant="ghost" size="sm" onclick={() => goTo('ports')}>{t('tv.setup.go')}</Button>
         </span>
       </p>

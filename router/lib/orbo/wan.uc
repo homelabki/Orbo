@@ -860,7 +860,7 @@ function uplink_ops(b, u, port) {
 	const at = port ?? D.split_device(old)?.base;
 
 	if (at)
-		D.device_ops(b, id, at, { vlan, macaddr: mac != null ? lc(mac) : null, egress: profile?.priority ? E.EGRESS : null });
+		D.device_ops(b, id, at, { vlan, macaddr: mac != null ? lc(mac) : null, egress: profile?.priority ? profile.priority.egress ?? E.EGRESS : null, igmpversion: profile?.igmpversion });
 
 	// What sat on the uplink's device follows it: DHCPv6 and the smart queue.
 	if (u.proto != 'modem' && device && old && device != old) {

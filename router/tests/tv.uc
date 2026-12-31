@@ -12,7 +12,8 @@
 //      all the rest uses the other (mwan3), nothing of Home nor of the router
 //   4. the box joins a channel and receives it; the other one is not sent; Home gets nothing, even when it asks
 //   5. what leaves on VLAN 840: IGMP only, priority 5
-//   6. the port back to Home: nothing is left. Then a TV port again, and Bouygues in place of Orange: nothing is left either
+//   6. the port back to Home: nothing is left. Then a TV port again, and SFR in place of Orange: nothing is left either
+// Bouygues' TV service and the change from one to the other: tv-bouygues.uc.
 // It shows that the parts work together. It says nothing about Orange's real service nor a real TV box.
 // Needs ORBO_TEST_ORANGE (the peer's HTTP address), ip-full and kmod-veth (run.sh). Restores the configs.
 
@@ -353,11 +354,11 @@ ip route add default via "$router"
 	wait_until('igmpproxy runs again', () => length(proxy()), 60);
 
 	/* Straight to a provider without a TV service. The line does not answer it: only what is left matters. */
-	if (!change('another provider', 'orbo.wan', 'setUplink', { uplink: { interface: 'wan2', proto: 'dhcp', bouygues: { macaddr: MAC } } }))
+	if (!change('another provider', 'orbo.wan', 'setUplink', { uplink: { interface: 'wan2', proto: 'dhcp', sfr: {} } }))
 		return;
 
 	gone('another provider');
-	check('the line is the new provider\'s', trim(sh('uci get orbo.provider_wan2.provider; uci get network.wan2.device')) == 'bouygues\neth3.100');
+	check('the line is the new provider\'s', trim(sh('uci get orbo.provider_wan2.provider; uci get network.wan2.device')) == 'sfr\neth3');
 	check('the port is a Home port again', call('orbo.ports', 'getRoles')?.roles?.tvb0 == 'lan');
 }
 
@@ -381,7 +382,7 @@ for (let f in FILES)
 	saved[f] == null ? unlink(f) : writefile(f, saved[f]);
 
 sh(`/etc/init.d/mwan3 stop; ${mwan3_on ? '/etc/init.d/mwan3 start' : '/etc/init.d/mwan3 disable'}
-	ubus call network reload; /etc/init.d/firewall reload; /etc/init.d/dnsmasq restart; /etc/init.d/orbo-tv restart; /usr/libexec/orbo-orange sync; apk del igmpproxy`);
+	ubus call network reload; /etc/init.d/firewall reload; /etc/init.d/dnsmasq restart; /etc/init.d/orbo-tv restart; /usr/libexec/orbo-orange sync; apk del igmpproxy ethtool`);
 sleep(5000);
 printf(failures ? '%d checks failed\n' : 'all checks passed\n', failures);
 exit(failures ? 1 : 0);

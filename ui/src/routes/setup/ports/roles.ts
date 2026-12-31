@@ -6,6 +6,7 @@ import {
   type PortInfo,
   type PortRole,
   type PortRoles,
+  type TvService,
   type WizardIssue,
   type WizardPlan,
 } from '$api';
@@ -31,9 +32,12 @@ export function rolesForMode(roles: PortRoles, isSwitch: boolean, tv = true): Po
   return Object.fromEntries(Object.entries(roles).map(([d, r]) => [d, drop.includes(r) ? 'lan' : r]));
 }
 
-/** The uplink whose provider has a TV service (#425): a port can then be the TV box's. */
-export const tvUplink = (internet: WizardPlan['internet']) =>
-  internet?.uplinks?.find((u) => u.proto === 'dhcp' && u.orange)?.interface;
+/** The provider of an uplink that has a TV service (#425): a port can then be the TV box's. */
+export function tvProvider(internet: WizardPlan['internet']): TvService['provider'] | undefined {
+  for (const u of internet?.uplinks ?? [])
+    if (u.proto === 'dhcp' && (u.orange || u.bouygues)) return u.orange ? 'orange' : 'bouygues';
+  return undefined;
+}
 
 /** A port as the panel draws it. */
 export const panelPort = (p: PortInfo, role: PortRole = p.role): Port => ({

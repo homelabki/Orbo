@@ -73,6 +73,32 @@ test('a port for the TV box, once Orange is set up (#425)', async ({ page, isMob
   await expect(serial).toHaveValue('TEST0001');
 });
 
+test('a port for the TV box with Bouygues Telecom (#425)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await start(page);
+  await page.goto('./#/internet');
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Connection type').selectOption('bouygues');
+  await dialog.getByLabel('MAC address of the Bbox').fill('02-11-22-AA-BB-CC');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await applyAndKeep(page);
+
+  await page.goto('./#/lan');
+  await page.getByRole('button', { name: 'Edit port roles' }).click();
+  const panel = page.getByRole('list', { name: 'Router ports, choose one to change its role' });
+  await panel.getByRole('button', { name: /^Port 4,/ }).click();
+  await page.getByRole('radio', { name: /^TV box/ }).click();
+  const tv = page.getByRole('region', { name: 'TV box port' });
+  await expect(tv).toContainText('F3411');
+  await expect(tv).not.toContainText(/Orange|Livebox/);
+  await expect(tv.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save port roles' }).click();
+  await applyAndKeep(page);
+  await page.getByRole('button', { name: 'Edit port roles' }).click();
+  await expect(panel.getByRole('button', { name: /^Port 4, .*TV,/ })).toBeVisible();
+});
+
 test('change the Home lease time → apply → keep', async ({ page }) => {
   await start(page);
   const form = page.getByRole('form', { name: 'Home settings' });

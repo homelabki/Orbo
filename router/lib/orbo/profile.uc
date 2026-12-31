@@ -127,12 +127,14 @@ const table_of = (provider, id) => `orbo_${provider}_${id}`;
 
 /**
  * The nftables rules for `device`; loading them again replaces them. `p`: { match: what leaves with priority 6,
- * dscp: true to clear the DSCP of the rest }. Everything else leaves with priority 0.
+ * igmp: the priority of IGMP, dscp: true to clear the DSCP of the rest }. Everything else leaves with priority 0.
+ * The VLAN device needs the same priorities in its map (`egress`, else EGRESS).
  */
 function nft_ruleset(provider, id, device, p) {
 	const t = `table netdev ${table_of(provider, id)}`;
 	const rules = [
 		...map(p.match, (m) => `${m} meta priority set 0:6 accept`),
+		...(p.igmp ? [`ip protocol igmp meta priority set 0:${p.igmp} accept`] : []),
 		'meta priority set 0:0',
 		...(p.dscp ? ['ip dscp != cs0 ip dscp set cs0', 'ip6 dscp != cs0 ip6 dscp set cs0'] : []),
 	];

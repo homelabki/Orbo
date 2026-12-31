@@ -655,9 +655,9 @@ export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off' | 'trunk
 
 /** The provider of an uplink has a TV service: a port can take the role `tv` (#425, experimental). */
 export interface TvService {
-  provider: 'orange';
+  provider: 'orange' | 'bouygues';
   uplink: 'wan' | 'wan2';
-  /** Serial number of the provider's own router, told to the TV box; '' when not given. */
+  /** Orange: serial number of the Livebox, told to the TV box; '' when not given. */
   serial: string;
   /** igmpproxy is there. The router installs it by itself once a TV port is kept and there is Internet. */
   installed: boolean;
