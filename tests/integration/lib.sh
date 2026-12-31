@@ -47,11 +47,11 @@ fetch_image() {
     rootfs_file="openwrt-$version-$prefix-rootfs-ext4.img.gz"
   fi
   mkdir -p "$dir"
-  [ -s "$dir/sha256sums" ] || curl -fsSL --retry 3 "$base/sha256sums" -o "$dir/sha256sums"
+  [ -s "$dir/sha256sums" ] || curl -fsSL --retry 5 --retry-all-errors "$base/sha256sums" -o "$dir/sha256sums"
   for f in "$kernel_file" "$rootfs_file"; do
     if ! (cd "$dir" && grep " \*\{0,1\}$f\$" sha256sums | sha256sum -c - >/dev/null 2>&1); then
       log "downloading $f"
-      curl -fsSL --retry 3 "$base/$f" -o "$dir/$f"
+      curl -fsSL --retry 5 --retry-all-errors "$base/$f" -o "$dir/$f"
       (cd "$dir" && grep " \*\{0,1\}$f\$" sha256sums | sha256sum -c -) || die "checksum mismatch for $f"
     fi
   done
