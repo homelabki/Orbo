@@ -2,9 +2,18 @@
 // screen shows. The URL is never touched on the way to login, so after signing in again the user lands on the
 // screen they were on (or the deep link they opened).
 import { backend, type ApiError, type Backend, type BoardInfo } from '$api';
-import { access, canUseOrbo, clearAccess, rememberUser, setAcl, storedUser } from './access.svelte'; // accounts (#257)
+import {
+  access,
+  canUseOrbo,
+  clearAccess,
+  needsCode,
+  rememberUser,
+  setAcl,
+  storedUser,
+} from './access.svelte'; // accounts (#257)
 
-export type Phase = 'boot' | 'login' | 'app';
+/** `code` (#395): the password was right, the login screen asks for the second step. */
+export type Phase = 'boot' | 'login' | 'code' | 'app';
 /** Why the login screen is showing, for its message. `no-access` (#257): the account has no Orbo rights. */
 export type LoginReason = 'expired' | 'signed-out' | 'no-access' | null;
 
@@ -60,7 +69,7 @@ export async function boot(b: Backend = backend): Promise<void> {
   else session.phase = 'login';
 }
 
-/** The login screen calls this after `session.login` succeeds (as `username`, default root). */
+/** The login screen calls this after `session.login`, or the code (#395), succeeds (as `username`, default root). */
 export async function signedIn(username = 'root'): Promise<void> {
   session.reason = null;
   session.error = null;
@@ -74,6 +83,19 @@ export async function signedIn(username = 'root'): Promise<void> {
  */
 async function enter() {
   const a = await api.session.acl();
+  // two-step (#395): the router refuses everything else until the code is right.
+  if (a.ok && needsCode(a.data)) {
+    const c = await api.twostep.challenge();
+    if (!c.ok && c.error.kind === 'session-expired') {
+      session.phase = 'login';
+      session.reason = 'expired';
+      return;
+    }
+    if (!c.ok || c.data.required) {
+      session.phase = 'code';
+      return;
+    }
+  }
   if (a.ok && !canUseOrbo(a.data)) {
     await api.session.logout();
     clearAccess();
@@ -96,7 +118,7 @@ async function enter() {
 
 /** Any call found the session gone (idle timeout, reboot, logout elsewhere). */
 export function expired(): void {
-  if (session.phase !== 'app') return;
+  if (session.phase !== 'app' && session.phase !== 'code') return;
   clearAccess();
   session.phase = 'login';
   session.reason = 'expired';

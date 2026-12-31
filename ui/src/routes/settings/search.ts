@@ -15,6 +15,12 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.accounts',
     icon: 'user',
   }),
+  // two-step sign-in (#395)
+  setting('settings', 'two-step', {
+    title: 'search.setting.twostep',
+    keywords: 'search.kw.twostep',
+    icon: 'user',
+  }),
   setting('settings', 'timezone', { title: 'search.setting.timezone', keywords: 'search.kw.timezone' }),
   setting('settings', 'theme', { title: 'search.setting.theme', keywords: 'search.kw.theme', icon: 'moon' }),
   // self-update (#225)

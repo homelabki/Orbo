@@ -140,6 +140,22 @@
     }
   }
 
+  /* ── two-step sign-in (#395): off for somebody who lost their phone and codes ── */
+
+  let resetting = $state<Account | null>(null);
+  let resetBusy = $state(false);
+  async function reset() {
+    if (!resetting) return;
+    resetBusy = true;
+    const name = resetting.username;
+    const r = await backend.twostep.reset(name);
+    resetBusy = false;
+    resetting = null;
+    if (r.ok) toast({ tone: 'success', title: t('twostep.resetDone', { user: name }) });
+    else toast({ tone: 'danger', title: t('twostep.failed'), body: describeError(r.error).reason });
+    void list.reload();
+  }
+
   const roleTone = (a: Account) =>
     a.role === 'admin' ? 'info' : a.role === 'readonly' ? 'neutral' : 'warning';
 </script>
@@ -170,6 +186,7 @@
             <strong class="mono">{a.username}</strong>
             <Badge tone={roleTone(a)} dot={false}>{t(`settings.acc.role.${a.role}`)}</Badge>
             {#if a.username === me}<Badge tone="success" dot={false}>{t('settings.acc.you')}</Badge>{/if}
+            {#if a.twostep}<Badge tone="success" dot={false}>{t('twostep.badge')}</Badge>{/if}
             {#if a.password === 'none'}<Badge tone="danger">{t('settings.acc.noPassword')}</Badge>{/if}
           </span>
           <span class="muted small">
@@ -181,6 +198,9 @@
             {:else}{t(`settings.acc.roleText.${a.role}`)}{/if}
           </span>
         </div>
+        {#if a.twostep && a.username !== me && can('orbo.twostep', 'reset')}
+          <Button size="sm" variant="ghost" onclick={() => (resetting = a)}>{t('twostep.reset')}</Button>
+        {/if}
         {#if manage && !a.root}
           <div class="row-actions">
             <Button size="sm" variant="ghost" onclick={() => openEdit(a)}>{t('settings.acc.edit')}</Button>
@@ -279,6 +299,20 @@
     <Button variant="danger" disabled={removeBusy} onclick={() => void remove()}>
       {t('settings.acc.remove')}
     </Button>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={resetting !== null}
+  title={t('twostep.resetTitle', { user: resetting?.username ?? '' })}
+  description={t('twostep.resetText')}
+  tone="danger"
+  onClose={() => (resetting = null)}
+  busy={resetBusy}
+>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (resetting = null)}>{t('settings.cancel')}</Button>
+    <Button variant="danger" disabled={resetBusy} onclick={() => void reset()}>{t('twostep.off')}</Button>
   {/snippet}
 </Modal>
 
