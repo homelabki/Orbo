@@ -296,8 +296,8 @@
   <Card title={t('pkg.features.title')} meta={t('pkg.features.meta')}>
     <ul class="features">
       {#each featureRows as f (f.id)}
-        {@const ui = FEATURE_UI[f.id]}
-        {@const inst = features.installs[f.id]}
+        {const ui = $derived(FEATURE_UI[f.id])}
+        {const inst = $derived(features.installs[f.id])}
         <li>
           <span class={['f-ico', f.installed && 'on']}><Icon name={ui.icon} size={18} /></span>
           <div class="f-text">

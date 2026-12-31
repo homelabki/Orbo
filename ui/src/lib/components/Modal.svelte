@@ -9,6 +9,7 @@
   (a full screen on a phone); its content should scroll on its own (`flex: 1; overflow: auto`).
 -->
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import type { Snippet } from 'svelte';
   import { t } from '$i18n';
   import type { IconName } from '$lib/icons';
@@ -115,7 +116,7 @@
 </script>
 
 {#if open}
-  <div class={['scrim', sheet && 'sheet']} use:layer>
+  <div class={['scrim', sheet && 'sheet']} {@attach fromAction(layer)}>
     <div
       class={['modal', sheet && 'sheet', cls]}
       role="dialog"

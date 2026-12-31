@@ -123,8 +123,8 @@
           aria-label={t('ports.range', { from: block[0]!.label, to: block[block.length - 1]!.label })}
         >
           {#each block as p (p.label)}
-            {@const up = p.link !== 'down'}
-            {@const role = p.role ?? 'off'}
+            {const up = $derived(p.link !== 'down')}
+            {const role = $derived(p.role ?? 'off')}
             <li>
               {#snippet cell()}
                 <span class="sr-only">{tip(p)}</span>
@@ -180,8 +180,8 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <ul class="row" aria-label={label ?? t('ports.label')} {onkeydown}>
       {#each ports as p (p.label)}
-        {@const up = p.link !== 'down'}
-        {@const role = p.role ?? 'off'}
+        {const up = $derived(p.link !== 'down')}
+        {const role = $derived(p.role ?? 'off')}
         <li>
           {#snippet body()}
             <span class="sr-only">{describe(p)}{p.note ? `, ${p.note}` : ''}</span>

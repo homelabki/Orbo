@@ -352,7 +352,7 @@
     {#if byPort}
       {#if poe}<PoeTotal {poe} />{/if}
       {#if current}
-        {@const w = poe?.ports?.[current.device]}
+        {const w = $derived(poe?.ports?.[current.device])}
         {#snippet powerActions()}
           {#if w}
             <PoeActions

@@ -433,7 +433,7 @@
           onkeydown={onDnsKey}
         >
           {#each DNS_MODES as mode (mode)}
-            {@const on = value.dns.mode === mode}
+            {const on = $derived(value.dns.mode === mode)}
             <div class={['choice-wrap', mode === 'custom' && 'boxed']}>
               <button
                 type="button"

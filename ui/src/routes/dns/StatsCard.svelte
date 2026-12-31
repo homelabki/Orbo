@@ -103,7 +103,7 @@
           {#if item.client}{t('dns.top.mostly', { device: device(item.client) })}{/if}
         {/snippet}
         {#snippet action(item)}
-          {@const allowed = allow.includes(item.domain)}
+          {const allowed = $derived(allow.includes(item.domain))}
           <Button
             size="sm"
             variant="ghost"

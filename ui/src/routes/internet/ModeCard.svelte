@@ -45,9 +45,9 @@
   <p class="lead">{t('internet.mode.lead')}</p>
   <div class="modes" role="list">
     {#each MODES as m (m)}
-      {@const step = modeStep(cfg, m)}
-      {@const on = m === current}
-      {@const off = step.kind === 'blocked'}
+      {const step = $derived(modeStep(cfg, m))}
+      {const on = $derived(m === current)}
+      {const off = $derived(step.kind === 'blocked')}
       <div role="listitem">
         <button
           type="button"

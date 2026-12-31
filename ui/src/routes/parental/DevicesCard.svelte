@@ -63,7 +63,7 @@
       </thead>
       <tbody>
         {#each rows as d (d.mac)}
-          {@const s = deviceState(d.mac, status, model, d.online)}
+          {const s = $derived(deviceState(d.mac, status, model, d.online))}
           <tr>
             <th scope="row">
               <span class="who">

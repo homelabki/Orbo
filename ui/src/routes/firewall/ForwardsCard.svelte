@@ -89,7 +89,7 @@
         </thead>
         <tbody>
           {#each forwards as f (f.section)}
-            {@const d = deviceOf(f)}
+            {const d = $derived(deviceOf(f))}
             <tr id="rule-{f.section}" tabindex="-1" class={{ off: !f.enabled }}>
               <td class="on">
                 <label class="hit">

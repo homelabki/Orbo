@@ -133,7 +133,7 @@
 {#if (cfg.status === 'loading' || ports.status === 'loading') && !(cfg.data && ports.data)}
   <LoadingSkeleton shape="grid" count={3} what={t('lan.what')} />
 {:else if !cfg.data || !ports.data}
-  {@const error = cfg.error ?? ports.error}
+  {const error = $derived(cfg.error ?? ports.error)}
   {#if error}
     <ErrorBanner
       {error}
@@ -145,11 +145,11 @@
     />
   {/if}
 {:else}
-  {@const c = cfg.data}
+  {const c = $derived(cfg.data)}
   <div class="head">
     <div class="head-text">
       {#if isSwitch}
-        {@const up = upstreamOf(ifaces.data)}
+        {const up = $derived(upstreamOf(ifaces.data))}
         <h2 class="title">
           {t('lan.switch.head', { n: portList.length, used: portList.filter((p) => p.carrier).length })}
         </h2>
@@ -220,8 +220,8 @@
         </thead>
         <tbody>
           {#each nets as n (n.id)}
-            {@const np = portsOf(n, portList, vlans)}
-            {@const ssids = ssidsOf(c, n.id)}
+            {const np = $derived(portsOf(n, portList, vlans))}
+            {const ssids = $derived(ssidsOf(c, n.id))}
             <tr class={{ sel: current?.id === n.id }} id="network-{n.id}">
               <td>
                 <span class="name">
@@ -266,8 +266,8 @@
 
     <ul class="m-nets" aria-label={t('lan.nets.title')}>
       {#each nets as n (n.id)}
-        {@const np = portsOf(n, portList, vlans)}
-        {@const ssids = ssidsOf(c, n.id)}
+        {const np = $derived(portsOf(n, portList, vlans))}
+        {const ssids = $derived(ssidsOf(c, n.id))}
         <li class={{ sel: current?.id === n.id }}>
           <div class="m-head">
             <RoleTag role={n.role}>{n.custom ? t('lan.vlan.tag') : t(`setup.ports.tag.${n.role}`)}</RoleTag>

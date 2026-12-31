@@ -687,7 +687,9 @@
               {t(`topology.state.${sel.state}`)}
             </Badge>
           {/snippet}
-          {@const tiles = uplinkTiles(sel.uplink, sel.state === 'online' ? rates[sel.id] : undefined)}
+          {const tiles = $derived(
+            uplinkTiles(sel.uplink, sel.state === 'online' ? rates[sel.id] : undefined),
+          )}
           <div class="tiles">
             <Stat label={t('topology.d.down')} value={tiles.down.value} sub={tiles.down.sub} />
             <Stat label={t('topology.d.up')} value={tiles.up.value} sub={tiles.up.sub} />

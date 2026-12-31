@@ -79,8 +79,8 @@
   {:else}
     {#if failure}<Banner tone="danger" title={failure} />{/if}
     {#each status.groups as g (g.id)}
-      {@const paused = !!g.state?.blocked && g.state.reason === 'pause'}
-      {@const off = !g.enabled || !g.macs.length}
+      {const paused = $derived(!!g.state?.blocked && g.state.reason === 'pause')}
+      {const off = $derived(!g.enabled || !g.macs.length)}
       <Card
         title={g.name}
         meta={g.macs.length === 1

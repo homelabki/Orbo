@@ -68,7 +68,7 @@
 </script>
 
 {#if issued}
-  {@const p = issued.peer}
+  {const p = $derived(issued.peer)}
   <Card
     title={t(issued.renewed ? 'vpn.new.renewTitle' : 'vpn.new.title', { name: p.name })}
     meta={t('vpn.new.meta')}

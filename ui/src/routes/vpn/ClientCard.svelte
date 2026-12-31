@@ -68,7 +68,7 @@
     <EmptyState icon="vpn" title={t('vpn.client.none')} body={t('vpn.client.noneText')} />
   {/if}
   {#each clients as c (c.id)}
-    {@const st = clientState(c)}
+    {const st = $derived(clientState(c))}
     <div class="client" id="client-{c.id}">
       <div class="head">
         <span class="icon" aria-hidden="true"><Icon name="vpn" size={18} /></span>
@@ -101,7 +101,7 @@
       {#if c.devices.length}
         <ul class="devices" aria-label={t('vpn.client.devicesOf', { name: c.name })}>
           {#each c.devices as d (d.mac)}
-            {@const dn = nameOf(d.mac)}
+            {const dn = $derived(nameOf(d.mac))}
             <li class="device">
               <span class="dev">
                 <strong>{dn}</strong>

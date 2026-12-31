@@ -150,7 +150,7 @@
       id={other ? undefined : fieldId('internet.wwan.ssid')}
     >
       {#each results as n (n.bssid)}
-        {@const on = !other && !!n.ssid && value?.ssid === n.ssid}
+        {const on = $derived(!other && !!n.ssid && value?.ssid === n.ssid)}
         <label class={['net', on && 'on', !joinable(n) && 'off']}>
           <input
             type="radio"

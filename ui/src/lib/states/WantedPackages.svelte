@@ -81,7 +81,7 @@
         <span class="mono">{w.message}</span>
       </details>
     {/if}
-    {#if error}{@const d = describeError(error)}
+    {#if error}{const d = $derived(describeError(error))}
       <p class="error">{d.reason} {d.fix}</p>{/if}
     {#snippet actions()}
       {#if w && (w.state === 'failed' || w.state === 'offline')}

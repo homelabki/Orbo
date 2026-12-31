@@ -105,8 +105,8 @@
         {/if}
         <ol class="entries" aria-label={t('history.title')}>
           {#each entries as e (e.id)}
-            {@const why = whyNot(e, whenOf)}
-            {@const undone = e.undo.reason === 'undone'}
+            {const why = $derived(whyNot(e, whenOf))}
+            {const undone = $derived(e.undo.reason === 'undone')}
             <li data-entry={e.id}>
               <span class={['ico', e.source === 'outside' && 'warning']}>
                 <Icon

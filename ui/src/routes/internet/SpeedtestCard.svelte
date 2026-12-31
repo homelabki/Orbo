@@ -80,7 +80,7 @@
             <span class="muted small">{t('internet.speedtest.never')}</span>
           {/if}
           {#if said(r.iface)}
-            {@const s = said(r.iface)!}
+            {const s = $derived(said(r.iface)!)}
             <span class={['small', s.tone === 'warning' ? 'warn' : 'muted']}>
               {t('internet.speedsched.last', { text: s.text })}
             </span>

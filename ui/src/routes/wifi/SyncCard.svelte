@@ -170,7 +170,7 @@
         </form>
       {/if}
     {:else if s.link}
-      {@const l = s.link}
+      {const l = $derived(s.link)}
       <p>{t('wifi.sync.follows', { main: l.main ?? l.address })}</p>
       <div class="state">
         <Badge tone={LINK_TONE[l.state]}>{t(`wifi.sync.link.${l.state}`)}</Badge>
@@ -241,7 +241,7 @@
 {/if}
 
 {#if removing}
-  {@const p = removing}
+  {const p = $derived(removing)}
   <Modal
     open
     icon="alert"

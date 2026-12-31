@@ -143,7 +143,7 @@
       {:else}
         <div class="list">
           {#each networks as n (rowId(n))}
-            {@const ok = supported(n)}
+            {const ok = $derived(supported(n))}
             <label class={['net', !ok && 'off', picked === rowId(n) && 'on']}>
               <input type="radio" name="wwan" value={rowId(n)} bind:group={picked} disabled={!ok} />
               <span class="text">

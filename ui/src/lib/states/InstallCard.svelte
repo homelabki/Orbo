@@ -94,7 +94,7 @@
       <pre class="log" aria-label={t('install.log')}>{log.slice(-4).join('\n')}</pre>
     {/if}
   {:else if job?.phase === 'failed'}
-    {@const reason = job.error ? describeInstallError(job.error) : null}
+    {const reason = $derived(job.error ? describeInstallError(job.error) : null)}
     <Banner tone="danger" title={t('install.failed', { package: pkg })}>
       {reason ? `${reason.reason} ${reason.fix}` : t('install.failedFix')}
       {#snippet actions()}

@@ -250,7 +250,7 @@
     {/snippet}
   </Modal>
 {:else if dialog?.kind === 'revoke'}
-  {@const p = dialog.pass}
+  {const p = $derived(dialog.pass)}
   <Modal
     open
     icon="alert"
@@ -266,7 +266,7 @@
     {/snippet}
   </Modal>
 {:else if dialog?.kind === 'show'}
-  {@const d = dialog}
+  {const d = $derived(dialog)}
   <Modal
     open
     icon="qr"

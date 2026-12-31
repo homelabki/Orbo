@@ -237,7 +237,7 @@
           <!-- The list holds only the targets; the Add button sits next to it (#71). -->
           <div class="items" role="list" aria-labelledby="{uid}-targets">
             {#each dual.track_ip as ip, i (ip)}
-              {@const known = KNOWN_TARGETS[ip]}
+              {const known = $derived(KNOWN_TARGETS[ip])}
               <span role="listitem" class={['chip', err(`internet.dual.track_ip.${i}`) && 'bad']}>
                 <span class="mono">{ip}</span>
                 {#if known}<span class="muted">{t(`setup.internet.dual.target.${known}`)}</span>{/if}

@@ -479,9 +479,11 @@
     {/if}
 
     {#if mode === 'dual'}
-      {@const d = dual ?? defaultDual()}
-      {@const first = (d.members.find((m) => m.metric === Math.min(...d.members.map((x) => x.metric)))
-        ?.interface ?? 'wan') as WiredId}
+      {const d = $derived(dual ?? defaultDual())}
+      {const first = $derived(
+        (d.members.find((m) => m.metric === Math.min(...d.members.map((x) => x.metric)))?.interface ??
+          'wan') as WiredId,
+      )}
       <p class="line">
         <Icon name="info" size={16} />
         <span>
