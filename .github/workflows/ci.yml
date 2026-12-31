@@ -345,3 +345,43 @@ jobs:
         with:
           path: .cache/images
           key: openwrt-image-${{ env.OPENWRT_VERSION }}-${{ env.ORBO_VM_ARCH }}-v3
+
+  # #403: a 32-bit big-endian MIPS device with 128 MB of RAM (realtek switches, ath79). Always emulated,
+  # so a short suite (about 5 minutes): install, every read call, the port of the user, memory.
+  small-device:
+    name: QEMU small device (OpenWrt malta, big-endian MIPS)
+    needs: apk
+    if: needs.apk.outputs.integration == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ORBO_VM_ARCH: mips
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: build/apk
+      - id: cache6
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/images
+          key: openwrt-image-${{ env.OPENWRT_VERSION }}-${{ env.ORBO_VM_ARCH }}-v1
+      - name: Runner prerequisites (QEMU)
+        run: scripts/runner-prereqs.sh install qemu
+      - name: QEMU — install, every read call, port detection, memory
+        timeout-minutes: 25
+        run: tests/integration/small-device.sh "$OPENWRT_VERSION" build/apk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: small-device-logs
+          path: build/small-device-logs/
+          retention-days: 3
+      # Saved only from trusted pushes to main, never from a PR (CodeQL: cache poisoning).
+      - if: github.event_name == 'push' && steps.cache6.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/images
+          key: openwrt-image-${{ env.OPENWRT_VERSION }}-${{ env.ORBO_VM_ARCH }}-v1

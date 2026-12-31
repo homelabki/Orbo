@@ -22,6 +22,7 @@
 
 import * as ubus from 'ubus';
 import { popen, access, readfile, writefile, stat, lsdir } from 'fs';
+import { big_endian } from 'orbo.ports';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -56,6 +57,9 @@ function wait_until(fn, seconds) {
 	return null;
 }
 
+// /proc/net/tcp is in host byte order (#403).
+const BIG = big_endian(readfile);
+
 /** IPv4 addresses listening on a TCP port (/proc/net/tcp, state 0A). */
 function listeners(port) {
 	const out = [];
@@ -64,7 +68,7 @@ function listeners(port) {
 		const m = match(l, /^ *[0-9]+: ([0-9A-F]{8}):([0-9A-F]{4}) [0-9A-F]{8}:[0-9A-F]{4} 0A /);
 
 		if (m && hex(m[2]) == port)
-			push(out, join('.', [hex(substr(m[1], 6, 2)), hex(substr(m[1], 4, 2)), hex(substr(m[1], 2, 2)), hex(substr(m[1], 0, 2))]));
+			push(out, join('.', map(BIG ? [0, 2, 4, 6] : [6, 4, 2, 0], (i) => hex(substr(m[1], i, 2)))));
 	}
 
 	return out;

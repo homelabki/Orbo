@@ -13,6 +13,11 @@ import * as A from 'orbo.accounts';
 for (let k, v in { UBUS_STATUS_INVALID_ARGUMENT: 2, UBUS_STATUS_UNKNOWN_ERROR: 9 })
 	global[k] = v;
 
+test('sha256: the ucode fallback and the native digest agree', () => {
+	for (let m in ['', 'abc', 'a\x00b\xff', A.sha256('x') + 'tail', sprintf('%200s', 'long')])
+		eq(hexenc(A.sha256(m)), hexenc(A.sha256_soft(m)));
+});
+
 test('sha256 and sha256-crypt match the reference vectors', () => {
 	eq(hexenc(A.sha256('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 	eq(hexenc(A.sha256('')), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');

@@ -44,6 +44,16 @@ for f in "$stripped"/ucode/*.uc "$stripped"/libexec/*; do
 done
 rm -rf "$stripped"
 
+# Memory (#403): musl copies a pattern once per repetition of a bound, so /^[a-z]{1,253}$/ alone takes 2.5 MB,
+# in rpcd (which loads every plugin) and in each cron job. Four such patterns took 15 MB, on switches and
+# access points with 128 MB. Check long lengths with length() (orbo.uciops labels_fit).
+if grep -nE '/.*\{([0-9]+,)?(6[5-9]|[7-9][0-9]|[0-9]{3,})\}.*/' "$router"/lib/orbo/*.uc "$router"/ucode/*.uc "$router"/libexec/* | grep -vE '^[^:]*:[0-9]+:[[:space:]]*(//|\*|/\*)'; then
+	echo "FAIL a pattern repeats more than 64 times"
+	status=1
+else
+	echo "ok   no pattern repeats more than 64 times"
+fi
+
 for t in "$here"/*.test.uc; do
 	echo "== ${t#"$router"/}"
 	"$UCODE" -L "$here/stubs" -L "$here" -L "$router/lib/*.uc" "$t" || status=1

@@ -633,6 +633,30 @@ test('tcp_peers: established connections to Orbo ports only', () => {
 		{ inode: 3002, ip: 'fe80:0:0:0:5054:ff:fe12:3456', mac: '52:54:00:12:34:56' },
 	]);
 	eq(P.tcp_peers(null, [8888]), []);
+
+	// A big-endian switch (#403): every 32-bit word the other way round, the ports as they are.
+	const swap = (text) => join('\n', map(split(text, '\n'), (l) => {
+		const f = split(l, ' ');
+
+		return join(' ', map(f, (w) => {
+			const m = match(w, /^([0-9A-F]{8}|[0-9A-F]{32})(:[0-9A-F]{4})$/);
+
+			if (!m)
+				return w;
+
+			let out = '';
+
+			for (let i = 0; i < length(m[1]); i += 8)
+				for (let k in [6, 4, 2, 0])
+					out += substr(m[1], i + k, 2);
+
+			return out + m[2];
+		}));
+	}));
+
+	ok(swap(TCP) != TCP);
+	eq(P.tcp_peers(swap(TCP), [8888, 8889], true), P.tcp_peers(TCP, [8888, 8889]));
+	eq(P.tcp_peers(swap(TCP6), [8888, 8889], true), P.tcp_peers(TCP6, [8888, 8889]));
 });
 
 const ARP = join('\n', [

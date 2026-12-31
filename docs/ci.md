@@ -2,14 +2,14 @@
 
 | Workflow | Trigger | Runs on | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 600 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `tailscale`: [orbo-tailscale](#orbo-tailscale) build, host tests and signed feed check; job `ttyd`: [orbo-ttyd](#orbo-ttyd) static build, host tests under qemu-user and signed feed check; job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`) |
+| `ci.yml` | PR, push to `main` | `ubuntu-24.04` | PR title check, lint, typecheck, Vitest, build, **UI budget < 600 KB gzipped**, Playwright on the mock backend, router plugin unit tests on a cached host ucode build, `.apk` build with the OpenWrt 25.12 SDK (cached), `PKGARCH:=all` check, **package budget < 1 MB (the `.apk` file)**, release pipeline smoke test (throwaway key); job `tailscale`: [orbo-tailscale](#orbo-tailscale) build, host tests and signed feed check; job `ttyd`: [orbo-ttyd](#orbo-ttyd) static build, host tests under qemu-user and signed feed check; job `integration`: QEMU integration (OpenWrt x86/64 with KVM) on the built `.apk` (artifact `apk`); job `small-device`: the same `.apk` on a big-endian MIPS device with 128 MB of RAM (OpenWrt malta, emulated) |
 | `release.yml` | push of a `v*` tag; manual (dry run) | `ubuntu-24.04` | on a tag: same build and budgets as CI, plus orbo-tailscale and orbo-ttyd, signed `.apk`, `SHA256SUMS`, installed sizes in the notes, signed apk index to `gh-pages/feed`. See [Releases](#releases) |
 | `pages.yml` | push to `main`; manual | `ubuntu-24.04`, **public repository only** (`github.event.repository.private == false`) | landing page at `/`, demo UI at `/demo/` on `gh-pages` (keeps `/feed`); CI assembles and checks the same site on every PR without deploying ([demo/README.md](../demo/README.md)) |
 | `tailscale-bump.yml` | daily; manual | `ubuntu-24.04` | opens a PR when Tailscale has a newer stable release than the one orbo-tailscale pins (CI starts when a maintainer closes and reopens it). See [orbo-tailscale](#orbo-tailscale) |
 | `codeql.yml` | PR, `main`, weekly | `ubuntu-24.04` | JavaScript/TypeScript and Actions code scanning |
 | Dependabot | weekly | GitHub | npm (`ui/`) and GitHub Actions updates |
 
-A pull request that changes only `ui/`, `docs/` and top-level `*.md` files skips the `integration` job (the package is still built and size-checked); every push to `main` runs it.
+A pull request that changes only `ui/`, `docs/` and top-level `*.md` files skips the `integration` and `small-device` jobs (the package is still built and size-checked); every push to `main` runs it.
 
 ## Fork safety
 
@@ -31,17 +31,19 @@ The repository is public. In a private fork, `pages.yml`, the feed publishing st
 
 All jobs run on GitHub-hosted runners, free for public repositories. The OpenWrt SDK only runs on x86_64, so the `apk` job builds there and uploads the package as the artifact `apk` (3-day retention). The `integration` job boots the OpenWrt **x86/64** image with KVM on `ubuntu-24.04` (`ORBO_VM_ARCH=x86_64`). GitHub's arm64 runners have no `/dev/kvm`, and emulating `armsr/armv8` there took about 28 minutes. Orbo is `PKGARCH:=all` (ucode, shell and static files), so the same `.apk` is tested; `armsr/armv8` stays the default for local runs, and maintainers on Apple Silicon run it under QEMU with HVF (see `docs/testing.md`). The job's *KVM* step says whether KVM is available; without it QEMU falls back to TCG emulation.
 
+The `small-device` job (#403) boots OpenWrt **malta/be** (`ORBO_VM_ARCH=mips`): 32-bit big-endian MIPS, 128 MB of RAM and one LAN port, like a realtek switch. No runner has such a CPU, so it is always emulated and runs a short suite, `tests/integration/small-device.sh` (2.5 minutes on an Apple Silicon Mac).
+
 Host packages (Ubuntu names) are listed in `scripts/runner-prereqs.sh`; `install <group>...` apt-gets whatever the runner image lacks (hosted runners have passwordless sudo):
 
 - `sdk`, the SDK build: `build-essential gawk gettext file libncurses-dev perl python3 git rsync unzip zstd wget curl patch bzip2 diffutils fakeroot`
-- `qemu`, the QEMU suite: `qemu-system-x86` (`qemu-system-arm` when `ORBO_VM_ARCH` is not `x86_64`), `e2fsprogs openssh-client openssl python3 curl`
+- `qemu`, the QEMU suite: `qemu-system-x86` (`qemu-system-mips` when `ORBO_VM_ARCH` is `mips`, `qemu-system-arm` when it is not set), `e2fsprogs openssh-client openssl python3 curl`
 - `ttyd`: `cmake`; `qemu-user`: `qemu-user-static` (the `ttyd` job's host tests); `busybox`: BusyBox ash, the router's shell (the `tailscale` job's host tests)
 
 The SDK (`.cache/sdk`, about 400 MB compressed, no feeds), the image (`.cache/images`), the host ucode (`.cache/ucode-host`) and the orbo-tailscale and orbo-ttyd builds are kept with `actions/cache`: every job restores (`actions/cache/restore`), and only pushes to `main` save (`actions/cache/save`), so a pull request can never write a cache that `main` or a release later restores (CodeQL `actions/cache-poisoning`). `release.yml` only restores. Building `orbo` takes about 20 s once the SDK is cached.
 
 ## Artifacts
 
-`apk` (the built package, read by `integration`) and `integration-logs` are kept 3 days; the Playwright report is uploaded on failure only. The logs and report uploads are best-effort (`continue-on-error`).
+`apk` (the built package, read by `integration` and `small-device`), `integration-logs` and `small-device-logs` are kept 3 days; the Playwright report is uploaded on failure only. The logs and report uploads are best-effort (`continue-on-error`).
 
 ## Releases
 

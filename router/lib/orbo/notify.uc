@@ -14,6 +14,7 @@
 'use strict';
 
 import * as P from 'orbo.parental';
+import { labels_fit } from 'orbo.uciops';
 import { sh_quote } from 'orbo.files';
 
 /** What can be notified. `internet`: down and back up; `failover`: one uplink of two (dual WAN). */
@@ -70,16 +71,34 @@ const STORAGE_HYSTERESIS = 5;
 const UPLINKS = ['wan', 'wan2', 'wwan'];
 
 const RE = {
-	topic: /^[A-Za-z0-9_-]{1,64}$/,
-	ntfy_token: /^[A-Za-z0-9_.-]{1,128}$/,
+	topic: /^[A-Za-z0-9_-]+$/,
+	ntfy_token: /^[A-Za-z0-9_.-]+$/,
 	server: /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*\/?$/,
-	tg_token: /^[0-9]{3,15}:[A-Za-z0-9_-]{20,64}$/,
+	tg_token: /^[0-9]{3,15}:[A-Za-z0-9_-]+$/,
 	chat_id: /^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/,
-	host: /^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$/,
-	email: /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/,
+	host: /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/,
+	email: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z][A-Za-z]+$/,
 	hhmm: /^([01][0-9]|2[0-3]):[0-5][0-9]$/,
 	mac: /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/,
 };
+
+/** Lengths are checked here, not in the patterns: see labels_fit in orbo.uciops (#403). */
+const FITS = {
+	topic: (v) => length(v) <= 64,
+	ntfy_token: (v) => length(v) <= 128,
+	tg_token: (v) => length(split(v, ':')[1]) >= 20 && length(split(v, ':')[1]) <= 64,
+	host: (v) => labels_fit(v, 64),
+	email: (v) => {
+		const m = match(v, /^(.*)@(.*)\.([^.]*)$/);
+
+		return length(m[1]) <= 64 && length(m[2]) <= 253 && length(m[3]) <= 63;
+	},
+};
+
+/** `v` is a well-formed `kind` (a key of RE). */
+function valid(kind, v) {
+	return !!match(v, RE[kind]) && (!FITS[kind] || FITS[kind](v));
+}
 
 /* ── helpers ──────────────────────────────────────────────────────────── */
 
@@ -153,7 +172,7 @@ function addresses(v) {
 		if (a == '')
 			continue;
 
-		if (!match(a, RE.email))
+		if (!valid('email', a))
 			return null;
 
 		push(out, a);
@@ -207,22 +226,22 @@ function config(raw) {
 			ntfy: {
 				enabled: on(n.enabled),
 				server: match(server, RE.server) ? server : DEFAULTS.ntfy_server,
-				topic: match(str(n.topic), RE.topic) ? n.topic : '',
-				token: match(str(n.token), RE.ntfy_token) ? n.token : '',
+				topic: valid('topic', str(n.topic)) ? n.topic : '',
+				token: valid('ntfy_token', str(n.token)) ? n.token : '',
 			},
 			telegram: {
 				enabled: on(t.enabled),
-				token: match(str(t.token), RE.tg_token) ? t.token : '',
+				token: valid('tg_token', str(t.token)) ? t.token : '',
 				chat_id: match(str(t.chat_id), RE.chat_id) ? t.chat_id : '',
 			},
 			email: {
 				enabled: on(e.enabled),
-				host: match(str(e.host), RE.host) ? e.host : '',
+				host: valid('host', str(e.host)) ? e.host : '',
 				port: int_in(e.port, 1, 65535, DEFAULTS.email_port),
 				security: e.security in SECURITY ? e.security : 'starttls',
 				user: clean_line(e.user) && length(e.user) <= 128 ? e.user : '',
 				password: clean_line(e.password) && length(e.password) <= 128 ? e.password : '',
-				from: match(str(e.from), RE.email) ? e.from : '',
+				from: valid('email', str(e.from)) ? e.from : '',
 				to: addresses(e.to) ? join(', ', addresses(e.to)) : '',
 			},
 		},
@@ -332,15 +351,15 @@ function check_field(id, key, v) {
 		v = rtrim(v, '/');
 		return match(v, RE.server) && length(v) <= 200 ? [v, null] : [null, 'bad-value'];
 	case 'ntfy.topic':
-		return match(v, RE.topic) ? [v, null] : [null, 'bad-value'];
+		return valid('topic', v) ? [v, null] : [null, 'bad-value'];
 	case 'ntfy.token':
-		return match(v, RE.ntfy_token) ? [v, null] : [null, 'bad-value'];
+		return valid('ntfy_token', v) ? [v, null] : [null, 'bad-value'];
 	case 'telegram.token':
-		return match(v, RE.tg_token) ? [v, null] : [null, 'bad-value'];
+		return valid('tg_token', v) ? [v, null] : [null, 'bad-value'];
 	case 'telegram.chat_id':
 		return match(v, RE.chat_id) ? [v, null] : [null, 'bad-value'];
 	case 'email.host':
-		return match(v, RE.host) && length(v) <= 253 ? [v, null] : [null, 'bad-value'];
+		return valid('host', v) && length(v) <= 253 ? [v, null] : [null, 'bad-value'];
 	case 'email.port':
 		return int_in(v, 1, 65535, null) != null ? [`${int_in(v, 1, 65535, null)}`, null] : [null, 'out-of-range'];
 	case 'email.security':
@@ -350,7 +369,7 @@ function check_field(id, key, v) {
 	case 'email.password':
 		return length(v) <= 128 ? [v, null] : [null, 'too-long'];
 	case 'email.from':
-		return match(v, RE.email) ? [v, null] : [null, 'bad-value'];
+		return valid('email', v) ? [v, null] : [null, 'bad-value'];
 	case 'email.to': {
 		const a = addresses(v);
 

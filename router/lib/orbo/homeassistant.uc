@@ -50,7 +50,8 @@ const MAX_CA = 16384;
 /** Discovery is sent again at least this often (a broker without persistence forgets it on restart). */
 const REDISCOVER = 900;
 
-const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+/** At most 253 characters, checked apart: see labels_fit in orbo.uciops (#403). */
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
 const IPV6 = /^[0-9A-Fa-f:.]{2,45}$/;
 const PREFIX = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
 const NODE = /^[a-z0-9_]{1,40}$/;
@@ -87,7 +88,7 @@ function valid_host(h) {
 	if (type(h) != 'string' || h == '' || length(h) > 253)
 		return false;
 
-	return match(h, HOST) != null || (index(h, ':') >= 0 && match(h, IPV6) != null);
+	return length(h) <= 253 && match(h, HOST) != null || (index(h, ':') >= 0 && match(h, IPV6) != null);
 }
 
 /**

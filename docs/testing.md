@@ -15,6 +15,7 @@ Maintainers' Apple Silicon Macs boot the official `armsr/armv8` image with HVF. 
 ```sh
 scripts/build-apk.sh 25.12.6                    # build/apk/orbo-*.apk (needs ui/dist)
 tests/integration/run.sh 25.12.6 build/apk      # the CI suite
+tests/integration/small-device.sh 25.12.6 build/apk  # big-endian MIPS, 128 MB (#403)
 tests/integration/vm.sh 25.12.6                 # interactive VM; ssh :2222, LuCI :8080, Orbo :8888/:8889
 ```
 
@@ -45,10 +46,21 @@ Linux x86_64 (CI runners, Debian/Ubuntu package names): `scripts/runner-prereqs.
 
 macOS (Apple Silicon): `brew install qemu e2fsprogs coreutils`, with `$(brew --prefix e2fsprogs)/sbin` on `PATH` (for `e2fsck`, `resize2fs`, `debugfs`).
 
+### What `small-device.sh` checks
+
+A 32-bit big-endian MIPS device with 128 MB of RAM (OpenWrt malta/be), emulated on every host, for what `run.sh` on x86 or arm64 cannot see (#403):
+
+1. `apk add` succeeds, with no low-memory warning, and Orbo answers on 8888.
+2. `router/tests/smoke.uc`: every read method of every `orbo.*` object answers, none in more than 15 s (rpcd gives up at 30 s). `router/tests/accounts.uc`: a password is hashed and checked.
+3. The port of the user is found over a real connection: `/proc/net/tcp` prints addresses in the CPU's byte order.
+4. After a round of the cron jobs, the kernel has stopped nothing for lack of memory and rpcd has stayed under 24 MB.
+
+Needs `qemu-system-mips` (Homebrew's `qemu` has it).
+
 ## Real devices
 
 The reference device is the Netgear RBS350 (IPQ6018, arm64, 2 LAN ports, no labelled WAN). Community results come in through the "Device report" issue template.
 
 ## Package downloads in the QEMU suite
 
-The VM gets its OpenWrt packages through `tests/integration/feed-relay.py`, a small relay `run.sh` starts on the host: it resumes a download that is cut (the VM's `apk` gives up at once) and keeps each file for the rest of the run. `apk` still checks every signature. Retries are listed in `feed-relay.log`, with the other integration logs.
+The VM gets its OpenWrt packages through `tests/integration/feed-relay.py`, a small relay `run.sh` and `small-device.sh` start on the host: it resumes a download that is cut (the VM's `apk` gives up at once) and keeps each file for the rest of the run. `run.sh` also asks it, right after the package lists, for everything the tests install, so that a slow minute of the mirror does not reach a test. `apk` still checks every signature. Retries are listed in `feed-relay.log`, with the other integration logs.

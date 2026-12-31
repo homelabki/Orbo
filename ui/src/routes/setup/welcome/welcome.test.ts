@@ -67,6 +67,24 @@ describe('Welcome step', () => {
     expect(screen.getByText('This router is already set up.')).toBeTruthy();
   });
 
+  it('warns on a device with less than 128 MB of memory (#403)', async () => {
+    const info = backend.system.info;
+    backend.system.info = async () => {
+      const r = await info();
+      return r.ok ? { ...r, data: { ...r.data, memory: { ...r.data.memory, total: 58 * 1024 * 1024 } } } : r;
+    };
+    try {
+      mount();
+      await screen.findByText('This device has too little memory for Orbo');
+    } finally {
+      backend.system.info = info;
+    }
+    cleanup();
+    mount();
+    await screen.findByText('Orbo Demo AX3000');
+    expect(screen.queryByText('This device has too little memory for Orbo')).toBeNull();
+  });
+
   it('explains files that cannot be restored', async () => {
     mount();
     await screen.findByText('Orbo Demo AX3000');
