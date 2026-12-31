@@ -102,6 +102,7 @@ import * as passMock from './guestpass'; // guest access (#359)
 import * as pwMock from './wifipass'; // wi-fi passwords (#392)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as ledsMock from './leds'; // lights (#400)
+import * as poeMock from './poe'; // PoE (#402)
 import * as acc from './accounts'; // accounts (#257)
 import * as ts from './twostep'; // two-step sign-in (#395)
 import * as qualityMock from './quality'; // connection quality (#254)
@@ -208,6 +209,8 @@ export interface MockState {
   wifiSchedule?: schedMock.MockWifiSchedule;
   /** lights (#400): the settings and the end of a blink. */
   leds?: ledsMock.MockLeds;
+  /** PoE (#402): when each port's device was restarted (clock ms). */
+  poe?: Record<string, number>;
   /** guided connection check (#357): when it was started, the last tool. */
   check?: checkMock.MockCheck;
   /** terminal (#202): the open session's start (clock ms), if any. */
@@ -2947,6 +2950,45 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           call('orbo.leds.blink', (t) => {
             st().until = stop ? t : t + 60_000;
             return ok(ledsMock.status(st(), t));
+          }),
+      };
+    })(),
+
+    /* PoE (#402): see mock/poe.ts. */
+    poe: (() => {
+      const view = (t: number) => ok(poeMock.status(current().poe, running().poe, state.poe ?? {}, t));
+      const refuse = (name: string, port: string, force: boolean) => {
+        if (!running().poe || !poeMock.section(running().poe, port))
+          return err('not-found', 'no such PoE port', { call: name, fields: { port: 'not-found' } });
+        const why =
+          port === wz.requestPort() ? 'request-port' : port === sw.uplinkPort() ? 'uplink-port' : '';
+        return why && !force
+          ? err('invalid', 'this port may carry your connection', { call: name, fields: { port: why } })
+          : null;
+      };
+      return {
+        status: () => call('orbo.poe.status', view),
+        setPort: (port, enabled, force) =>
+          call<ApplyStatus>('orbo.poe.setPort', (t) => {
+            const name = 'orbo.poe.setPort';
+            const bad = refuse(name, port, force || enabled);
+            if (bad) return bad;
+            if (busyApply())
+              return err('conflict', 'a change set is waiting for confirmation', { call: name });
+            const ops = poeMock.enableOps(current().poe, port, enabled);
+            return (ops.length ? stageSet(name, ops, `PoE ${port}`) : null) ?? status(t);
+          }),
+        restart: (port, force) =>
+          call('orbo.poe.restart', (t) => {
+            const name = 'orbo.poe.restart';
+            const now = poeMock.status(running().poe, running().poe, state.poe ?? {}, t).ports?.[port];
+            if (now && !now.enabled)
+              return err('invalid', 'PoE is off on this port', { call: name, fields: { port: 'off' } });
+            const bad = refuse(name, port, force);
+            if (bad) return bad;
+            if (now?.restarting) return err('conflict', 'this port is already restarting', { call: name });
+            state.poe = { ...state.poe, [port]: t };
+            return view(t);
           }),
       };
     })(),
