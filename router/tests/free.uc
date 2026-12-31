@@ -181,10 +181,11 @@ function run_test() {
 	/* without the package: refused before anything changes */
 	sh('mv /lib/netifd/proto/map.sh /tmp/orbo-map.sh');
 
-	const refused = conn.call('orbo.wan', 'setUplink', { uplink: uplink_free(), ubus_rpc_session: sid });
+	// The command line shows the answer of a failed call too.
+	const refused = sh(`ubus call orbo.wan setUplink '${sprintf('%J', { uplink: uplink_free(), ubus_rpc_session: sid })}'`);
 
 	sh('mv /tmp/orbo-map.sh /lib/netifd/proto/map.sh');
-	check('refused without the package', index(sprintf('%J', refused), 'free.package') >= 0, refused);
+	check('refused without the package', index(refused, 'free.package') >= 0 && index(refused, 'not-installed') >= 0, refused);
 
 	peer('/clear');
 
@@ -197,6 +198,8 @@ function run_test() {
 	check('prefix /60 on VLAN 836, with the MAC address of the Freebox', six?.['ipv6-prefix']?.[0]?.address == '2001:db8:dd00:50::' && six['ipv6-prefix'][0].mask == 60 &&
 		six.l3_device == 'eth3.836' && trim(readfile('/sys/class/net/eth3.836/address') ?? '') == MAC, six);
 	check('the tunnel is OpenWrt\'s, under the uplink\'s name', s?.proto == 'map' && s?.dynamic && s?.l3_device == 'map-wan2', s);
+
+	check('the firewall knows the line\'s device before any interface is up', index(sh('nft list chain inet fw4 input'), '"eth3.836"') > 0);
 
 	const log = peer('/log'), ask = filter(of(log, 'dhcp6'), (f) => f.type == 1)[0]?.options ?? {};
 
@@ -372,7 +375,7 @@ catch (e) {
 
 if (failures)
 	printf('note %s\n%s\n%s\n', sh('logread | tail -n 80'), sh('ip -d link show; ip addr; ip route; nft list tables; ifstatus wan2; ifstatus wan26; cat /var/run/orbo/free-wan2.json /tmp/map-wan2.rules'),
-		sprintf('%.6000J', slice(peer('/log'), -30)));
+		substr(sprintf('%J', slice(peer('/log'), -30)), 0, 6000));
 
 peer('/mode/ok');
 peer('/prefix/0');

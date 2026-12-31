@@ -5,7 +5,16 @@
 # answer (MAPE: how to reach IPv4) goes to orbo-free, which makes the tunnel or changes it. In the background: the
 # client kills a script that is still running at the next event.
 
+# When the client starts, the firewall must know the line's device ($1), or it rejects the answers. It learns a zone's
+# devices when it loads, before netifd has this one (a start, a new connection type), and reloads only once an
+# interface is up. With DHCPv4 `wan` comes up on the same device; here nothing does before this client.
+
 case "$INTERFACE:$2" in
+	wan6:started | wan26:started)
+		[ "$(uci -q get "orbo.provider_${INTERFACE%6}.provider")" = free ] &&
+			! nft list chain inet fw4 input 2>/dev/null | grep -qF "\"$1\"" &&
+			/etc/init.d/firewall reload </dev/null >/dev/null 2>&1 &
+		;;
 	wan6:bound | wan6:informed | wan6:updated | wan6:rebound | wan6:ra-updated | \
 	wan26:bound | wan26:informed | wan26:updated | wan26:rebound | wan26:ra-updated)
 		[ "$(uci -q get "orbo.provider_${INTERFACE%6}.provider")" = free ] && {
