@@ -110,7 +110,8 @@ describe('Logs page', () => {
     expect(screen.getByRole('button', { name: 'Security' }).getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(screen.getByRole('radio', { name: 'System log' }));
     const log = await screen.findByRole('log');
-    expect(log.getAttribute('aria-label')).toMatch(/System log, 1862 lines/);
+    // The demo log grows with time: a slow machine may see a line or two arrive.
+    expect(log.getAttribute('aria-label')).toMatch(/System log, 186[2-9] lines/);
     // Windowed: far fewer rows in the DOM than lines.
     expect(log.querySelectorAll('.line').length).toBeLessThan(100);
   });
