@@ -30,6 +30,8 @@ import * as R from 'orbo.reconnect';
 import * as N from 'orbo.notify';
 import * as NQ from 'orbo.notifyq';
 import * as RPC from 'orbo.rpc';
+// change history (#399): a kept change set is recorded in /etc/orbo/history.log.
+import * as H from 'orbo.history';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -47,6 +49,10 @@ const guard = RPC.attempt('orbo.apply', reset), handler = RPC.deferred('orbo.app
 const C = RPC.caller(connect, 10, guard), bus = C.bus;
 /** Asynchronous call to rpcd's `uci` object; cb(rc, data) runs exactly once. */
 const ucall = (ctx, method, args, cb) => C.acall(ctx, 'uci', method, args, cb);
+
+/** The user name of the caller's session (rpcd's `session` object, same event loop). */
+const ucall_session = (ctx, cb) =>
+	C.acall(ctx, 'session', 'get', { ubus_rpc_session: ctx.sid, keys: ['username'] }, cb);
 
 function mono() {
 	return clock(true)[0];
@@ -206,13 +212,161 @@ function observe() {
 
 /* ── shared steps ────────────────────────────────────────────────────── */
 
-/** Replies with the status as seen by the caller (staged count from its session delta). */
-function reply_status(ctx, s) {
+/* change history (#399) ─────────────────────────────────────────────────
+ *
+ * Three steps, none of which may fail or hold up an apply (each one catches everything):
+ *   history_before   just before `uci apply`: the committed values of the touched configs, in memory
+ *   history_applied  after the answer to `apply`: what changed, secrets left out, into a file in RAM
+ *   history_kept     after the answer to `keep`: that file becomes one line on flash
+ * Reverted and rolled back change sets leave nothing.
+ */
+const HISTORY_FILE = getenv('ORBO_HISTORY_FILE') ?? H.FILE;
+const HISTORY_PENDING = `${STATE_DIR}/history.json`;
+const CONFIG_DIR = '/etc/config';
+
+function quietly(fn) {
+	try {
+		return fn();
+	}
+	catch (e) {
+		warn(`orbo.apply: change history: ${e}\n`);
+		return null;
+	}
+}
+
+/** Committed configs, without anybody's uncommitted changes (a delta directory that is never there). */
+function committed(configs) {
+	const c = cursor(CONFIG_DIR, `${STATE_DIR}/no-delta`), out = {};
+
+	for (let name in configs)
+		out[name] = c.get_all(name) ?? {};
+
+	return out;
+}
+
+function config_sums() {
+	const p = fs.popen(H.sums_cmd(CONFIG_DIR), 'r');
+
+	if (!p)
+		return {};
+
+	const out = p.read('all');
+
+	p.close();
+	return H.parse_sums(out);
+}
+
+function write_pending(p) {
+	const f = open(HISTORY_PENDING, 'w', 0600);
+
+	if (!f)
+		return;
+
+	f.write(sprintf('%J', p));
+	f.close();
+}
+
+function history_before(delta, labels) {
+	return quietly(() => {
+		const h = H.create(fs, HISTORY_FILE).read(), sums = config_sums(), mtimes = {};
+		const configs = H.outside_configs(h.seen, sums);
+
+		for (let c in configs)
+			mtimes[c] = fs.stat(`${CONFIG_DIR}/${c}`)?.mtime;
+
+		return {
+			delta, labels: { ...(labels ?? {}) },
+			before: committed(keys(delta)),
+			outside: H.outside_entry(configs, mtimes, h.entries[-1]?.t, time()),
+		};
+	});
+}
+
+function history_applied(ctx, b, s, routine, backup) {
+	quietly(() => {
+		fs.unlink(HISTORY_PENDING);
+
+		if (!b)
+			return;
+
+		const e = { t: 0, l: L.change_labels(s), ch: H.changes_of(b.before, b.delta, committed(keys(b.delta)), b.labels) };
+
+		if (backup)
+			e.b = backup;
+
+		const p = { started: s.started, outside: b.outside, configs: keys(b.delta), entry: routine ? null : e };
+
+		write_pending(p);
+
+		if (routine)
+			return;
+
+		// Who: the user name rpcd keeps with the session. A session made by a script (Home Assistant,
+		// Wi-Fi sync) has none. No answer: no name, rather than a guess.
+		ucall_session(ctx, (rc, data) => quietly(() => {
+			if (rc != UBUS_STATUS_OK)
+				return;
+
+			if (type(data?.values?.username) == 'string')
+				e.u = data.values.username;
+			else
+				e.auto = 1;
+
+			write_pending(p);
+		}));
+	});
+}
+
+/** `s`: the change set as it was while confirming. */
+function history_kept(s) {
+	quietly(() => {
+		const p = json(readfile(HISTORY_PENDING) ?? 'null');
+
+		fs.unlink(HISTORY_PENDING);
+
+		if (type(p) != 'object' || p.started != s.started)
+			return;
+
+		const store = H.create(fs, HISTORY_FILE), add = [];
+
+		if (p.outside)
+			push(add, p.outside);
+
+		if (p.entry && length(p.entry.ch))
+			push(add, H.bounded({ ...p.entry, t: time() }));
+
+		// Checksums as they are now: services restarted by this change set may have written their own.
+		if (!store.append(store.read(), add, config_sums()))
+			warn(`orbo.apply: change history: cannot write ${HISTORY_FILE}\n`);
+	});
+}
+
+/** rpcd lost the apply (restarted): the files may hold a change nobody confirmed, which is not an outside one. */
+function history_lost() {
+	quietly(() => {
+		const p = json(readfile(HISTORY_PENDING) ?? 'null');
+
+		fs.unlink(HISTORY_PENDING);
+
+		if (type(p?.configs) == 'array')
+			H.create(fs, HISTORY_FILE).forget(p.configs);
+	});
+}
+
+/** Replies with the status as seen by the caller (staged count from its session delta), then runs `after`. */
+function reply_status(ctx, s, after) {
+	const answer = (staged) => {
+		respond(ctx, L.view(s, busy, staged, mono()));
+
+		if (after)
+			after();
+	};
+
 	if (s.state == 'confirming' || !ctx.sid)
-		return respond(ctx, L.view(s, busy, 0, mono()));
+		return answer(0);
 
 	ucall(ctx, 'changes', { ubus_rpc_session: ctx.sid }, (rc, data) => {
-		respond(ctx, L.view(s, busy, rc == UBUS_STATUS_OK ? L.count_changes(data?.changes) : 0, mono()));
+		answer(rc == UBUS_STATUS_OK ? L.count_changes(data?.changes) : 0);
 	});
 }
 
@@ -230,6 +384,10 @@ function poll_confirming(ctx, s, then) {
 			const s2 = L.finish(s, v[0], v[1], time());
 
 			save(s2);
+
+			if (v[1] == 'lost')
+				history_lost();	// change history (#399)
+
 			return then(s2);
 		}
 
@@ -480,13 +638,24 @@ const BACKUP_CLI = getenv('ORBO_BACKUP_CLI') ?? '/usr/libexec/orbo-backup';
 /**
  * Hook before each safe apply: `orbo-backup take apply` copies /etc/config (tar, a few hundred ms
  * at most) unless nothing changed since the newest copy or the option is off. Bounded to 20 s;
- * a failed copy never stops the apply.
+ * a failed copy never stops the apply. Returns the id of the copy that holds /etc/config as it is now
+ * (a new one, or the newest when nothing changed since), or null; the change history links to it (#399).
  */
 function snapshot(label) {
 	if (!fs.access(BACKUP_CLI))
-		return;
+		return null;
 
-	system(`${BACKUP_CLI} take apply '${replace(label ?? '', "'", "'\\''")}' </dev/null >/dev/null 2>&1`, 20000);
+	const out = `${STATE_DIR}/snapshot.json`;
+
+	mkdir(STATE_DIR, 0700);
+	system(`${BACKUP_CLI} take apply '${replace(label ?? '', "'", "'\\''")}' </dev/null >${out} 2>/dev/null`, 20000);
+
+	return quietly(() => {
+		const r = json(readfile(out) ?? 'null');
+
+		fs.unlink(out);
+		return r?.entry?.id ?? r?.id;
+	});
 }
 
 function m_apply(ctx, args) {
@@ -528,8 +697,8 @@ function m_apply(ctx, args) {
 
 			// backups (#255): /etc/config as it is before this change set, into the history.
 			// Not for a routine one (#360): twice a day, it would push the useful copies out.
-			if (!args.routine)
-				snapshot(L.backup_label(s, sid));
+			const backup = args.routine ? null : snapshot(L.backup_label(s, sid));
+			const was = history_before(data.changes, s.labels?.[sid]);	// change history (#399)
 
 			const baseline = observe();
 
@@ -543,6 +712,7 @@ function m_apply(ctx, args) {
 
 				save(s2);
 				respond(ctx, L.view(s2, null, 0, mono()));
+				history_applied(ctx, was, s2, !!args.routine, backup);	// change history (#399)
 			});
 		});
 	});
@@ -560,6 +730,10 @@ function conclude(ctx, s, method, outcome, sid) {
 			const v = L.vanished(s, mono());
 
 			save(L.finish(s, v[0], v[1], time()));
+
+			if (v[1] == 'lost')
+				history_lost();	// change history (#399)
+
 			return fail(ctx, 'conflict', 'the change set was already rolled back');
 		}
 
@@ -577,7 +751,8 @@ function conclude(ctx, s, method, outcome, sid) {
 		if (outcome == 'kept')
 			system('/usr/libexec/orbo-packages reconcile now </dev/null >/dev/null 2>&1 &');
 
-		reply_status(ctx, s2);
+		// change history (#399): written after the answer, before rpcd reads its next request.
+		reply_status(ctx, s2, outcome == 'kept' ? () => history_kept(s) : null);
 	});
 }
 

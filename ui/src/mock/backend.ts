@@ -91,6 +91,7 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as allowanceMock from './allowance'; // data allowance (#363)
 import * as cablesMock from './cables'; // cable health (#393)
 import * as bkMock from './backups'; // backups (#255)
+import * as histMock from './history'; // change history (#399)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as sw from './switch'; // switch mode (#401)
 import { switchConfigs, switchRoles, useDevice, type SwitchDevice } from './fixtures/switch';
@@ -214,6 +215,8 @@ export interface MockState {
   cables?: cablesMock.MockCables;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
+  /** change history (#399): changes kept in this demo; the seeded ones are derived from `start`. */
+  history?: histMock.MockHistory;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -460,6 +463,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     usb: !!state.installed.storage && !storageSt().ejected,
     installed: state.installed,
   });
+  /* change history (#399) */
+  const histSt = () => (state.history ??= {});
+  const histList = () => histMock.entries(histSt(), state.start, initialConfigs());
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
     if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
@@ -1122,7 +1128,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           // backups (#255): like orbo-apply.uc, a copy of the committed configs just before applying.
           if (state.apply.sets.length && !busyApply() && bkMock.settingsOf(bkSt()).before_apply) {
             const labels = [...new Set(state.apply.sets.map((x) => x.label).filter(Boolean))].slice(0, 5);
-            bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+            const copy = bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+            histSt().backup = copy?.id; // change history (#399)
           }
           return machine.apply(state.apply, t, timeout);
         }),
@@ -1130,7 +1137,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       keep: () =>
         step('orbo.apply.keep', (t) =>
           machine.keep(state.apply, t, (sets) => {
+            const before = state.committed;
             state.committed = replay(state.committed, sets);
+            // change history (#399)
+            histMock.record(histSt(), before, state.committed, sets, state.session?.username ?? 'root', t);
           }),
         ),
       revert: () => step('orbo.apply.revert', (t) => machine.revert(state.apply, t)),
@@ -2990,6 +3000,41 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           }),
       };
     })(),
+
+    /* change history (#399): see mock/history.ts. */
+    history: {
+      list: (o) =>
+        call('orbo.history.list', () =>
+          ok(
+            histMock.page(
+              histList(),
+              state.committed,
+              bkMock.entries(bkSt(), state.start).map((b) => b.id),
+              o,
+            ),
+          ),
+        ),
+      undo: (id, label) =>
+        call<ApplyStatus>('orbo.history.undo', (t) => {
+          const name = 'orbo.history.undo';
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          if (state.apply.sets.length)
+            return err('conflict', 'other changes are pending', {
+              call: name,
+              fields: { changes: 'pending' },
+            });
+          const plan = histMock.undoPlan(histList(), id, state.committed);
+          if (!plan)
+            return err('not-found', 'no such entry', { call: name, code: 4, fields: { id: 'not-found' } });
+          if ('reason' in plan)
+            return err('invalid', `cannot be undone: ${plan.reason}`, {
+              call: name,
+              code: 2,
+              fields: { id: plan.reason },
+            });
+          return stageSet(name, plan.ops, label ?? '') ?? status(t);
+        }),
+    },
   };
 }
 

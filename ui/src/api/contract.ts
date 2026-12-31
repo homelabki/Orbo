@@ -145,6 +145,9 @@ import type { CableHealth } from './types'; // cable health (#393)
 // data allowance (#363)
 import type { AllowanceInput, AllowanceStatus, UplinkId } from './types';
 
+// change history (#399)
+import type { HistoryPage } from './types';
+
 export type R<T> = Promise<Result<T>>;
 
 export interface Backend {
@@ -932,5 +935,17 @@ export interface Backend {
     set(input: AllowanceInput): R<AllowanceStatus>;
     /** Lets a cut uplink through until the reset (true), or cuts it again (false). */
     lift(uplink: UplinkId, lifted: boolean): R<AllowanceStatus>;
+  };
+
+  /* change history (#399) */
+  /** The changes kept through safe apply, and undoing one (`orbo.history`). */
+  history: {
+    /** Newest first; `before`: the `id` of the last entry already read. */
+    list(o?: { before?: number; limit?: number }): R<HistoryPage>;
+    /**
+     * Stages the earlier values (label `label`). `conflict` with `fields.changes: "pending"` when other changes
+     * are staged; `invalid` with `fields.id` = an `UndoReason`.
+     */
+    undo(id: number, label?: string): R<ApplyStatus>;
   };
 }
