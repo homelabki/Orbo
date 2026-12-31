@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
-"""The far end of an Orange-like line for router/tests/orange.uc (#425): one of the VM's network cards, whose
-Ethernet frames QEMU sends here as UDP datagrams. Everything is read and written byte by byte, so what the test
+"""The far end of a provider's line for router/tests/orange.uc and providers.uc (#425): one of the VM's network
+cards, whose Ethernet frames QEMU sends here as UDP datagrams. Everything is read and written byte by byte, so what the test
 sees (VLAN tag, 802.1p priority, DSCP, DHCP options) is what a real line would.
 
     orange-peer.py <http port> <our udp port> <qemu udp port>
 
-On VLAN 832 only: DHCPv4, DHCPv6 (prefix delegation), router advertisements, ARP, neighbour discovery and ping.
-HTTP, for the test inside the VM: /log (frames received, JSON), /clear, /mode/ok, /mode/refuse. No real login,
-no contact with any provider.
+On the line's VLAN only: DHCPv4, DHCPv6 (prefix delegation), router advertisements, ARP, neighbour discovery and
+ping. HTTP, for the test inside the VM:
+  /log, /clear          the frames received (JSON)
+  /line/<name>          which line this is (LINES; orange at the start)
+  /mode/ok, /mode/refuse
+  /mode/relay           DHCPv4 renewals are answered from another address than the server's
+  /mode/deaf            unicast DHCPv4 renewals get no answer
+  /mode/silent          no DHCPv4 answer at all
+No real login, no contact with any provider.
 """
 import http.server
 import json
@@ -17,20 +23,30 @@ import socket
 import struct
 import sys
 import threading
+import time
 
-VLAN = 832
+# vlan (None: untagged), server, client and mask, lease, what option 60 must start with, delegated prefix
+LINES = {
+    'orange': (832, '90.0.0.1', '90.0.0.77', '255.255.0.0', 600, b'', '2001:db8:aa00::', 56),
+    'bouygues': (100, '89.0.0.1', '89.0.0.77', '255.255.255.0', 600, b'BYGTELIAD', '2001:db8:bb00::', 60),
+    'sfr': (None, '10.12.0.2', '10.12.0.3', '255.255.255.254', 60, b'neufbox', '2001:db8:cc00::', 56),
+}
 MAC = bytes.fromhex('0200000000fe')
-GW4, HOST4, REFUSED4 = '90.0.0.1', '90.0.0.77', '172.19.3.4'
+REFUSED4, RELAY4 = '172.19.3.4', '192.0.2.67'
 GW6 = 'fe80::fe'
-PREFIX = '2001:db8:aa00::'
 DUID = bytes.fromhex('00030001') + MAC
-CODE = {'ok': '0001000000ffffffffff', 'refuse': '0001000201ffffffffff'}
+MODES = ('ok', 'refuse', 'relay', 'deaf', 'silent')
 
-state = {'mode': 'ok', 'log': []}
+state = {'mode': 'ok', 'line': LINES['orange'], 'log': []}
 lock = threading.Lock()
 http_port, here, there = (int(x) for x in sys.argv[1:4])
 wire = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 wire.bind(('127.0.0.1', here))
+
+
+def code():
+    """Orange's return code, as in options 125 and 17."""
+    return bytes.fromhex('0001000201ffffffffff' if state['mode'] == 'refuse' else '0001000000ffffffffff')
 
 
 def ip4(s):
@@ -51,7 +67,9 @@ def checksum(data):
 
 
 def send(dst, ethertype, payload):
-    frame = dst + MAC + struct.pack('!HHH', 0x8100, VLAN, ethertype) + payload
+    vlan = state['line'][0]
+    tag = b'' if vlan is None else struct.pack('!HH', 0x8100, vlan)
+    frame = dst + MAC + tag + struct.pack('!H', ethertype) + payload
     wire.sendto(frame.ljust(64, b'\0'), ('127.0.0.1', there))
 
 
@@ -88,31 +106,37 @@ def tlv6(data):
 
 
 def dhcp4(src_mac, data, rec):
+    _, server, host, mask, lease, vendor, _, _ = state['line']
     opts = tlv4(data[240:])
     kind = opts.get(53, b'\0')[0]
     rec.update(kind='dhcp4', type=kind, options={str(k): v.hex() for k, v in opts.items()},
                broadcast=bool(data[10] & 0x80), chaddr=data[28:34].hex())
-    if kind not in (1, 3):
+    if kind == 3 and data[12:16] != b'\0' * 4:
+        rec['renew'] = 'broadcast' if rec['dst'] == '255.255.255.255' else 'unicast'
+    mode, renew = state['mode'], rec.get('renew')
+    if kind not in (1, 3) or mode == 'silent' or (mode == 'deaf' and renew == 'unicast') or \
+            not opts.get(60, b'').startswith(vendor):
         return
-    refuse = state['mode'] == 'refuse'
-    addr, gw = (REFUSED4, '172.19.0.1') if refuse else (HOST4, GW4)
+    addr, gw = (REFUSED4, '172.19.0.1') if mode == 'refuse' else (host, server)
     if kind == 3 and 50 in opts and opts[50] != ip4(addr):
         reply, kind_out = b'', 6
     else:
         kind_out = {1: 2, 3: 5}[kind]
-        code = bytes.fromhex(CODE[state['mode']])
-        reply = b'\x01\x04' + ip4('255.255.0.0') + b'\x03\x04' + ip4(gw) + b'\x06\x04' + ip4(gw) + \
-            b'\x33\x04' + struct.pack('!I', 600) + bytes([125, 5 + len(code)]) + \
-            struct.pack('!IB', 1368, len(code)) + code
+        reply = b'\x01\x04' + ip4(mask) + b'\x03\x04' + ip4(gw) + b'\x06\x04' + ip4(gw) + \
+            b'\x33\x04' + struct.pack('!I', lease) + bytes([125, 5 + len(code())]) + \
+            struct.pack('!IB', 1368, len(code())) + code()
     boot = struct.pack('!BBBB4sHH4s4s4s4s', 2, 1, 6, 0, data[4:8], 0, 0x8000, b'\0' * 4,
                        ip4(addr), ip4(gw), b'\0' * 4) + data[28:44] + b'\0' * 192
     body = boot + bytes.fromhex('63825363') + bytes([53, 1, kind_out]) + b'\x36\x04' + ip4(gw) + reply + b'\xff'
-    send4(src_mac, gw, '255.255.255.255', 17, struct.pack('!HHHH', 67, 68, 8 + len(body), 0) + body)
+    rec['answered'] = True
+    send4(src_mac, RELAY4 if renew and mode == 'relay' else gw, rec['ip_src'] if renew else '255.255.255.255', 17,
+          struct.pack('!HHHH', 67, 68, 8 + len(body), 0) + body)
 
 
 def dhcp6(src_mac, src, data, rec):
     opts = tlv6(data[4:])
     rec.update(kind='dhcp6', type=data[0], options={str(k): v.hex() for k, v in opts})
+    prefix, bits = state['line'][6:]
     kind_out = {1: 2, 3: 7, 5: 7, 6: 7, 8: 7}.get(data[0])
     if not kind_out:
         return
@@ -120,11 +144,11 @@ def dhcp6(src_mac, src, data, rec):
     out = b''
     for code, value in ((1, have.get(1, b'')), (2, DUID),
                         (17, struct.pack('!I', 1368) + bytes.fromhex('000a') +
-                         bytes.fromhex(CODE[state['mode']]))):
+                         code())):
         out += struct.pack('!HH', code, len(value)) + value
-    if 25 in have and state['mode'] == 'ok':
-        prefix = struct.pack('!HHIIB', 26, 25, 600, 900, 56) + ip6(PREFIX)
-        value = have[25][:4] + struct.pack('!II', 300, 480) + prefix
+    if 25 in have and state['mode'] != 'refuse':
+        ia = struct.pack('!HHIIB', 26, 25, 600, 900, bits) + ip6(prefix)
+        value = have[25][:4] + struct.pack('!II', 300, 480) + ia
         out += struct.pack('!HH', 25, len(value)) + value
     body = bytes([kind_out]) + data[1:4] + out
     send6(src_mac, GW6, src, 17, struct.pack('!HHHH', 547, 546, 8 + len(body), 0) + body, 6)
@@ -146,17 +170,17 @@ def icmp6(src_mac, src, dst, hop, data, rec):
 
 def frame(f):
     src_mac, tag = f[6:12], struct.unpack('!H', f[12:14])[0]
-    rec = {'src': src_mac.hex(), 'vlan': None, 'pcp': None, 'kind': 'other'}
+    rec = {'at': time.monotonic(), 'src': src_mac.hex(), 'vlan': None, 'pcp': None, 'kind': 'other'}
     if tag == 0x8100:
         tci, tag = struct.unpack('!HH', f[14:18])
         rec.update(vlan=tci & 0xfff, pcp=tci >> 13)
         body = f[18:]
     else:
         body = f[14:]
-    ours = rec['vlan'] == VLAN
+    ours = rec['vlan'] == state['line'][0]
     if tag == 0x0806:
         rec['kind'] = 'arp'
-        if ours and body[6:8] == b'\0\1' and body[24:28] in (ip4(GW4), ip4('172.19.0.1')):
+        if ours and body[6:8] == b'\0\1' and body[24:28] in (ip4(state['line'][1]), ip4('172.19.0.1')):
             send(src_mac, 0x0806, body[:6] + b'\0\2' + MAC + body[24:28] + body[8:18])
     elif tag == 0x0800:
         n = (body[0] & 15) * 4
@@ -188,8 +212,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with lock:
             if self.path == '/clear':
                 state['log'] = []
-            elif self.path.startswith('/mode/') and self.path[6:] in CODE:
+            elif self.path.startswith('/mode/') and self.path[6:] in MODES:
                 state['mode'] = self.path[6:]
+            elif self.path.startswith('/line/') and self.path[6:] in LINES:
+                state['line'] = LINES[self.path[6:]]
             out = json.dumps(state['log']).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(out)))
