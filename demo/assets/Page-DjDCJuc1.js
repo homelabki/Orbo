@@ -1,1 +1,0 @@
-export{s as default}from"./system-Dk4rA7v7.js";
