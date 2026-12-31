@@ -24,6 +24,7 @@ import * as M from 'orbo.mesh';
 import * as U from 'orbo.uciops';
 import { board_ports, port_ops } from 'orbo.ports';
 import { roles_of as switch_roles } from 'orbo.switchmode';
+import * as TV from 'orbo.tv';
 import { is_bridge } from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
@@ -51,7 +52,7 @@ function handler(fn) {
 	};
 }
 
-const CONFIGS = ['network', 'dhcp', 'firewall', 'wireless', 'orbo', 'system'];
+const CONFIGS = ['network', 'dhcp', 'firewall', 'wireless', 'orbo', 'system', 'mwan3'];
 
 /* ── request plumbing ────────────────────────────────────────────────── */
 
@@ -419,6 +420,8 @@ function m_set_satellite(ctx, args) {
 
 			if (length(ports))
 				port_ops(b, ports, roles, used);
+
+			TV.sync(b);	// TV box port (#425): gone with the uplinks
 		}
 
 		const fallback = on ? M.fallback_of(pair) : null;

@@ -41,6 +41,8 @@
 //   off            out of the bridge, `device` section for the port with `enabled 0`
 //                  (named `orbo_port_<device>` when Orbo creates it). Sections Orbo creates
 //                  are `orbo_`-prefixed so a user's own sections are never clobbered.
+//   tv             a port of the bridge `br-orbo-tv`, out of the LAN bridge (#425). The rest of the box's network
+//                  and the provider's TV service follow from it and from the provider: orbo.tv sync().
 //   guest/iot get their interface (`br-lan.<vid>`, static), a DHCP pool and a firewall zone
 //   (forward to wan only, DNS/DHCP input allowed) the first time a port uses them.
 //   Guest and iot may also be *tagged* on LAN ports (`<port>:t`, #353), for access points plugged there:
@@ -54,7 +56,9 @@
 import * as U from 'orbo.uciops';
 import * as D from 'orbo.uplinkdev';	// VLAN and MAC address of an uplink (#425)
 
-const ROLES = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+import * as T from 'orbo.tv';	// TV box port (#425)
+
+const ROLES = ['wan', 'wan2', 'lan', 'guest', 'iot', 'tv', 'off'];
 const BRIDGED = ['lan', 'guest', 'iot'];
 const UPLINKS = ['wan', 'wan2'];
 const VLAN = { lan: '1', iot: '30', guest: '40' };
@@ -333,6 +337,11 @@ function roles_of(ports, network) {
 	if (ld && roles[ld] == 'off')
 		roles[ld] = 'lan';
 
+	// TV box port (#425)
+	for (let d in T.ports_of(network))
+		if (roles[d] != null)
+			roles[d] = 'tv';
+
 	for (let p in ports) {
 		const s = port_device(network, p.device);
 
@@ -356,7 +365,8 @@ function roles_of(ports, network) {
 /**
  * Role map check shared by `setRoles` and the wizard. Field keys are `<prefix><device>` (or the
  * prefix without its dot for the whole map): `required`, `bad-value`, `not-found`, `too-many` (a
- * second port on one uplink), `no-wan` (unless `opts.wan_optional`), `request-port` for
+ * second port on one uplink), `no-tv` (a TV port while no uplink with a port has a provider with a TV service,
+ * `opts.tv`: that uplink), `no-wan` (unless `opts.wan_optional`), `request-port` for
  * `opts.request_port` (a warning when it loses its LAN role, an error when it would be `off`).
  * Returns { errors: [{ field, code }], warnings: [...] }.
  */
@@ -390,6 +400,11 @@ function check_roles(ports, roles, prefix, opts) {
 		}
 	}
 
+	if (!uplink[opts?.tv ?? ''])
+		for (let p in ports)
+			if (roles[p.device] == 'tv')
+				e(prefix + p.device, 'no-tv');
+
 	if (!uplink.wan && !opts?.wan_optional)
 		e(whole, 'no-wan');
 
@@ -405,12 +420,12 @@ function check_roles(ports, roles, prefix, opts) {
  * `setRoles` arguments. `here` is the caller's port (or null). null when valid, else fields as in
  * docs/api.md: `roles.<device>` (required, not-found, bad-value, too-many) and `roles` (required,
  * no-wan, request-port when the caller's port would be `off`). `wan_optional`: a map without a `wan`
- * port is fine (the router has a Wi-Fi uplink, see has_wwan).
+ * port is fine (the router has a Wi-Fi uplink, see has_wwan). `tv`: the uplink with a TV service, if any.
  */
-function validate_roles(ports, roles, here, wan_optional) {
+function validate_roles(ports, roles, here, wan_optional, tv) {
 	const f = {};
 
-	for (let x in check_roles(ports, roles, 'roles.', { request_port: here, wan_optional }).errors) {
+	for (let x in check_roles(ports, roles, 'roles.', { request_port: here, wan_optional, tv }).errors) {
 		if (x.code == 'request-port')
 			f.roles = 'request-port';
 		else if (x.field != 'roles' || f.roles == null)
@@ -547,12 +562,8 @@ function isolated_net(o, role, device) {
 	o.add('firewall', 'rule', `orbo_${role}_dhcp`, { name: `Allow-${Z}-DHCP`, src: role, dest_port: '67', proto: 'udp', family: 'ipv4', target: 'ACCEPT' });
 }
 
-/**
- * Change ops that give every port its role (`roles` must pass validate_roles). `cfgs` holds the
- * current `network`, `dhcp` and `firewall` values (committed plus staged). Ports whose role does
- * not change are left alone; the same roles give no ops.
- */
-function role_ops(ports, cfgs, roles) {
+/** role_ops without what the TV box port needs besides its bridge (orbo.tv sync). */
+function base_ops(ports, cfgs, roles) {
 	const network = cfgs.network ?? {};
 	const o = builder(cfgs);
 	const devices = devset(ports), cur = roles_of(ports, network);
@@ -643,6 +654,13 @@ function role_ops(ports, cfgs, roles) {
 				break;
 			}
 
+	// TV box port (#425): members of its own bridge.
+	const tv_had = T.ports_of(network);
+	const tv = [...filter(tv_had, (d) => !(d in changed)), ...filter(changed, (d) => roles[d] == 'tv')];
+
+	if (!same(tv, tv_had))
+		o.ensure('network', 'device', T.BR, { name: T.BRIDGE, type: 'bridge', ports: tv });
+
 	// Uplinks.
 	const moved = {};
 
@@ -725,6 +743,25 @@ function role_ops(ports, cfgs, roles) {
 	}
 
 	return o.ops;
+}
+
+/**
+ * Change ops that give every port its role (`roles` must pass validate_roles). `cfgs` holds the
+ * current `network`, `dhcp` and `firewall` values (committed plus staged), and `orbo` and `mwan3` for the
+ * TV box port. Ports whose role does not change are left alone; the same roles give no ops. `tv`
+ * ({ serial }): what the TV box is told about the provider's router, may change alone.
+ */
+function role_ops(ports, cfgs, roles, tv) {
+	const ops = base_ops(ports, cfgs, roles);
+
+	if (!length(ops) && tv == null)
+		return ops;
+
+	const b = U.builder(U.applied(cfgs, ops));
+
+	T.sync(b, tv);
+
+	return [...ops, ...b.ops()];
 }
 
 /** The side networks (['guest', 'iot']) tagged on every LAN port: shared with access points (#353). */
@@ -838,11 +875,12 @@ function routed_ops(b, roles) {
  * Wizard entry point: adds to builder `b` (orbo.uciops, against snapshot `b.cfg`) the ops that give
  * the ports `roles`, i.e. role_ops replayed into the builder. `used` lists the side networks a Wi-Fi
  * network serves (`{ guest: true }`): without a port of that role they still get their interface
- * (on an empty bridge `br-<role>` when none exists), DHCP pool and firewall zone.
+ * (on an empty bridge `br-<role>` when none exists), DHCP pool and firewall zone. TV box ports only join or
+ * leave their bridge: the caller runs orbo.tv sync() once `b` has the uplinks and their provider.
  */
 function port_ops(b, ports, roles, used) {
 	const cfgs = { network: b.cfg?.network ?? {}, dhcp: b.cfg?.dhcp, firewall: b.cfg?.firewall };
-	const ops = role_ops(ports, cfgs, roles);
+	const ops = base_ops(ports, cfgs, roles);
 	const o = builder(cfgs);
 
 	for (let id in ['guest', 'iot']) {
@@ -866,6 +904,29 @@ function port_ops(b, ports, roles, used) {
 	}
 
 	replay(b, [...ops, ...o.ops]);
+}
+
+/**
+ * After an uplink changed in builder `b` (#425): the TV service moves with it. When its provider has none any
+ * more, the TV box ports become Home ports and the box's network goes.
+ */
+function tv_follow(b, ports) {
+	const network = b.cfg?.network;
+
+	if (network?.[T.BR] == null)
+		return;
+
+	if (!T.provider_of(b)) {
+		const roles = roles_of(ports, network);
+
+		for (let d in keys(roles))
+			if (roles[d] == 'tv')
+				roles[d] = 'lan';
+
+		replay(b, base_ops(ports, { network, dhcp: b.cfg.dhcp, firewall: b.cfg.firewall }, roles));
+	}
+
+	T.sync(b);
 }
 
 /* ── live state: link, FDB, neighbours, "You are here" ────────────────── */
@@ -1148,6 +1209,7 @@ export {
 	wired_uplink,
 	role_ops,
 	port_ops,
+	tv_follow,
 	routed_ops,
 	bridge_of,
 	bridge_name,

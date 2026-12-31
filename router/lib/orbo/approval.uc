@@ -146,7 +146,8 @@ function home_networks(cfg, dump) {
 	for (let i in dump?.interface ?? []) {
 		const d = dev(i);
 
-		if (!i.up || i.proto != 'static' || i.interface == 'loopback' || is_away(i) || !d || !match(d, DEVICE) || away_dev[d])
+		// The TV box's network (#425) takes no other device, and the box needs its service at once.
+		if (!i.up || i.proto != 'static' || i.interface in ['loopback', 'orbo_tv'] || is_away(i) || !d || !match(d, DEVICE) || away_dev[d])
 			continue;
 
 		push(out, { name: i.interface, device: d });

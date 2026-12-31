@@ -161,6 +161,19 @@ test('tick: offline waits, written once; online installs in one job', () => {
 	ok(!global.FAKE.dirs['/tmp/orbo/packages/want.lock'], 'lock released');
 });
 
+test('TV box port (#425): a change just kept that needs igmpproxy installs it', () => {
+	const tv = { network: { orbo_tv_up: sec('interface', { proto: 'static' }) } };
+
+	setup(DB18, conf(tv));
+	run.main('reconcile', 'now');
+	ok('igmpproxy' in read(WANT).features);
+	eq(ran("'\\''igmpproxy'\\''"), 1);
+
+	setup(DB18, conf());
+	run.main('reconcile', 'now');
+	ok(!('igmpproxy' in (read(WANT)?.features ?? [])));
+});
+
 test('tick: not while a change waits for Keep', () => {
 	setup(DB18, conf(), { '/var/run/orbo/apply.json': '{"state":"confirming","deadline":150}' });
 	want(['sqm']);
