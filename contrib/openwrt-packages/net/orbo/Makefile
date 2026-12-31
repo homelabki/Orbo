@@ -421,10 +421,7 @@ orbo_uncron '/usr/libexec/orbo-leds'
 rm -f /var/run/orbo/leds.json /var/run/orbo/leds.json.tmp
 rmdir /var/run/orbo/leds.lock 2>/dev/null
 # poe (#402): the cron line and the RAM state go (prerm gave the power back).
-if grep -qs '/usr/libexec/orbo-poe' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-poe/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-poe'
 rm -rf /var/run/orbo/poe
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
