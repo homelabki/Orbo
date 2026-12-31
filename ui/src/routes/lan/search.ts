@@ -8,6 +8,7 @@ import { readNetworks } from './model';
 
 export const entries: SearchModule['entries'] = () => [
   setting('lan', 'ports', { title: 'search.setting.ports', keywords: 'search.kw.ports' }),
+  setting('lan', 'cables', { title: 'search.setting.cables', keywords: 'search.kw.cables' }), // cable health (#393)
   setting('lan', 'dhcp', { title: 'search.setting.dhcp', keywords: 'search.kw.dhcp' }),
   setting('lan', 'dhcp', { title: 'search.setting.lanAddress', keywords: 'search.kw.lanAddress' }),
   setting('lan', 'dhcp', { title: 'search.setting.localDomain', keywords: 'search.kw.localDomain' }),

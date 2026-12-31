@@ -300,6 +300,14 @@ orbo_wifischedule() {
 	orbo_cron '/usr/libexec/orbo-wifischedule' "$ORBO_WIFISCHEDULE_CRON"
 }
 
+# cable health (#393): the cron line of /usr/libexec/orbo-cables (once a minute, never twice; postrm
+# removes it). It reads the ports' link speed and error counters, in RAM; no packet is sent.
+ORBO_CABLES_CRON='* * * * * /usr/libexec/orbo-cables sample'
+
+orbo_cables() {
+	orbo_cron '/usr/libexec/orbo-cables' "$ORBO_CABLES_CRON"
+}
+
 # lights (#400): the cron line of /usr/libexec/orbo-leds (once a minute, never twice; postrm removes it).
 # The file is in RAM and only there while the lights are off, have hours, or blink: ucode starts only then.
 ORBO_LEDS_CRON='* * * * * [ ! -e /var/run/orbo/leds.json ] || /usr/libexec/orbo-leds tick'
@@ -334,6 +342,7 @@ orbo_speedsched
 orbo_banip
 orbo_guestpass
 orbo_wifischedule
+orbo_cables
 orbo_leds
 orbo_mdns
 orbo_cron_restart

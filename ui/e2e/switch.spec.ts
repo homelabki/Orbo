@@ -54,6 +54,19 @@ test('52 ports: the panel, one port, and the screens a switch has', async ({ pag
     await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
 });
 
+// cable health (#393)
+test('cable health lists the ports in use, not 52 lines', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+  await start(page, (d) => d.switchScenario(), '#/lan');
+  const card = page.locator('#cables');
+  await expect(card.getByText('Port 6 is slower than usual: 100 Mbps instead of 1 Gbps')).toBeVisible();
+  await card.getByText('Usual speed of each port').click();
+  await expect(card.getByRole('listitem')).toHaveCount(15);
+  await fits(page);
+  await card.getByRole('button', { name: 'This speed is normal' }).click();
+  await expect(card.getByText(/No slow link, damaged data or loop found/)).toBeVisible();
+});
+
 test('a role change is applied, and undone by itself without Keep', async ({ page, isMobile }) => {
   test.skip(isMobile, 'same flow');
   await start(page, (d) => d.switchScenario(), '#/lan');
