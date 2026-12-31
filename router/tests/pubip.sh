@@ -33,6 +33,8 @@ restore() {
 	rm -f /tmp/orbo-config.pubip-test /tmp/network-config.pubip-test /tmp/hosts.pubip-test
 	rm -f /etc/ssl/certs/orbo-pubip-test.crt /tmp/orbo/pubip/wan.json /tmp/orbo/pubip/wan2.json
 	ip -4 route del $SVC/32 dev eth2 2>/dev/null
+	ip -4 rule del priority 700 2>/dev/null
+	ip -4 rule del priority 701 2>/dev/null
 	nft delete table ip orbo_pubip_test 2>/dev/null
 	ubus call network reload
 }
@@ -48,6 +50,8 @@ lookup() {
 }
 stats() { uclient-fetch -4 -q -T 10 -O - "https://$HOST/stats" 2>/dev/null; }
 asked() { stats | jsonfilter -e "@.lines[$1]"; }
+# Connections to the service that left by an interface.
+left() { nft list table ip orbo_pubip_test | sed -n "s/.*oifname \"$1\".*counter packets \([0-9]*\).*/\1/p"; }
 clean() { [ -z "$(ip -4 rule | grep '^795:'; ip -6 rule | grep '^795:'; ip -4 route show table 795 2>/dev/null)" ]; }
 
 # --- installation: off, nothing asked --------------------------------------------------
@@ -67,11 +71,15 @@ nft -f - <<NFT
 table ip orbo_pubip_test {
 	chain out {
 		type nat hook output priority -100;
-		oifname "eth1" ip daddr $SVC tcp dport 443 dnat to 10.0.2.2:$P1
-		oifname "eth2" ip daddr $SVC tcp dport 443 dnat to 10.0.3.2:$P2
+		oifname "eth1" ip daddr $SVC tcp dport 443 counter dnat to 10.0.2.2:$P1
+		oifname "eth2" ip daddr $SVC tcp dport 443 counter dnat to 10.0.3.2:$P2
 	}
 }
 NFT
+# Only for this redirect: a rewritten packet is routed again, by mwan3's mark (mwan3 only knows wan here), and
+# would leave for 10.0.3.2 through eth1. Without a redirect the service's address, and so Orbo's rule, stays.
+ip -4 rule add to 10.0.2.2 lookup main priority 700
+ip -4 rule add to 10.0.3.2 lookup main priority 701
 
 lookup wan
 check "an unknown certificate is refused" [ "$(get wan error)" = certificate ]
@@ -110,7 +118,12 @@ ubus call network reload
 i=0
 until ifstatus wan2 | grep -q '"address": "10.0.3' || [ $i -ge 40 ]; do sleep 1; i=$((i + 1)); done
 sleep 2
+e1=$(left eth1)
+e2=$(left eth2)
 lookup wan2
+echo "# connections: eth1 $e1 -> $(left eth1), eth2 $e2 -> $(left eth2)"
+check "every connection of wan2 left by eth2" [ "$(left eth1)" = "$e1" -a "$(left eth2)" -gt "$e2" ]
+[ "$(get wan2 result.ipv4.ip)" = 198.51.100.77 ] || { ip -4 rule; ip -4 route show table all | grep -v broadcast; nft list table ip orbo_pubip_test; }
 check "wan2 is asked through wan2" [ "$(get wan2 result.ipv4.ip)" = 198.51.100.77 ]
 check "no estimated location: the registry's country" [ "$(get wan2 result.place.country) $(get wan2 result.place.registered)" = "NL true" ]
 lookup wan
