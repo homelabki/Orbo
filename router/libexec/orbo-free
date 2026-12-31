@@ -4,7 +4,7 @@
 //
 // Keeps Free's IPv4 tunnel (#425, 'orbo.free') as the line needs it now, installed as /usr/libexec/orbo-free.
 // Not a daemon: run (under flock, in the background) by the DHCPv6 client's hook on every answer of the line, and by
-// hotplug when the uplink comes or goes. It compares what should be there with what netifd has, and stops there
+// hotplug when the uplink comes or goes, and by procd when the configuration changes. It compares what should be there with what netifd has, and stops there
 // when they agree. netifd removes a dynamic interface for good as soon as it goes down or its settings change:
 // this is what brings it back.
 //
@@ -65,8 +65,16 @@ function wait(fn, seconds) {
 	return false;
 }
 
-/** Takes dynamic interface `name` away. One from the configuration is never touched. False when it stays. */
-function remove(name) {
+/** The interfaces of an uplink's tunnel. The one that keeps the others apart (F.tunnel) goes last. */
+function names(id) {
+	return [id, `${id}_`, `${id}6_`];
+}
+
+/**
+ * Takes dynamic interface `name` away. One from the configuration is never touched. False when there is still one
+ * of that name; `configured`: one from the configuration may be there.
+ */
+function remove(name, configured) {
 	const e = entry(name);
 
 	if (e == null)
@@ -75,7 +83,11 @@ function remove(name) {
 	if (e.dynamic)
 		bus.call(`network.interface.${name}`, 'remove', {});
 
-	return wait(() => entry(name) == null, GONE);
+	return wait(() => {
+		const now = entry(name);
+
+		return now == null || (configured && !now.dynamic);
+	}, GONE);
 }
 
 /* ── packet size ─────────────────────────────────────────────────────── */
@@ -161,15 +173,15 @@ function sync(id, answer) {
 		lower(st);
 		drop_nft(id);
 
-		for (let n in [id, `${id}_`])
-			if (st.applied && entry(n)?.dynamic)
-				remove(n);
+		for (let n in names(id))
+			if (entry(n)?.dynamic)
+				remove(n, true);
 
 		return fs.unlink(file);
 	}
 
 	const six = entry(`${id}6`), dev = six?.l3_device;
-	const line = { up: !!six?.up && dev != null, prefix: six?.['ipv6-prefix']?.[0], rule: st.rule };
+	const line = { up: !!six?.up && dev != null, prefix: F.prefix_of(six?.['ipv6-prefix']), rule: st.rule };
 
 	if (line.up) {
 		if (o.large)
@@ -195,7 +207,7 @@ function sync(id, answer) {
 	st.problem = want.problem;
 	save(id, st);
 
-	const gone = filter([id, `${id}_`], (n) => !remove(n));
+	const gone = filter(names(id), (n) => !remove(n));
 
 	drop_nft(id);
 
@@ -209,7 +221,8 @@ function sync(id, answer) {
 	if (bus.call('network', 'get_proto_handlers', {})?.[want.interfaces[0].proto] == null)
 		return log(`${id}: netifd cannot make the IPv4 tunnel, the ${F.feature(o.address)} package is missing`);
 
-	for (let i in want.interfaces)
+	// The tunnel last: map.sh adds the interface that must not follow the line's.
+	for (let i in reverse([...want.interfaces]))
 		bus.call('network', 'add_dynamic', i);
 
 	if (!wait(() => entry(id)?.up, UP)) {

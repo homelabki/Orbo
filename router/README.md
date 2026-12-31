@@ -187,7 +187,7 @@ The port role `tv`: `lib/orbo/tv.uc` (providers' values and all UCI sections), `
 
 ## Free: IPv4 in IPv6 (#425)
 
-`lib/orbo/free.uc` (the profile, the tunnel's settings, status), `libexec/orbo-free` (makes the tunnel and brings it back) and its hooks `hotplug/odhcp6c/orbo-free` and `hotplug/iface/20-orbo-free`. See [docs/api.md › Free](../docs/api.md). Unit tests: `tests/unit/free.test.uc`; in the VM `tests/free.uc` against the line `free` of `tests/integration/orange-peer.py`, whose border relay drops what does not come from the right address, ports and tunnel end. No real line was ever used.
+`lib/orbo/free.uc` (the profile, the tunnel's settings, status), `libexec/orbo-free` (makes the tunnel and brings it back) and its hooks `hotplug/odhcp6c/orbo-free`, `hotplug/iface/20-orbo-free` and `init.d/orbo-free` (procd, no instance: a changed setting). See [docs/api.md › Free](../docs/api.md). Unit tests: `tests/unit/free.test.uc`; in the VM `tests/free.uc` against the line `free` of `tests/integration/orange-peer.py`, whose border relay drops what does not come from the right address, ports and tunnel end. No real line was ever used.
 
 ## Casting and printers across networks (`orbo.reflector`, #362)
 

@@ -68,6 +68,14 @@ function relay_of(rule) {
 	return length(iptoarr(br ?? '')) == 16 ? br : null;
 }
 
+/**
+ * The delegated prefix in use, of netifd's list. One that the line withdrew stays listed for a while, often first,
+ * with a preferred lifetime of 0 (no lifetime at all: for ever).
+ */
+function prefix_of(list) {
+	return filter(list ?? [], (p) => p?.preferred == null || p.preferred > 0)[0] ?? list?.[0];
+}
+
 /** MTU inside the tunnel for a line of `line` bytes. */
 function inner_mtu(line, large) {
 	return max(MTU_MIN, min(line - OVERHEAD, large ? MTU_LARGE : MTU));
@@ -87,12 +95,16 @@ function tunnel(id, o, line) {
 	if (!line.prefix?.address)
 		return { problem: 'no-prefix' };
 
+	// netifd (25.12) crashes when it removes `wan6` from its configuration while the interface it looks at next (by
+	// name) sits on it: that is `wan_`, the one with the tunnel's address, below and in map.sh. An interface that does
+	// nothing between the two keeps them apart.
+	const apart = { name: `${six}_`, proto: 'none' };
 	const base = { name: id, tunlink: six, mtu: inner_mtu(line.mtu, o.large), metric: +o.metric };
 
 	if (!full)
 		return length(trim(line.rule ?? ''))
 			// ip6prefix: map.sh ignores it next to a rule. It makes a new prefix a new configuration.
-			? { interfaces: [{ ...base, proto: 'map', maptype: 'map-e', rule: trim(line.rule), ip6prefix: line.prefix.address }] }
+			? { interfaces: [{ ...base, proto: 'map', maptype: 'map-e', rule: trim(line.rule), ip6prefix: line.prefix.address }, apart] }
 			: { problem: 'no-rule' };
 
 	const local = endpoint(line.prefix.address);
@@ -101,6 +113,7 @@ function tunnel(id, o, line) {
 		{ ...base, proto: 'ipip6', peeraddr: relay_of(line.rule) ?? RELAY, ip6addr: local, ip4ifaddr: o.address },
 		// The address must be the router's own: map.sh does the same for its tunnels.
 		{ name: `${id}_`, ifname: `@${six}`, proto: 'static', ip6addr: [local] },
+		apart,
 	] };
 }
 
@@ -234,5 +247,5 @@ function status(cfg, id, entry, six, seen) {
 
 export {
 	RELAY, HANDLER, LINE_LARGE, PROFILE,
-	feature, is_public, endpoint, relay_of, inner_mtu, tunnel, shared_of, table_of, nft_ruleset, settings, status
+	feature, is_public, endpoint, prefix_of, relay_of, inner_mtu, tunnel, shared_of, table_of, nft_ruleset, settings, status
 };

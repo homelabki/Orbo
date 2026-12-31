@@ -106,7 +106,13 @@ test('the tunnel: shared', () => {
 	const o = { large: false, metric: '10' };
 	const r = F.tunnel('wan', o, LINE).interfaces;
 
-	eq(length(r), 1);
+	const names = (up) => [`${up}6`, `${up}6_`, `${up}_`];
+
+	eq(length(r), 2);
+	eq(r[1], { name: 'wan6_', proto: 'none' });
+	// netifd's order: never the line's interface right before the one that sits on it.
+	eq(sort(names('wan')), names('wan'));
+	eq(sort(names('wan2')), names('wan2'));
 	eq([r[0].name, r[0].proto, r[0].tunlink, r[0].rule, r[0].mtu, r[0].metric], ['wan', 'map', 'wan6', trim(RULE), 1460, 10]);
 	ok(sprintf('%J', r) != sprintf('%J', F.tunnel('wan', o, { ...LINE, prefix: { address: '2001:db8:dd00:90::', mask: 60 } }).interfaces),
 		'another prefix is another tunnel');
@@ -123,8 +129,20 @@ test('the tunnel: a full address', () => {
 	eq([r[0].proto, r[0].ip4ifaddr, r[0].peeraddr, r[0].mtu, r[0].tunlink], ['ipip6', '203.0.113.77', '2001:db8:ffff::1', 1500, 'wan26']);
 	eq(r[0].ip6addr, '2001:db8:dd00:50:0:ffff:ffff:0');
 	eq(r[1], { name: 'wan2_', ifname: '@wan26', proto: 'static', ip6addr: ['2001:db8:dd00:50:0:ffff:ffff:0'] });
+	eq(r[2], { name: 'wan26_', proto: 'none' });
 	eq(F.tunnel('wan', o, { ...LINE, rule: '' }).interfaces[0].peeraddr, F.RELAY, 'the line does not name its relay');
 	eq(F.relay_of('type=map-e,br=nonsense,'), null);
+});
+
+test('the prefix in use: not one that the line withdrew', () => {
+	const old = { address: '2001:db8:dd00:50::', preferred: 0, valid: 60 }, now = { address: '2001:db8:dd00:a0::', preferred: 600, valid: 900 };
+	const forever = { address: '2001:db8:dd00:a0::' };
+
+	eq(F.prefix_of([old, now]), now);
+	eq(F.prefix_of([old, forever]), forever);
+	eq(F.prefix_of([old]), old, 'the only one');
+	eq(F.prefix_of([]), null);
+	eq(F.prefix_of(null), null);
 });
 
 test('packet size: never more than the line carries', () => {

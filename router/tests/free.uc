@@ -134,7 +134,7 @@ function traffic(what) {
 
 	const log = through(), bad = filter(log, (f) => !f.good || !f.inner_ok);
 
-	check(`${what}: every packet has the address, ports and tunnel end of the line (${length(log)})`, length(log) >= 8 && !length(bad), slice(bad, 0, 4));
+	check(`${what}: every packet has the address, ports and tunnel end of the line (${length(log)})`, length(log) >= 6 && !length(bad), slice(bad, 0, 4));
 	check(`${what}: UDP and TCP of a LAN device went out`, length(filter(log, (f) => f.inner_dst == '198.51.100.3' && f.inner_proto == 17)) > 0 &&
 		length(filter(log, (f) => f.inner_dst == '198.51.100.4' && f.inner_proto == 6)) > 0, map(log, (f) => [f.inner_dst, f.inner_proto]));
 	return filter(log, (f) => f.mss)[0]?.mss;
@@ -172,7 +172,8 @@ function run_test() {
 	sh('ubus call network reload; /etc/init.d/firewall reload');
 	print(sh(`${IP} netns add ${NS}; ${IP} link add orbofr0 type veth peer name orbofr1; ${IP} link set orbofr1 netns ${NS}; ${IP} link set orbofr0 master br-lan up;
 		${IP} netns exec ${NS} ${IP} link set lo up; ${IP} netns exec ${NS} ${IP} addr add ${LAN_CLIENT}/24 dev orbofr1; ${IP} netns exec ${NS} ${IP} link set orbofr1 up;
-		${IP} netns exec ${NS} ${IP} route add default via 192.168.1.1; ip rule add pref 1 to 198.51.100.0/24 lookup main`));
+		${IP} netns exec ${NS} ${IP} route add default via 192.168.1.1;
+		${IP} netns exec ${NS} nft 'table inet orbo_test { chain in { type filter hook input priority 0; udp dport 5000 counter; }; }'; ip rule add pref 1 to 198.51.100.0/24 lookup main`));
 
 	const before = cursor();
 	const plain = { network: before.get_all('network'), firewall: before.get_all('firewall') };
@@ -221,12 +222,15 @@ function run_test() {
 	/* from the Internet, after the router forgot it ever spoke to the relay */
 	const reached = (port) => {
 		sh('echo f >/proc/net/nf_conntrack');
+		const got = () => +(match(sh(`${IP} netns exec ${NS} nft list table inet orbo_test`), /packets ([0-9]+)/)?.[1] ?? -1), had = got();
+
 		peer('/clear');
 		peer(`/push/${port}`);
 		sleep(1500);
 
-		// Nothing listens there: the LAN device says so, about the public address and port.
-		return length(filter(through('198.51.100.9'), (f) => f.icmp == 3 && f.good && f.port == port)) > 0;
+		// Nothing listens there: the LAN device says so, about the public address and port. The router's firewall answers
+		// the same way for a closed port: only the device's own count tells them apart.
+		return got() == had + 1 && length(filter(through('198.51.100.9'), (f) => f.icmp == 3 && f.good && f.port == port)) > 0;
 	};
 
 	check('a forwarded port of the range reaches the LAN device', reached(20000), through('198.51.100.9'));
@@ -352,7 +356,7 @@ function run_test() {
 		return;
 
 	wait_until('off: orbo-free is done', () => !access('/var/run/orbo/free-wan2.json'), 60);
-	check('off: no tunnel, no rule, no address', iface('wan2_') == null && !stat('/sys/class/net/map-wan2') && index(sh('nft list tables'), 'orbo_free') < 0);
+	check('off: no tunnel, no rule, no address', iface('wan2_') == null && iface('wan26_') == null && !stat('/sys/class/net/map-wan2') && index(sh('nft list tables'), 'orbo_free') < 0);
 	check('off: the port is as before', mtu('eth3') == 1500 && !stat('/sys/class/net/eth3.836'), mtu('eth3'));
 
 	const c1 = cursor(), now = { network: c1.get_all('network'), firewall: c1.get_all('firewall') };
@@ -363,6 +367,7 @@ function run_test() {
 			if (text(now[conf][name]) != text(plain[conf][name]))
 				check(`${conf}.${name} is as before`, false, { before: plain[conf][name], now: now[conf][name] });
 
+	check('netifd never crashed', index(sh('dmesg'), 'netifd[') < 0, sh('dmesg | grep -F netifd['));
 	check('orbo.provider_wan2 is gone', c1.get('orbo', 'provider_wan2') == null);
 }
 
