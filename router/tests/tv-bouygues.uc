@@ -293,6 +293,19 @@ ip route add default via "$router"
 `);
 	check('counters on both ports', system('nft -f /tmp/orbo-tv-test.nft') == 0);
 	check('flow offloading is on (control)', index(sh('nft list table inet fw4'), 'flowtable ft') > 0);
+	/* DEBUG */
+	system(`mkdir -p /tmp/real; cp /usr/sbin/igmpproxy /tmp/real/igmpproxy; rm /usr/sbin/igmpproxy
+		printf '#!/bin/sh\nexec /tmp/real/igmpproxy -d -v -v "$@" 2>/tmp/igmp.log\n' >/usr/sbin/igmpproxy; chmod +x /usr/sbin/igmpproxy
+		/etc/init.d/orbo-tv restart; sleep 8; pidof igmpproxy
+		nft -f - <<'X'
+table inet dbg {
+	chain pre { type filter hook prerouting priority -400; ip protocol igmp log prefix "PRE "; }
+	chain inp { type filter hook input priority 300; ip protocol igmp log prefix "INP "; }
+	chain out { type filter hook output priority -400; ip protocol igmp log prefix "OUT "; }
+	chain post { type filter hook postrouting priority 400; ip protocol igmp log prefix "POST "; }
+}
+X`);
+	system(`(for i in $(seq 1 60); do echo "== $(cut -d' ' -f1 /proc/uptime)"; cat /proc/net/igmp; ip netns exec orbotvbox cat /proc/net/igmp; bridge mdb show; sleep 1; done) >/tmp/igmp-sample.txt 2>&1 &`);
 	peer('/clear');
 	peer('/stream/on');
 	sleep(3000);
@@ -304,7 +317,11 @@ ip route add default via "$router"
 
 	check(`the box receives the channel it joined (${got} datagrams)`, got > 10, got);
 	check('only that one', counted('box_joined') > 10 && counted('box_other') === 0, sh('nft list table netdev orbo_tv_test'));
-	check('the streams skip connection tracking', length(readfile('/proc/net/nf_conntrack')) > 0 && index(readfile('/proc/net/nf_conntrack'), 'dst=239.100.') < 0);
+	/* IGMP reports go to the group's address too, and are tracked: only UDP counts. */
+	const tracked = split(readfile('/proc/net/nf_conntrack') ?? '', '\n');
+
+	check('the streams skip connection tracking', length(tracked) > 1 && !length(filter(tracked, (l) => match(l, /udp .*dst=239\.100\./))),
+		filter(tracked, (l) => index(l, 'dst=239.100.') >= 0));
 	wait_until('the channel stops once the box has left it', () => {
 		const n = counted('box_joined');
 
@@ -313,6 +330,12 @@ ip route add default via "$router"
 	}, 15);
 	check('the device on Home that joined it receives nothing', trim(readfile('/tmp/orbo-tv-home.txt') ?? '') === '0', readfile('/tmp/orbo-tv-home.txt'));
 	check('no TV stream leaves by a Home port', counted('home') === 0, counted('home'));
+
+	sleep(45000);
+	print('DEBUG peer ', sprintf('%J', filter(peer('/log') ?? [], (f) => f.kind == 'igmp')), '\n');
+	print('DEBUG conntrack ', join('\n', filter(tracked, (l) => index(l, 'dst=239.100.') >= 0)), '\n');
+	print(sh('dmesg | grep -E "(PRE|INP|OUT|POST) "; cat /tmp/igmp.log; cat /tmp/igmp-sample.txt; nft list ruleset | grep -n -i igmp'));
+	exit(1);
 
 	/* 4. the wire ───────────────────────────────────────────────────── */
 
