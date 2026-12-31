@@ -8,8 +8,10 @@ sees (VLAN tag, 802.1p priority, DSCP, DHCP options) is what a real line would.
     orange-peer.py <http port> <our udp port> <qemu udp port>
 
 On VLAN 832 only: DHCPv4, DHCPv6 (prefix delegation), router advertisements, ARP, neighbour discovery and ping.
-HTTP, for the test inside the VM: /log (frames received, JSON), /clear, /mode/ok, /mode/refuse. No real login,
-no contact with any provider.
+VLAN 840 is the TV service (router/tests/tv.uc): IGMP is read, and two multicast streams are sent all the time
+between /stream/on and /stream/off, asked for or not.
+HTTP, for the test inside the VM: /log (frames received, JSON), /clear, /mode/ok, /mode/refuse, /stream/…. No real
+login, no contact with any provider.
 """
 import http.server
 import json
@@ -17,8 +19,10 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 VLAN = 832
+TV_VLAN, STREAMS, STREAM_PORT = 840, ('239.100.0.1', '239.100.0.2'), 5500
 MAC = bytes.fromhex('0200000000fe')
 GW4, HOST4, REFUSED4 = '90.0.0.1', '90.0.0.77', '172.19.3.4'
 GW6 = 'fe80::fe'
@@ -26,7 +30,7 @@ PREFIX = '2001:db8:aa00::'
 DUID = bytes.fromhex('00030001') + MAC
 CODE = {'ok': '0001000000ffffffffff', 'refuse': '0001000201ffffffffff'}
 
-state = {'mode': 'ok', 'log': []}
+state = {'mode': 'ok', 'log': [], 'stream': False}
 lock = threading.Lock()
 http_port, here, there = (int(x) for x in sys.argv[1:4])
 wire = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -50,14 +54,14 @@ def checksum(data):
     return ~n & 0xffff
 
 
-def send(dst, ethertype, payload):
-    frame = dst + MAC + struct.pack('!HHH', 0x8100, VLAN, ethertype) + payload
+def send(dst, ethertype, payload, vlan=VLAN):
+    frame = dst + MAC + struct.pack('!HHH', 0x8100, vlan, ethertype) + payload
     wire.sendto(frame.ljust(64, b'\0'), ('127.0.0.1', there))
 
 
-def send4(dst_mac, src, dst, proto, payload):
+def send4(dst_mac, src, dst, proto, payload, vlan=VLAN):
     head = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 0, 0, 64, proto, 0, ip4(src), ip4(dst))
-    send(dst_mac, 0x0800, head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload)
+    send(dst_mac, 0x0800, head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload, vlan)
 
 
 def send6(dst_mac, src, dst, proto, payload, at):
@@ -144,6 +148,33 @@ def icmp6(src_mac, src, dst, hop, data, rec):
         send6(src_mac, dst, src, 58, bytes([129, 0, 0, 0]) + data[4:], 2)
 
 
+def igmp(data, rec):
+    """`groups`: asked for, `left`: given up."""
+    rec.update(kind='igmp', type=data[0], groups=[], left=[])
+    if data[0] in (0x12, 0x16, 0x17):
+        rec['left' if data[0] == 0x17 else 'groups'].append(socket.inet_ntoa(data[4:8]))
+    elif data[0] == 0x22:
+        i = 8
+        for _ in range(struct.unpack('!H', data[6:8])[0]):
+            kind, aux, sources = struct.unpack('!BBH', data[i:i + 4])
+            # "include" without a source is how IGMPv3 leaves a group.
+            left = kind in (1, 3) and not sources
+            rec['left' if left else 'groups'].append(socket.inet_ntoa(data[i + 4:i + 8]))
+            i += 8 + 4 * sources + 4 * aux
+
+
+def stream():
+    while True:
+        time.sleep(0.1)
+        if not state['stream']:
+            continue
+        for group in STREAMS:
+            to = bytes.fromhex('01005e') + bytes([ip4(group)[1] & 0x7f]) + ip4(group)[2:]
+            data = b'orbo tv ' * 40
+            send4(to, '193.0.2.10', group, 17,
+                  struct.pack('!HHHH', STREAM_PORT, STREAM_PORT, 8 + len(data), 0) + data, TV_VLAN)
+
+
 def frame(f):
     src_mac, tag = f[6:12], struct.unpack('!H', f[12:14])[0]
     rec = {'src': src_mac.hex(), 'vlan': None, 'pcp': None, 'kind': 'other'}
@@ -166,6 +197,8 @@ def frame(f):
         if body[9] == 17 and data[:4] == struct.pack('!HH', 68, 67):
             if ours:
                 dhcp4(src_mac, data[8:], rec)
+        elif body[9] == 2:
+            igmp(data, rec)
         elif body[9] == 1 and data[0] == 8 and ours:
             answer = b'\0\0\0\0' + data[4:]
             answer = answer[:2] + struct.pack('!H', checksum(answer)) + answer[4:]
@@ -190,6 +223,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['log'] = []
             elif self.path.startswith('/mode/') and self.path[6:] in CODE:
                 state['mode'] = self.path[6:]
+            elif self.path in ('/stream/on', '/stream/off'):
+                state['stream'] = self.path == '/stream/on'
             out = json.dumps(state['log']).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(out)))
@@ -203,6 +238,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def main():
     server = http.server.ThreadingHTTPServer(('127.0.0.1', http_port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=stream, daemon=True).start()
     while True:
         data = wire.recv(65536)
         with lock:

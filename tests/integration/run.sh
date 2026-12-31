@@ -181,7 +181,7 @@ done
 # gets what the tests install now, in the background: it is complete by the time a test asks for it.
 vm 'for p in tailscale ttyd mosquitto-ssl mosquitto-client-ssl mosquitto-client-nossl msmtp ksmbd-server minidlna \
     banip netifyd miniupnpd-nftables avahi-nodbus-daemon ccrypt relayd ip-full kmod-veth mwan3 sqm-scripts \
-    wireguard-tools https-dns-proxy; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
+    wireguard-tools https-dns-proxy igmpproxy; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
   sed -n 's|^http://10\.0\.2\.2:|http://127.0.0.1:|p' | sort -u >"$work/preload.txt" || true
 log "preloading $(wc -l <"$work/preload.txt" | tr -d ' ') packages"
 xargs -n 1 -P 4 curl -s -o /dev/null <"$work/preload.txt" >/dev/null 2>&1 &
@@ -614,6 +614,8 @@ vm "[ ! -e /etc/umdns/orbo.json ]" && pass "umdns services of Orbo removed" || f
 # casting and printers (#362): the boot link, the setting, avahi's config and the firewall sections go.
 vm "ls /etc/rc.d/*orbo-reflector" >/dev/null 2>&1 && fail "reflector boot link removed" || pass "reflector boot link removed"
 vm "[ ! -e /var/etc/orbo-avahi.conf ] && ! uci -q get orbo.mdns" >/dev/null 2>&1 && pass "reflector setting removed" || fail "reflector setting removed"
+# TV box port (#425)
+vm "ls /etc/rc.d/*orbo-tv /etc/init.d/orbo-tv" >/dev/null 2>&1 && fail "TV box port: service removed" || pass "TV box port: service removed"
 vm "uci show firewall | grep -q orbo_mdns_" && fail "reflector firewall sections removed" || pass "reflector firewall sections removed"
 vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "parental RAM state removed"
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"

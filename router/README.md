@@ -22,6 +22,7 @@ router/
   nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
   hotplug/udhcpc/, hotplug/odhcp6c/             Orange (#425): hooks of the DHCP clients (/etc/udhcpc.user.d, /etc/odhcp6c.user.d)
   nftables.d/ruleset-post/92-orbo-mesh.nft      mesh networks (#419): fw4 include, table inet orbo_mesh
+  init.d/orbo-tv, libexec/orbo-tv               TV box port (#425): igmpproxy (optional package), only while a port has the role
   init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on
   umdns/orbo.json        mdns (#317): /etc/umdns/orbo.json, Orbo's web UI announced by umdns (_http._tcp 8888, _https._tcp 8889)
   tests/*.uc, tests/*.sh plugin tests run inside the QEMU image (exit 0 = pass)
@@ -179,6 +180,10 @@ Family accounts (#263): role `family` = `read 'orbo-family'` + `write 'orbo-fami
 `orbo` depends on umdns, OpenWrt's mDNS responder. umdns answers `<hostname>.local` (the kernel hostname, so `system.@system[0].hostname`; case-insensitive) on the networks in `umdns.@umdns[-1].network`, and announces the services in `/etc/umdns/*.json`: Orbo installs `/etc/umdns/orbo.json` (`_http._tcp` on 8888, `_https._tcp` on 8889, TXT `path=/`, `app=orbo`, `role=router|satellite|ap`: orbo-mdns rewrites the role from `orbo.mesh.role`, #346, so another Orbo's client list can say what this box is). Orbo has no instance to carry procd service data, hence the file; umdns's jail mounts `/etc/umdns` only when it exists at start, so the package's post-install restarts umdns.
 
 `init.d/orbo-mdns` (procd, no instance, reload trigger on `network`, `system` and `orbo`, so after apply, keep and rollback alike; also `update`, run by `uci-defaults/90-orbo`) keeps the network list: `lan` always, `wwan` (the Wi-Fi uplink) only while bridge mode is on (`network.relay` proto relay, #232), since the devices then sit on the box's network; other networks the user added stay. A routed Wi-Fi uplink (repeater) is someone else's network and is never announced on. When the list changes it reloads umdns (new interface triggers and devices), and every time it writes the hostname to the kernel (as `/etc/init.d/system` does, since procd runs the two triggers in no fixed order) and calls `ubus call umdns reload`, which reads the hostname again and re-announces. In bridge mode, a device on the box's network (its Wi-Fi or Ethernet) gets the router's address there. relayd does not carry multicast, so a device on the router's own LAN ports asks over `lan` and gets the fallback address (192.168.254.1), which only a computer with a fixed address in that subnet reaches. VM test: `tests/mdns.sh` (config, bridge toggle, hostname, announcements, and real mDNS queries from a test device on br-lan with `tests/mdns/query.uc`).
+
+## TV box port (#425)
+
+The port role `tv`: `lib/orbo/tv.uc` (providers' values and all UCI sections), `init.d/orbo-tv` and `libexec/orbo-tv` (igmpproxy). See [docs/api.md › TV box port](../docs/api.md). Unit tests: `tests/unit/tv.test.uc`; in the VM `tests/tv.uc` plays the box and a Home device in network namespaces against `tests/integration/orange-peer.py`: DHCP options, isolation, line pinning, one multicast channel relayed to the box only, clean removal. No real line or TV box was ever used.
 
 ## Casting and printers across networks (`orbo.reflector`, #362)
 

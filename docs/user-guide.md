@@ -59,7 +59,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
 | **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental Orange (France) profile, repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
-| **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
+| **LAN & VLANs** | What each port is for (with Orange, also one for the TV box, experimental), the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
 | **What's open** | Everything that can be reached from the Internet: port forwards, DMZ, ports opened by devices (UPnP), firewall rules, IPv6 openings, VPN. For each: where it leads, who opened it, an opinion (fine, check, close it) and a button to close it. Also says when your provider shares your address with other homes (CGNAT). It reads the router's own settings; no outside service scans you. |
@@ -109,7 +109,7 @@ Before you start:
 
 - **Keep the Livebox.** If it does not work, plug it back in: that is how you get the line back.
 - **You need an ONT that Orange accepts**, the small adapter the fiber goes into (for example a Leox LXT-010H-D), in or connected to the router's Internet port. You set it up separately, with the values of your Livebox. Orbo does not configure it.
-- **TV and phone stop working.** This version only does Internet (IPv4 and IPv6).
+- **The Livebox's phone stops working.** TV needs a port of its own, see below.
 - Have at hand the letter with your login (`fti/…`) and its password, and the MAC address on the Livebox's label.
 
 Then, on **Internet**, open **Edit** on your uplink (or use the setup wizard), pick **Orange (France) · experimental** as the connection type, fill in the three fields, and apply. Orbo keeps a value made from the password, not the password itself. That value is as sensitive as the password, and is in your backups.
@@ -119,6 +119,26 @@ If Orange refuses the line, the uplink's card says so, with the reason when Oran
 **Going back**: set the connection type to **DHCP**. Everything the profile added is removed, and the router works behind the Livebox again. Do this before you remove Orbo too: without Orbo, the profile would stop working at the next restart.
 
 Hardware or software flow offloading was not tested with it: turn it off if the line does not work.
+
+### A port for the TV box
+
+**Experimental, and less certain than the Internet part**: it follows what Orange customers published, and has been tried neither on a real line nor with a real TV box.
+
+Once Orange is set up on an uplink, a port can have the role **TV box** (**LAN & VLANs › Edit port roles**, or **Port roles** in the setup wizard):
+
+1. Choose **TV box** for the port the box is plugged into. Several ports can have the role.
+2. Type the **serial number of the Livebox** (on its label; not the TV box's own). It is optional, but users report that recent boxes ask for it. The box is told this number, the first half of the Livebox's MAC address and "Livebox 4", as if it were behind the Livebox.
+3. Apply and keep. The router then installs the package `igmpproxy` by itself, which live channels need.
+4. Restart the TV box.
+
+What to expect:
+
+- The box has a network of its own (192.168.50.x, or the next free one). It reaches the Internet and Orange's TV service. It does not reach your home devices nor the router's pages, and they do not reach it: an app that controls the box from your phone, or casting to the box, may not work. If you need that, this port role is not for you.
+- Live channels only go to the TV box's port, never to your home network or your Wi-Fi. Flooding of a home network by TV streams was reported for another provider (Bouygues), not for Orange: many Orange users put the box on their home network. Orbo keeps it apart to be safe.
+- The box uses Orange's own DNS servers, because the TV service needs them. Ad blocking and encrypted DNS do not apply to it.
+- With two Internet lines, the box always uses the Orange one. It has no Internet when that line is down.
+
+If it does not work, plug the Livebox back in. To remove everything, give the port another role; it also goes when the uplink stops using the Orange profile (the port is then a home port again). Remove the role before you remove Orbo.
 
 ## Home Assistant
 
