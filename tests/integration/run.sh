@@ -338,6 +338,13 @@ print('%06d'%((struct.unpack('>I',h[o:o+4])[0]&0x7fffffff)%1000000))" "$1" "$2"
 }
 vm "ubus call orbo.accounts add '{\"username\":\"orbo-ts\",\"password\":\"$ts_pass\",\"role\":\"admin\"}'" >/dev/null 2>&1
 ts=$(ts_login "http://127.0.0.1:$p_http")
+# The codes below belong together: start early in a 30 s step, so that the VM's clock, a moment behind this one,
+# does not see the "next" code as two steps ahead.
+while :; do
+  sec=$(( $(date +%s) % 30 ))
+  if [ $sec -ge 3 ] && [ $sec -le 12 ]; then break; fi
+  sleep 1
+done
 ts_secret=$(ubus_call "http://127.0.0.1:$p_http" "$(rpc "$ts" orbo.twostep start)" | json "d['result'][1]['secret']" 2>/dev/null || true)
 got=$(rpc_code "http://127.0.0.1:$p_http" "$ts" orbo.twostep confirm "{\"code\":\"$(ts_code "$ts_secret" 0)\",\"time\":$(date +%s)}")
 [ "$got" = 0 ] && pass "two-step: turned on with an app's code" || fail "two-step: turned on with an app's code (got $got)"
