@@ -200,7 +200,8 @@ unlink(`${T}/status`);
 
 /* 4. hotplug */
 
-const before = length(entries('http'));
+/* Only this device's messages: the guest's own WAN can go down here (mwan3track) and send its own. */
+const phone_messages = () => length(filter(entries('http'), (e) => index(sprintf('%J', e), 'it-phone') >= 0));
 
 sh('env -i ACTION=add MACADDR=02:12:34:56:78:9a IPADDR=192.168.1.199 HOSTNAME=it-phone /usr/libexec/orbo-event dhcp');
 
@@ -211,7 +212,7 @@ check('known list has it', index(readfile('/etc/orbo/notify-known') ?? '', '02:1
 
 sh('env -i ACTION=add MACADDR=02:12:34:56:78:9a IPADDR=192.168.1.199 HOSTNAME=it-phone /usr/libexec/orbo-event dhcp');
 sleep(3000);
-check('the same device only once', length(entries('http')) == before + 1, length(entries('http')) - before);
+check('the same device only once', phone_messages() == 1, phone_messages());
 
 sh('env -i ACTION=ifdown INTERFACE=wan DEVICE=eth1 /usr/libexec/orbo-event iface');
 check('Internet down notified', wait_until(() => received('http', 'Internet%20is%20down'), 10));

@@ -4,16 +4,18 @@
 // rpcd ucode plugin: ubus object `orbo.accounts` (#257, docs/api.md): sign-in accounts shared with
 // LuCI. They are rpcd `login` sections in /etc/config/rpcd (see router/lib/orbo/accounts.uc), so
 // rpcd itself enforces their rights on every call, in Orbo and in LuCI alike. root's section is
-// never written; the last admin cannot be removed or demoted. Written directly (not network
+// never written here (two-step sign-in, #395, adds its gate to it); the last admin cannot be removed or demoted. Written directly (not network
 // configuration, no safe apply); rpcd reads the file at every sign-in, so nothing is reloaded.
 
 'use strict';
 
-import { readfile } from 'fs';
+import { readfile, open, rename } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as A from 'orbo.accounts';
 import * as R from 'orbo.rpc';
+import { files } from 'orbo.files';
+import * as T from 'orbo.twostep'; // two-step sign-in (#395)
 
 let conn = null;
 
@@ -35,7 +37,8 @@ function sign_out(username) {
 			for (let sid in sids)
 				bus().defer('session', 'destroy', { ubus_rpc_session: sid }, () => null);
 		}, (msg) => {
-			if (msg?.data?.username == username && type(msg?.ubus_rpc_session) == 'string')
+			// A session past its second step carries the name in T.MARK (#395).
+			if ((msg?.data?.username == username || msg?.data?.[T.MARK] == username) && type(msg?.ubus_rpc_session) == 'string')
 				push(sids, msg.ubus_rpc_session);
 		});
 	}
@@ -43,6 +46,21 @@ function sign_out(username) {
 		conn = null;
 		warn(`orbo.accounts: cannot sign ${username} out: ${e}\n`);
 	}
+}
+
+const F = files({ readfile, open, rename });
+
+/** two-step (#395): forgets the codes of an account that goes, or of an older one with a new account's name. */
+function forget_twostep(username) {
+	const db = T.parse(readfile(T.FILE));
+
+	if (!db?.users?.[username])
+		return;
+
+	delete db.users[username];
+
+	if (!F.save(T.FILE, db))
+		die(`cannot write ${T.FILE}`);
 }
 
 const fail = R.fail;
@@ -66,6 +84,7 @@ function view(list) {
 	return {
 		accounts: map(list, (a) => ({
 			username: a.username, role: a.role, root: a.root, password: a.password, read: a.read, write: a.write,
+			twostep: a.twostep,
 		})),
 	};
 }
@@ -87,8 +106,11 @@ function new_hash(pw) {
 	return A.hash_password(pw, raw);
 }
 
-function set_role(c, section, role) {
-	const l = A.lists_for(role);
+function set_role(c, section, role, twostep) {
+	let l = A.lists_for(role);
+
+	if (twostep)
+		l = A.gate(l.read, l.write);
 
 	c.set('rpcd', section, 'read', l.read);
 
@@ -122,6 +144,8 @@ function m_add(req, args) {
 
 	if (find(list, args.username))
 		return fail(req, 'invalid', 'this name is taken', { username: 'exists' });
+
+	forget_twostep(args.username);
 
 	const section = A.section_name(args.username, taken);
 
@@ -182,7 +206,7 @@ function m_update(req, args) {
 	const demoted = args.role != null && args.role != a.role;
 
 	if (demoted)
-		set_role(c, a.section, args.role);
+		set_role(c, a.section, args.role, a.twostep);
 
 	if (args.password != null)
 		c.set('rpcd', a.section, 'password', new_hash(args.password));
@@ -208,6 +232,7 @@ function m_remove(req, args) {
 
 	c.delete('rpcd', a.section);
 	c.commit('rpcd');
+	forget_twostep(a.username);
 	sign_out(a.username);
 
 	return view(load().list);

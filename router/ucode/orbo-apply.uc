@@ -32,6 +32,8 @@ import * as NQ from 'orbo.notifyq';
 import * as RPC from 'orbo.rpc';
 // change history (#399): a kept change set is recorded in /etc/orbo/history.log.
 import * as H from 'orbo.history';
+// two-step sign-in (#395): a session past its second step keeps its name under MARK, not `username`.
+import { MARK } from 'orbo.twostep';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -52,7 +54,7 @@ const ucall = (ctx, method, args, cb) => C.acall(ctx, 'uci', method, args, cb);
 
 /** The user name of the caller's session (rpcd's `session` object, same event loop). */
 const ucall_session = (ctx, cb) =>
-	C.acall(ctx, 'session', 'get', { ubus_rpc_session: ctx.sid, keys: ['username'] }, cb);
+	C.acall(ctx, 'session', 'get', { ubus_rpc_session: ctx.sid, keys: ['username', MARK] }, cb);
 
 function mono() {
 	return clock(true)[0];
@@ -307,8 +309,10 @@ function history_applied(ctx, b, s, routine, backup) {
 			if (rc != UBUS_STATUS_OK)
 				return;
 
-			if (type(data?.values?.username) == 'string')
-				e.u = data.values.username;
+			const name = data?.values?.[MARK] ?? data?.values?.username;
+
+			if (type(name) == 'string')
+				e.u = name;
 			else
 				e.auto = 1;
 

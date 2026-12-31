@@ -160,6 +160,10 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
+	# two-step sign-in (#395): the way back over SSH, and the hook that keeps its secrets out of backups
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-twostep $(1)/usr/libexec/orbo-twostep
+	$(INSTALL_DIR) $(1)/lib/upgrade
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/upgrade/orbo-twostep.sh $(1)/lib/upgrade/orbo-twostep.sh
 	# lights (#400): the only writer of /sys/class/leds, run at boot, by orbo.leds and by busybox crond (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-leds $(1)/usr/libexec/orbo-leds
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-leds $(1)/etc/init.d/orbo-leds
@@ -292,6 +296,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-allowance disable 2>/dev/null
 # wi-fi schedules (#360): no network stays off with nothing left to turn it on again.
 [ -x /usr/libexec/orbo-wifischedule ] && /usr/libexec/orbo-wifischedule release
+# two-step sign-in (#395): /etc/config/rpcd as it was; the secrets stay in /etc/orbo for a reinstall.
+[ -x /usr/libexec/orbo-twostep ] && /usr/libexec/orbo-twostep release
 # lights (#400): on again, as OpenWrt set them.
 /etc/init.d/orbo-leds disable 2>/dev/null
 [ -x /usr/libexec/orbo-leds ] && /usr/libexec/orbo-leds release
