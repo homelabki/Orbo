@@ -51,6 +51,9 @@
 
 'use strict';
 
+import * as U from 'orbo.uciops';
+import * as D from 'orbo.uplinkdev';	// VLAN and MAC address of an uplink (#425)
+
 const ROLES = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
 const BRIDGED = ['lan', 'guest', 'iot'];
 const UPLINKS = ['wan', 'wan2'];
@@ -641,6 +644,8 @@ function role_ops(ports, cfgs, roles) {
 			}
 
 	// Uplinks.
+	const moved = {};
+
 	for (let w in UPLINKS) {
 		const dev = filter(map(ports, (p) => p.device), (d) => roles[d] == w)[0];
 		const had = filter(map(ports, (p) => p.device), (d) => cur[d] == w)[0];
@@ -649,6 +654,8 @@ function role_ops(ports, cfgs, roles) {
 		if (dev && dev != had) {
 			const old = opt(s, 'device'), m = old ? match(old, /\.([0-9]+)$/) : null;
 			const vid = (m && port_of(devices, old)) ? `.${m[1]}` : '';
+
+			moved[w] = { port: dev, vlan: length(vid) ? m[1] : null };
 
 			if (s)
 				o.set('network', w, { device: dev + vid, disabled: null });
@@ -669,6 +676,7 @@ function role_ops(ports, cfgs, roles) {
 			}
 		}
 		else if (!dev && had && s) {
+			moved[w] = {};
 			o.set('network', w, { disabled: '1' });
 
 			// Its DHCPv6 sibling on the same port would keep running on a bridge member: the alias
@@ -698,6 +706,22 @@ function role_ops(ports, cfgs, roles) {
 			else
 				o.set('network', s['.name'], { enabled: null });
 		}
+	}
+
+	// The VLAN and MAC address of an uplink (#425) move with it. Sections deleted above are gone by then.
+	if (length(moved)) {
+		const left = { ...network };
+
+		for (let op in o.ops)
+			if (op.op == 'delete' && op.config == 'network' && !op.options)
+				delete left[op.section];
+
+		const b = U.builder({ network: left });
+
+		for (let w, to in moved)
+			D.move_ops(b, w, to.port, to.vlan);
+
+		push(o.ops, ...b.ops());
 	}
 
 	return o.ops;

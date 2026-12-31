@@ -1,0 +1,23 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Orange (#425), sourced by /lib/netifd/dhcp.script on every DHCPv4 event. udhcpc waits for the script it runs
+# with `deconfig` before its first packet: the priority rules are loaded there. `bound` keeps the line's answer
+# (option 125, the return code) for orbo.wan status.
+
+case "$INTERFACE" in
+	wan | wan2)
+		if [ "$(uci -q get "orbo.provider_$INTERFACE.provider")" = orange ]; then
+			case "$1" in
+				deconfig)
+					rm -f "/var/run/orbo/orange-$INTERFACE.v4"
+					/usr/libexec/orbo-orange load "$INTERFACE" "$interface"
+					;;
+				bound | renew)
+					mkdir -p -m 0700 /var/run/orbo
+					echo "$opt125" >"/var/run/orbo/orange-$INTERFACE.v4"
+					;;
+			esac
+		fi
+		;;
+esac

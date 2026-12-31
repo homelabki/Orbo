@@ -88,6 +88,8 @@
   let ports: PortInfo[] = $state([]);
   let modems: ModemInfo[] = $state([]);
   let live: WanStatus[] = $state([]);
+  /** Orange logins whose password the router has (#425). */
+  let saved: Partial<Record<WiredId, string>> = $state({});
   /** 1: the connections; 2: Dual WAN details (two connections only). */
   let page = $state<1 | 2>(1);
   let probes: Partial<Record<WiredId, Probe>> = $state({});
@@ -114,7 +116,7 @@
   /** Fields of the Dual WAN details page: checked there, not on the first page. */
   const onPage2 = (f: string) =>
     f.startsWith('internet.dual') || (mode === 'dual' && f.startsWith('internet.wwan'));
-  const allErrors = $derived(loaded ? internetErrors(section, roles) : {});
+  const allErrors = $derived(loaded ? internetErrors(section, roles, saved) : {});
   const errors = $derived(
     page === 2 ? allErrors : Object.fromEntries(Object.entries(allErrors).filter(([f]) => !onPage2(f))),
   );
@@ -153,6 +155,7 @@
     void Promise.all([backend.wizard.defaults(), backend.ports.list(), backend.wan.status()]).then(
       ([dr, pr, wr]) => {
         base = dr.ok ? dr.data : null;
+        for (const u of base?.internet?.uplinks ?? []) saved[u.interface] = u.orange?.username;
         ports = pr.ok ? pr.data : [];
         modems = wr.ok ? wr.data.modems : [];
         live = wr.ok ? wr.data.uplinks : [];
@@ -419,6 +422,7 @@
           <div class="sep">
             <Uplink
               uplink={store[id]}
+              saved={saved[id]}
               index={i}
               port={byRole[id]}
               {modems}

@@ -1,5 +1,5 @@
 // Stage a change set from the Internet screen into safe apply and say what went wrong in plain words.
-import { backend, type ApiError, type ChangeOp } from '$api';
+import { backend, type ApiError, type ChangeOp, type WizardUplink } from '$api';
 import { t } from '$i18n';
 import { apply } from '$lib/apply/apply.svelte';
 import { describeError } from '$lib/states/describe';
@@ -16,6 +16,20 @@ export async function stage(ops: ChangeOp[], label: string): Promise<string | nu
   if (!ops.length) return null;
   const r = await apply.stage(ops, label);
   return r.ok ? null : message(r.error);
+}
+
+/** One configured uplink (#425), through the router: its field errors, or a message; both null when staged. */
+export async function stageUplink(
+  u: WizardUplink,
+  label: string,
+): Promise<{ fields?: Record<string, string>; failure: string | null }> {
+  const r = await apply.stageVia(
+    () => backend.wan.setUplink(u, label),
+    (st) => st,
+  );
+  if (r.ok) return { failure: null };
+  if (r.error.kind === 'invalid' && r.error.fields) return { fields: r.error.fields, failure: null };
+  return { failure: message(r.error) };
 }
 
 /**

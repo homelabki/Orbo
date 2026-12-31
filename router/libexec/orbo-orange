@@ -1,0 +1,51 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The 802.1p priority rules of the Orange profile (#425, 'orbo.orange'), installed as /usr/libexec/orbo-orange.
+// Not a daemon: the DHCP clients' hooks run `orbo-orange load <uplink> <device>` before their first packet (the
+// rules can only be loaded once the VLAN device exists), and hotplug runs `orbo-orange sync` when an uplink
+// comes or goes. Apart from fw4: a missing device can never keep the firewall from loading.
+
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as O from 'orbo.orange';
+
+const c = cursor();
+const lines = O.lines_of({ orbo: c.get_all('orbo'), network: c.get_all('network') });
+
+function loaded(id) {
+	const p = fs.popen(`nft list table netdev ${O.table_of(id)} 2>/dev/null`, 'r');
+	const out = p?.read('all') ?? '';
+
+	p?.close();
+	return length(out) ? out : null;
+}
+
+function load(id, device) {
+	const p = fs.popen('nft -f -', 'w');
+
+	p?.write(O.nft_ruleset(id, device));
+
+	if (p?.close() != 0)
+		system(['logger', '-t', 'orbo-orange', '-p', 'daemon.err', `cannot set the packet priorities of ${device}`]);
+}
+
+if (ARGV[0] == 'load' && lines[ARGV[1]] != null && lines[ARGV[1]] == ARGV[2])
+	load(ARGV[1], ARGV[2]);
+else if (ARGV[0] == 'sync')
+	for (let id in ['wan', 'wan2']) {
+		const now = loaded(id), dev = lines[id];
+
+		if (dev == null) {
+			if (now)
+				system(['nft', 'delete', 'table', 'netdev', O.table_of(id)]);
+
+			for (let v in ['v4', 'v6'])
+				fs.unlink(`/var/run/orbo/orange-${id}.${v}`);
+		}
+		else if (fs.stat(`/sys/class/net/${dev}`) && (!now || index(now, `"${dev}"`) < 0))
+			load(id, dev);
+	}

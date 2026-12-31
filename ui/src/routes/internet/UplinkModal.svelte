@@ -11,6 +11,8 @@
   import Modal from '$lib/components/Modal.svelte';
   import Select from '$lib/components/Select.svelte';
   import TextField from '$lib/components/TextField.svelte';
+  import DhcpFields from '$lib/uplink/DhcpFields.svelte';
+  import { dhcpSettings, kindOf, type UplinkKind } from '$lib/uplink/uplink';
   import { protoLabel, uplinkName } from './format';
   import {
     build,
@@ -25,7 +27,7 @@
     type UplinkSettings,
   } from './ops';
   import SecretField from './SecretField.svelte';
-  import { fieldError, stage } from './stage';
+  import { fieldError, stage, stageUplink } from './stage';
 
   interface Props {
     /** `edit` an uplink, set one up as a `pppoe` line, or add a 4G `modem`. */
@@ -60,7 +62,14 @@
     const id = target ?? (mode === 'modem' && !configured('wan2') ? 'wan2' : 'wan');
     const start = readUplink(cfg, id);
     const proto: UplinkProto = mode === 'pppoe' ? 'pppoe' : mode === 'modem' ? 'modem' : start.proto;
-    return { id, start, proto, name: mode === 'edit' ? start.name : '', modem: overview.modems[0]?.device };
+    return {
+      id,
+      start,
+      proto,
+      name: mode === 'edit' ? start.name : '',
+      kind: (mode === 'edit' ? kindOf(start) : proto) as UplinkKind,
+      modem: overview.modems[0]?.device,
+    };
   }
   const init = initial();
   const start = init.start;
@@ -69,7 +78,11 @@
 
   let id = $state<UplinkId>(init.id);
   let name = $state(init.name);
-  let proto = $state<UplinkProto>(init.proto);
+  // #425: Orange is DHCP with its profile.
+  let kind = $state<UplinkKind>(init.kind);
+  const proto = $derived<UplinkProto>(kind === 'orange' ? 'dhcp' : kind);
+  let plain = $state({ vlan: start.vlan, macaddr: start.macaddr });
+  let orange = $state(start.orange ?? { username: '', macaddr: '' });
   let username = $state(start.pppoe?.username ?? start.modem?.username ?? '');
   let password = $state(start.pppoe?.password ?? start.modem?.password ?? '');
   let vlan = $state(start.pppoe?.vlan ? String(start.pppoe.vlan) : '');
@@ -87,8 +100,8 @@
 
   const protos = $derived(
     (isModem && mode === 'edit'
-      ? (['modem'] as UplinkProto[])
-      : (['dhcp', 'pppoe', 'static'] as UplinkProto[])
+      ? (['modem'] as UplinkKind[])
+      : (['dhcp', 'pppoe', 'static', 'orange'] as UplinkKind[])
     ).map((p) => ({ value: p, label: protoLabel(p) })),
   );
   const modem = $derived(modems.find((m) => m.device === device));
@@ -100,6 +113,17 @@
         ? t('internet.add.modem')
         : t('internet.editName', { name: uplinkName(id, cfg, overview) }),
   );
+
+  const FIELDS = /^(name|pppoe|static|modem|vlan|macaddr|orange)(\.|$)/;
+  const uplinkFields = (e: Record<string, string>) =>
+    Object.fromEntries(Object.entries(e).filter(([f]) => FIELDS.test(f)));
+  /** A message of its own for the DHCP fields, else the general one. */
+  function uplinkError(f: string, code: string | undefined): string | undefined {
+    if (!code) return undefined;
+    const key = `uplink.error.${f}.${code}`;
+    const text = t(key);
+    return text === key ? fieldError(code) : text;
+  }
 
   const words = (s: string) => s.split(/[\s,]+/).filter(Boolean);
 
@@ -117,30 +141,44 @@
         ...(username ? { username: username.trim() } : {}),
         ...(password ? { password } : {}),
       };
-    return u;
+    return { ...u, ...dhcpSettings({ proto, ...(kind === 'orange' ? { orange } : plain) }) };
   }
+
+  const focusError = () =>
+    // Focus the first field with an error.
+    queueMicrotask(() => document.querySelector<HTMLElement>('.uplink-form [aria-invalid="true"]')?.focus());
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const u = settings();
-    errors = uplinkErrors(u);
+    errors = uplinkErrors(u, start.orange?.username);
     if (Object.keys(errors).length) {
-      // Focus the first field with an error.
-      queueMicrotask(() =>
-        document.querySelector<HTMLElement>('.uplink-form [aria-invalid="true"]')?.focus(),
-      );
+      focusError();
       return;
     }
-    const isNew = !configured(id);
-    const ops = build(cfg, (o) => {
-      uplinkOps(o, id, u);
-      if (isNew) {
+    const label = t('internet.label.uplink', { name: u.name || uplinkName(id, cfg, overview) });
+    busy = true;
+    if (configured(id) && id !== 'wwan') {
+      const { name: n, ...rest } = u;
+      const r = await stageUplink({ interface: id, ...rest, ...(n ? { name: n } : {}) }, label);
+      failure = r.failure;
+      if (r.fields) {
+        busy = false;
+        errors = r.fields;
+        // A field this dialog does not show.
+        if (errors.proto) failure = t(`uplink.error.proto.${errors.proto}`);
+        else if (!Object.keys(uplinkFields(errors)).length) failure = t('internet.error.bad-value');
+        focusError();
+        return;
+      }
+    } else {
+      const ops = build(cfg, (o) => {
+        uplinkOps(o, id, u);
         const d = withUplink(cfg, dual, id);
         if (d) dualOps(o, d);
-      }
-    });
-    busy = true;
-    failure = await stage(ops, t('internet.label.uplink', { name: u.name || uplinkName(id, cfg, overview) }));
+      });
+      failure = await stage(ops, label);
+    }
     busy = false;
     if (!failure) onclose();
   }
@@ -163,7 +201,7 @@
       placeholder={uplinkName(id)}
     />
     {#if mode === 'edit' && protos.length > 1}
-      <Select label={t('internet.form.proto')} options={protos} bind:value={proto} />
+      <Select label={t('internet.form.proto')} options={protos} bind:value={kind} />
     {/if}
 
     {#if proto === 'pppoe'}
@@ -248,7 +286,16 @@
       />
       <SecretField label={t('internet.form.passwordOptional')} bind:value={password} />
     {:else}
-      <p class="lead">{t('internet.form.dhcpText')}</p>
+      {#if kind === 'dhcp'}<p class="lead">{t('internet.form.dhcpText')}</p>{/if}
+      <DhcpFields
+        value={kind === 'orange' ? { orange } : plain}
+        onChange={(v) => {
+          if (v.orange) orange = v.orange;
+          else plain = { vlan: v.vlan, macaddr: v.macaddr };
+        }}
+        err={(f) => uplinkError(f, errors[f])}
+        saved={start.orange?.username}
+      />
     {/if}
 
     {#if failure}<Banner tone="danger" flat>{failure}</Banner>{/if}

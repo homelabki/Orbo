@@ -719,6 +719,10 @@ export interface WanStatus {
   speed?: { down: number; up: number };
   /** Wi-Fi uplink link rate (#292). */
   link?: WanLink;
+  /** Provider profile in use (#425). */
+  provider?: 'orange';
+  /** The provider refused the line (#425). `code`: what it answered, e.g. "0201", when it could be read. */
+  refused?: { code?: string };
 }
 
 /**
@@ -986,6 +990,15 @@ export interface WizardUplink {
   pppoe?: { username: string; password: string; vlan?: number };
   static?: WizardStatic;
   modem?: { device: string; apn: string; pin?: string; username?: string; password?: string };
+  /** `dhcp` (#425): 802.1Q VLAN ID, 1–4094, and the MAC address to use instead of the port's. */
+  vlan?: number;
+  macaddr?: string;
+  /**
+   * `dhcp`: the experimental Orange (France) profile (#425), in the Livebox's place; `vlan` and `macaddr` are
+   * then not used. `password` is never given back: absent, the router keeps what it made from the last one
+   * (only while `username` stays the same). `macaddr`: the Livebox's.
+   */
+  orange?: { username: string; password?: string; macaddr: string };
 }
 
 /** Upstream Wi-Fi as the uplink (mode `wwan`) or as the last backup in dual mode. */

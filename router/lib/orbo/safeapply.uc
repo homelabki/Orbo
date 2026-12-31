@@ -37,7 +37,8 @@ const NAME = /^[A-Za-z0-9_]+$/;
 
 // vpn (#54): option values `diff` replaces with REDACTED.
 // storage (#170): `password_hash`, the NT hash of an SMB user's password.
-const SECRET_OPTIONS = ['private_key', 'preshared_key', 'password_hash'];
+// Orange (#425): `sendopts` holds the line's authentication value.
+const SECRET_OPTIONS = ['private_key', 'preshared_key', 'password_hash', 'sendopts'];
 const REDACTED = '(hidden)';
 const TYPE = /^[A-Za-z0-9_-]+$/;
 

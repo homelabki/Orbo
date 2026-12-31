@@ -86,6 +86,7 @@ import * as banipMock from './banip'; // banip (#364)
 import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
+import * as uplinkMock from './uplink'; // #425
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
@@ -1132,7 +1133,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             // vpn (#54): like router/lib/orbo/safeapply.uc, diff never shows WireGuard keys.
             changesOf(state.apply.sets).map((c) =>
               c.config === 'network' &&
-              (c.option === 'private_key' || c.option === 'preshared_key') &&
+              (c.option === 'private_key' || c.option === 'preshared_key' || c.option === 'sendopts') &&
               c.value !== undefined
                 ? { ...c, value: '(hidden)' }
                 : c,
@@ -1825,6 +1826,28 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         call('orbo.wan.qualityLive', (t) =>
           ok(qualityMock.live(wz.wanOverview(running(), Math.floor((t - state.start) / 1000)), t)),
         ),
+      // one uplink (#425): the checks and ops of `orbo.wan setUplink` (router/lib/orbo/wan.uc).
+      setUplink: (uplink, label) =>
+        call('orbo.wan.setUplink', (t): Result<ApplyStatus> => {
+          const name = 'orbo.wan.setUplink';
+          const cfg = current();
+          if (!cfg.network?.[uplink.interface])
+            return err('not-found', `no uplink ${uplink.interface}`, {
+              call: name,
+              fields: { interface: 'not-found' },
+            });
+          const fields = uplinkMock.errorsOf(cfg, uplink);
+          if (Object.keys(fields).length)
+            return err('invalid', 'invalid uplink settings, nothing was staged', { call: name, fields });
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          const o = new wz.Ops(cfg);
+          uplinkMock.uplinkOps(o, uplink);
+          if (o.ops.length) {
+            const e = stageSet(name, o.ops, label ?? 'Internet connection');
+            if (e) return e;
+          }
+          return status(t);
+        }),
       // bridge mode (#232): the checks and ops of `orbo.wan setBridge` (router/lib/orbo/wan.uc).
       setBridge: (enabled, fallback) =>
         call('orbo.wan.setBridge', (t): Result<BridgeChange> => {

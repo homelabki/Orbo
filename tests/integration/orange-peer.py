@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+"""The far end of an Orange-like line for router/tests/orange.uc (#425): one of the VM's network cards, whose
+Ethernet frames QEMU sends here as UDP datagrams. Everything is read and written byte by byte, so what the test
+sees (VLAN tag, 802.1p priority, DSCP, DHCP options) is what a real line would.
+
+    orange-peer.py <http port> <our udp port> <qemu udp port>
+
+On VLAN 832 only: DHCPv4, DHCPv6 (prefix delegation), router advertisements, ARP, neighbour discovery and ping.
+HTTP, for the test inside the VM: /log (frames received, JSON), /clear, /mode/ok, /mode/refuse. No real login,
+no contact with any provider.
+"""
+import http.server
+import json
+import socket
+import struct
+import sys
+import threading
+
+VLAN = 832
+MAC = bytes.fromhex('0200000000fe')
+GW4, HOST4, REFUSED4 = '90.0.0.1', '90.0.0.77', '172.19.3.4'
+GW6 = 'fe80::fe'
+PREFIX = '2001:db8:aa00::'
+DUID = bytes.fromhex('00030001') + MAC
+CODE = {'ok': '0001000000ffffffffff', 'refuse': '0001000201ffffffffff'}
+
+state = {'mode': 'ok', 'log': []}
+lock = threading.Lock()
+http_port, here, there = (int(x) for x in sys.argv[1:4])
+wire = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+wire.bind(('127.0.0.1', here))
+
+
+def ip4(s):
+    return socket.inet_aton(s)
+
+
+def ip6(s):
+    return socket.inet_pton(socket.AF_INET6, s)
+
+
+def checksum(data):
+    if len(data) % 2:
+        data += b'\0'
+    n = sum(struct.unpack(f'!{len(data) // 2}H', data))
+    while n >> 16:
+        n = (n & 0xffff) + (n >> 16)
+    return ~n & 0xffff
+
+
+def send(dst, ethertype, payload):
+    frame = dst + MAC + struct.pack('!HHH', 0x8100, VLAN, ethertype) + payload
+    wire.sendto(frame.ljust(64, b'\0'), ('127.0.0.1', there))
+
+
+def send4(dst_mac, src, dst, proto, payload):
+    head = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 0, 0, 64, proto, 0, ip4(src), ip4(dst))
+    send(dst_mac, 0x0800, head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload)
+
+
+def send6(dst_mac, src, dst, proto, payload, at):
+    """`at`: where the checksum is in the payload."""
+    pseudo = ip6(src) + ip6(dst) + struct.pack('!II', len(payload), proto)
+    payload = payload[:at] + struct.pack('!H', checksum(pseudo + payload) or 0xffff) + payload[at + 2:]
+    send(dst_mac, 0x86dd, struct.pack('!IHBB', 0x60000000, len(payload), proto, 255) + ip6(src) + ip6(dst) + payload)
+
+
+def tlv4(data):
+    out, i = {}, 0
+    while i < len(data) and data[i] != 255:
+        if data[i] == 0:
+            i += 1
+            continue
+        out[data[i]] = out.get(data[i], b'') + data[i + 2:i + 2 + data[i + 1]]
+        i += 2 + data[i + 1]
+    return out
+
+
+def tlv6(data):
+    out, i = [], 0
+    while i + 4 <= len(data):
+        code, n = struct.unpack('!HH', data[i:i + 4])
+        out.append((code, data[i + 4:i + 4 + n]))
+        i += 4 + n
+    return out
+
+
+def dhcp4(src_mac, data, rec):
+    opts = tlv4(data[240:])
+    kind = opts.get(53, b'\0')[0]
+    rec.update(kind='dhcp4', type=kind, options={str(k): v.hex() for k, v in opts.items()},
+               broadcast=bool(data[10] & 0x80), chaddr=data[28:34].hex())
+    if kind not in (1, 3):
+        return
+    refuse = state['mode'] == 'refuse'
+    addr, gw = (REFUSED4, '172.19.0.1') if refuse else (HOST4, GW4)
+    if kind == 3 and 50 in opts and opts[50] != ip4(addr):
+        reply, kind_out = b'', 6
+    else:
+        kind_out = {1: 2, 3: 5}[kind]
+        code = bytes.fromhex(CODE[state['mode']])
+        reply = b'\x01\x04' + ip4('255.255.0.0') + b'\x03\x04' + ip4(gw) + b'\x06\x04' + ip4(gw) + \
+            b'\x33\x04' + struct.pack('!I', 600) + bytes([125, 5 + len(code)]) + \
+            struct.pack('!IB', 1368, len(code)) + code
+    boot = struct.pack('!BBBB4sHH4s4s4s4s', 2, 1, 6, 0, data[4:8], 0, 0x8000, b'\0' * 4,
+                       ip4(addr), ip4(gw), b'\0' * 4) + data[28:44] + b'\0' * 192
+    body = boot + bytes.fromhex('63825363') + bytes([53, 1, kind_out]) + b'\x36\x04' + ip4(gw) + reply + b'\xff'
+    send4(src_mac, gw, '255.255.255.255', 17, struct.pack('!HHHH', 67, 68, 8 + len(body), 0) + body)
+
+
+def dhcp6(src_mac, src, data, rec):
+    opts = tlv6(data[4:])
+    rec.update(kind='dhcp6', type=data[0], options={str(k): v.hex() for k, v in opts})
+    kind_out = {1: 2, 3: 7, 5: 7, 6: 7, 8: 7}.get(data[0])
+    if not kind_out:
+        return
+    have = dict(opts)
+    out = b''
+    for code, value in ((1, have.get(1, b'')), (2, DUID),
+                        (17, struct.pack('!I', 1368) + bytes.fromhex('000a') +
+                         bytes.fromhex(CODE[state['mode']]))):
+        out += struct.pack('!HH', code, len(value)) + value
+    if 25 in have and state['mode'] == 'ok':
+        prefix = struct.pack('!HHIIB', 26, 25, 600, 900, 56) + ip6(PREFIX)
+        value = have[25][:4] + struct.pack('!II', 300, 480) + prefix
+        out += struct.pack('!HH', 25, len(value)) + value
+    body = bytes([kind_out]) + data[1:4] + out
+    send6(src_mac, GW6, src, 17, struct.pack('!HHHH', 547, 546, 8 + len(body), 0) + body, 6)
+
+
+def icmp6(src_mac, src, dst, hop, data, rec):
+    rec.update(kind={133: 'rs', 135: 'ns', 136: 'na', 128: 'ping6'}.get(data[0], 'icmp6'), hop=hop)
+    if data[0] == 133:
+        to = src if src != '::' else 'ff02::1'
+        body = bytes([134, 0, 0, 0, 64, 0xc0]) + struct.pack('!HII', 1800, 0, 0) + b'\x01\x01' + MAC
+        send6(src_mac, GW6, to, 58, body, 2)
+    elif data[0] == 135:
+        rec['target'] = socket.inet_ntop(socket.AF_INET6, data[8:24])
+        if rec['target'] == GW6 and src != '::':
+            send6(src_mac, GW6, src, 58, bytes([136, 0, 0, 0, 0xe0, 0, 0, 0]) + data[8:24] + b'\x02\x01' + MAC, 2)
+    elif data[0] == 128:
+        send6(src_mac, dst, src, 58, bytes([129, 0, 0, 0]) + data[4:], 2)
+
+
+def frame(f):
+    src_mac, tag = f[6:12], struct.unpack('!H', f[12:14])[0]
+    rec = {'src': src_mac.hex(), 'vlan': None, 'pcp': None, 'kind': 'other'}
+    if tag == 0x8100:
+        tci, tag = struct.unpack('!HH', f[14:18])
+        rec.update(vlan=tci & 0xfff, pcp=tci >> 13)
+        body = f[18:]
+    else:
+        body = f[14:]
+    ours = rec['vlan'] == VLAN
+    if tag == 0x0806:
+        rec['kind'] = 'arp'
+        if ours and body[6:8] == b'\0\1' and body[24:28] in (ip4(GW4), ip4('172.19.0.1')):
+            send(src_mac, 0x0806, body[:6] + b'\0\2' + MAC + body[24:28] + body[8:18])
+    elif tag == 0x0800:
+        n = (body[0] & 15) * 4
+        rec.update(kind='ip4', dscp=body[1] >> 2, proto=body[9], ok=checksum(body[:n]) == 0,
+                   dst=socket.inet_ntoa(body[16:20]), ip_src=socket.inet_ntoa(body[12:16]))
+        data = body[n:struct.unpack('!H', body[2:4])[0]]
+        if body[9] == 17 and data[:4] == struct.pack('!HH', 68, 67):
+            if ours:
+                dhcp4(src_mac, data[8:], rec)
+        elif body[9] == 1 and data[0] == 8 and ours:
+            answer = b'\0\0\0\0' + data[4:]
+            answer = answer[:2] + struct.pack('!H', checksum(answer)) + answer[4:]
+            send4(src_mac, rec['dst'], rec['ip_src'], 1, answer)
+    elif tag == 0x86dd:
+        size, proto, hop = struct.unpack('!HBB', body[4:8])
+        src, dst = (socket.inet_ntop(socket.AF_INET6, body[a:a + 16]) for a in (8, 24))
+        rec.update(kind='ip6', dscp=((body[0] & 15) << 2) | (body[1] >> 6), proto=proto, ip_src=src, dst=dst)
+        data = body[40:40 + size]
+        if proto == 17 and data[:4] == struct.pack('!HH', 546, 547):
+            if ours:
+                dhcp6(src_mac, src, data[8:], rec)
+        elif proto == 58 and ours:
+            icmp6(src_mac, src, dst, hop, data, rec)
+    return rec
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with lock:
+            if self.path == '/clear':
+                state['log'] = []
+            elif self.path.startswith('/mode/') and self.path[6:] in CODE:
+                state['mode'] = self.path[6:]
+            out = json.dumps(state['log']).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *_):
+        pass
+
+
+def main():
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', http_port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    while True:
+        data = wire.recv(65536)
+        with lock:
+            try:
+                state['log'].append(frame(data))
+            except (IndexError, struct.error) as e:
+                state['log'].append({'kind': 'broken', 'error': str(e), 'hex': data[:64].hex()})
+            del state['log'][:-2000]
+
+
+if __name__ == '__main__':
+    main()

@@ -130,7 +130,7 @@ export function uplinkName(u: WizardUplink, ports: PortInfo[], roles: Record<str
 
 /** "DHCP · priority 1". */
 export function uplinkNote(u: WizardUplink, priority?: number): string {
-  const proto = t(PROTO[u.proto] ?? 'setup.review.proto.dhcp');
+  const proto = t(u.orange ? 'uplink.kind.orange' : (PROTO[u.proto] ?? 'setup.review.proto.dhcp')); // #425
   return priority ? t('setup.review.internet.priority', { proto, n: priority }) : proto;
 }
 

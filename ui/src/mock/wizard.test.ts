@@ -384,6 +384,45 @@ describe('ports', () => {
   });
 });
 
+// VLAN, MAC address and Orange (#425)
+describe('wan.setUplink', () => {
+  const orange = { username: 'fti/abc1234', password: 'xyz9876', macaddr: '02-11-22-AA-BB-CC' };
+
+  it('checks like the router', async () => {
+    let r = await b.wan.setUplink({
+      interface: 'wan',
+      proto: 'dhcp',
+      vlan: 5000,
+      macaddr: '01:00:00:00:00:01',
+    });
+    expect(!r.ok && r.error.fields).toEqual({ vlan: 'out-of-range', macaddr: 'bad-value' });
+    r = await b.wan.setUplink({ interface: 'wan', proto: 'dhcp', orange: { username: 'me', macaddr: '' } });
+    expect(!r.ok && r.error.fields).toEqual({
+      'orange.username': 'bad-value',
+      'orange.password': 'required',
+      'orange.macaddr': 'required',
+    });
+  });
+
+  it('Orange: read back without the password, kept by an edit, and gone with plain DHCP', async () => {
+    const before = unwrap(await b.uci.get('network'));
+    unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp', orange }));
+    expect(JSON.stringify(unwrap(await b.apply.diff()))).not.toContain('90:');
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+    const saved = { username: 'fti/abc1234', macaddr: '02:11:22:aa:bb:cc' };
+    expect(unwrap(await b.wizard.defaults()).internet?.uplinks[0]).toMatchObject({ orange: saved });
+    expect(unwrap(await b.wan.status()).uplinks[0]).toMatchObject({ provider: 'orange', device: 'wan.832' });
+    unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp', orange: saved }));
+    expect(unwrap(await b.uci.get('network')).wan?.sendopts).toBeDefined();
+    unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp' }));
+    const after = unwrap(await b.uci.get('network'));
+    expect(after.wan).toEqual(before.wan);
+    expect(after.orbo_dev_wan).toBeUndefined();
+    expect(unwrap(await b.uci.get('orbo')).provider_wan).toBeUndefined();
+  });
+});
+
 // bridge mode (#232)
 describe('wan.setBridge', () => {
   const WWAN: ChangeOp[] = [

@@ -12,6 +12,7 @@
 // - DDNS: one `ddns` `service` section (`orbo`, or the first enabled one).
 import type { ChangeOp, PortRoles, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
 import { uciText as sectionsText } from '$lib/uci-text';
+import { dhcpErrors } from '$lib/uplink/uplink';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 type Values = Record<string, UciValue>;
@@ -114,6 +115,10 @@ export interface UplinkSettings {
   pppoe?: { username: string; password: string; vlan?: number };
   static?: { address: string; mask: number; gateway: string; dns: string[] };
   modem?: { device: string; apn: string; pin?: string; username?: string; password?: string };
+  /** DHCP (#425), as in `WizardUplink`. */
+  vlan?: number;
+  macaddr?: string;
+  orange?: { username: string; password?: string; macaddr: string };
 }
 
 const splitDevice = (dev: string | undefined): { base?: string; vlan?: number } => {
@@ -131,6 +136,21 @@ export function readUplink(cfg: Configs, id: UplinkId): UplinkSettings {
   const s = cfg.network?.[id];
   const proto = protoOf(s);
   const u: UplinkSettings = { name: opt(cfg.orbo?.[id], 'name') ?? '', proto };
+  if (proto === 'dhcp') {
+    // #425: the MAC address Orbo set, in its own section or in the board's or user's for that device.
+    const dev =
+      cfg.network?.[`orbo_dev_${id}`] ??
+      sectionsOf(cfg.network, 'device').find((d) => opt(d, 'orbo_uplink') === id);
+    const macaddr = opt(dev, 'macaddr');
+    const state = cfg.orbo?.[`provider_${id}`];
+    const { vlan } = splitDevice(opt(s, 'device'));
+    if (opt(state, 'provider') === 'orange')
+      u.orange = { username: opt(state, 'login') ?? '', macaddr: macaddr ?? '' };
+    else {
+      if (vlan !== undefined) u.vlan = vlan;
+      if (macaddr) u.macaddr = macaddr;
+    }
+  }
   if (proto === 'pppoe') {
     const { vlan } = splitDevice(opt(s, 'device'));
     u.pppoe = { username: opt(s, 'username') ?? '', password: opt(s, 'password') ?? '', vlan };
@@ -157,8 +177,9 @@ function maskBits(netmask: string | undefined): number {
 }
 
 /** Field errors, keyed like the dialog's fields (`name`, `pppoe.username`, `static.address`, …). */
-export function uplinkErrors(u: UplinkSettings): Record<string, string> {
-  const e: Record<string, string> = {};
+/** `saved`: the Orange login whose password the router has (#425). */
+export function uplinkErrors(u: UplinkSettings, saved?: string): Record<string, string> {
+  const e: Record<string, string> = dhcpErrors(u, saved);
   if (u.name.length > 32) e.name = 'too-long';
   if (u.proto === 'pppoe') {
     if (!u.pppoe?.username) e['pppoe.username'] = 'required';
@@ -182,7 +203,7 @@ export function uplinkErrors(u: UplinkSettings): Record<string, string> {
   return e;
 }
 
-/** Ops for one wired or 4G uplink. A missing `wan2` is created (4G as a second uplink). */
+/** Ops for a new uplink (4G as `wan2`); one that exists goes through `wan.setUplink` (#425). */
 export function uplinkOps(o: Ops, id: UplinkId, u: UplinkSettings) {
   const cur = o.section('network', id);
   const { base } = splitDevice(opt(cur, 'device'));
@@ -692,7 +713,7 @@ export function ddnsOps(o: Ops, d: DdnsSettings) {
 
 /* ── advanced details ────────────────────────────────────────────────── */
 
-const SECRET = new Set(['password', 'key', 'pincode']);
+const SECRET = new Set(['password', 'key', 'pincode', 'sendopts']);
 
 /** `/etc/config`-style text for some sections, secrets masked. */
 export const uciText = (sections: (UciSection | undefined)[]): string =>

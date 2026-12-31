@@ -453,3 +453,34 @@ test('scheduled speed test: off by default, set up with the promised speed, mete
   // Not a pending change: nothing to apply or keep.
   await expect(page.getByText(/pending changes?:/)).toBeHidden();
 });
+
+test('Orange (France): experimental profile on, kept without the password, and back to DHCP (#425)', async ({
+  page,
+}) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  let dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('VLAN ID (optional)')).toBeVisible();
+  await dialog.getByLabel('Connection type').selectOption('orange');
+  await expect(dialog).toContainText('Keep the Livebox.');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText('Type the password from Orange’s letter.');
+  await expect(dialog.getByLabel('Orange login')).toBeFocused();
+  await dialog.getByLabel('Orange login').fill('fti/abc1234');
+  await dialog.getByLabel('Orange password', { exact: true }).fill('xyz9876');
+  await dialog.getByLabel('MAC address of the Livebox').fill('02-11-22-AA-BB-CC');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('body')).not.toContainText('xyz9876');
+
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('MAC address of the Livebox')).toHaveValue('02:11:22:aa:bb:cc');
+  await expect(dialog.getByLabel('Orange password', { exact: true })).toHaveValue('');
+  await expect(dialog).toContainText('Leave empty to keep the one you gave.');
+  await dialog.getByLabel('Connection type').selectOption('dhcp');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Connection type')).toHaveValue('dhcp');
+});

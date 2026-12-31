@@ -25,6 +25,7 @@ import * as P from 'orbo.ports';
 import * as S from 'orbo.switchmode';
 import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wizard';
+import * as OI from 'orbo.orangeio';	// Orange (#425)
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
@@ -127,6 +128,8 @@ function snapshot() {
 	cfg['https-dns-proxy'] = c.get_all('https-dns-proxy') ?? {};
 	// router packages (#403): null without mwan3, so one uplink writes nothing for it.
 	cfg.mwan3 = c.get_all('mwan3');
+	// The smart queue follows an uplink that changes device (#425).
+	cfg.sqm = c.get_all('sqm');
 
 	return cfg;
 }
@@ -272,6 +275,8 @@ function plan_ctx() {
 		request_port: request_port(ports),
 		// 4G modems are detected by orbo.wan (#28); none until then.
 		modems: [],
+		// Orange (#425): only asked when a plan uses it.
+		egress: () => OI.egress_ok({ popen }),
 		doh: !!access(`${ROOT}/etc/init.d/https-dns-proxy`),
 		// bridge mode (#232)
 		relayd: !!access(`${ROOT}/usr/sbin/relayd`),
@@ -369,7 +374,9 @@ function check_plan(plan, ctx) {
 	if (!v.valid)
 		return { validation: v, ops: null };
 
-	const ops = W.plan_ops(plan, ctx);
+	// Orange (#425): the authentication value, made here from a new password.
+	const internet = { ...plan.internet, uplinks: map(plan.internet.uplinks ?? [], (u) => OI.prepare({ open }, u)) };
+	const ops = W.plan_ops({ ...plan, internet }, ctx);
 	const bad = op_issues(ops, ctx.cfg);
 
 	if (length(bad)) {

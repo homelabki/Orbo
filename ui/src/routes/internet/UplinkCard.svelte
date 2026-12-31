@@ -6,11 +6,13 @@
   import { backend, type PortInfo, type WanOverview, type WanStatus } from '$api';
   import { t } from '$i18n';
   import AreaChart from '$lib/components/AreaChart.svelte';
+  import Banner from '$lib/components/Banner.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { refusedKey } from '$lib/uplink/uplink';
   import { bucketMbps, duration, linkRate, protoLabel, speed, uplinkName, uplinkState } from './format';
   import { opt, type Configs, type DualSettings } from './ops';
 
@@ -107,10 +109,18 @@
       <span class="muted num prio">{t('internet.priority')} <strong>{rank}</strong></span>
     {/if}
   </div>
+  <!-- Orange (#425) -->
+  {#if uplink.refused}
+    <Banner tone="danger" flat title={t('uplink.refused.title')}>
+      {t(refusedKey(uplink.refused.code))}
+      {#if uplink.refused.code}{t('uplink.refused.code', { code: uplink.refused.code })}{/if}
+      {t('uplink.refused.wait')}
+    </Banner>
+  {/if}
   <dl class="kv">
     <div>
       <dt>{t('internet.kv.proto')}</dt>
-      <dd>{protoLabel(uplink.proto)}</dd>
+      <dd>{protoLabel(uplink.provider ?? uplink.proto)}</dd>
     </div>
     <div>
       <dt>{t('internet.kv.ip')}</dt>

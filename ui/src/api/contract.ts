@@ -48,6 +48,7 @@ import type {
   WifiAdvice,
   WifiRadioScan,
   WizardPlan,
+  WizardUplink,
   WizardRestore,
   WizardStatus,
   WizardValidation,
@@ -402,7 +403,7 @@ export interface Backend {
     resetHealth(device: string, what: 'speed' | 'errors'): R<CableHealth>;
   };
 
-  /** Uplinks (`orbo.wan`, #28). Read-only: the wizard and screens configure them through `wizard.stage`. */
+  /** Uplinks (`orbo.wan`, #28). Only `setBridge` and `setUplink` stage changes. */
   wan: {
     /** Configured uplinks with addresses and mwan3 state, and detected 4G modems. */
     status(): R<WanOverview>;
@@ -436,6 +437,11 @@ export interface Backend {
      * the LAN ports, default 192.168.254.1/24 (10.254.254.1/24 when the box uses 192.168.254.x).
      */
     setBridge(enabled: boolean, fallback?: { address: string; mask: number }): R<BridgeChange>;
+    /**
+     * The settings of a configured `wan` or `wan2` (#425), staged through `orbo.apply` as one change set. The
+     * same checks and ops as the wizard's: `invalid` with `fields` (`pppoe.vlan`, `orange.password`, …).
+     */
+    setUplink(uplink: WizardUplink, label?: string): R<ApplyStatus>;
   };
 
   /* traffic (#41) */

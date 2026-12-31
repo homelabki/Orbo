@@ -16,6 +16,7 @@
 //             (#291), as the cron sampler /usr/libexec/orbo-quality saved it in RAM
 //   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
 //             through `orbo.apply stage` (never writes UCI itself)
+//   setUplink the settings of a wired uplink (#425: VLAN, MAC address, the Orange profile), staged the same way
 //   quality   latency, jitter and loss of each uplink over 24 h (#254): what the cron sampler
 //             /usr/libexec/orbo-quality keeps in RAM ('orbo.quality')
 //   qualityLive the live view (#308): the last round of one ping per target, and the next round
@@ -33,6 +34,8 @@ import * as W from 'orbo.wan';
 import * as U from 'orbo.uciops';
 import * as S from 'orbo.speedtest';
 import * as P from 'orbo.portal';
+import * as D from 'orbo.uplinkdev';
+import * as OI from 'orbo.orangeio';	// Orange (#425)
 import * as Q from 'orbo.quality';
 import { big_endian, tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
@@ -41,6 +44,7 @@ import * as R from 'orbo.rpc';
 const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe';
 const MWAN3TRACK = '/var/run/mwan3track';
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
+const RUN = '/var/run/orbo';
 const RELAYD = '/usr/sbin/relayd';
 const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 
@@ -149,7 +153,14 @@ function m_status(ctx) {
 			track[id] = trim(s);
 	}
 
-	const ov = W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg));
+	// Orange (#425): what the line answered, kept by the DHCP clients' hooks.
+	const replies = {};
+
+	for (let id in ['wan', 'wan2'])
+		if (cfg.orbo?.[`provider_${id}`])
+			replies[id] = { v4: fs.readfile(`${RUN}/orange-${id}.v4`), v6: fs.readfile(`${RUN}/orange-${id}.v6`) };
+
+	const ov = W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg), replies);
 
 	// The Wi-Fi uplink's link rate (#292): iwinfo lives in rpcd, so deferred; any failure leaves it out.
 	const w = filter(ov.uplinks, (u) => u.interface == 'wwan' && u.up && u.device)[0];
@@ -668,6 +679,77 @@ function m_set_bridge(ctx, args) {
 	});
 }
 
+/* ── one uplink (#425) ───────────────────────────────────────────────── */
+
+const UPLINK_LABEL = 'Internet connection';
+
+/** `orbo.apply` for the caller's session; its answer (or error) goes to done or back to the caller. */
+function apply_call(ctx, method, args, done) {
+	acall(ctx, 'orbo.apply', method, { ...args, ubus_rpc_session: ctx.sid }, (rc, data) => {
+		if (rc == UBUS_STATUS_OK)
+			return done(data);
+
+		if (data?.error)
+			return respond(ctx, data, rc);
+
+		fail(ctx, 'unknown', `orbo.apply ${method} failed (ubus status ${rc})`);
+	});
+}
+
+function m_set_uplink(ctx, args) {
+	if (!ctx.sid)
+		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
+
+	const u = args.uplink;
+
+	if (type(u) != 'object')
+		return fail(ctx, 'invalid', 'uplink required', { uplink: 'required' });
+
+	if (!(u.interface in ['wan', 'wan2']))
+		return fail(ctx, 'invalid', 'uplink must be wan or wan2', { interface: 'bad-value' });
+
+	session_configs(ctx, ['network', 'firewall', 'orbo', 'sqm'], (cfg) => {
+		const s = cfg.network?.[u.interface];
+
+		if (s == null)
+			return fail(ctx, 'not-found', `no uplink ${u.interface}`, { interface: 'not-found' });
+
+		const known = map(modems(), (m) => m.device);
+
+		// A modem that is unplugged now can still be edited.
+		if (s.proto == 'modemmanager')
+			push(known, s.device);
+
+		const bad = {};
+
+		if (u.name != null && (type(u.name) != 'string' || length(u.name) > 64 || match(u.name, /[\r\n]/)))
+			bad.name = 'too-long';
+
+		for (let x in W.uplink_errors(u, { cfg, modems: known, egress: () => OI.egress_ok(fs) }))
+			bad[x[0]] ??= x[1];
+
+		// A VLAN needs a port: an uplink that was a modem has none.
+		const base = s.proto == 'modemmanager' ? null : D.split_device(s.device)?.base;
+
+		if (u.proto != 'modem' && base == null)
+			bad.proto ??= 'no-port';
+
+		if (length(bad))
+			return fail(ctx, 'invalid', 'invalid uplink settings, nothing was staged', bad);
+
+		const b = W.builder(cfg);
+
+		W.uplink_ops(b, OI.prepare(fs, u), base);
+
+		const ops = b.ops();
+
+		if (!length(ops))
+			return apply_call(ctx, 'status', {}, (st) => respond(ctx, st));
+
+		apply_call(ctx, 'stage', { ops, label: length(args.label ?? '') ? args.label : UPLINK_LABEL }, (st) => respond(ctx, st));
+	});
+}
+
 return {
 	'orbo.wan': {
 		status: { args: {}, call: handler(m_status) },
@@ -679,6 +761,7 @@ return {
 		portalOpen: { args: {}, call: handler(m_portal_open) },
 		portalClose: { args: {}, call: handler(m_portal_close) },
 		setBridge: { args: { enabled: false, fallback: {} }, call: handler(m_set_bridge) },
+		setUplink: { args: { uplink: {}, label: '' }, call: handler(m_set_uplink) }, // #425
 		quality: { args: {}, call: handler(m_quality) },
 		qualityLive: { args: {}, call: handler(m_quality_live) }, // live view (#308)
 	},

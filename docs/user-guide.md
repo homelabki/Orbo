@@ -58,7 +58,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health (with the temperature when the hardware has a sensor) and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
-| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental Orange (France) profile, repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for, the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
@@ -100,6 +100,25 @@ Bridge mode limits: IPv6 is not relayed (IPv4 only); multicast discovery (mDNS, 
 name) may not cross between the box's Wi-Fi and the router's ports; devices with several addresses (virtual machines)
 or protocols other than IPv4 may not work; parental controls, traffic and DNS filtering see less, since the box hands
 out the addresses. A true Wi-Fi bridge (WDS, 4-address mode) is not offered: most ISP boxes refuse it.
+
+## Orange (France): using the router instead of the Livebox
+
+**Experimental.** Orbo can take the Livebox's place for Internet access. The settings come from what other users published; nobody has tried them with Orbo on a real Orange line yet. Please report what you see.
+
+Before you start:
+
+- **Keep the Livebox.** If it does not work, plug it back in: that is how you get the line back.
+- **You need an ONT that Orange accepts**, the small adapter the fiber goes into (for example a Leox LXT-010H-D), in or connected to the router's Internet port. You set it up separately, with the values of your Livebox. Orbo does not configure it.
+- **TV and phone stop working.** This version only does Internet (IPv4 and IPv6).
+- Have at hand the letter with your login (`fti/…`) and its password, and the MAC address on the Livebox's label.
+
+Then, on **Internet**, open **Edit** on your uplink (or use the setup wizard), pick **Orange (France) · experimental** as the connection type, fill in the three fields, and apply. Orbo keeps a value made from the password, not the password itself. That value is as sensitive as the password, and is in your backups.
+
+If Orange refuses the line, the uplink's card says so, with the reason when Orange gives one: a wrong login or password, a line or box it does not accept, a closed account. Do not try many times in a row.
+
+**Going back**: set the connection type to **DHCP**. Everything the profile added is removed, and the router works behind the Livebox again. Do this before you remove Orbo too: without Orbo, the profile would stop working at the next restart.
+
+Hardware or software flow offloading was not tested with it: turn it off if the line does not work.
 
 ## Home Assistant
 

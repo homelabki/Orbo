@@ -1,7 +1,8 @@
 // Plain-language text for the Internet screen: uplink names, durations, speeds, the headline. Pure.
 import { clockTime } from '$lib/apply/format';
-import type { PortInfo, UplinkId, UplinkProto, WanLink, WanOverview, WanStatus } from '$api';
+import type { PortInfo, UplinkId, WanLink, WanOverview, WanStatus } from '$api';
 import { t } from '$i18n';
+import type { UplinkKind } from '$lib/uplink/uplink';
 import type { Configs, DualSettings } from './ops';
 import { opt } from './ops';
 import { isDual, isOnline as online, shownUplinks, uplinkState as sharedState } from '$lib/uplinks';
@@ -12,7 +13,7 @@ export function uplinkName(id: string, cfg?: Configs, status?: WanOverview): str
   return named || t(`internet.uplink.${id}`);
 }
 
-export const protoLabel = (p: UplinkProto) => t(`internet.proto.${p}`);
+export const protoLabel = (p: UplinkKind) => t(`internet.proto.${p}`);
 
 /** "12 d 4 h", "3 h 5 min", "4 min". */
 export function duration(seconds: number): string {

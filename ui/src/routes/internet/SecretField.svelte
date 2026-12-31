@@ -12,15 +12,17 @@
     value: string;
     hint?: string;
     error?: string;
+    id?: string;
     autocomplete?: 'off' | 'new-password' | 'current-password';
   }
 
-  let { label, value = $bindable(''), hint, error, autocomplete = 'off' }: Props = $props();
+  let { label, value = $bindable(''), hint, error, id, autocomplete = 'off' }: Props = $props();
   let show = $state(false);
 </script>
 
 <TextField
   {label}
+  {id}
   bind:value
   {hint}
   {error}
