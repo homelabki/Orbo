@@ -19,8 +19,9 @@ import * as U from 'orbo.uciops';
 
 const conn = ubus.connect();
 const IP = '/usr/libexec/ip-full', NS = 'orbosat', LEASE = '/tmp/orbo-meshnet.lease', SCRIPT = '/tmp/orbo-meshnet.sh';
+const NFT = '/usr/share/nftables.d/ruleset-post/92-orbo-mesh.nft', ULA = 'fd4f:7262:6f::2';
 const CONFIGS = ['network', 'dhcp', 'firewall'];
-let failures = 0;
+let failures = 0, macs = 0;
 
 function check(name, cond, detail) {
 	printf('%s %s%s\n', cond ? 'ok  ' : 'FAIL', name, (!cond && detail != null) ? sprintf(' — %J', detail) : '');
@@ -93,6 +94,22 @@ function snapshot() {
 	return cfg;
 }
 
+/** The satellite's VXLAN, made again. `opts`: more settings of `ip link add`, before and in its VXLAN part. */
+function satellite_vxlan(opts, vx_opts) {
+	sat(`${IP} link del vxsat`);
+
+	const r = sat(`${IP} link add vxsat ${opts ?? ''} type vxlan id ${P.VLAN.guest} group ${M.VX.peer6addr} dev satup dstport ${M.VX.port} ${vx_opts ?? ''}`);
+
+	return r.rc == 0 ? sat(`${IP} link set vxsat up`) : r;
+}
+
+/** Packets the main router dropped because their sender is not a link-local address (#419). */
+function dropped() {
+	const m = match(sh('nft list table inet orbo_mesh').out, /counter packets ([0-9]+)[^\n]*comment "guest"/);
+
+	return m ? +m[1] : null;
+}
+
 /** A Guest lease on the satellite through its VXLAN: [address, router, mtu] or null. */
 function lease() {
 	unlink(LEASE);
@@ -109,7 +126,7 @@ function lease() {
 }
 
 function diag() {
-	print(sh(`${IP} -d link show type vxlan; ls /sys/class/net/br-guest/brif; ${IP} addr show br-guest; ${IP} netns exec ${NS} ${IP} -d addr; nft list chain inet fw4 input_guest; logread | grep -v dropbear | tail -n 30`).out, '\n');
+	print(sh(`${IP} -d link show type vxlan; ls /sys/class/net/br-guest/brif; ${IP} addr show br-guest; ${IP} netns exec ${NS} ${IP} -d addr; nft list chain inet fw4 input_guest; nft list table inet orbo_mesh; ${IP} -6 route show table all | grep fe80; logread | grep 'migrated from' | head -n 20; logread | grep -v dropbear | tail -n 30`).out, '\n');
 }
 
 function traffic(when) {
@@ -131,6 +148,25 @@ function traffic(when) {
 
 	for (let a in ['192.168.40.1', '192.168.1.1'])
 		check(`${when}: a guest cannot open Orbo at ${a}`, sat(`uclient-fetch -q -T 5 -O /dev/null http://${a}:8888/`).rc != 0);
+
+	// #419: while the link-local address of a router is not ready (the first second or two of its LAN), its
+	// VXLAN packets leave with another address. The kernel of the other side then learned the device's place
+	// without an interface, kept it so once the link-local address came, and its replies were lost for good.
+	// Here a new device whose very first packets come that way.
+	const mac = `02:4f:72:62:6f:${sprintf('%02x', ++macs)}`, seen = dropped();
+
+	sat(`${IP} addr add ${ULA}/64 dev satup nodad`);
+	const early = satellite_vxlan(`address ${mac}`, `local ${ULA}`);
+
+	check(`${when}: a satellite without its link-local address yet`, early.rc == 0, early.out);
+	sat('udhcpc -i vxsat -n -q -t 2 -T 1 -s /bin/true');
+	sat(`${IP} addr del ${ULA}/64 dev satup`);
+	check(`${when}: its packets came, and the router did not learn from them`, dropped() > (seen ?? 0), [seen, dropped()]);
+
+	const ready = satellite_vxlan(`address ${mac}`), l2 = lease();
+
+	if (!check(`${when}: its device gets an address once the link-local address is there`, ready.rc == 0 && l2 != null && index(l2[0], '192.168.40.') == 0, l2 ?? ready.out))
+		diag();
 
 	// The kernel deletes the VXLAN with the LAN bridge: it must come back into br-guest by itself.
 	system('ifdown lan; sleep 2; ifup lan; sleep 3');
@@ -175,9 +211,14 @@ try {
 	commit(b.ops());
 	reload();
 
-	const vx = sat(`${IP} link add vxsat type vxlan id ${P.VLAN.guest} group ${M.VX.peer6addr} dev satup dstport ${M.VX.port}`);
+	// A satellite is an Orbo router too: the same rules there.
+	const rules = sat(`nft -f ${NFT}`);
 
-	check('the satellite VXLAN', vx.rc == 0 && sat(`${IP} link set vxsat up`).rc == 0, vx.out);
+	check('the VXLAN rules load on the satellite', rules.rc == 0, rules.out);
+
+	const vx = satellite_vxlan();
+
+	check('the satellite VXLAN', vx.rc == 0, vx.out);
 	traffic('own bridge');
 
 	// ip-full is only in this VM: the hotplug script must work with busybox's ip.
