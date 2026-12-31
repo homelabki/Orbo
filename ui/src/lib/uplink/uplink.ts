@@ -1,7 +1,7 @@
 // The DHCP uplink's extra settings (#425): VLAN ID, MAC address and the experimental provider profiles, shared by
 // the Internet page and the setup wizard. The router checks them again and makes the UCI ops
 // (router/lib/orbo/wan.uc, providers.uc).
-import type { ProviderId, UciSection, UplinkProto, WizardUplink } from '$api';
+import type { FeatureId, ProviderId, UciSection, UplinkProto, WizardUplink } from '$api';
 
 /** The connection types to pick from: the protocols, and the providers (DHCP with their profile). */
 export type UplinkKind = UplinkProto | ProviderId;
@@ -15,6 +15,7 @@ export const PROVIDERS: Record<ProviderId, { vlan?: number }> = {
   orange: { vlan: 832 },
   bouygues: { vlan: 100 },
   sfr: {},
+  free: { vlan: 836 },
 };
 export const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
 
@@ -33,7 +34,44 @@ export const blank = (p: ProviderId): DhcpSettings =>
     ? { orange: { username: '', macaddr: '' } }
     : p === 'bouygues'
       ? { bouygues: { macaddr: '' } }
-      : { sfr: {} };
+      : p === 'free'
+        ? { free: { macaddr: '' } }
+        : { sfr: {} };
+
+/** What makes Free's IPv4 tunnel: it must be installed before the change, which may take the Internet away. */
+export const tunnelFeature = (u: DhcpSettings): FeatureId | undefined =>
+  u.free ? (u.free.address?.trim() ? 'dslite' : 'map') : undefined;
+
+/**
+ * An uplink that is turned off. Free's has `disabled 1` too, with `orbo_tunnel 1`: its tunnel takes the name at run
+ * time (router/lib/orbo/uciops.uc is_off).
+ */
+export const uplinkOff = (s: UciSection | undefined) => s?.disabled === '1' && s.orbo_tunnel !== '1';
+
+/** The Free settings in use, from `orbo.provider_<uplink>` and the MAC address Orbo set. */
+export function readFree(state: UciSection | undefined, macaddr?: string): NonNullable<WizardUplink['free']> {
+  const a = state?.address;
+  return {
+    macaddr: macaddr ?? '',
+    ...(typeof a === 'string' && a ? { address: a } : {}),
+    ...(state?.large === '1' ? { large: true } : {}),
+  };
+}
+
+/** An IPv4 address of the Internet (router/lib/orbo/free.uc is_public). */
+function isPublicIp(v: string): boolean {
+  const p = v.split('.').map((n) => (/^\d{1,3}$/.test(n) ? +n : 256));
+  if (p.length !== 4 || p.some((n) => n > 255)) return false;
+  const [a, b] = p as [number, number];
+  return !(
+    [0, 10, 127].includes(a) ||
+    a >= 224 ||
+    (a === 100 && b >= 64 && b < 128) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b < 32) ||
+    (a === 192 && b === 168)
+  );
+}
 
 /** What the router sends for SFR when nothing is typed (router/lib/orbo/providers.uc). */
 export const SFR_VENDOR = 'neufbox_NB6VAC-MAIN-R4.0.47h3_NB6VAC-FXC-r2';
@@ -76,6 +114,16 @@ export function dhcpSettings(u: Dhcp): DhcpSettings {
     };
   }
   if (u.bouygues) return { bouygues: { macaddr: normalMac(u.bouygues.macaddr) } };
+  if (u.free) {
+    const address = u.free.address?.trim();
+    return {
+      free: {
+        macaddr: normalMac(u.free.macaddr),
+        ...(address ? { address } : {}),
+        ...(u.free.large ? { large: true } : {}),
+      },
+    };
+  }
   if (u.sfr) {
     const macaddr = normalMac(u.sfr.macaddr ?? '');
     const vendorid = u.sfr.vendorid?.trim();
@@ -112,6 +160,12 @@ export function dhcpErrors(u: Dhcp, saved?: string): Record<string, string> {
     else if (!isMac(v.bouygues.macaddr)) e['bouygues.macaddr'] = 'bad-value';
     return e;
   }
+  if (v.free) {
+    if (!v.free.macaddr) e['free.macaddr'] = 'required';
+    else if (!isMac(v.free.macaddr)) e['free.macaddr'] = 'bad-value';
+    if (v.free.address && !isPublicIp(v.free.address)) e['free.address'] = 'bad-value';
+    return e;
+  }
   if (v.sfr) {
     const { macaddr, vendorid } = v.sfr;
     if (macaddr && !isMac(macaddr)) e['sfr.macaddr'] = 'bad-value';
@@ -130,4 +184,16 @@ export function refusedKey(code: string | undefined): string {
   if (code === '0199') return 'uplink.refused.priority';
   const kind = { '01': 'line', '02': 'login', '03': 'closed', '04': 'billing' }[code?.slice(0, 2) ?? ''];
   return `uplink.refused.${kind ?? 'unknown'}`;
+}
+
+/** "16384–32767": the ports of a shared address (#425). A long list (other providers' rules) is cut. */
+export function portRanges(ports: [number, number][]): string {
+  const shown = ports.slice(0, 4).map(([a, b]) => `${a}–${b}`);
+  return shown.join(', ') + (ports.length > shown.length ? ', …' : '');
+}
+
+/** Every port of "8000-8010" (or "8000") is among these. */
+export function inRanges(ext: string, ports: [number, number][]): boolean {
+  const [a = NaN, b = a] = ext.split(/[-:]/).map(Number);
+  return ports.some(([x, y]) => a >= x && b <= y);
 }

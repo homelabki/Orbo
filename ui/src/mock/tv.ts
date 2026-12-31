@@ -2,6 +2,7 @@
 // sync() in router/lib/orbo/tv.uc (the source of truth, unit-tested there).
 import type { PortRoles, TvService, UciSection } from '../api/types';
 import type { BridgeBuilder } from './bridge';
+import { uplinkOff } from '../lib/uplink/uplink';
 import type { Configs } from './uci';
 
 const VLAN = 840;
@@ -24,9 +25,7 @@ export const portsOf = (cfg: Configs): string[] => {
 /** The uplink whose provider has a TV service, as `getRoles` gives it. */
 export function service(cfg: Configs, installed: boolean): TvService | undefined {
   const uplink = (['wan', 'wan2'] as const).find(
-    (id) =>
-      opt(cfg.orbo?.[`provider_${id}`], 'provider') === 'orange' &&
-      opt(cfg.network?.[id], 'disabled') !== '1',
+    (id) => opt(cfg.orbo?.[`provider_${id}`], 'provider') === 'orange' && !uplinkOff(cfg.network?.[id]),
   );
   return uplink && { provider: 'orange', uplink, serial: opt(cfg.orbo?.tv, 'serial') ?? '', installed };
 }

@@ -278,6 +278,23 @@ export const FEATURES: (Feature & { version: string })[] = [
     installed_size: 3_620_000,
     version: '1.8.26-r1',
   },
+  /* Free (#425): optional, one for a shared address and one for a full one. */
+  {
+    id: 'map',
+    installed: false,
+    packages: ['map'],
+    size: 61_440,
+    installed_size: 143_360,
+    version: '7',
+  },
+  {
+    id: 'dslite',
+    installed: false,
+    packages: ['ds-lite'],
+    size: 27_648,
+    installed_size: 61_440,
+    version: '9',
+  },
   /* bridge mode (#232): optional, not a dependency of orbo. */
   {
     id: 'relayd',

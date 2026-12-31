@@ -22,6 +22,7 @@ import type {
 } from '../api/types';
 import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
+import { uplinkOff } from '../lib/uplink/uplink';
 import * as uplinkMock from './uplink';
 import * as tvMock from './tv'; // TV box port (#425)
 import { bridgeFallback, bridgeOps, isBridge, routedLan, type Cidr } from './bridge'; // bridge mode (#232)
@@ -91,7 +92,7 @@ export function rolesOf(cfg: Configs): PortRoles {
   for (const dev of tvMock.portsOf(cfg)) if (dev in roles) roles[dev] = 'tv'; // TV box port (#425)
   for (const wan of ['wan', 'wan2'] as const) {
     const dev = uplinkMock.splitDevice(opt(cfg.network?.[wan], 'device')).base; // a VLAN's port (#425)
-    if (dev && dev in roles && opt(cfg.network?.[wan], 'disabled') !== '1') roles[dev] = wan;
+    if (dev && dev in roles && !uplinkOff(cfg.network?.[wan])) roles[dev] = wan;
   }
   return roles;
 }
@@ -144,7 +145,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
   const uplinks: WanStatus[] = [];
   (['wan', 'wan2', 'wwan'] as const).forEach((id, i) => {
     const s = cfg.network?.[id];
-    if (!s || opt(s, 'disabled') === '1') return;
+    if (!s || uplinkOff(s)) return;
     const device = opt(s, 'device');
     // The Wi-Fi uplink gets an address from the network it joined (repeater mode, #182).
     const plug = PORTS.find((p) => p.device === uplinkMock.splitDevice(device).base);
@@ -170,6 +171,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
       dns: live ? [...live.dns] : [],
       ...(uplinkMock.providerIn(cfg, id) ? { provider: uplinkMock.providerIn(cfg, id) } : {}), // #425
     };
+    if (st.provider === 'free') st.tunnel = uplinkMock.freeTunnel(cfg, id, !!live);
     if (live) {
       st.uptime = live.uptime + uptimeExtra;
       st.ipv4 = { address: live.ip, mask: live.mask, gateway: live.gateway };
@@ -355,6 +357,8 @@ export interface PlanContext {
   passwordSet: boolean;
   /* bridge mode (#232) */
   relayd?: boolean;
+  /** Free (#425): the package of its tunnel is installed. */
+  has?: (f: FeatureId) => boolean;
   /** The Wi-Fi uplink's address now. */
   wwan?: Cidr;
   /** mesh (#250): the mesh wpad is installed. */
@@ -486,7 +490,7 @@ export function validatePlan(
         (st?.dns ?? []).forEach((d, j) => isIpv4(d) || e(`${f}.static.dns.${j}`, 'bad-value'));
       } else if (u.proto === 'modem') e(`${f}.proto`, 'no-modem');
       else if (u.proto !== 'dhcp') e(`${f}.proto`, 'bad-value');
-      else for (const [k, code] of Object.entries(uplinkMock.errorsOf(cfg, u))) e(`${f}.${k}`, code); // #425
+      else for (const [k, code] of Object.entries(uplinkMock.errorsOf(cfg, u, ctx.has))) e(`${f}.${k}`, code); // #425
     });
     if (inet.mode === 'dual') {
       const d = inet.dual;
@@ -790,8 +794,15 @@ export function portOps(o: Ops, cfg: Configs, roles: PortRoles, carry?: string[]
     // The uplink keeps its VLAN (#425).
     const { vlan } = uplinkMock.splitDevice(opt(o.section('network', wan), 'device'));
     const device = vlan === undefined ? dev : `${dev}.${vlan}`;
-    if (dev) o.ensure('network', 'interface', wan, { device: device!, disabled: '' });
-    else if (o.section('network', wan)) o.set('network', wan, { disabled: '1' });
+    const tunnel = opt(o.section('network', wan), 'orbo_tunnel') !== undefined; // Free (#425)
+    if (dev)
+      o.ensure('network', 'interface', wan, {
+        device: device!,
+        disabled: tunnel ? '1' : '',
+        ...(tunnel ? { orbo_tunnel: '1' } : {}),
+      });
+    else if (o.section('network', wan))
+      o.set('network', wan, { disabled: '1', ...(tunnel ? { orbo_tunnel: '0' } : {}) });
   }
 }
 

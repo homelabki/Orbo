@@ -4,14 +4,18 @@ import fr from '../../i18n/fr.json';
 import {
   dhcpErrors,
   dhcpSettings,
+  inRanges,
   isMac,
   kindOf,
   normalMac,
-  PROVIDER_IDS,
+  portRanges,
   protoOf,
+  PROVIDER_IDS,
   readSfr,
   refusedKey,
   SFR_VENDOR,
+  tunnelFeature,
+  uplinkOff,
 } from './uplink';
 
 const orange = { username: 'fti/abc1234', password: 'xyz9876', macaddr: '02:11:22:aa:bb:cc' };
@@ -88,5 +92,38 @@ describe('DHCP uplink settings (#425)', () => {
           expect(l).toHaveProperty([`setup.internet.proto.${p}`]);
           expect(l).toHaveProperty([`uplink.kind.${p}`]);
         }
+  });
+
+  it('Free: the MAC address, a public address when one is typed, and the package each needs (#425)', () => {
+    const dhcp = { proto: 'dhcp' } as const;
+    const macaddr = '02-11-22-AA-BB-CC';
+    expect(kindOf({ ...dhcp, free: { macaddr } })).toBe('free');
+    expect(dhcpSettings({ ...dhcp, vlan: 5, free: { macaddr, address: ' ', large: false } })).toEqual({
+      free: { macaddr: '02:11:22:aa:bb:cc' },
+    });
+    expect(dhcpErrors({ ...dhcp, free: { macaddr: '' } })).toEqual({ 'free.macaddr': 'required' });
+    expect(dhcpErrors({ ...dhcp, free: { macaddr, address: '203.0.113.77', large: true } })).toEqual({});
+    for (const address of ['192.168.1.1', '100.64.3.4', '10.0.0.1', '1.2.3', '1.2.3.400', '2001:db8::1'])
+      expect(dhcpErrors({ ...dhcp, free: { macaddr, address } })).toEqual({ 'free.address': 'bad-value' });
+    expect(tunnelFeature({ free: { macaddr, address: ' ' } })).toBe('map');
+    expect(tunnelFeature({ free: { macaddr, address: '203.0.113.77' } })).toBe('dslite');
+    expect(tunnelFeature({ sfr: {} })).toBeUndefined();
+  });
+
+  it('Free: an uplink netifd must not see is not one that is off (#425)', () => {
+    const s = { '.type': 'interface', '.name': 'wan', '.index': 0, '.anonymous': false, disabled: '1' };
+    expect(uplinkOff(s)).toBe(true);
+    expect(uplinkOff({ ...s, orbo_tunnel: '0' })).toBe(true);
+    expect(uplinkOff({ ...s, orbo_tunnel: '1' })).toBe(false);
+    expect(uplinkOff(undefined)).toBe(false);
+  });
+
+  it('the ports of a shared address', () => {
+    expect(portRanges([[16384, 32767]])).toBe('16384–32767');
+    expect(portRanges([1, 2, 3, 4, 5].map((n) => [n * 1000, n * 1000 + 9]))).toMatch(/4009, …$/);
+    expect(inRanges('20000', [[16384, 32767]])).toBe(true);
+    expect(inRanges('32000-33000', [[16384, 32767]])).toBe(false);
+    expect(inRanges('443', [[16384, 32767]])).toBe(false);
+    expect(inRanges('', [[16384, 32767]])).toBe(false);
   });
 });

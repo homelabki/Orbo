@@ -24,10 +24,24 @@
   } from './forwards';
   import type { Configs, Zone } from './model';
   import { stage } from './stage';
+  import { backend, type WanStatus } from '$api';
+  import { inRanges, portRanges } from '$lib/uplink/uplink';
 
   let { cfg, zones, devices }: { cfg: Configs; zones: Zone[]; devices: Device[] } = $props();
 
   const forwards = $derived(readForwards(cfg, zones));
+  // Free (#425): a shared address has some of the ports only. Asked for on such a line only.
+  const shares = $derived(['wan', 'wan2'].some((id) => cfg.orbo?.[`provider_${id}`]?.provider === 'free'));
+  let shared = $state.raw<WanStatus[]>([]);
+  $effect(() => {
+    if (!shares) return void (shared = []);
+    void backend.wan.status().then((r) => {
+      if (r.ok) shared = r.data.uplinks.filter((u) => u.tunnel?.shared && u.tunnel.ports?.length);
+    });
+  });
+  const lost = (ports: [number, number][]) =>
+    forwards.filter((f) => f.enabled && !inRanges(f.ext, ports)).map((f) => f.name);
+
   const on = $derived(forwards.filter((f) => f.enabled).length);
   let dialog = $state<{ forward?: Forward } | null>(null);
   let failure = $state<string | null>(null);
@@ -74,6 +88,17 @@
     {#if failure}
       <Banner tone="danger" title={t('firewall.pf.toggleFailed')} flat>{failure}</Banner>
     {/if}
+    {#each shared as u (u.interface)}
+      {const ports = $derived(u.tunnel!.ports!)}
+      {const out = $derived(lost(ports))}
+      <Banner tone={out.length ? 'warning' : 'info'} flat>
+        {t('firewall.pf.shared', {
+          name: u.name || t(`internet.uplink.${u.interface}`),
+          ports: portRanges(ports),
+        })}
+        {#if out.length}{t('firewall.pf.sharedOut', { names: out.join(', ') })}{/if}
+      </Banner>
+    {/each}
     {#if forwards.length}
       <table class="forwards">
         <caption class="sr-only">{t('firewall.pf.caption')}</caption>

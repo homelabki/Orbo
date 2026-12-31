@@ -166,6 +166,11 @@ test('Internet: SFR in the wizard needs nothing typed, Bouygues the MAC address 
   await expect(next(page)).toBeDisabled();
   await page.getByLabel('MAC address of the Bbox').fill('021122AABBCC');
   await expect(next(page)).toBeEnabled();
+  // Free: not before its package is there.
+  await page.getByRole('radio', { name: 'Free · experimental' }).click();
+  await page.getByLabel('MAC address of the Freebox').fill('021122AABBCC');
+  await expect(page.getByText('while the router still has internet')).toBeVisible();
+  await expect(next(page)).toBeDisabled();
   await page.getByRole('radio', { name: 'SFR / RED · experimental' }).click();
   await expect(page.getByText('Keep the box.')).toBeVisible();
   await expect(page.getByText('answered on DHCP')).toHaveCount(0);

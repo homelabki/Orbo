@@ -56,6 +56,7 @@
   import ModeChoice from '$lib/bridge/ModeChoice.svelte'; // bridge mode (#232)
   import SatelliteForm from '$lib/mesh/SatelliteForm.svelte'; // mesh (#250)
   import { carriesSide } from '$lib/mesh/mesh';
+  import { tunnelFeature } from '$lib/uplink/uplink'; // Free (#425)
   import type { MeshSatellitePlan } from '$api';
 
   let { draft, onChange, onValid, goTo, registerNext, setView }: StepProps<WizardInternet> = $props();
@@ -132,7 +133,16 @@
       (features.get('mesh')?.installed === false ||
         (carriesSide(sat) && features.get('vxlan')?.installed === false)), // #367
   );
-  const valid = $derived(loaded && Object.keys(errors).length === 0 && !relaydMissing && !meshMissing);
+  // Free (#425): what makes the IPv4 tunnel, while the box still gives Internet (the fields show the install card).
+  const tunnelMissing = $derived(
+    (section.uplinks ?? []).some((u) => {
+      const f = tunnelFeature(u);
+      return !!f && features.get(f)?.installed === false;
+    }),
+  );
+  const valid = $derived(
+    loaded && Object.keys(errors).length === 0 && !relaydMissing && !meshMissing && !tunnelMissing,
+  );
   const missing = $derived(errors['internet.mode']?.params?.id as WiredId | undefined);
 
   function probe(id: WiredId, again = false) {

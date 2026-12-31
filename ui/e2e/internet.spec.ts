@@ -519,6 +519,42 @@ test('Bouygues, then SFR: experimental profiles, one after the other (#425)', as
   await expect(dialog.getByLabel('Box identifier (optional)')).toHaveValue('neufbox_test');
 });
 
+test('Free: what to know first, its package before anything changes, then the shared address (#425)', async ({
+  page,
+}) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Connection type').selectOption('free');
+  await expect(dialog).toContainText('need Free’s own optical module');
+  await expect(dialog).toContainText('Never have the Freebox and this router on the line at the same time');
+  await expect(dialog).toContainText('turn on its bridge mode');
+  await dialog.getByLabel('MAC address of the Freebox').fill('02-11-22-AA-BB-CC');
+  const save = dialog.getByRole('button', { name: 'Save' });
+  await expect(save).toBeDisabled();
+  await dialog.getByRole('button', { name: /^Install/ }).click();
+  await page
+    .getByRole('dialog')
+    .last()
+    .getByRole('button', { name: /^Install/ })
+    .click();
+  await expect(save).toBeEnabled({ timeout: 20_000 });
+  // A full address needs another package.
+  await dialog.getByLabel('Full IPv4 address (optional)').fill('192.168.1.1');
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel('Full IPv4 address (optional)').fill('');
+  await save.click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Connection type')).toHaveValue('free');
+  await expect(dialog.getByLabel('MAC address of the Freebox')).toHaveValue('02:11:22:aa:bb:cc');
+  await dialog.getByLabel('Connection type').selectOption('dhcp');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test('public address: named service, one lookup per line, then kept up to date (#426)', async ({ page }) => {
   await start(page);
   const fiber = page.getByRole('region', { name: 'Public address of Fiber' });

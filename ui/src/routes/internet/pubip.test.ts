@@ -24,6 +24,10 @@ describe('public address (#426)', () => {
     // SFR in the box's place (#425): the provider's NAT, no other router. A plain uplink may be behind the box.
     expect(kindOf({ ...up('10.12.0.3'), provider: 'sfr' })).toBe('cgnat');
     expect(kindOf({ ...up('84.12.53.201'), provider: 'sfr' })).toBe('public');
+    // Free: a public address, some of its ports.
+    const free = { ...up('203.0.113.1'), provider: 'free' as const };
+    expect(kindOf({ ...free, tunnel: { state: 'up', shared: true } })).toBe('cgnat');
+    expect(kindOf({ ...free, tunnel: { state: 'up', shared: false } })).toBe('public');
     expect(kindOf(up('10.12.0.3'))).toBe('private');
     // Orange refuses the line and gives it a private address (#425): not "behind another router".
     expect(kindOf({ ...up('172.19.3.4'), provider: 'orange', refused: { code: '0201' } })).toBe('none');

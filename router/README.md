@@ -185,6 +185,10 @@ Family accounts (#263): role `family` = `read 'orbo-family'` + `write 'orbo-fami
 
 The port role `tv`: `lib/orbo/tv.uc` (providers' values and all UCI sections), `init.d/orbo-tv` and `libexec/orbo-tv` (igmpproxy). See [docs/api.md › TV box port](../docs/api.md). Unit tests: `tests/unit/tv.test.uc`; in the VM `tests/tv.uc` plays the box and a Home device in network namespaces against `tests/integration/orange-peer.py`: DHCP options, isolation, line pinning, one multicast channel relayed to the box only, clean removal. No real line or TV box was ever used.
 
+## Free: IPv4 in IPv6 (#425)
+
+`lib/orbo/free.uc` (the profile, the tunnel's settings, status), `libexec/orbo-free` (makes the tunnel and brings it back) and its hooks `hotplug/odhcp6c/orbo-free` and `hotplug/iface/20-orbo-free`. See [docs/api.md › Free](../docs/api.md). Unit tests: `tests/unit/free.test.uc`; in the VM `tests/free.uc` against the line `free` of `tests/integration/orange-peer.py`, whose border relay drops what does not come from the right address, ports and tunnel end. No real line was ever used.
+
 ## Casting and printers across networks (`orbo.reflector`, #362)
 
 `init.d/orbo-reflector` runs avahi-daemon (optional feature `reflector`, `avahi-nodbus-daemon`) as an mDNS reflector while `orbo.mdns.reflect` is 1; `libexec/orbo-reflector conf` writes its config, `/var/etc/orbo-avahi.conf` (pure logic in `lib/orbo/reflector.uc`): only the chosen `proto static` networks, never one that faces the internet (by name, by zone, or by device), casting and printer services only, nothing published. It has a procd instance, avahi's, only while turned on.

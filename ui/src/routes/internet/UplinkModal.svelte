@@ -20,9 +20,11 @@
     PROVIDER_IDS,
     protoOf,
     providerOf,
+    tunnelFeature,
     type DhcpSettings,
     type UplinkKind,
   } from '$lib/uplink/uplink';
+  import { features } from '$lib/states/features.svelte';
   import { protoLabel, uplinkName } from './format';
   import {
     build,
@@ -100,6 +102,11 @@
     ...(providerOf(start) ? dhcpSettings(start) : {}),
   });
   const dhcp = $derived<DhcpSettings>(isProvider(kind) ? { [kind]: boxes[kind] } : plain);
+  // Free: the fields show the package's install card.
+  const missing = $derived.by(() => {
+    const f = tunnelFeature(dhcp);
+    return !!f && features.get(f)?.installed === false;
+  });
   let username = $state(start.pppoe?.username ?? start.modem?.username ?? '');
   let password = $state(start.pppoe?.password ?? start.modem?.password ?? '');
   let vlan = $state(start.pppoe?.vlan ? String(start.pppoe.vlan) : '');
@@ -131,7 +138,7 @@
         : t('internet.editName', { name: uplinkName(id, cfg, overview) }),
   );
 
-  const FIELDS = /^(name|pppoe|static|modem|vlan|macaddr|orange|bouygues|sfr)(\.|$)/;
+  const FIELDS = /^(name|pppoe|static|modem|vlan|macaddr|orange|bouygues|sfr|free)(\.|$)/;
   const uplinkFields = (e: Record<string, string>) =>
     Object.fromEntries(Object.entries(e).filter(([f]) => FIELDS.test(f)));
   /** A message of its own for the DHCP fields, else the general one. */
@@ -320,7 +327,9 @@
   </form>
   {#snippet footer()}
     <Button onclick={onclose} disabled={busy}>{t('common.cancel')}</Button>
-    <Button variant="primary" type="submit" form="uplink-form" disabled={busy}>{t('internet.stage')}</Button>
+    <Button variant="primary" type="submit" form="uplink-form" disabled={busy || missing}>
+      {t('internet.stage')}
+    </Button>
   {/snippet}
 </Modal>
 

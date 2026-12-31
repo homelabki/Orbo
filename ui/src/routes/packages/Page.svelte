@@ -42,6 +42,8 @@
     wireguard: { icon: 'vpn', route: '/vpn' },
     doh: { icon: 'dns', route: '/dns' }, // router packages (#403)
     igmpproxy: { icon: 'tv', route: '/lan' }, // TV box port (#425)
+    map: { icon: 'internet', route: '/internet' }, // Free (#425)
+    dslite: { icon: 'internet', route: '/internet' },
     nlbwmon: { icon: 'traffic', route: '/traffic' },
     ddns: { icon: 'dns', route: '/internet' },
     openvpn: { icon: 'vpn', route: '/vpn' },

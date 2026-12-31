@@ -448,6 +448,31 @@ describe('wan.setUplink', () => {
     expect((await now()).wan).toEqual(before.wan);
     expect((await now()).orbo_dev_wan).toBeUndefined();
   });
+
+  it('Free: refused without its package, then a tunnel under the name of the uplink, and off again (#425)', async () => {
+    const wan = { interface: 'wan', name: 'Fiber', proto: 'dhcp' } as const;
+    const free = { macaddr: '02:11:22:aa:bb:cc' };
+    const r = await b.wan.setUplink({ ...wan, free });
+    expect(!r.ok && r.error.fields).toEqual({ 'free.package': 'not-installed' });
+    const job = unwrap(await b.features.install('map'));
+    clock.advance(60_000);
+    expect(unwrap(await b.features.job(job.id)).state).toBe('done');
+    const before = unwrap(await b.uci.get('network'));
+    unwrap(await b.wan.setUplink({ ...wan, free }));
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+    const cfg = unwrap(await b.uci.get('network'));
+    expect(cfg.wan).toMatchObject({ disabled: '1', orbo_tunnel: '1', device: 'wan.836' });
+    expect(cfg.wan6).toMatchObject({ iface_map: '0', reqprefix: 'auto' });
+    expect(unwrap(await b.wizard.defaults()).internet?.uplinks[0]).toEqual({ ...wan, free });
+    expect(unwrap(await b.wan.status()).uplinks[0]).toMatchObject({
+      provider: 'free',
+      tunnel: { state: 'up', shared: true, ports: [[16384, 32767]] },
+    });
+    unwrap(await b.wan.setUplink(wan));
+    expect(unwrap(await b.uci.get('network')).wan).toEqual(before.wan);
+    expect(unwrap(await b.uci.get('firewall')).orbo_tunnel_wan).toBeUndefined();
+  });
 });
 
 // TV box port (#425)
