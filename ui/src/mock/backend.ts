@@ -90,6 +90,7 @@ import * as tsMock from './tailscale'; // tailscale (#209)
 import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
 import * as allowanceMock from './allowance'; // data allowance (#363)
+import * as cablesMock from './cables'; // cable health (#393)
 import * as bkMock from './backups'; // backups (#255)
 import * as histMock from './history'; // change history (#399)
 import * as meshMock from './mesh'; // mesh (#250)
@@ -216,6 +217,8 @@ export interface MockState {
   notify?: notifyMock.MockNotify;
   /** data allowance (#363): the limits set, with the usage at a moment of the demo's clock. */
   allowance?: allowanceMock.MockAllowance;
+  /** cable health (#393): the usual speed of each port. */
+  cables?: cablesMock.MockCables;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
   /** change history (#399): changes kept in this demo; the seeded ones are derived from `start`. */
@@ -1650,6 +1653,24 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
 
     ports: {
+      // cable health (#393)
+      health: () =>
+        call('orbo.ports.health', () =>
+          ok(cablesMock.view((state.cables ??= cablesMock.demoCables(portsNow())), portsNow())),
+        ),
+      resetHealth: (device, what) =>
+        call('orbo.ports.resetHealth', () => {
+          const list = portsNow();
+          const port = list.find((p) => p.device === device);
+          const name = 'orbo.ports.resetHealth';
+          if (!port) return err('not-found', 'no such port', { call: name, fields: { device: 'not-found' } });
+          const st = (state.cables ??= cablesMock.demoCables(list));
+          if (what === 'speed') {
+            if (port.speed) st[device] = port.speed;
+            else delete st[device];
+          }
+          return ok(cablesMock.view(st, list));
+        }),
       list: () => call('orbo.ports.list', () => ok(portsNow())),
       getRoles: () =>
         call('orbo.ports.getRoles', () =>

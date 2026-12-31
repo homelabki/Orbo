@@ -160,6 +160,8 @@ define Package/orbo/install
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/ntp/90-orbo-clock $(1)/etc/hotplug.d/ntp/90-orbo-clock
 	# wi-fi schedules (#360): the job busybox crond runs once a minute (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-wifischedule $(1)/usr/libexec/orbo-wifischedule
+	# cable health (#393): link speed, errors and loops, once a minute by busybox crond (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-cables $(1)/usr/libexec/orbo-cables
 	# two-step sign-in (#395): the way back over SSH, and the hook that keeps its secrets out of backups
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-twostep $(1)/usr/libexec/orbo-twostep
 	$(INSTALL_DIR) $(1)/lib/upgrade
@@ -409,6 +411,9 @@ rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 orbo_uncron '/usr/libexec/orbo-wifischedule'
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
+# cable health (#393): the cron line and the RAM state go; the usual speeds (/etc/orbo/cables.json) stay.
+orbo_uncron '/usr/libexec/orbo-cables'
+rm -rf /tmp/orbo/cables
 # scheduled speed tests (#397): the cron line goes; the counts (/etc/orbo/speedsched.json) stay.
 orbo_uncron '/usr/libexec/orbo-speedsched'
 # lights (#400): the cron line and the RAM state go (prerm turned them on again).

@@ -148,3 +148,16 @@ test('share Guest and Smart home with access points (#353)', async ({ page }) =>
   await expect(share).toBeChecked();
   await expect(page.locator('#vlan-40 td').nth(3)).not.toHaveText('None');
 });
+
+// cable health (#393)
+test('a slow port says what to do, and its speed can be made the usual one', async ({ page }) => {
+  await start(page);
+  const card = page.locator('#cables');
+  await expect(card.getByText('Port 5 is slower than usual: 100 Mbps instead of 1 Gbps')).toBeVisible();
+  await expect(card.getByText(/try another cable/)).toBeVisible();
+  await card.getByText('Usual speed of each port').click();
+  await expect(card.getByText('usually 1 Gbps').first()).toBeVisible();
+  await card.getByRole('button', { name: 'This speed is normal' }).click();
+  await expect(card.getByText(/No slow link, damaged data or loop found/)).toBeVisible();
+  await expect(card.getByText('usually 100 Mbps')).toBeVisible();
+});

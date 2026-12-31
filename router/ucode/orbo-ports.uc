@@ -15,7 +15,7 @@
 
 'use strict';
 
-import { readfile, lsdir } from 'fs';
+import { readfile, lsdir, open, rename, mkdir, rmdir, stat } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.ports';
@@ -23,6 +23,8 @@ import * as S from 'orbo.switchmode';
 import * as U from 'orbo.uciops';
 import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wan';
+import * as CB from 'orbo.cables';	// cable health (#393)
+import { files } from 'orbo.files';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
 
@@ -238,10 +240,76 @@ function m_set_roles(ctx, args) {
 	});
 }
 
+/* ── cable health (#393): what /usr/libexec/orbo-cables (cron) found ───── */
+
+const F = files({ readfile, open, rename, mkdir, rmdir, stat });
+const CABLES = getenv('ORBO_CABLES_DIR') ?? CB.DIR;
+const CABLES_DB = getenv('ORBO_CABLES_DB') ?? CB.DB;
+
+function cable_view(st) {
+	return CB.view(st, map(board_ports(), (p) => p.device));
+}
+
+function m_health(ctx) {
+	respond(ctx, cable_view(CB.check_state(F.load(`${CABLES}/state.json`), F.load(CABLES_DB))));
+}
+
+function m_reset_health(ctx, args) {
+	if (!(args.device in map(board_ports(), (p) => p.device)))
+		return fail(ctx, 'not-found', 'no such port', { device: 'not-found' });
+
+	if (!(args.what in ['speed', 'errors']))
+		return fail(ctx, 'invalid', 'what must be speed or errors', { what: 'bad-value' });
+
+	mkdir('/tmp/orbo', 0755);
+	mkdir(CABLES, 0700);
+
+	// A run of the sampler holds the lock for a fraction of a second.
+	if (!F.lock(`${CABLES}/lock`, 300, 20, 100))
+		return fail(ctx, 'conflict', 'the ports are being checked');
+
+	let st = null, ok = true;
+
+	try {
+		const now = time();
+
+		st = CB.check_state(F.load(`${CABLES}/state.json`), F.load(CABLES_DB));
+
+		if (args.what == 'speed') {
+			CB.reset_speed(st, args.device);
+			mkdir('/etc/orbo', 0700);
+			ok = F.save(CABLES_DB, CB.snapshot(st, now));
+
+			if (ok)
+				CB.saved(st, now);
+		}
+		else
+			CB.reset_errors(st, args.device);
+
+		// Without a first run there is no state to keep: the sampler starts from the file.
+		if (st.up != null)
+			ok = F.save(`${CABLES}/state.json`, st) && ok;
+	}
+	catch (e) {
+		R.log('orbo.ports', e);
+		ok = false;
+	}
+
+	rmdir(`${CABLES}/lock`);
+
+	if (!ok)
+		return fail(ctx, 'unknown', 'cannot write the state of the ports');
+
+	respond(ctx, cable_view(st));
+}
+
 return {
 	'orbo.ports': {
 		list: { args: {}, call: handler(m_list) },
 		getRoles: { args: {}, call: handler(m_get_roles) },
 		setRoles: { args: { roles: {} }, call: handler(m_set_roles) },
+		// cable health (#393)
+		health: { args: {}, call: handler(m_health) },
+		resetHealth: { args: { device: '', what: '' }, call: handler(m_reset_health) },
 	},
 };
