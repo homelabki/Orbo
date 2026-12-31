@@ -141,6 +141,7 @@ import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 import type { LedsInput, LedsStatus } from './types'; // lights (#400)
 
 import type { CableHealth } from './types'; // cable health (#393)
+import type { TwoStepChallenge, TwoStepCodes, TwoStepStatus } from './types'; // two-step sign-in (#395)
 
 // data allowance (#363)
 import type { AllowanceInput, AllowanceStatus, UplinkId } from './types';
@@ -909,6 +910,27 @@ export interface Backend {
       changes: { role?: Exclude<AccountRole, 'custom'>; password?: string },
     ): R<Account[]>;
     remove(username: string): R<Account[]>;
+  };
+
+  /* two-step sign-in (#395) */
+  /**
+   * A code after the password, checked by the router (`orbo.twostep`). Until `verify`, rpcd refuses the
+   * session everything of Orbo's but `challenge` and `verify`. `code` is the app's 6 digits or a recovery
+   * code. A refused code is `invalid` with `fields.code`: `required`, `bad-value`, `bad-code`, `used` or
+   * `wait` (`fields.wait`: seconds), and `fields.clock: "unset"` while the router does not have the time.
+   */
+  twostep: {
+    challenge(): R<TwoStepChallenge>;
+    verify(code: string): R<void>;
+    status(): R<TwoStepStatus>;
+    /** A new secret; nothing changes before `confirm`. */
+    start(): R<{ secret: string; uri: string }>;
+    /** Turns it on; ends the account's other sessions. */
+    confirm(code: string): R<TwoStepCodes>;
+    disable(code: string): R<TwoStepStatus>;
+    newCodes(code: string): R<TwoStepCodes>;
+    /** Turns it off for another account (admins). */
+    reset(username: string): R<void>;
   };
 
   /* home assistant (#258) */

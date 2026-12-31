@@ -16,6 +16,7 @@ router/
   config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify, orbo_allowance
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  upgrade/orbo-twostep.sh  two-step sign-in (#395): /lib/upgrade hook, its secrets stay out of backup files
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
   init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on
@@ -55,6 +56,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-asu` | `orbo.firmware check/build` | talks to the ASU server, downloads and checks the image (#252) |
 | `orbo-backup` | cron, `orbo.apply`, `orbo.backup` | automatic configuration backups and their remote copy (#255) |
 | `orbo-space` | `orbo.storage useDrive/useFlash` | extroot on a drive or a UBI volume (#251) |
+| `orbo-twostep` | by hand over SSH; package removal | `list`, `off [user]`: two-step sign-in off for an account that lost its phone and codes (#395) |
 | `orbo-terminal` | `orbo.terminal open` | watchdog of one ttyd session, exits with it (#202) |
 
 `init.d/orbo-https` maps `orbo.main.force_https` to `uhttpd.orbo.redirect_https` (#64); `init.d/orbo-mdns` keeps umdns's networks and hostname (#317, below).
@@ -158,6 +160,10 @@ Install space (#251): `orbo.storage space` (pure logic in `lib/orbo/space.uc`) r
 `ucode/orbo-accounts.uc` (roles and SHA-256 crypt in `lib/orbo/accounts.uc`) manages the rpcd `login` sections of `/etc/config/rpcd`, the sign-in that LuCI uses too: admin (`read '*'`, `write '*'`) or read-only (`read '*'`). New passwords are `$5$rounds=1000$…` hashes computed in ucode (no mkpasswd on OpenWrt; `uhttpd -m` is unsalted and takes the password in argv) and checked by rpcd through musl's `crypt()`. root's section is never written and the last admin is kept. Removing an account or changing its role ends its open sessions (`session list` / `session destroy`, deferred). Unit tests: `tests/unit/accounts.test.uc` (crypt vectors, roles, the plugin on a fake rpcd config); in the VM `tests/accounts.uc` signs in with a read-only and an admin account through rpcd's `session login` and checks `session access` (Orbo's and LuCI's groups), a hand-made `uhttpd -m` account, and that a removed account's session is gone; `tests/integration/run.sh` repeats the read-only check over HTTP on Orbo's `/ubus` and through LuCI's sign-in form.
 
 Family accounts (#263): role `family` = `read 'orbo-family'` + `write 'orbo-family'`, an ACL group in `acl/orbo.json` with only `orbo.parental status`, `pauseGroup`, `resumeGroup` (plus `session access`/`destroy`, `system board`). `pauseGroup` / `resumeGroup` (`ucode/orbo-parental.uc`) write one group's `paused` / `pause_until`, commit `orbo_parental` alone (own delta directory) and run the sync, without safe apply (refused while a change set waits for Keep). Unit tests in `tests/unit/parental-plugin.test.uc` and `tests/unit/accounts.test.uc`; in the VM `tests/family.uc` (grants, denied calls, pause/resume and the nftables set) and the family block of `tests/integration/run.sh` (over HTTP, Orbo and LuCI).
+
+## Two-step sign-in (`orbo.twostep`, #395)
+
+`ucode/orbo-twostep.uc` (codes in `lib/orbo/twostep.uc`, the gate in `lib/orbo/accounts.uc`) asks for an authenticator app's code after the password. rpcd enforces it: the account's `login` section denies Orbo's ACL groups (`!orbo`, `!orbo-family`), and `verify` grants them to the one session with the right code. A new ACL group in `acl/orbo.json` must be added to `GATED` (a test checks it). `libexec/orbo-twostep off [user]` is the way back over SSH; `upgrade/orbo-twostep.sh` (`/lib/upgrade/`) keeps the secrets out of backup files. LuCI and SSH keep the password alone. Details: [docs/api.md › orbo.twostep](../docs/api.md).
 
 ## Home Assistant (`orbo.homeassistant`, #258)
 

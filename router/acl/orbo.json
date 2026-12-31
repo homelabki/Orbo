@@ -44,6 +44,7 @@
         "orbo.leds": ["status"],
         "orbo.check": ["status"],
         "orbo.accounts": ["list"],
+        "orbo.twostep": ["confirm", "disable", "newCodes", "start", "status"],
         "orbo.firmware": ["status"],
         "orbo.homeassistant": ["status"],
         "orbo.approval": ["status"],
@@ -83,6 +84,7 @@
         "orbo.allowance": ["lift", "set"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
+        "orbo.twostep": ["reset"],
         "orbo.firmware": ["build", "cancel", "check"],
         "orbo.homeassistant": ["configure", "test"],
         "orbo.approval": ["approve", "restart", "revoke", "setEnabled"],
@@ -103,6 +105,15 @@
     "write": {
       "ubus": {
         "orbo.parental": ["pauseGroup", "resumeGroup"]
+      }
+    }
+  },
+  "orbo-twostep": {
+    "description": "Orbo's second sign-in step (#395): all an account with two-step sign-in gets from Orbo until its code is checked",
+    "read": {
+      "ubus": {
+        "session": ["access", "destroy"],
+        "orbo.twostep": ["challenge", "verify"]
       }
     }
   },

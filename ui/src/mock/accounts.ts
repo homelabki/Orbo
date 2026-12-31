@@ -40,6 +40,15 @@ export const isWrite = (call: string): boolean => WRITES.has(call);
 export const denied = (role: Role | undefined, call: string): boolean =>
   role === 'family' ? !FAMILY.has(call) : role === 'readonly' && WRITES.has(call);
 
+/** two-step (#395): what a session may call before its code is checked (the `orbo-twostep` group). */
+const STEP = acl['orbo-twostep'].read.ubus as Record<string, string[]>;
+const STEP_CALLS = new Set([...names(STEP), 'session.resume', 'session.acl']);
+export const deniedBeforeCode = (call: string): boolean => !STEP_CALLS.has(call);
+export const ACL_BEFORE_CODE: SessionAcl = {
+  'access-group': { 'orbo-twostep': ['read'], unauthenticated: ['read'] },
+  ubus: STEP,
+};
+
 /** What `session access` answers for a role (the `orbo` group only, like an Orbo-only router). */
 export function aclFor(role: Role): SessionAcl {
   const ubus: Record<string, string[]> = {};

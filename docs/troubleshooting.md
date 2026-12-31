@@ -36,6 +36,19 @@ Orbo never changes LuCI, so try, in order:
 Orbo uses the router's `root` password (the same as LuCI and SSH). Change it over SSH with `passwd`.
 After installing Orbo, sessions opened before the install need a new sign-in.
 
+## The two-step code is refused, or I lost my phone
+
+Use one of your recovery codes ("Use a recovery code" under the code field). Without them, connect over SSH, as
+usual, and turn two-step sign-in off for your account:
+
+```sh
+/usr/libexec/orbo-twostep list       # who has it, and the router's time
+/usr/libexec/orbo-twostep off root   # or your user name
+```
+
+Then sign in with the password alone. If codes are refused again and again, compare the time `list` shows with your
+phone's: codes depend on it.
+
 ## A screen says a package is missing
 
 Press **Install** on the screen (or in Packages). The router needs Internet access and free flash.

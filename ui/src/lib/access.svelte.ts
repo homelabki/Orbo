@@ -49,6 +49,11 @@ export function canUseOrbo(acl: SessionAcl | null): boolean {
   return acl === null || granted(acl['access-group'], 'orbo', 'read') || family(acl);
 }
 
+/** two-step (#395): the password was right and rpcd waits for the code before giving any Orbo right. */
+export function needsCode(acl: SessionAcl | null): boolean {
+  return acl !== null && !canUseOrbo(acl) && granted(acl.ubus, 'orbo.twostep', 'verify');
+}
+
 const USER_KEY = 'orbo.user';
 
 export function rememberUser(username: string): void {
