@@ -44,7 +44,7 @@ wire = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 wire.bind(('127.0.0.1', here))
 
 
-def code():
+def answer_code():
     """Orange's return code, as in options 125 and 17."""
     return bytes.fromhex('0001000201ffffffffff' if state['mode'] == 'refuse' else '0001000000ffffffffff')
 
@@ -123,8 +123,8 @@ def dhcp4(src_mac, data, rec):
     else:
         kind_out = {1: 2, 3: 5}[kind]
         reply = b'\x01\x04' + ip4(mask) + b'\x03\x04' + ip4(gw) + b'\x06\x04' + ip4(gw) + \
-            b'\x33\x04' + struct.pack('!I', lease) + bytes([125, 5 + len(code())]) + \
-            struct.pack('!IB', 1368, len(code())) + code()
+            b'\x33\x04' + struct.pack('!I', lease) + bytes([125, 5 + len(answer_code())]) + \
+            struct.pack('!IB', 1368, len(answer_code())) + answer_code()
     boot = struct.pack('!BBBB4sHH4s4s4s4s', 2, 1, 6, 0, data[4:8], 0, 0x8000, b'\0' * 4,
                        ip4(addr), ip4(gw), b'\0' * 4) + data[28:44] + b'\0' * 192
     body = boot + bytes.fromhex('63825363') + bytes([53, 1, kind_out]) + b'\x36\x04' + ip4(gw) + reply + b'\xff'
@@ -144,7 +144,7 @@ def dhcp6(src_mac, src, data, rec):
     out = b''
     for code, value in ((1, have.get(1, b'')), (2, DUID),
                         (17, struct.pack('!I', 1368) + bytes.fromhex('000a') +
-                         code())):
+                         answer_code())):
         out += struct.pack('!HH', code, len(value)) + value
     if 25 in have and state['mode'] != 'refuse':
         ia = struct.pack('!HHIIB', 26, 25, 600, 900, bits) + ip6(prefix)
