@@ -355,7 +355,7 @@ ${t} {
 }
 
 /** Checked with `nft -c`: does this kernel have the egress hook? */
-const NFT_PROBE = 'table netdev orbo_orange_probe { chain egress { type filter hook egress device "lo" priority 0; } }\n';
+const NFT_PROBE = 'table netdev orbo_orange_probe { chain egress { type filter hook egress device "lo" priority 0; }; }\n';
 
 /** { wan: "eth1.832" }: the uplinks that need the rules, from the committed `orbo` and `network`. */
 function lines_of(cfg) {
