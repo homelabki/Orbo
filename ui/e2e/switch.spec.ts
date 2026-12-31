@@ -63,7 +63,6 @@ test('cable health lists the ports in use, not 52 lines', async ({ page, isMobil
   await card.getByText('Usual speed of each port').click();
   await expect(card.getByRole('listitem')).toHaveCount(15);
   await fits(page);
-  await card.screenshot({ path: test.info().outputPath('cables.png') });
   await card.getByRole('button', { name: 'This speed is normal' }).click();
   await expect(card.getByText(/No slow link, damaged data or loop found/)).toBeVisible();
 });
