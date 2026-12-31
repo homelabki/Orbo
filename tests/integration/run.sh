@@ -92,10 +92,12 @@ eval "set -- $args"
   -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
 st_pid=
+relay_pid=
 cleanup() {
   kill "$qemu_pid" 2>/dev/null || true
   wait "$qemu_pid" 2>/dev/null || true
   [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
+  [ -z "$relay_pid" ] || kill "$relay_pid" 2>/dev/null || true # package relay
 }
 trap cleanup EXIT INT TERM
 
@@ -147,6 +149,17 @@ log "booted in $(( $(date +%s) - started )) s: $(vm 'cat /etc/openwrt_release | 
 # A real LAN has no second DHCP server, so force it in the test VM only.
 vm 'uci set dhcp.lan.force=1 && uci commit dhcp && /etc/init.d/dnsmasq restart' >/dev/null 2>&1 ||
   log "note: could not set dhcp.lan.force"
+
+# Packages come through a relay on the host that retries cut downloads (feed-relay.py): the VM's apk does not.
+python3 "$root/tests/integration/feed-relay.py" "$work/feed-cache" "$work/feed-relay.port" >"$logs/feed-relay.log" 2>&1 &
+relay_pid=$!
+i=0
+until [ -s "$work/feed-relay.port" ]; do
+  i=$((i + 1)); [ $i -le 50 ] || { cat "$logs/feed-relay.log"; die "the package relay did not start"; }
+  sleep 0.2
+done
+vm "sed -i 's|https://downloads.openwrt.org|http://10.0.2.2:$(cat "$work/feed-relay.port")|' /etc/apk/repositories.d/distfeeds.list" ||
+  die "cannot point the VM at the package relay"
 
 log "waiting for WAN and the package feeds"
 deadline=$(( $(date +%s) + 180 ))
