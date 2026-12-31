@@ -1,0 +1,1 @@
+export{t as default}from"./insights-GKeoP1wD.js";

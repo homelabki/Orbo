@@ -1,1 +1,0 @@
-export{a as default}from"./system-CIGD6ftl.js";
