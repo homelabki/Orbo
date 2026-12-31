@@ -18,6 +18,7 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import { describeError } from '$lib/states/describe';
   import { resource } from '$lib/states/resource.svelte';
+  import { switchMode } from '$lib/switch-mode.svelte';
   import { plainVersion } from './selfupdate';
 
   const view = resource(() => backend.wifiSync.updates(), { poll: 10_000 });
@@ -59,6 +60,15 @@
     const ids = (asking ?? []).map((p) => p.id);
     asking = null;
     await run(() => backend.wifiSync.updatesStart(ids));
+  }
+
+  async function leave() {
+    working = true;
+    failure = null;
+    const r = await backend.wifiSync.leave();
+    working = false;
+    if (r.ok) void view.reload();
+    else failure = describeError(r.error).reason;
   }
 
   async function join(e: SubmitEvent) {
@@ -165,6 +175,14 @@
               void run(() => backend.wifiSync.updatesAllow(on));
             }}
           />
+          <!-- A switch without radios (#401) has no Wi-Fi screen, where this button is on an access point. -->
+          {#if switchMode.hides('wifi')}
+            <div>
+              <Button size="sm" variant="danger-quiet" disabled={working} onclick={leave}>
+                {t('wifi.sync.leave')}
+              </Button>
+            </div>
+          {/if}
         {:else}
           <p class="muted small">{t('settings.aps.joinText')}</p>
           <form onsubmit={join}>

@@ -67,6 +67,7 @@
       ...(reconnect.satellite ? { satellite: true } : {}),
       ...(reconnect.main ? { main: reconnect.main } : {}),
       ...(reconnect.ap ? { ap: true } : {}),
+      ...(reconnect.switch ? { switch: true } : {}),
     }}
     {confirming}
     to="/setup"

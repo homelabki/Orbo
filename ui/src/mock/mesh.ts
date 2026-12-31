@@ -14,6 +14,7 @@ import type {
 import type { BridgeBuilder, Cidr } from './bridge';
 import { overlapsCidr, parseCidr } from './bridge';
 import type { Configs } from './uci';
+import { bridgeName } from './switch';
 
 type Values = Record<string, UciValue>;
 
@@ -24,6 +25,7 @@ export const MESH_LABEL = {
   satOn: 'Satellite mode',
   satOff: 'Router mode',
   apOn: 'Access point mode', // #345
+  switchOn: 'Switch mode', // #401
 } as const;
 const MESH_BANDS: WifiBand[] = ['2g', '5g'];
 const DEFAULT_CHANNEL: Record<string, number> = { '2g': 6, '5g': 36 };
@@ -65,7 +67,7 @@ export function wpad(meshInstalled: boolean): WpadFeatures {
 
 export const roleOf = (cfg: Configs): MeshStatus['role'] => {
   const r = opt(cfg.orbo?.mesh, 'role');
-  return r === 'main' || r === 'satellite' || r === 'ap' ? r : 'off';
+  return r === 'main' || r === 'satellite' || r === 'ap' || r === 'switch' ? r : 'off';
 };
 /** Guest and Smart home networks an access point takes from the cable (#353). */
 export const sideOf = (cfg: Configs): string[] => {
@@ -75,8 +77,8 @@ export const sideOf = (cfg: Configs): string[] => {
 /** The router-mode address of a carried side network (#353). */
 export const sideCidr = (cfg: Configs, net: string) =>
   sideOf(cfg).includes(net) ? parseCidr(opt(cfg.orbo?.mesh, `${net}_ipaddr`)) : undefined;
-/** A satellite or an access point (#345): the LAN is the upstream router's. */
-export const isClient = (cfg: Configs) => ['satellite', 'ap'].includes(roleOf(cfg));
+/** A satellite, an access point (#345) or a switch (#401): the LAN is the upstream router's. */
+export const isClient = (cfg: Configs) => ['satellite', 'ap', 'switch'].includes(roleOf(cfg));
 
 const widthOf = (htmode?: string) => +(/^(?:HT|VHT|HE|EHT)(20|40|80|160|320)/.exec(htmode ?? '')?.[1] ?? 20);
 const htmodeFor = (htmode: string | undefined, band: string, width: number) => {
@@ -475,6 +477,8 @@ export function satelliteOps(
     wnm?: boolean;
     fallback?: Cidr;
     ap?: boolean;
+    /** switch mode (#401): `ap` too, saved as this role. */
+    role?: 'switch';
     side?: string[];
   } = {},
 ) {
@@ -509,7 +513,10 @@ export function satelliteOps(
   const radio = !ap && opts.backhaul === 'wireless' ? satelliteRadio(cfg, pair) : undefined;
   if (!isSat) {
     const c = parseCidr(opt(lan, 'ipaddr')) ?? { address: '192.168.1.1', mask: 24 };
-    const saved: Values = { role: ap ? 'ap' : 'satellite', lan_ipaddr: `${c.address}/${c.mask}` };
+    const saved: Values = {
+      role: opts.role ?? (ap ? 'ap' : 'satellite'),
+      lan_ipaddr: `${c.address}/${c.mask}`,
+    };
     for (const k of DHCP) saved[`dhcp_${k}`] = opt(pool, k) ?? '';
     o.ensure('orbo', 'mesh', 'mesh', saved);
   }
@@ -521,7 +528,7 @@ export function satelliteOps(
   if (wasRadio && wasRadio !== radio && cfg.wireless?.[wasRadio])
     o.set('wireless', wasRadio, { channel: opt(st, 'channel') ?? 'auto', htmode: opt(st, 'htmode') ?? '' });
   o.set('orbo', 'mesh', {
-    role: ap ? 'ap' : 'satellite',
+    role: opts.role ?? (ap ? 'ap' : 'satellite'),
     backhaul: ap ? 'wired' : (opts.backhaul ?? 'wireless'),
     code: pair ? encodeCode(pair) : '',
   });
@@ -577,7 +584,7 @@ export function satelliteOps(
     if (side.includes(n)) {
       if (!was.includes(n)) o.set('orbo', 'mesh', { [`${n}_ipaddr`]: opt(cfg.network?.[n], 'ipaddr') ?? '' });
       if (!overMesh) vxDetach(o, cfg, n);
-      const device = overMesh ? `br-${n}` : `br-lan.${SIDE_VLAN[n]}`;
+      const device = overMesh ? `br-${n}` : `${bridgeName(cfg)}.${SIDE_VLAN[n]}`;
       o.ensure('network', 'interface', n, { device, proto: 'none', ipaddr: '' });
       if (overMesh) vxAttach(o, cfg, n, true);
       const over = overMesh ? pair?.m?.[n] : undefined;

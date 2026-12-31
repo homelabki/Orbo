@@ -62,6 +62,7 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 - Safe apply on every change: automatic rollback after 60 s unless you keep it
 - Chromecast, AirPlay and printers found across networks (optional, avahi)
 - Reachable by name: `<hostname>.local` (mDNS, umdns), also in bridge mode
+- Switch mode for managed switches: a network per port (Home, Guest, Smart home, trunk), up to 52 ports on the panel
 - Search everything with Ctrl/Cmd+K
 - English and French, light and dark themes, phone to desktop, keyboard accessible, installable on a phone
 
