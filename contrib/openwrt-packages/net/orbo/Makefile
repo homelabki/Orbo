@@ -88,6 +88,10 @@ define Package/orbo/install
 	$(INSTALL_DIR) $(1)/etc/udhcpc.user.d $(1)/etc/odhcp6c.user.d
 	$(INSTALL_DATA) ./files/hotplug/udhcpc/orbo-orange $(1)/etc/udhcpc.user.d/orbo-orange
 	$(INSTALL_DATA) ./files/hotplug/odhcp6c/orbo-orange $(1)/etc/odhcp6c.user.d/orbo-orange
+	# Free (#425): keeps its IPv4 tunnel, run by the DHCPv6 client's hook and hotplug (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-free $(1)/usr/libexec/orbo-free
+	$(INSTALL_DATA) ./files/hotplug/iface/20-orbo-free $(1)/etc/hotplug.d/iface/20-orbo-free
+	$(INSTALL_DATA) ./files/hotplug/odhcp6c/orbo-free $(1)/etc/odhcp6c.user.d/orbo-free
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config

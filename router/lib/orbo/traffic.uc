@@ -498,15 +498,30 @@ function default_route(i) {
 }
 
 /**
+ * What an IPv4 tunnel over an uplink's own IPv6 (Free #425, MAP, DS-Lite) runs on: the netifd entry of `wan6` for
+ * `wan`, `wan6_4` or `wan_4`. Null for any other interface.
+ */
+function carrier_of(dump, i) {
+	if (!(i?.proto in ['map', 'ipip6', 'dslite', '464xlat']))
+		return null;
+
+	const base = replace(i.interface, /6?_4$/, '');
+
+	return filter(dump.interface, (x) => x?.interface == `${base}6` && x.up && (x.l3_device ?? x.device))[0];
+}
+
+/**
  * Interfaces to sample from `network.interface dump`: up, with an L3 device, not loopback, one per
- * device (the first name wins, e.g. `wan` over `wan6`). Role `wan` = has a default route.
+ * device (the first name wins, e.g. `wan` over `wan6`). An IPv4 tunnel counts as the line that carries it, whose
+ * bytes are both families: counting the tunnel's too would count IPv4 twice. Role `wan` = has a default route.
  * → { name: { dev, role } }
  */
 function pick_interfaces(dump) {
 	const out = {}, seen = {};
 
 	for (let i in dump?.interface ?? []) {
-		const dev = i?.l3_device ?? i?.device;
+		const under = i?.up && type(i?.interface) == 'string' ? carrier_of(dump, i) : null;
+		const dev = under ? (under.l3_device ?? under.device) : i?.l3_device ?? i?.device;
 
 		if (!i?.up || type(i?.interface) != 'string' || type(dev) != 'string' || dev == 'lo' || i.interface == 'loopback')
 			continue;

@@ -15,6 +15,7 @@ import * as U from 'orbo.uciops';
 import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
 import * as E from 'orbo.profile';	// provider profiles (#425)
 import * as V from 'orbo.providers';
+import * as F from 'orbo.free';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -261,7 +262,7 @@ function link_of(assoc, info) {
 function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 	const s = cfg?.network?.[id];
 
-	if (s == null || s['.type'] != 'interface' || opt(s, 'disabled') == '1')
+	if (s == null || s['.type'] != 'interface' || U.is_off(s))
 		return null;
 
 	const live = dump_entry(dump, id);
@@ -298,7 +299,7 @@ function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 					break;
 				}
 
-			if (st.ipv4.gateway == null && a.ptpaddress)
+			if (st.ipv4.gateway == null && a.ptpaddress && a.ptpaddress != '0.0.0.0')
 				st.ipv4.gateway = a.ptpaddress;
 		}
 
@@ -325,6 +326,16 @@ function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 
 		if (refused)
 			st.refused = refused;
+
+		// Free: IPv4 is a tunnel, the line itself (its DNS servers too) is the DHCPv6 sibling.
+		if (V.PROFILES[provider].tunnel && replies) {
+			const six = dump_entry(dump, `${id}6`);
+
+			st.tunnel = F.status(cfg, id, live, six, replies[id]?.free);
+
+			if (six?.up && !length(st.dns))
+				st.dns = [...(six['dns-server'] ?? [])];
+		}
 	}
 
 	if (mwan3?.[id])
@@ -338,7 +349,8 @@ function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 
 /**
  * `WanOverview` from a UCI snapshot, netifd's dump, mwan3track states, the detected modems and the
- * speed test results (`speeds_of`). `replies`: what an Orange line answered ({ wan: { v4, v6 } }, hex, #425).
+ * speed test results (`speeds_of`). `replies`: what an Orange line answered ({ wan: { v4, v6 } }, hex, #425), and
+ * what is known of Free's tunnel ({ wan: { free } }, orbo.free status).
  */
 function overview(cfg, dump, track, modems, results, replies) {
 	const speeds = speeds_of(results);
@@ -738,7 +750,22 @@ function wan_zone_net(b, net, on) {
 		b.set('firewall', zone['.name'], { network: on ? [...nets, net] : filter(nets, (n) => n != net) });
 }
 
-/** Field errors [[field, code]] of one `WizardUplink`. `ctx`: { cfg, modems, egress() } */
+/**
+ * Free (#425): lets the tunnel's packets (IPv4 in IPv6, protocol 4) of uplink `id` in. Without it only answers to
+ * what the router sent lately come through. What is inside goes through the firewall as usual.
+ */
+function tunnel_rule(b, id, on) {
+	const name = `orbo_tunnel_${id}`;
+
+	if (on)
+		b.ensure('firewall', 'rule', name, {
+			name: 'Allow-Orbo-IPv4-Tunnel', src: opt(zone_named(b, 'wan'), 'name') ?? 'wan', family: 'ipv6', proto: '4', target: 'ACCEPT',
+		});
+	else
+		b.remove('firewall', name);
+}
+
+/** Field errors [[field, code]] of one `WizardUplink`. `ctx`: { cfg, modems, egress(), has(feature) } */
 function uplink_errors(u, ctx) {
 	const out = [];
 	const e = (field, code) => push(out, [field, code]);
@@ -793,6 +820,10 @@ function uplink_errors(u, ctx) {
 
 		if (old_switch || (p.priority && ctx?.egress && !ctx.egress()))
 			e('proto', 'not-supported');
+
+		// Not once it is applied: the package comes from the Internet, which the change may take away.
+		if (p.feature && ctx?.has && !ctx.has(p.feature(u[name])))
+			e(`${name}.package`, 'not-installed');
 	}
 	else {
 		if (u.vlan != null && !is_int(u.vlan, 1, 4094))
@@ -832,7 +863,8 @@ function uplink_ops(b, u, port) {
 		metric: METRIC[id],
 		username: '', password: '', ipaddr: '', netmask: '', gateway: '', dns: [],
 		apn: '', pincode: '',
-		disabled: '',
+		disabled: profile?.tunnel ? '1' : '',
+		orbo_tunnel: profile?.tunnel ? '1' : '',
 	};
 
 	if (u.proto == 'pppoe') {
@@ -878,6 +910,8 @@ function uplink_ops(b, u, port) {
 		if (id != 'wan')
 			b.set('network', `${id}6`, { metric: METRIC[id] });
 	}
+
+	tunnel_rule(b, id, profile?.tunnel);
 
 	if (u.name)
 		b.ensure('orbo', 'uplink', id, { name: u.name });
@@ -1049,7 +1083,7 @@ function internet_ops(b, inet, ports) {
 	const configured = map(inet.uplinks ?? [], (u) => u.interface);
 
 	if (inet.mode != 'dual' && !('wan2' in configured) && b.has('network', 'wan2') && !ports?.wan2)
-		b.set('network', 'wan2', { disabled: '1' });
+		b.set('network', 'wan2', U.off_values(b.now('network', 'wan2'), true));
 
 	wwan_ops(b, inet.wwan);
 

@@ -36,6 +36,7 @@ import * as S from 'orbo.speedtest';
 import * as P from 'orbo.portal';
 import * as D from 'orbo.uplinkdev';
 import * as OI from 'orbo.orangeio';	// Orange (#425)
+import * as FR from 'orbo.free';	// Free (#425)
 import * as Q from 'orbo.quality';
 import { big_endian, tcp_peers, arp_parse, board_ports, roles_of, wired_uplink, tv_follow } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
@@ -44,7 +45,8 @@ import * as R from 'orbo.rpc';
 const PROBE_SCRIPT = getenv('ORBO_DHCP_PROBE') ?? '/usr/libexec/orbo-dhcp-probe';
 const MWAN3TRACK = '/var/run/mwan3track';
 const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
-const RUN = '/var/run/orbo';
+const RUN = getenv('ORBO_RUN') ?? '/var/run/orbo';
+const ROOT = getenv('ORBO_ROOT') ?? '';
 const RELAYD = '/usr/sbin/relayd';
 const QUALITY = getenv('ORBO_QUALITY_DIR') ?? '/tmp/orbo/quality';
 
@@ -79,6 +81,11 @@ function run(cmd) {
 
 function shell_quote(s) {
 	return `'${replace(s, "'", "'\\''")}'`;
+}
+
+/** netifd's handler of an IPv4 tunnel is installed (#425). */
+function has_feature(id) {
+	return FR.HANDLER[id] == null || !!fs.access(`${ROOT}${FR.HANDLER[id]}`);
 }
 
 /* ── status ──────────────────────────────────────────────────────────── */
@@ -142,6 +149,13 @@ function speedtests(cfg) {
 	return S.check_history(raw);
 }
 
+/** What orbo-free keeps of Free's line (#425), and whether the package that makes the tunnel is there. */
+function free_seen(cfg, id) {
+	const o = FR.settings(cfg, id);
+
+	return o ? { ...(load_json(`${RUN}/free-${id}.json`) ?? {}), package: has_feature(FR.feature(o.address)) } : null;
+}
+
 function m_status(ctx) {
 	const cfg = snapshot();
 	const track = {};
@@ -158,7 +172,7 @@ function m_status(ctx) {
 
 	for (let id in ['wan', 'wan2'])
 		if (cfg.orbo?.[`provider_${id}`])
-			replies[id] = { v4: fs.readfile(`${RUN}/orange-${id}.v4`), v6: fs.readfile(`${RUN}/orange-${id}.v6`) };
+			replies[id] = { v4: fs.readfile(`${RUN}/orange-${id}.v4`), v6: fs.readfile(`${RUN}/orange-${id}.v6`), free: free_seen(cfg, id) };
 
 	const ov = W.overview(cfg, call_or_null('network.interface', 'dump'), track, modems(), speedtests(cfg), replies);
 
@@ -725,7 +739,7 @@ function m_set_uplink(ctx, args) {
 		if (u.name != null && (type(u.name) != 'string' || length(u.name) > 64 || match(u.name, /[\r\n]/)))
 			bad.name = 'too-long';
 
-		for (let x in W.uplink_errors(u, { cfg, modems: known, egress: () => OI.egress_ok(fs) }))
+		for (let x in W.uplink_errors(u, { cfg, modems: known, egress: () => OI.egress_ok(fs), has: has_feature }))
 			bad[x[0]] ??= x[1];
 
 		// A VLAN needs a port: an uplink that was a modem has none.

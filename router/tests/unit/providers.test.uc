@@ -85,6 +85,7 @@ const dhcp = { interface: 'wan', name: 'Fiber', proto: 'dhcp' };
 const orange = { ...dhcp, orange: { username: 'fti/abc1234', macaddr: MAC, auth: '00ff' } };
 const bouygues = { ...dhcp, bouygues: { macaddr: MAC } };
 const sfr = { ...dhcp, sfr: {} };
+const free = { ...dhcp, free: { macaddr: MAC } };
 const start = () => edit(F.stock_router(), dhcp, 'wan');
 
 test('Bouygues on: VLAN 100, one MAC address everywhere, DHCP only at priority 6', () => {
@@ -139,7 +140,8 @@ test('from any provider to any other: the same as starting with it, and plain DH
 
 	alias.network.wan6.device = '@wan';
 
-	const all = { orange, bouygues, sfr, own: { ...dhcp, sfr: { macaddr: MAC, vendorid: 'neufbox_mine' } } };
+	const full = { ...dhcp, free: { macaddr: MAC, address: '203.0.113.77', large: true } };
+	const all = { orange, bouygues, sfr, free, full, own: { ...dhcp, sfr: { macaddr: MAC, vendorid: 'neufbox_mine' } } };
 
 	for (let what, cfg in { before, no6, alias })
 		for (let a, first in all)
@@ -205,7 +207,8 @@ test('checks', () => {
 });
 
 test('wizard: the plan reads them back, and staging it changes nothing', () => {
-	for (let u in [bouygues, sfr, { ...dhcp, sfr: { macaddr: MAC, vendorid: 'neufbox_mine' } }]) {
+	for (let u in [bouygues, sfr, { ...dhcp, sfr: { macaddr: MAC, vendorid: 'neufbox_mine' } }, free,
+		{ ...dhcp, free: { macaddr: MAC, address: '203.0.113.77', large: true } }]) {
 		const on = edit(start(), u, 'wan'), back = Z.defaults_of(on, F.ROUTER_PORTS, {}).internet.uplinks[0];
 		const name = V.wanted(u), want = { ...u[name] };
 

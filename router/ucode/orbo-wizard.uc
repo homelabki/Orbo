@@ -26,6 +26,7 @@ import * as S from 'orbo.switchmode';
 import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wizard';
 import * as OI from 'orbo.orangeio';	// Orange (#425)
+import * as FR from 'orbo.free';	// Free (#425)
 import { ZONES } from 'orbo.zoneinfo';
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as R from 'orbo.rpc';
@@ -277,6 +278,7 @@ function plan_ctx() {
 		modems: [],
 		// Orange (#425): only asked when a plan uses it.
 		egress: () => OI.egress_ok({ popen }),
+		has: (id) => FR.HANDLER[id] == null || !!access(`${ROOT}${FR.HANDLER[id]}`),
 		doh: !!access(`${ROOT}/etc/init.d/https-dns-proxy`),
 		// bridge mode (#232)
 		relayd: !!access(`${ROOT}/usr/sbin/relayd`),

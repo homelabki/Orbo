@@ -253,7 +253,7 @@ test('features: installed ones with sizes, missing ones sized from the feeds', (
 	const f = call('features').data.features;
 
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
-		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], /* router packages (#403) */ ['doh', false, null], /* TV box port (#425) */ ['igmpproxy', false, null], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
+		[['mwan3', true, 64512], ['sqm', true, 34816], ['wireguard', true, 47104], /* router packages (#403) */ ['doh', false, null], /* TV box port and Free (#425) */ ['igmpproxy', false, null], ['map', false, null], ['dslite', false, null], ['nlbwmon', false, 184 * 1024], ['ddns', false, null],
 			['openvpn', false, null], ['upnp', false, null], /* casting (#362) */ ['reflector', false, null], ['netifyd', false, null],
 			/* storage (#77) */ ['storage', false, null], ['smb', false, null], ['dlna', false, null],
 			/* install space (#251) */ ['extroot', false, null], ['ubi', false, null],

@@ -6,7 +6,7 @@
 //   network.<uplink>       proto dhcp, with the options the provider's box sends
 //   network.<uplink>6      proto dhcpv6 on the same device; added when missing, then removed again
 //   network.orbo_dev_…     the device: VLAN, MAC address, 802.1p map (orbo.uplinkdev)
-//   orbo.provider_<uplink> provider, login, and what the options above were before (`v4_…`, `v6_…`)
+//   orbo.provider_<uplink> provider, login, address and large (Free), and what the options above were before (`v4_…`, `v6_…`)
 //
 // Every option in V4_OPTIONS and V6_OPTIONS is the profile's while it is on, so going from one provider to
 // another keeps the values saved by the first one: they are what plain DHCP gets back.
@@ -23,7 +23,7 @@ const EGRESS = ['6:6'];
 const V4_OPTIONS = ['clientid', 'sendclientid', 'vendorid', 'hostname', 'broadcast', 'norelease', 'reqopts', 'defaultreqopts',
 	'sendopts', 'classlessroute', 'iface6rd', 'ipaddr'];
 const V6_OPTIONS = ['proto', 'disabled', 'reqaddress', 'reqprefix', 'clientid', 'sendclientid', 'norelease', 'reqopts',
-	'defaultreqopts', 'noclientfqdn', 'noacceptreconfig', 'skpriority', 'sendopts', 'userclass', 'vendorclass'];
+	'defaultreqopts', 'noclientfqdn', 'noacceptreconfig', 'skpriority', 'sendopts', 'userclass', 'vendorclass', 'iface_map'];
 
 const state_of = (id) => `provider_${id}`;
 
@@ -46,13 +46,13 @@ function only(names, values) {
 
 /**
  * Turns uplink `id` (its proto and device already set) into a line of `provider`, in builder `b`. `o`: { login?,
- * v4, v6 }, the options of the two interfaces; what is not named gets OpenWrt's default. True when
+ * state? (Free), v4, v6 }, the options of the two interfaces; what is not named gets OpenWrt's default. True when
  * `network.<id>6` was added.
  */
 function apply_ops(b, id, provider, device, o) {
 	const six = `${id}6`, name = state_of(id), was = current(b.section, id);
 	const v6 = only(filter(V6_OPTIONS, (k) => k != 'disabled'), o.v6);
-	const now = { provider, login: o.login ?? '' };
+	const now = { provider, login: o.login ?? '', address: o.state?.address ?? '', large: o.state?.large ?? '' };
 	let added = false;
 
 	if (was != provider) {

@@ -319,7 +319,7 @@ function uplink_options(dump, cfg, old) {
 		const s = cfg?.network?.[n];
 		const live = filter(dump?.interface ?? [], (i) => i?.interface == n)[0];
 
-		if (!s || !live || opt(s, 'disabled') == '1')
+		if (!s || !live || U.is_off(s))
 			continue;
 
 		const proto = opt(s, 'proto') ?? '';

@@ -509,6 +509,18 @@ done
 vm 'for d in /tmp/orbo/packages/jobs/*/; do echo "== $d rc=$(cat "$d/rc" 2>&1)"; cat "$d/meta.json" "$d/log"; done; ls -l /lib/netifd/proto/; lsmod | grep vxlan' >"$logs/apk-vxlan.log" 2>&1 || true
 vm "ubus call network get_proto_handlers | grep -q '\"vxlan6\"'" 2>/dev/null &&
   pass "feature vxlan: installed, netifd knows vxlan6" || fail "feature vxlan: installed, netifd knows vxlan6 (see apk-vxlan.log)"
+# Free (#425), for free.uc: what makes the IPv4 tunnel, the way the UI installs it. netifd restarts after each.
+for f in map dslite; do
+  deadline=$(( $(date +%s) + 420 ))
+  until vm "ubus call network get_proto_handlers | grep -q '\"$f\"' && ifstatus lan | grep -q '\"up\": true'" 2>/dev/null; do
+    [ "$(date +%s)" -lt "$deadline" ] || break
+    vm "[ -e /lib/netifd/proto/$f.sh ] || ubus call orbo.packages install '{\"feature\":\"$f\"}'" >/dev/null 2>&1 || true
+    sleep 10
+  done
+  vm "ubus call network get_proto_handlers | grep -q '\"$f\"'" 2>/dev/null &&
+    pass "feature $f: installed, netifd knows it" || fail "feature $f: installed, netifd knows it (see apk-free.log)"
+done
+vm 'for d in /tmp/orbo/packages/jobs/*/; do echo "== $d rc=$(cat "$d/rc" 2>&1)"; cat "$d/meta.json" "$d/log"; done; ls -l /lib/netifd/proto/' >"$logs/apk-free.log" 2>&1 || true
 deadline=$(( $(date +%s) + 180 ))
 until vm 'apk add ip-full kmod-veth' >"$logs/apk-netns.log" 2>&1; do
   [ "$(date +%s)" -lt "$deadline" ] || { fail "cannot install ip-full and kmod-veth (see apk-netns.log)"; break; }

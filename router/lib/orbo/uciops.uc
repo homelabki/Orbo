@@ -43,6 +43,21 @@ function list(s, o) {
 	return [];
 }
 
+/**
+ * An uplink that is turned off. Free's (#425, 'orbo.free') has `disabled 1` too, with `orbo_tunnel 1`: only netifd
+ * must not see that section, the tunnel takes its name.
+ */
+function is_off(s) {
+	return opt(s, 'disabled') == '1' && opt(s, 'orbo_tunnel') != '1';
+}
+
+/** The options that turn uplink section `s` off or on again. */
+function off_values(s, off) {
+	const tunnel = opt(s, 'orbo_tunnel') != null;
+
+	return { disabled: off || tunnel ? '1' : '', ...(tunnel ? { orbo_tunnel: off ? '0' : '1' } : {}) };
+}
+
 /* ── addresses ───────────────────────────────────────────────────────── */
 
 function is_ipv4(s) {
@@ -414,6 +429,8 @@ export { labels_fit, sections,
 	overlaps,
 	parse_cidr,
 	iface_cidr,
+	is_off,
+	off_values,
 	is_empty,
 	same_value,
 	builder,

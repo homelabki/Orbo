@@ -1,0 +1,14 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Free (#425): the uplink came or went. netifd forgets the IPv4 tunnel when it goes down (`ifup wan` too): orbo-free
+# brings it back, or cleans up after another connection type was chosen. In the background: it waits for netifd.
+
+case "$INTERFACE" in
+	wan | wan2 | wan6 | wan26)
+		if uci -q show orbo | grep -q "provider='free'" || ls /var/run/orbo/free-*.json >/dev/null 2>&1; then
+			mkdir -p -m 0700 /var/run/orbo
+			flock -x /var/run/orbo/free.lock /usr/libexec/orbo-free sync </dev/null >/dev/null 2>&1 &
+		fi
+		;;
+esac

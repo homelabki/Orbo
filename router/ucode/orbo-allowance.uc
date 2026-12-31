@@ -16,6 +16,7 @@ import { cursor } from 'uci';
 import * as A from 'orbo.allowance';
 import * as P from 'orbo.parental';
 import * as R from 'orbo.rpc';
+import * as U from 'orbo.uciops';
 
 const DIR = getenv('ORBO_ALLOWANCE_DIR') ?? A.DIR;
 const DB = getenv('ORBO_ALLOWANCE_DB') ?? A.DB;
@@ -35,7 +36,7 @@ function load(path) {
 
 /** The uplinks this router has (network sections that are not disabled). */
 function uplinks(c) {
-	return filter(A.UPLINKS, (id) => c.get('network', id) == 'interface' && c.get('network', id, 'disabled') != '1');
+	return filter(A.UPLINKS, (id) => c.get('network', id) == 'interface' && !U.is_off(c.get_all('network', id)));
 }
 
 function view() {
