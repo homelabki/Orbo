@@ -38,9 +38,11 @@
     overview: WanOverview;
     dual: DualSettings | null;
     onclose: () => void;
+    /** Reads the settings again once staged: opened again at once, the dialog must not show (and save) old ones. */
+    reload: () => Promise<unknown>;
   }
 
-  let { mode, target, cfg, overview, dual, onclose }: Props = $props();
+  let { mode, target, cfg, overview, dual, onclose, reload }: Props = $props();
 
   const configured = (id: UplinkId) => !!cfg.network?.[id];
   // Where the new settings go. 4G can also become a new second uplink.
@@ -179,6 +181,7 @@
       });
       failure = await stage(ops, label);
     }
+    if (!failure) await reload();
     busy = false;
     if (!failure) onclose();
   }
