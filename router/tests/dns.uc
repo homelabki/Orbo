@@ -362,5 +362,27 @@ sh(`uci del_list dhcp.${sec}.server='/${TEST_DOMAIN}/${TEST_DNS}' && uci commit 
 	'kill $(cat /tmp/orbo-test-dns.pid) 2>/dev/null; rm -f /tmp/orbo-test-dns.pid');
 conn.call('session', 'destroy', { ubus_rpc_session: A });
 
+/* 9. the stock https-dns-proxy, started twice before Orbo takes it over (#403). Its second start (an interface that
+ * comes up reloads it) saves its own proxies as "the servers from before", so its stop points dnsmasq at them again. */
+
+const OWN = '/usr/libexec/orbo-packages', INIT = '/etc/init.d/https-dns-proxy';
+const before = get('dhcp', sec, 'server');
+
+sh(`uci set https-dns-proxy.config.dnsmasq_config_update='*'; for u in https://cloudflare-dns.com/dns-query https://dns.google/dns-query; do
+	s=$(uci add https-dns-proxy https-dns-proxy); uci set https-dns-proxy.$s.resolver_url=$u; done; uci commit https-dns-proxy; ${INIT} start; ${INIT} start`);
+check('stock proxy, started twice: dnsmasq points at it', index(sprintf('%J', get('dhcp', sec, 'server') ?? []), '127.0.0.1#5053') >= 0, get('dhcp', sec, 'server'));
+sh(`${OWN} doh`);
+check('taken over: dnsmasq has the servers it had', sprintf('%J', get('dhcp', sec, 'server')) == sprintf('%J', before), [before, get('dhcp', sec, 'server')]);
+check('taken over: nothing of the stock proxy left in dhcp', !length(filter(['noresolv', 'doh_server', 'doh_backup_server', 'doh_backup_noresolv'], (o) => get('dhcp', sec, o) != null)));
+instances = 0;
+cursor().foreach('https-dns-proxy', 'https-dns-proxy', () => { instances++; });
+check('taken over: no DoH instance', instances == 0, instances);
+
+// DNS over HTTPS the user turned on stays: Orbo's settings are already there.
+sh(`s=$(uci add https-dns-proxy https-dns-proxy); uci set https-dns-proxy.$s.resolver_url=https://dns.google/dns-query; uci commit https-dns-proxy
+	uci add_list dhcp.${sec}.server=127.0.0.1#5053; uci commit dhcp; ${OWN} doh`);
+check('DoH turned on by the user is kept', index(sprintf('%J', get('dhcp', sec, 'server') ?? []), '127.0.0.1#5053') >= 0, get('dhcp', sec, 'server'));
+sh(`uci del_list dhcp.${sec}.server=127.0.0.1#5053; uci commit dhcp; ${OWN} doh; /etc/init.d/dnsmasq restart`);
+
 printf('%s\n', failures ? `${failures} failure(s)` : 'all passed');
 exit(failures ? 1 : 0);
