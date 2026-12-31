@@ -169,6 +169,8 @@ define Package/orbo/install
 	# lights (#400): the only writer of /sys/class/leds, run at boot, by orbo.leds and by busybox crond (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-leds $(1)/usr/libexec/orbo-leds
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-leds $(1)/etc/init.d/orbo-leds
+	# poe (#402): restarts the device on a PoE port, run by orbo.poe and by busybox crond (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-poe $(1)/usr/libexec/orbo-poe
 	# backups (#255): cron, the safe-apply hook and orbo.backup run it.
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-backup $(1)/usr/libexec/orbo-backup
 	# router packages (#403): installs mwan3, sqm-scripts, wireguard-tools and https-dns-proxy on a router,
@@ -188,6 +190,8 @@ define Package/orbo/install
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
+	# Wi-Fi passwords (#392): the files /etc/config/wireless names. apk del orbo leaves them: the Wi-Fi uses them
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-wifi $(1)/lib/upgrade/keep.d/orbo-wifi
 	# self-update (#225): Orbo's feed and the key it is signed with (keys/orbo.pem, the release key)
 	$(INSTALL_DIR) $(1)/etc/apk/keys $(1)/etc/apk/repositories.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/keys/orbo.pem $(1)/etc/apk/keys/orbo.pem
@@ -303,6 +307,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 # lights (#400): on again, as OpenWrt set them.
 /etc/init.d/orbo-leds disable 2>/dev/null
 [ -x /usr/libexec/orbo-leds ] && /usr/libexec/orbo-leds release
+# poe (#402): a port whose device is being restarted gets its power back.
+[ -x /usr/libexec/orbo-poe ] && /usr/libexec/orbo-poe release
 exit 0
 endef
 
@@ -413,6 +419,9 @@ orbo_uncron '/usr/libexec/orbo-speedsched'
 orbo_uncron '/usr/libexec/orbo-leds'
 rm -f /var/run/orbo/leds.json /var/run/orbo/leds.json.tmp
 rmdir /var/run/orbo/leds.lock 2>/dev/null
+# poe (#402): the cron line and the RAM state go (prerm gave the power back).
+orbo_uncron '/usr/libexec/orbo-poe'
+rm -rf /var/run/orbo/poe
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
 # connection check (#357): the last results in RAM go.

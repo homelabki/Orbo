@@ -111,7 +111,7 @@ function view(cfg) {
 		return out;
 	}
 
-	const settings = S.settings_of(cfg), digest = S.digest_of(settings), now = time();
+	const settings = S.settings_of(cfg, readfile), digest = S.digest_of(settings), now = time();
 
 	out.peers = [];
 	out.unsupported = S.unsupported(settings);
@@ -422,7 +422,7 @@ function m_pull(req) {
 
 			let believed = false; // access point updates (#394)
 
-			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs()), rc != UBUS_STATUS_NO_DATA, time(), token,
+			const reply = S.answer(p.key, body, r.peers[args.id], S.settings_of(configs(), readfile), rc != UBUS_STATUS_NO_DATA, time(), token,
 				(b) => {
 					believed = true;
 

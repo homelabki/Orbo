@@ -180,6 +180,17 @@ before moving either to another network, and if you lose the connection the chan
 Screens for things the main router does (firewall, DNS, VPN…) are hidden. To update
 Orbo on the switch from an Orbo main router, paste that router's code in **Settings** on the switch and allow it there. Link aggregation is not supported yet.
 
+**Power over Ethernet (PoE).** On a device with PoE ports that OpenWrt can drive (most Realtek PoE switches), the same
+screen shows the power used in all against what the device can give, a bolt on each port that gives power, and the
+watts of the port you pick. There you can:
+
+- **Restart the device**: cuts the power of the port for about ten seconds, for an access point or a camera that no
+  longer answers (not shown when nothing takes power from the port). The power always comes back by itself, even if you close the page.
+- **Turn PoE off** or on for good. Like any change it waits for *Review and apply*.
+
+Both ask first, with a warning on the port you are connected through and on the port of the main router. When OpenWrt
+does not know how much power the device can give, Orbo says so. Nothing of this shows on a device without PoE.
+
 **Guest and Smart home on access points.** Behind an Orbo router, access points can serve these networks too:
 
 1. On the main router, **LAN & VLANs › VLANs**: turn on *Share Guest and Smart home with access points*. Its LAN
@@ -206,6 +217,21 @@ The main router still gives the addresses and applies its firewall. Home needs I
 provider with IPv6 is not needed). Packets are a little smaller on these networks (1430 bytes): most devices adapt by
 themselves. As with VLAN tags on a cable, a device on your Home network could reach into Guest or Smart home, never
 the other way round. If something does not work, turn the switch off: everything goes back to how it was.
+
+### Passwords per person or device
+
+**Wi-Fi › Passwords per person or device** gives one Wi-Fi name several passwords: one for the cleaner that leads to
+Guest, one for the lamps that leads to Smart home, one for a child that leads to Home. Each has a name; **Show** gives
+its QR code, **Revoke** disconnects the devices that use it, and only those.
+
+- The network becomes **WPA2**: with WPA3 a router cannot tell which password a device uses. On 6 GHz, which is WPA3
+  only, the network's own password is the only one.
+- With a password that leads to another network, **fast roaming** is off on that Wi-Fi name.
+- Some Wi-Fi chips (recent Qualcomm ones: the `ath11k` and `ath12k` drivers) cannot send devices of one name to
+  different networks. The screen says so, and offers passwords for the network itself only.
+- Access points that follow the main router get the passwords too; add and revoke them on the main router.
+- Two guests who use such passwords on the same band may be able to reach each other, unlike on the guest Wi-Fi itself.
+- LuCI does not show these passwords. The full backup (System) contains them, the history of changes does not.
 
 ### Wi-Fi schedules
 

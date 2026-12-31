@@ -537,6 +537,15 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       end: () => call('orbo.guestpass', 'end'),
     },
 
+    /* wi-fi passwords (#392) */
+    wifiPass: {
+      status: () => call('orbo.wifipass', 'status'),
+      add: ({ section, name, to, key }) =>
+        call('orbo.wifipass', 'add', { section, name, to, ...(key ? { key } : {}) }),
+      show: (id) => call('orbo.wifipass', 'show', { id }),
+      revoke: (id) => call('orbo.wifipass', 'revoke', { id }),
+    },
+
     /* wi-fi schedules (#360) */
     wifiSchedule: {
       status: () => call('orbo.wifischedule', 'status'),
@@ -548,6 +557,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.leds', 'status'),
       set: ({ mode, start, stop }) => call('orbo.leds', 'set', { mode, start, stop }),
       blink: (stop) => call('orbo.leds', 'blink', { stop }),
+    },
+
+    /* PoE (#402) */
+    poe: {
+      status: () => call('orbo.poe', 'status'),
+      setPort: (port, enabled, force) => call('orbo.poe', 'setPort', { port, enabled, force }),
+      restart: (port, force) => call('orbo.poe', 'restart', { port, force }),
     },
 
     /* guided connection check (#357) */

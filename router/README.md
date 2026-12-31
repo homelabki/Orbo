@@ -16,6 +16,7 @@ router/
   config/orbo            default /etc/config/orbo (kept across sysupgrade); also orbo_parental, orbo_notify, orbo_allowance
   apk/orbo.list          Orbo's feed for /etc/apk/repositories.d/ (#225)
   keep.d/orbo-crontab    system (#66): /lib/upgrade/keep.d entry so sysupgrade keeps /etc/crontabs/root
+  keep.d/orbo-wifi       Wi-Fi passwords (#392): the same for /etc/orbo-wifi-*.psk
   upgrade/orbo-twostep.sh  two-step sign-in (#395): /lib/upgrade hook, its secrets stay out of backup files
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
@@ -44,6 +45,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-wifisync` | cron | an access point asks the main router for its Wi-Fi settings, and what was chosen in its channel plan (#356), and applies them (#354); runs its own Orbo update when the main router asks and its switch is on (#394) |
 | `orbo-wifischedule` | cron | turns Wi-Fi networks off and on at the hours of their schedules (#360) |
 | `orbo-leds` | `init.d/orbo-leds` (boot, `orbo` changes), `orbo.leds`; cron while there is something to do | the device's lights: off, off at night, blink (#400) |
+| `orbo-poe` | `orbo.poe restart`; cron while a port restarts | cuts the power of a PoE port for a few seconds and gives it back, whatever happens (#402) |
 | `orbo-guestpass` | cron; `orbo.guestpass end` | ends a guest access when its time is over (#359) |
 | `orbo-parental` | cron, `init.d/orbo-parental` | sync of the nft set, cron lines and events (#58) |
 | `orbo-approval` | `init.d/orbo-approval`, `hotplug/iface/95-orbo-approval`, `orbo.approval` | device approval: the list of approved devices, the nft table and events (#358) |

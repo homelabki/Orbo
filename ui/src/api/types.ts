@@ -187,6 +187,8 @@ export interface WirelessRadio {
       hidden?: boolean;
       [k: string]: unknown;
     };
+    /** Wi-Fi passwords (#392): interfaces of the devices whose password leads to another network. */
+    vlans?: { ifname?: string }[];
   }[];
 }
 
@@ -3000,6 +3002,75 @@ export interface GuestPassStatus {
 }
 /* /guest access (#359) */
 
+/* wi-fi passwords (#392) */
+/** Network a Wi-Fi password leads to. */
+export type WifiPassTarget = 'lan' | 'guest' | 'iot';
+
+/** Why a password cannot lead there: no such network, a radio whose driver cannot, not known while it is off. */
+export type WifiPassReach = 'ok' | 'no-network' | 'radio' | 'off';
+
+export interface WifiPassNetwork {
+  /** Its first access point (`wireless` section). */
+  section: string;
+  ssid: string;
+  network: WifiPassTarget;
+  /** Why passwords cannot be added: no password at all, a setup Orbo does not change, 6 GHz (WPA3) only. */
+  reason?: 'open' | 'unsupported' | '6g';
+  /** Absent with a `reason`. */
+  targets?: Record<WifiPassTarget, WifiPassReach>;
+  /** Already WPA2: a first password changes nothing for its devices. */
+  wpa2: boolean;
+  /** 802.11r is on: a password that leads elsewhere turns it off. */
+  roaming: boolean;
+  /** On 6 GHz too, where only the network's own password works. */
+  six: boolean;
+  passwords: number;
+  /** One of them leads to another network. */
+  away: boolean;
+}
+
+export interface WifiPassEntry {
+  id: string;
+  name: string;
+  ssid: string;
+  /** Absent when `lost`. */
+  section?: string;
+  to: WifiPassTarget;
+  /** Unix seconds. */
+  added: number;
+  /**
+   * Why it does not work: `lost` (the router no longer has it), `security` (not WPA2 any more), `roaming` (802.11r
+   * was turned on), `network` (what it leads to is gone), `off` (the Wi-Fi is off).
+   */
+  state: 'ok' | 'lost' | 'security' | 'roaming' | 'network' | 'off';
+}
+
+/** Several passwords on one Wi-Fi name (`orbo.wifipass`), never the passwords themselves. */
+export interface WifiPassStatus {
+  /** Passwords can be added here; else `reason`. */
+  ready: boolean;
+  reason?: 'follower';
+  max: number;
+  networks: WifiPassNetwork[];
+  passwords: WifiPassEntry[];
+}
+
+export interface WifiPassInput {
+  /** An access point of the network. */
+  section: string;
+  name: string;
+  to: WifiPassTarget;
+  /** 8–63 printable ASCII characters without a space; absent: the router makes one. */
+  key?: string;
+}
+
+export interface WifiPassSecret {
+  id: string;
+  ssid: string;
+  password: string;
+}
+/* /wi-fi passwords (#392) */
+
 /* wi-fi schedules (#360) */
 /** A network with a schedule (`orbo.wifischedule`). Times are Unix seconds. */
 export interface WifiScheduleState {
@@ -3069,6 +3140,35 @@ export interface LedsStatus extends LedsInput {
   system_off: boolean;
 }
 /* /lights (#400) */
+
+/* PoE (#402) */
+/**
+ * `searching`: no device that takes power; `requesting`: one asks and gets none (budget used up);
+ * `unknown`: the power controller has not answered.
+ */
+export type PoeState = 'off' | 'searching' | 'requesting' | 'on' | 'fault' | 'unknown';
+
+export interface PoePort {
+  /** May give power, with what is staged. */
+  enabled: boolean;
+  /** What the port does now. */
+  state: PoeState;
+  watts?: number;
+  /** Its power is cut for a few seconds (`restart`). */
+  restarting?: boolean;
+}
+
+export interface PoeStatus {
+  /** false: no PoE hardware that OpenWrt drives, nothing to show. */
+  available: boolean;
+  /** Watts all ports take together; missing until the controller answered. */
+  used?: number;
+  /** Watts the power supply can give; missing when OpenWrt does not know it. */
+  budget?: number;
+  /** By device name; only the ports with PoE. */
+  ports?: Record<string, PoePort>;
+}
+/* /PoE (#402) */
 
 /* ── accounts (#257) ─────────────────────────────────────────────────── */
 

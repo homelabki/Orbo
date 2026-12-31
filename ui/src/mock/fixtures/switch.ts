@@ -43,6 +43,11 @@ const BEHIND_AP: [string, string, Network, number, number][] = [
   ['Guest phone', 'Samsung', 'guest', 1.1, 0.2],
 ];
 
+/** PoE (#402): watts by port; ports 1 to 24 can give power. */
+export const POE_WATTS: Record<string, number> = { lan2: 9.4, lan12: 4.6, lan13: 4.2, lan14: 5.1 };
+const POE_PORTS = 24;
+const POE_BUDGET = '370';
+
 const ROLE: Record<Network, PortRole> = { lan: 'lan', guest: 'guest', iot: 'iot' };
 
 function client(
@@ -158,6 +163,21 @@ export function switchConfigs(home: Record<string, UciConfig>, d: SwitchDevice):
     dhcp: keep,
     firewall: home.firewall ?? {},
     system,
+    // PoE (#402): as realtek-poe writes it on the first start.
+    poe: {
+      ...s('cfg_poe', 'global', 0, { budget: POE_BUDGET }),
+      ...Object.assign(
+        {},
+        ...Array.from({ length: Math.min(POE_PORTS, d.ports) }, (_, i) =>
+          s(`cfg_poe${i + 1}`, 'port', i + 1, {
+            id: String(i + 1),
+            name: `lan${i + 1}`,
+            enable: '1',
+            poe_plus: '1',
+          }),
+        ),
+      ),
+    },
     orbo: orbo.main ? { main: { ...orbo.main } } : {},
   };
 }
