@@ -394,7 +394,8 @@ for (let n in ['Orbo installed', 'Orbo upgraded']) {
 	instances = 0;
 	cursor().foreach('https-dns-proxy', 'https-dns-proxy', () => { instances++; });
 	check(`${n}: encrypted DNS of the owner stays on`, index(sprintf('%J', get('dhcp', sec, 'server') ?? []), '127.0.0.1#5055') >= 0 && get('dhcp', sec, 'noresolv') == '1' && instances == 1, [get('dhcp', sec, 'server'), instances]);
-	check(`${n}: the proxy runs`, index(sh('ps w'), '-p 5055') >= 0, sh('ps w | grep https-dns'));
+	// procd starts it on its own time after a restart: a look at once can come too early.
+	check(`${n}: the proxy runs`, wait_until(`${n}: proxy started`, () => index(sh('ps w'), '-p 5055') >= 0, 10), sh('ps w | grep https-dns; logread | grep https-dns-proxy | tail -n 20'));
 	check(`${n}: their redirect stays, the package no longer edits dnsmasq`, get('https-dns-proxy', 'config', 'force_dns') == '1' && get('https-dns-proxy', 'config', 'dnsmasq_config_update') == '-' && get('dhcp', sec, 'doh_server') == null);
 }
 
