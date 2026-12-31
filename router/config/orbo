@@ -31,9 +31,12 @@ config quality 'quality'
 	option count '5'
 	option gateway '1'
 
-# speed test (#61): runs only when you start it in Orbo; nothing schedules it.
+# speed test (#61): runs only when you start it in Orbo, or at the time you chose there (#397, off by
+# default: `config speedtest_schedule 'speedtest_schedule'` with enabled, frequency (daily, weekly), day, time,
+# and a `config speedtest_line 'speedtest_<interface>'` per line: iface, enabled, down_kbit and up_kbit (what
+# the provider promises), allow_metered (test it despite its data allowance)).
 # Like the captive portal check below, an exception to "no runtime external requests": Orbo contacts it
-# only during a test you started. Any server with the same two endpoints works: a GET that
+# only during these tests. Any server with the same two endpoints works: a GET that
 # returns {bytes} bytes and a POST that accepts any body. Latency is measured with ping.
 config speedtest 'speedtest'
 	option download_url 'https://speed.cloudflare.com/__down?bytes={bytes}'

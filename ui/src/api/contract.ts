@@ -84,6 +84,7 @@ import type {
 } from './types';
 // speedtest (#61)
 import type { SpeedtestResult, SpeedtestSettings, SpeedtestStatus } from './types';
+import type { SpeedSchedule, SpeedScheduleInput } from './types'; // scheduled speed tests (#397)
 // upnp (#51)
 import type { UpnpStatus } from './types';
 // casting and printers (#362)
@@ -522,7 +523,7 @@ export interface Backend {
   /* speedtest (#61) */
   /**
    * Speed test from the router (`orbo.speedtest`): download, upload, idle and loaded latency and
-   * the bufferbloat grade. Runs only when the user starts it; it contacts the configured public
+   * the bufferbloat grade. Runs only when the user starts or schedules it; it contacts the configured public
    * server (the one exception to "no runtime external requests"), so show `estimate` first.
    */
   speedtest: {
@@ -540,6 +541,13 @@ export interface Backend {
     settings(): R<SpeedtestSettings>;
     /** Keeps results on flash (or deletes the flash copy). */
     configure(s: { persist: boolean }): R<SpeedtestSettings>;
+    /** Tests at a chosen time, compared with the promised speed (#397). Off by default. */
+    schedule(): R<SpeedSchedule>;
+    /**
+     * Saved at once, not a pending change. `invalid` with `fields` (`time`, `lines` "required",
+     * `lines.<iface>.down_kbit`: "out-of-range"); `conflict` while a change waits for Keep.
+     */
+    setSchedule(s: SpeedScheduleInput): R<SpeedSchedule>;
   };
 
   /* upnp (#51) */

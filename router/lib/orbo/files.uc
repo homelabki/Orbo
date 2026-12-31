@@ -13,26 +13,10 @@
 //                           mkdir lock: true when taken. A lock older than `stale` seconds (a run that
 //                           died: power cut, OOM kill) is broken. `tries` (default 1) attempts,
 //                           `wait_ms` apart. Released with fs.rmdir(path).
-// big_endian(fs) → true on a big-endian CPU (MIPS switches of the realtek target, ath79; #403). The kernel
-//   prints the addresses of /proc/net/tcp in host byte order: orbo.ports tcp_peers, orbo.terminal listening.
 // sh_quote(s) needs no fs: `s` single-quoted for /bin/sh.
 // Installed as /usr/share/ucode/orbo/files.uc, imported as 'orbo.files'.
 
 'use strict';
-
-/** EI_DATA of the running interpreter's ELF header: 1 little endian, 2 big endian. */
-function big_endian(fs) {
-	const f = fs.open('/proc/self/exe', 'r');
-
-	if (!f)
-		return false;
-
-	const head = f.read(6);
-
-	f.close();
-
-	return type(head) == 'string' && length(head) == 6 && ord(head, 5) == 2;
-}
 
 function files(fs) {
 	function load(path) {
@@ -98,4 +82,4 @@ function sh_quote(s) {
 	return "'" + replace(`${s}`, "'", "'\\''") + "'";
 }
 
-export { files, sh_quote, big_endian };
+export { files, sh_quote };

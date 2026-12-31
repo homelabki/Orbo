@@ -35,7 +35,7 @@
   // access point mode (#345): its own title, the satellite steps with "your router".
   const title = $derived(
     target.ap && target.on
-      ? t('ap.reconnect.titleOn')
+      ? t(target.switch ? 'switch.reconnect.titleOn' : 'ap.reconnect.titleOn')
       : t(k(target.on ? 'bridge.reconnect.titleOn' : 'bridge.reconnect.titleOff')),
   );
 </script>

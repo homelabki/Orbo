@@ -15,11 +15,13 @@
 
 'use strict';
 
-import { readfile, lsdir, open } from 'fs';
+import { readfile, lsdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.ports';
-import { big_endian } from 'orbo.files';
+import * as S from 'orbo.switchmode';
+import * as U from 'orbo.uciops';
+import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
@@ -95,8 +97,31 @@ function leasefile() {
 }
 
 /** Everything the live fields need, read once per call. */
-function observe(ports) {
-	return P.live(ports, readfile, lsdir, orbo_listen_ports(), big_endian({ open }));
+function observe(ports, network) {
+	return P.live(ports, readfile, lsdir, orbo_listen_ports(), P.bridge_name(network));
+}
+
+/* ── switch mode (#401) ──────────────────────────────────────────────── */
+
+const is_switch = (cfg) => role_of(cfg) == 'switch';
+
+/** The main router's address on a device that is not the router (access point, satellite, switch), or null. */
+function gateway() {
+	let st = null;
+
+	try {
+		st = bus().call('network.interface.satellite', 'status', {});
+	}
+	catch (e) {
+		st = null;
+	}
+
+	return filter(st?.route ?? [], (r) => r?.target == '0.0.0.0' && r?.mask == 0)[0]?.nexthop;
+}
+
+/** Every port suggests Home on a switch: there is no WAN to guess. */
+function suggested(ports, cfg) {
+	return is_switch(cfg) ? map(ports, (p) => ({ ...p, suggested: 'lan' })) : ports;
 }
 
 /* ── methods ─────────────────────────────────────────────────────────── */
@@ -105,18 +130,26 @@ function m_list(ctx) {
 	const base = board_ports();
 
 	configs(ctx, ['network', 'orbo'], (cfg) => {
-		const ports = P.ordered(P.with_names(base, cfg.orbo), cfg.orbo);
-		const roles = P.roles_of(ports, cfg.network);
-		const o = observe(ports);
+		const ports = suggested(P.ordered(P.with_names(base, cfg.orbo), cfg.orbo), cfg);
+		const roles = (is_switch(cfg) ? S : P).roles_of(ports, cfg.network);
+		const o = observe(ports, cfg.network);
+		const uplink = role_of(cfg) in ['off', 'main'] ? null : S.uplink_of(ports, o, gateway(), P.bridge_name(cfg.network));
 		const neigh = P.arp_by_dev(o.arp);
 		const hosts = P.leases_parse(readfile(leasefile()));
 
 		respond(ctx, {
 			ports: map(ports, (p) => {
-				const link = { carrier: sys(p.device, 'carrier'), speed: sys(p.device, 'speed'), duplex: sys(p.device, 'duplex') };
+				const link = { carrier: sys(p.device, 'carrier'), speed: sys(p.device, 'speed'), duplex: sys(p.device, 'duplex'),
+					rx_bytes: sys(p.device, 'statistics/rx_bytes'), tx_bytes: sys(p.device, 'statistics/tx_bytes') };
 				const macs = o.behind[p.device] ?? neigh[p.device] ?? [];
 
-				return P.port_info(p, roles[p.device], link, macs, hosts, o.here);
+				const info = P.port_info(p, roles[p.device], link, macs, hosts, o.here);
+
+				// The cable to the main router: warned about before it is cut (#401).
+				if (p.device == uplink)
+					info.uplink = true;
+
+				return info;
 			}),
 		});
 	});
@@ -125,8 +158,8 @@ function m_list(ctx) {
 function m_get_roles(ctx) {
 	const ports = board_ports();
 
-	configs(ctx, ['network'], (cfg) => {
-		respond(ctx, { roles: P.roles_of(ports, cfg.network), suggested: P.suggested_of(ports) });
+	configs(ctx, ['network', 'orbo'], (cfg) => {
+		respond(ctx, { roles: (is_switch(cfg) ? S : P).roles_of(ports, cfg.network), suggested: P.suggested_of(suggested(ports, cfg)) });
 	});
 }
 
@@ -152,15 +185,44 @@ function mwan3_ops(ports, cfg, roles) {
 	return b.ops();
 }
 
+/**
+ * setRoles in switch mode (#401). A caller whose port is unknown (on another network, so behind the
+ * main router) reaches the switch through the uplink: that port is then protected as theirs.
+ */
+function switch_roles(ctx, ports, roles, cfg, seen) {
+	const uplink = seen ? S.uplink_of(ports, seen, gateway(), P.bridge_name(cfg.network)) : null;
+	const bad = S.validate_roles(ports, roles, { request_port: seen?.here ?? uplink, uplink });
+
+	if (bad)
+		return fail(ctx, 'invalid', 'invalid port roles, nothing was staged', bad);
+
+	const b = U.builder(cfg);
+
+	P.port_ops(b, ports, S.port_roles(ports, cfg.network, roles), {});
+	S.vlan_ops(b, ports, roles);
+
+	const ops = b.ops();
+
+	if (!length(ops))
+		return relay(ctx, 'status', {});
+
+	relay(ctx, 'stage', { ops, label: P.LABEL });
+}
+
 function m_set_roles(ctx, args) {
 	if (!ctx.sid)
 		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
 
 	const ports = board_ports();
 	const roles = args.roles;
-	const here = type(roles) == 'object' ? observe(ports).here : null;
 
-	configs(ctx, ['network', 'dhcp', 'firewall', 'wireless', 'mwan3'], (cfg) => {
+	configs(ctx, ['network', 'dhcp', 'firewall', 'wireless', 'mwan3', 'orbo'], (cfg) => {
+		const seen = type(roles) == 'object' ? observe(ports, cfg.network) : null;
+
+		if (is_switch(cfg))
+			return switch_roles(ctx, ports, roles, cfg, seen);
+
+		const here = seen?.here;
 		// A map without a `wan` port is fine when a Wi-Fi uplink exists (committed or staged here).
 		const bad = P.validate_roles(ports, roles, here, P.has_wwan(cfg));
 

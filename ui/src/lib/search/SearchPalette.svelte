@@ -27,6 +27,7 @@
   import type { IconName } from '$lib/icons';
   import { navigate } from '$lib/router.svelte';
   import { search } from '$lib/shell/state.svelte';
+  import { switchMode } from '$lib/switch-mode.svelte';
   import { toast } from '$lib/toast.svelte';
   import Button from '$lib/components/Button.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -116,7 +117,10 @@
     active = 0;
     recent = readRecent();
     synonyms = parseSynonyms(t('search.synonyms'));
-    entries = staticEntries();
+    // switch mode (#401): what a switch does not have is not found; the way out of the mode is.
+    const shown = (e: SearchEntry) =>
+      e.id === 'setting.internet.mode' || !switchMode.hides(e.route?.split(/[/?]/)[1] ?? '');
+    entries = staticEntries().filter(shown);
     const gen = ++generation;
     loading = true;
     void loadDynamic((more) => {
@@ -124,7 +128,7 @@
       const ids = new Set(entries.map((e) => e.id));
       // Late results must not move the highlight away from the option the user picked.
       const was = active > 0 ? key(options[current]) : undefined;
-      entries = [...entries, ...more.filter((e) => !ids.has(e.id))];
+      entries = [...entries, ...more.filter((e) => !ids.has(e.id) && shown(e))];
       if (was)
         active = Math.max(
           0,

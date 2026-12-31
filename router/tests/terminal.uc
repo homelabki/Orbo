@@ -21,8 +21,8 @@
 // It removes ttyd again at the end when it installed it.
 
 import * as ubus from 'ubus';
-import { popen, access, readfile, writefile, stat, lsdir, open } from 'fs';
-import { big_endian } from 'orbo.files';
+import { popen, access, readfile, writefile, stat, lsdir } from 'fs';
+import { big_endian } from 'orbo.ports';
 
 const conn = ubus.connect();
 let failures = 0;
@@ -58,7 +58,7 @@ function wait_until(fn, seconds) {
 }
 
 // /proc/net/tcp is in host byte order (#403).
-const BIG = big_endian({ open });
+const BIG = big_endian(readfile);
 
 /** IPv4 addresses listening on a TCP port (/proc/net/tcp, state 0A). */
 function listeners(port) {

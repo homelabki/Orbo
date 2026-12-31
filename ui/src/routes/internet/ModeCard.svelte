@@ -1,6 +1,6 @@
 <!--
   @component
-  router mode (#290): the router's mode (router, repeater, bridge, satellite), each with what it does and
+  router mode (#290): the router's mode (router, repeater, bridge, satellite, access point, switch), each with what it does and
   what it needs. Picking another mode starts the existing flow (`modeStep`): join a Wi-Fi network, bridge
   mode on or off, an Internet port on the LAN screen, or the setup wizard for a satellite. Nothing changes
   until that flow stages it into safe apply.
@@ -29,6 +29,7 @@
     bridge: 'lan',
     satellite: 'mesh',
     ap: 'lan', // #345
+    switch: 'topology', // #401
   };
   const current = $derived(modeOf(cfg));
   const relayd = $derived(features.get('relayd')?.installed);

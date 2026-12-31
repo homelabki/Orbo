@@ -23,10 +23,11 @@
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
+  import PortPanel, { DENSE, type Port } from '$lib/components/PortPanel.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import { describeError, formatSize } from '$lib/states/describe';
   import { discardStaged, toDashboard } from '../leave';
+  import { steps } from '../draft.svelte';
   import type { StepProps } from '../steps';
   import { toBase64 } from '../../maintenance/upload';
   import {
@@ -94,11 +95,15 @@
     loading = false;
   }
 
-  const promises: { icon: IconName; title: string; text: string }[] = [
-    { icon: 'refresh', title: t('setup.welcome.promise.time'), text: t('setup.welcome.promise.timeText') },
+  const promises: { icon: IconName; title: string; text: string }[] = $derived([
+    {
+      icon: 'refresh',
+      title: t('setup.welcome.promise.time', { n: steps().length }),
+      text: t('setup.welcome.promise.timeText'),
+    },
     { icon: 'check', title: t('setup.welcome.promise.safe'), text: t('setup.welcome.promise.safeText') },
     { icon: 'external', title: t('setup.welcome.promise.luci'), text: t('setup.welcome.promise.luciText') },
-  ];
+  ]);
   const BAND: Record<WifiBand, { name: string; note: string }> = {
     '2g': { name: '2.4 GHz', note: t('setup.welcome.radio.2g') },
     '5g': { name: '5 GHz', note: t('setup.welcome.radio.5g') },
@@ -274,21 +279,21 @@
                 <span class="muted small">{t('setup.welcome.portsLinked', { n: linked })}</span>
               </div>
               <PortPanel size="sm" ports={panel} label={t('setup.welcome.portsLabel')} />
-              <ul class="ports">
-                {#each ports as p (p.device)}
-                  <li>
-                    <strong class="pl">{t('setup.welcome.port', { label: p.label })}</strong>
-                    <span class="peer">
-                      {[p.name, speed(p.speed), p.is_request_port ? t('setup.welcome.you') : '']
-                        .filter(Boolean)
-                        .join(' · ') || t('setup.welcome.nothing')}
-                    </span>
-                    <Badge tone={p.carrier ? 'success' : 'neutral'} dot>
-                      {t(p.carrier ? 'setup.welcome.linkUp' : 'setup.welcome.noLink')}
-                    </Badge>
-                  </li>
-                {/each}
-              </ul>
+              {#if ports.length <= DENSE}<ul class="ports">
+                  {#each ports as p (p.device)}
+                    <li>
+                      <strong class="pl">{t('setup.welcome.port', { label: p.label })}</strong>
+                      <span class="peer">
+                        {[p.name, speed(p.speed), p.is_request_port ? t('setup.welcome.you') : '']
+                          .filter(Boolean)
+                          .join(' · ') || t('setup.welcome.nothing')}
+                      </span>
+                      <Badge tone={p.carrier ? 'success' : 'neutral'} dot>
+                        {t(p.carrier ? 'setup.welcome.linkUp' : 'setup.welcome.noLink')}
+                      </Badge>
+                    </li>
+                  {/each}
+                </ul>{/if}
             </div>
           {/if}
 
