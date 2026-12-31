@@ -136,7 +136,7 @@ What to expect:
 - The box has a network of its own (192.168.50.x, or the next free one). It reaches the Internet and Orange's TV service. It does not reach your home devices nor the router's pages, and they do not reach it: an app that controls the box from your phone, or casting to the box, may not work. If you need that, this port role is not for you.
 - Live channels only go to the TV box's port, never to your home network or your Wi-Fi. Flooding of a home network by TV streams was reported for another provider (Bouygues), not for Orange: many Orange users put the box on their home network. Orbo keeps it apart to be safe.
 - The box uses Orange's own DNS servers, because the TV service needs them. Ad blocking and encrypted DNS do not apply to it.
-- With two Internet lines, the box always uses the Orange one. It has no Internet when that line is down.
+- With dual WAN, the box always uses the Orange line. It has no Internet when that line is down.
 
 If it does not work, plug the Livebox back in. To remove everything, give the port another role; it also goes when the uplink stops using the Orange profile (the port is then a home port again). Remove the role before you remove Orbo.
 

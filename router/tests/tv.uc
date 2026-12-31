@@ -151,7 +151,8 @@ function gone(what) {
 	wait_until(`${what}: igmpproxy stopped`, () => !length(proxy()), 30);
 	wait_until(`${what}: no TV device`, () => !stat('/sys/class/net/eth3.840') && !stat('/sys/class/net/br-orbo-tv'), 30);
 	check(`${what}: no igmpproxy configuration`, !stat('/var/etc/orbo-igmpproxy.conf'));
-	wait_until(`${what}: no firewall zone`, () => index(sh('nft list table inet fw4'), 'orbo_tv') < 0, 20);
+	// fw4 leaves the chains of a zone that went, empty: nothing leads to them.
+	wait_until(`${what}: no firewall zone`, () => !match(sh('nft list table inet fw4'), /(jump|goto) [a-z_]*orbo_tv|br-orbo-tv|eth3\.840/), 20);
 	check(`${what}: no section`, index(sh('uci show'), 'orbo_tv') < 0 && index(sh('uci show orbo'), 'orbo.tv') < 0, sh('uci show | grep -e orbo_tv -e orbo.tv'));
 	wait_until(`${what}: the port is on Home`, () => index(sh('ls /sys/class/net/br-lan/brif'), 'tvb0') >= 0, 20);
 }
@@ -168,9 +169,10 @@ function run_test() {
 		"config globals 'globals'", "\toption mmx_mask '0x3F00'",
 		"config interface 'wan'", "\toption enabled '1'", "\toption family 'ipv4'",
 		"config interface 'wan2'", "\toption enabled '1'", "\toption family 'ipv4'",
-		"config member 'wan_m'", "\toption interface 'wan'",
-		"config policy 'first'", "\tlist use_member 'wan_m'",
-		"config rule 'all'", "\toption dest_ip '0.0.0.0/0'", "\toption use_policy 'first'", '',
+		"config member 'wan_m1'", "\toption interface 'wan'", "\toption metric '1'", "\toption weight '1'",
+		"config member 'wan2_m2'", "\toption interface 'wan2'", "\toption metric '2'", "\toption weight '1'",
+		"config policy 'failover'", "\tlist use_member 'wan_m1'", "\tlist use_member 'wan2_m2'",
+		"config rule 'default_rule_v4'", "\toption dest_ip '0.0.0.0/0'", "\toption family 'ipv4'", "\toption use_policy 'failover'", '',
 	]));
 
 	const c = cursor();
@@ -203,7 +205,11 @@ function run_test() {
 	const bare = call('orbo.ports', 'getRoles');
 
 	check('no TV port is offered without a provider that has TV', bare?.tv == null && bare?.roles?.tvb0 == 'lan', bare);
-	check('and none is accepted', call('orbo.ports', 'setRoles', { roles: roles('tv') })?.error?.fields?.['roles.tvb0'] == 'no-tv');
+
+	// A refusal comes with a ubus error: no body here (the codes are unit-tested).
+	const refused = call('orbo.ports', 'setRoles', { roles: roles('tv') });
+
+	check('and none is accepted', (refused == null || refused.error != null) && call('orbo.apply', 'status')?.state == 'idle', refused);
 
 	if (!change('Orange', 'orbo.wan', 'setUplink', uplink(ORANGE)))
 		return;
@@ -231,7 +237,9 @@ function run_test() {
 
 	/* 2. igmpproxy ──────────────────────────────────────────────────── */
 
-	wait_until('igmpproxy installed itself and runs', () => length(proxy()) > 0, 300);
+	// The package starts its own service first, until the install job hands over to Orbo's.
+	wait_until("igmpproxy installed itself and Orbo's service runs it", () => index(sh('ps w | grep "[i]gmpproxy"'), '-n /var/etc/orbo-igmpproxy.conf') > 0, 300);
+	wait_until('the install job is over', () => !call('orbo.packages', 'wanted')?.job && index(sh('ps w | grep "[a]pk "'), 'igmpproxy') < 0, 60);
 	check('one igmpproxy, with the configuration of Orbo', length(split(proxy(), ' ')) == 1 && index(sh('ps w | grep "[i]gmpproxy"'), '/var/etc/orbo-igmpproxy.conf') > 0, sh('ps w | grep igmpproxy'));
 	check("the package's own service is off", system('/etc/init.d/igmpproxy enabled') != 0);
 
