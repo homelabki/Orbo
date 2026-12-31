@@ -42,13 +42,14 @@
         "orbo.guestpass": ["status"],
         "orbo.wifischedule": ["status"],
         "orbo.leds": ["status"],
+        "orbo.poe": ["status"],
         "orbo.check": ["status"],
         "orbo.accounts": ["list"],
         "orbo.firmware": ["status"],
         "orbo.homeassistant": ["status"],
         "orbo.approval": ["status"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna", "poe"]
     },
     "write": {
       "ubus": {
@@ -77,6 +78,7 @@
         "orbo.guestpass": ["end", "start"],
         "orbo.wifischedule": ["override"],
         "orbo.leds": ["blink", "set"],
+        "orbo.poe": ["restart", "setPort"],
         "orbo.check": ["start", "tool"],
         "orbo.notify": ["set", "test", "weeklySend"],
         "orbo.allowance": ["lift", "set"],
@@ -86,7 +88,7 @@
         "orbo.homeassistant": ["configure", "test"],
         "orbo.approval": ["approve", "restart", "revoke", "setEnabled"]
       },
-      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna"]
+      "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna", "poe"]
     }
   },
   "orbo-family": {
