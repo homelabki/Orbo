@@ -195,8 +195,8 @@
     onkeydown={onRoleKey}
   >
     {#each roleList as r (r)}
-      {@const on = roleOf(p) === r}
-      {@const blocked = offBlocked(p, r)}
+      {const on = $derived(roleOf(p) === r)}
+      {const blocked = $derived(offBlocked(p, r))}
       <button
         type="button"
         role="radio"
@@ -251,8 +251,8 @@
   {#if phone && !many}
     <ul class="m-list" aria-label={t('ports.label')}>
       {#each ports as p (p.device)}
-        {@const open = expanded === p.device}
-        {@const r = roleOf(p)}
+        {const open = $derived(expanded === p.device)}
+        {const r = $derived(roleOf(p))}
         <li>
           <button
             type="button"

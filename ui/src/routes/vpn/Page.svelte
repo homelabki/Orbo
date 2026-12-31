@@ -182,7 +182,7 @@
     />
   {/if}
 {:else}
-  {@const s = vpn.data}
+  {const s = $derived(vpn.data)}
   <div class="head">
     <h2 class="title">{headline(s)}</h2>
     <p class="lead">{t('vpn.lead')}</p>
@@ -252,7 +252,7 @@
   {:else if dialog?.kind === 'import'}
     <ImportModal onclose={() => (dialog = null)} />
   {:else if dialog?.kind === 'pick'}
-    {@const c = dialog.client}
+    {const c = $derived(dialog.client)}
     <DevicePicker
       client={c}
       taken={s.clients.flatMap((x) => x.devices.map((d) => d.mac))}
@@ -261,7 +261,7 @@
       onclose={() => (dialog = null)}
     />
   {:else if dialog?.kind === 'client-rename' || dialog?.kind === 'client-remove'}
-    {@const d = dialog}
+    {const d = $derived(dialog)}
     <PeerModal
       kind={d.kind === 'client-rename' ? 'rename' : 'remove'}
       peer={d.client}
@@ -270,7 +270,7 @@
       onclose={() => (dialog = null)}
     />
   {:else if dialog?.kind === 'rename' || dialog?.kind === 'remove' || dialog?.kind === 'renew'}
-    {@const d = dialog}
+    {const d = $derived(dialog)}
     <PeerModal
       kind={d.kind}
       peer={d.peer}

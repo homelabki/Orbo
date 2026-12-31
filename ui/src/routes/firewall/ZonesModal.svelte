@@ -70,8 +70,8 @@
           </span>
         </legend>
         {#each zones.filter((b) => b !== a) as b (b.name)}
-          {@const k = pairKey(a.name, b.name)}
-          {@const locked = matrix.get(a.name, b.name).locked}
+          {const k = $derived(pairKey(a.name, b.name))}
+          {const locked = $derived(matrix.get(a.name, b.name).locked)}
           <Toggle
             label={t('firewall.zones.to', { zone: b.label })}
             description={locked ? t('firewall.zones.locked') : undefined}

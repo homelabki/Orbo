@@ -89,29 +89,33 @@
         <span class="day"></span>
         <div class="hours" aria-hidden="true">
           {#each hours as h (h)}
-            <span class="hour muted num" class:sparse={h % 6 !== 0}>
+            <span class={['hour muted num', h % 6 !== 0 && 'sparse']}>
               {h % 3 === 0 ? String(h).padStart(2, '0') : ''}
             </span>
           {/each}
         </div>
       </div>
       {#each WEEK as d (d)}
-        {@const i = DAYS.indexOf(d)}
-        {@const today = now?.day === i}
+        {const i = $derived(DAYS.indexOf(d))}
+        {const today = $derived(now?.day === i)}
         <div class="row">
-          <span class="day" class:today>{t(`parental.day.${d}`)}</span>
+          <span class={['day', today && 'today']}>{t(`parental.day.${d}`)}</span>
           <div class="bar">
             <div class="grid" aria-hidden="true">
-              {#each hours as h (h)}<span class:line={h > 0}></span>{/each}
+              {#each hours as h (h)}<span class={[h > 0 && 'line']}></span>{/each}
             </div>
             {#each days[i] ?? [] as b (b.from)}
-              <span class="block" class:end={b.end} style:left={pct(b.from)} style:width={pct(b.to - b.from)}>
+              <span
+                class={['block', b.end && 'end']}
+                style:left={pct(b.from)}
+                style:width={pct(b.to - b.from)}
+              >
                 {b.label}
               </span>
             {/each}
             {#if today && now}
               <span class="now-line" style:left={pct(now.minute)}></span>
-              <span class="now-tag" class:flip={now.minute > 1080} style:left={pct(now.minute)}>
+              <span class={['now-tag', now.minute > 1080 && 'flip']} style:left={pct(now.minute)}>
                 {t('parental.timeline.nowTag', { time: hhmm(now.minute) })}
               </span>
             {/if}

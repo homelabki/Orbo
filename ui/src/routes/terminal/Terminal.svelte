@@ -119,7 +119,7 @@
   </div>
 
   {#if phase === 'failed' && error}
-    {@const reason = openError(error)}
+    {const reason = $derived(openError(error))}
     {#if reason}
       <Banner tone="danger" title={t('terminal.error.title')}>
         {reason}

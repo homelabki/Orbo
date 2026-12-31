@@ -279,7 +279,7 @@
             {/each}
           </ul>
           {#if wantDrive}
-            {@const d = wantDrive}
+            {const d = $derived(wantDrive)}
             <FeatureGate feature="extroot">
               <div class="row">
                 <Button variant="primary" size="sm" onclick={() => (confirmDrive = d)} disabled={busy}>
@@ -400,7 +400,7 @@
   }}
 >
   {#if confirmDrive}
-    {@const n = driveName(confirmDrive)}
+    {const n = $derived(driveName(confirmDrive))}
     <ul class="steps small">
       <li>{t('storage.space.drive.erase', { name: n })}</li>
       <li>{t('storage.space.drive.copy')}</li>

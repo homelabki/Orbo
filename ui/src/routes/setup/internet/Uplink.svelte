@@ -138,7 +138,7 @@
             {t('setup.internet.detect.again')}
           </Button>
         {:else if probe.result.dhcp}
-          {@const d = probe.result.dhcp}
+          {const d = $derived(probe.result.dhcp)}
           <span class="ok-ico"><Icon name="check" size={18} /></span>
           <span>
             <strong>{t('setup.internet.detect.dhcp', { what })}</strong>

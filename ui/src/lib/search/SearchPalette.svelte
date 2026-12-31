@@ -302,7 +302,7 @@
             <div role="group" aria-labelledby="{uid}-g-{s.key}">
               <div id="{uid}-g-{s.key}" class="group-label">{s.label}</div>
               {#each s.options as o, k (key(o))}
-                {@const i = s.start + k}
+                {const i = $derived(s.start + k)}
                 <!-- Options are chosen with the keyboard through the combobox; the click is for pointers. -->
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <div

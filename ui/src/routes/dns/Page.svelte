@@ -113,8 +113,8 @@
     />
   {/if}
 {:else}
-  {@const s = dns.data}
-  {@const l = log.data}
+  {const s = $derived(dns.data)}
+  {const l = $derived(log.data)}
   <div class="head">
     <div class="head-text">
       <h2 class="title">{head?.title}</h2>

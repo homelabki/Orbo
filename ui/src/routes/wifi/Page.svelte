@@ -237,7 +237,7 @@
     />
   {/if}
 {:else}
-  {@const c = cfg.data}
+  {const c = $derived(cfg.data)}
   <div class="head">
     <div class="head-text">
       <h2 class="title">
@@ -279,7 +279,7 @@
 
     <!-- guest access (#359) -->
     {#if pass.data}
-      {@const p = pass.data.pass}
+      {const p = $derived(pass.data.pass)}
       <div id="wifi-guest-pass">
         <GuestPassCard
           status={pass.data}
@@ -373,7 +373,7 @@
       onclose={() => (dialog = null)}
     />
   {:else if dialog?.kind === 'off'}
-    {@const n = dialog.net}
+    {const n = $derived(dialog.net)}
     <Modal
       open
       icon="alert"

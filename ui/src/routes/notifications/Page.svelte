@@ -152,7 +152,7 @@
     />
   {/if}
 {:else}
-  {@const s = settings.data}
+  {const s = $derived(settings.data)}
   <div class="grid">
     <div class="col">
       <Card title={t('notify.main.title')}>
@@ -392,7 +392,7 @@
 {/if}
 
 {#snippet testRow(ch: NotifyChannelId, can: boolean)}
-  {@const o = last?.channels?.[ch]}
+  {const o = $derived(last?.channels?.[ch])}
   <div class="testrow">
     <Button icon="bell" disabled={!can || testing !== null || saving} onclick={() => void sendTest(ch)}>
       {testing === ch ? t('notify.test.sending') : t('notify.test.button')}

@@ -73,7 +73,7 @@
       rows={rows(d.top_blocked)}
     >
       {#snippet action(item)}
-        {@const allowed = allow.includes(item.domain)}
+        {const allowed = $derived(allow.includes(item.domain))}
         <Button
           size="sm"
           variant="secondary"

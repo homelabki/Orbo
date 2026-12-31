@@ -38,7 +38,7 @@
 
 <Card title={t('internet.allowance.title')} meta={t('internet.allowance.meta')}>
   {#each rows as r (r.interface)}
-    {@const pct = usedPct(r)}
+    {const pct = $derived(usedPct(r))}
     <div class="row" data-uplink={r.interface}>
       <div class="text">
         <span class="line">

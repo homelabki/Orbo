@@ -111,7 +111,7 @@
           <legend>{t('firewall.cast.networks')}</legend>
           <div class="nets">
             {#each cur.nets as n (n.id)}
-              {@const on = picked.includes(n.id)}
+              {const on = $derived(picked.includes(n.id))}
               <label class="check">
                 <input
                   type="checkbox"

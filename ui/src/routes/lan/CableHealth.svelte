@@ -39,7 +39,7 @@
       {#each issues as i (i.id)}
         {#snippet actions()}
           {#if i.reset}
-            {@const r = i.reset}
+            {const r = $derived(i.reset)}
             <Button size="sm" disabled={busy} onclick={() => reset(r.device, r.what)}>{r.label}</Button>
           {/if}
         {/snippet}
@@ -55,7 +55,7 @@
         <p class="muted">{t('lan.cables.usual.text')}</p>
         <ul>
           {#each listed as p (p.device)}
-            {@const u = usual.get(p.device)}
+            {const u = $derived(usual.get(p.device))}
             <li>
               <strong>{t('ports.port', { label: p.label })}</strong>
               <span class="muted">

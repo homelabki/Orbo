@@ -34,7 +34,7 @@
   });
 </script>
 
-<div class="demo" class:signed={!!onTryApply} role="region" aria-label={t('demo.label')}>
+<div class={['demo', !!onTryApply && 'signed']} role="region" aria-label={t('demo.label')}>
   <Icon name="info" />
   <p><strong>{t('demo.title')}</strong> <span class="body">{t('demo.body')}</span></p>
   <a class="link" href="../#install">{t('demo.install')}</a>

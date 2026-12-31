@@ -89,7 +89,7 @@
       </div>
       <p class="muted">{t('internet.speedsched.quiet')}</p>
       {#each form.lines as l (l.iface)}
-        {@const s = lineOf(l.iface)}
+        {const s = $derived(lineOf(l.iface))}
         <fieldset>
           <legend class="sr-only">{name(l.iface)}</legend>
           <Toggle

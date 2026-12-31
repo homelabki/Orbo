@@ -194,8 +194,8 @@
 
 {#snippet signal(r: Row)}
   {#if r.signal !== undefined}
-    {@const lvl = signalLevel(r.signal)}
-    {@const n = signalBars(r.signal)}
+    {const lvl = $derived(signalLevel(r.signal))}
+    {const n = $derived(signalBars(r.signal))}
     <span class="sig {lvl}">
       <span class="bars" aria-hidden="true">
         {#each [4, 7, 10, 13] as h, i (h)}<span class={[i < n && 'on']} style:height="{h}px"></span>{/each}
@@ -302,7 +302,7 @@
       {/snippet}
     </EmptyState>
   {:else if phone.current}
-    {@const newOnes = view.filter === 'all' && !view.q ? shown.filter((r) => r.isNew) : []}
+    {const newOnes = $derived(view.filter === 'all' && !view.q ? shown.filter((r) => r.isNew) : [])}
     {#if newOnes.length}
       <h3 class="overline">{t('clients.group.new')}</h3>
       <div class="cards">
