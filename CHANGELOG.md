@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.8.0 (2026-12-31)
+
+[Compare v1.7.0...v1.8.0](https://github.com/homelabki/Orbo/compare/v1.7.0...v1.8.0)
+
+**Orbo now runs on switches, access points and small devices, not only on routers.** New features are off until you turn them on unless noted. **Switches:** a switch mode with a network per port and a front panel for up to 52 ports; PoE per port, with a restart for a frozen access point or camera. **Every architecture:** checked in virtual machines on MIPS (both byte orders), 32-bit ARM, arm64 and x86; a device needs OpenWrt 25.12, 128 MB of RAM and 16 MB of flash. **Lighter package:** dual WAN, SQM, WireGuard and encrypted DNS are installed on routers only. **Wi-Fi:** several passwords on one network, one per person or device, each leading to Home, Guest or Smart home (WPA2 only; leading to another network depends on the Wi-Fi chip, and ath11k and ath12k cannot). **Security:** two-step sign-in with a 6-digit code, and a page that lists what is open from the Internet (always there). **Watching over the network:** cable health (on by default), scheduled speed tests, a weekly summary, a history of changes with undo (on by default). **Access points and switches:** updated from the main router, one at a time. **Lights:** off, off at night, or blinking to find a device.
+
+**Before you update a router:** keep it connected to the Internet. The four router packages are removed and put back during the update; if a download fails, Orbo tries again by itself, and dual WAN, SQM, VPN and encrypted DNS wait until then. Do not start this update through the router's own VPN. **Good to know:** two-step sign-in protects Orbo, not LuCI or SSH; turn it off before going back to an older version. Update each access point by hand once to 1.8, then turn on updates from the main router there. Fast roaming is turned off on a network where a password leads elsewhere. **Fixed:** installing the encrypted DNS package could turn it on by itself; Guest and Smart home behind a mesh satellite could stay cut off after a network restart (update both routers). **Not yet tried on real hardware:** all of the above, in particular real switches, PoE, damaged cables, Wi-Fi passwords over the air and updating access points from the main router. Start with one device.
+
+### Features
+
+- **router:** every architecture and small devices, with measured minimums ([#403](https://github.com/homelabki/Orbo/pull/403)) ([#416](https://github.com/homelabki/Orbo/pull/416))
+- **router:** PoE per port: power, on/off, restart a frozen device ([#402](https://github.com/homelabki/Orbo/pull/402)) ([#418](https://github.com/homelabki/Orbo/pull/418))
+- **router:** Wi-Fi passwords per device or person ([#392](https://github.com/homelabki/Orbo/pull/392)) ([#411](https://github.com/homelabki/Orbo/pull/411))
+- **router:** cable health, slow links, errors and loops ([#393](https://github.com/homelabki/Orbo/pull/393)) ([#407](https://github.com/homelabki/Orbo/pull/407))
+- **router:** two-step sign-in, enforced by rpcd ([#395](https://github.com/homelabki/Orbo/pull/395)) ([#410](https://github.com/homelabki/Orbo/pull/410))
+- **router:** change history with undo ([#399](https://github.com/homelabki/Orbo/pull/399)) ([#412](https://github.com/homelabki/Orbo/pull/412))
+- **router:** switch mode, Orbo on a managed switch ([#401](https://github.com/homelabki/Orbo/pull/401)) ([#413](https://github.com/homelabki/Orbo/pull/413))
+- **router:** scheduled speed test with an alert under the promised speed ([#405](https://github.com/homelabki/Orbo/pull/405))
+- **packaging:** dual WAN, SQM, WireGuard and encrypted DNS packages only on a router ([#403](https://github.com/homelabki/Orbo/pull/403)) ([#414](https://github.com/homelabki/Orbo/pull/414))
+- **router:** device lights off, off at night, or blinking to find it ([#400](https://github.com/homelabki/Orbo/pull/400)) ([#404](https://github.com/homelabki/Orbo/pull/404))
+- **router:** what is open from the Internet, with an opinion on each ([#396](https://github.com/homelabki/Orbo/pull/396)) ([#409](https://github.com/homelabki/Orbo/pull/409))
+- **router:** update access points from the main router, one at a time ([#394](https://github.com/homelabki/Orbo/pull/394)) ([#406](https://github.com/homelabki/Orbo/pull/406))
+- **router:** weekly summary by ntfy, Telegram or e-mail ([#398](https://github.com/homelabki/Orbo/pull/398)) ([#408](https://github.com/homelabki/Orbo/pull/408))
+
+### Fixes
+
+- **router:** Guest and Smart home on mesh satellites keep working after a LAN restart ([#419](https://github.com/homelabki/Orbo/issues/419)) ([#422](https://github.com/homelabki/Orbo/pull/422))
+- **ci:** retry cut package downloads in the QEMU suite ([#417](https://github.com/homelabki/Orbo/pull/417))
+
+### Other
+
+- **ui:** dev dependencies, Svelte 5.63 with declaration tags ([#421](https://github.com/homelabki/Orbo/pull/421))
+- two tests no longer depend on the exact second ([#420](https://github.com/homelabki/Orbo/pull/420))
+
 ## 1.7.0 (2026-12-26)
 
 [Compare v1.6.0...v1.7.0](https://github.com/homelabki/Orbo/compare/v1.6.0...v1.7.0)
