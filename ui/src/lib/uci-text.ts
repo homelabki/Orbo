@@ -23,7 +23,7 @@ export function uciText(sections: (UciSection | undefined)[], opts: UciTextOptio
         .filter(([k]) => !k.startsWith('.'))
         .flatMap(([k, v]) =>
           Array.isArray(v)
-            ? v.map((x) => `${indent}list ${k} ${quote(String(x))}`)
+            ? v.map((x) => `${indent}list ${k} ${quote(secret?.has(k) ? '••••••••' : String(x))}`)
             : [`${indent}option ${k} ${quote(secret?.has(k) ? '••••••••' : String(v))}`],
         );
       return [head, ...lines].join('\n');

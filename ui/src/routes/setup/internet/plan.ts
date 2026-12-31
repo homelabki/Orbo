@@ -16,6 +16,7 @@ import {
 } from '$api';
 import { satelliteErrors } from '$lib/mesh/mesh'; // mesh (#250)
 import { t } from '$i18n';
+import { dhcpErrors, dhcpSettings, ORANGE_VLAN, type UplinkKind } from '$lib/uplink/uplink'; // #425
 
 export type WiredId = 'wan' | 'wan2';
 /** The tiles of W4: the three `WizardInternet` modes. */
@@ -28,7 +29,7 @@ export type Probe = { state: 'checking' } | { state: 'done'; result: WanDetect }
 export const probeCache = new Map<string, Probe>();
 
 export const WIRED: WiredId[] = ['wan', 'wan2'];
-export const PROTOS: UplinkProto[] = ['dhcp', 'pppoe', 'static', 'modem'];
+export const PROTOS: UplinkKind[] = ['dhcp', 'pppoe', 'static', 'modem', 'orange'];
 
 /** One problem with a field: an i18n code (`setup.internet.error.*`) and its values. */
 export interface FieldIssue {
@@ -136,8 +137,11 @@ export function dualErrors(d: WizardDual, wwan?: WizardWwan): InternetErrors {
 }
 
 /** Switch an uplink's connection type, keeping what was typed for the others. */
-export function withProto(u: WizardUplink, proto: UplinkProto, modem?: string): WizardUplink {
-  const next: WizardUplink = { ...u, proto };
+export function withProto(u: WizardUplink, kind: UplinkKind, modem?: string): WizardUplink {
+  const proto: UplinkProto = kind === 'orange' ? 'dhcp' : kind;
+  const { orange, ...rest } = u;
+  if (kind === 'orange') return { ...rest, proto, orange: orange ?? { username: '', macaddr: '' } };
+  const next: WizardUplink = { ...rest, proto };
   if (proto === 'pppoe') next.pppoe ??= { username: '', password: '' };
   if (proto === 'static') next.static ??= { address: '', mask: 24, gateway: '', dns: [] };
   if (proto === 'modem') next.modem ??= { device: modem ?? '', apn: '' };
@@ -151,13 +155,15 @@ export function cleanUplink(u: WizardUplink): WizardUplink {
   if (u.proto === 'pppoe' && u.pppoe) out.pppoe = { ...u.pppoe };
   if (u.proto === 'static' && u.static) out.static = { ...u.static, dns: u.static.dns.filter(Boolean) };
   if (u.proto === 'modem' && u.modem) out.modem = { ...u.modem };
-  return out;
+  return { ...out, ...dhcpSettings(u) };
 }
 
-export function uplinkErrors(u: WizardUplink, i: number): InternetErrors {
+/** `saved`: the Orange login whose password the router has (#425). */
+export function uplinkErrors(u: WizardUplink, i: number, saved?: string): InternetErrors {
   const f = `internet.uplinks.${i}`;
   const out: InternetErrors = {};
   if (u.name !== undefined && u.name.length > 32) out[`${f}.name`] = { code: 'too-long' };
+  for (const [k, code] of Object.entries(dhcpErrors(u, saved))) out[`${f}.${k}`] = { code };
   if (u.proto === 'pppoe') {
     if (!u.pppoe?.username) out[`${f}.pppoe.username`] = { code: 'required' };
     if (!u.pppoe?.password) out[`${f}.pppoe.password`] = { code: 'required' };
@@ -191,11 +197,15 @@ export function wwanErrors(w: WizardWwan | undefined): InternetErrors {
 }
 
 /** Every client-side problem of the section, plus `internet.mode` `no-port` when a needed port is missing. */
-export function internetErrors(v: WizardInternet, roles: PortRoles): InternetErrors {
+export function internetErrors(
+  v: WizardInternet,
+  roles: PortRoles,
+  saved: Partial<Record<WiredId, string>> = {},
+): InternetErrors {
   let out: InternetErrors = {};
   for (const id of needs(v.mode))
     if (!Object.values(roles).includes(id)) out['internet.mode'] ??= { code: 'no-port', params: { id } };
-  v.uplinks.forEach((u, i) => (out = { ...out, ...uplinkErrors(u, i) }));
+  v.uplinks.forEach((u, i) => (out = { ...out, ...uplinkErrors(u, i, saved[u.interface]) }));
   if (v.mode === 'wwan') out = { ...out, ...wwanErrors(v.wwan) };
   if (v.mode === 'dual' && v.dual) out = { ...out, ...dualErrors(v.dual, v.wwan) };
   // mesh (#250)
@@ -227,7 +237,11 @@ export function issueMessage(field: string, issue: FieldIssue): string {
     .replace(/^internet\./, '')
     .replace(/^uplinks\.\d+\./, '')
     .replace(/\.\d+(?=\.|$)/g, '');
-  for (const key of [`setup.internet.error.${sub}.${issue.code}`, `setup.internet.error.${issue.code}`]) {
+  for (const key of [
+    `uplink.error.${sub}.${issue.code}`,
+    `setup.internet.error.${sub}.${issue.code}`,
+    `setup.internet.error.${issue.code}`,
+  ]) {
     const msg = t(key, issue.params);
     if (msg !== key) return msg;
   }
@@ -252,9 +266,12 @@ export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortIn
         `option ipaddr '${u.static?.address ?? ''}/${u.static?.mask ?? ''}'`,
         `option gateway '${u.static?.gateway ?? ''}'`,
       );
+    } else if (u.orange) {
+      // #425
+      parts.push(`option device '${dev}.${ORANGE_VLAN}'`, `option proto 'dhcp'`, `list sendopts '••••'`);
     } else if (u.proto === 'modem')
       parts.push(`option proto 'modemmanager'`, `option apn '${u.modem?.apn ?? ''}'`);
-    else parts.push(`option device '${dev}'`, `option proto 'dhcp'`);
+    else parts.push(`option device '${u.vlan ? `${dev}.${u.vlan}` : dev}'`, `option proto 'dhcp'`);
     parts.push(`option metric '${metric}'`);
     lines.push(parts.join('  '));
   });

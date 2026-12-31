@@ -1,0 +1,23 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Orange (#425), sourced by /lib/netifd/dhcpv6.script on every DHCPv6 event ($1 device, $2 event): the same as
+# /etc/udhcpc.user.d/orbo-orange, with option 17.
+
+case "$INTERFACE" in
+	wan6 | wan26)
+		orbo_line="${INTERFACE%6}"
+		if [ "$(uci -q get "orbo.provider_$orbo_line.provider")" = orange ]; then
+			case "$2" in
+				started)
+					rm -f "/var/run/orbo/orange-$orbo_line.v6"
+					/usr/libexec/orbo-orange load "$orbo_line" "$1"
+					;;
+				bound | updated | rebound)
+					mkdir -p -m 0700 /var/run/orbo
+					echo "$OPTION_17" >"/var/run/orbo/orange-$orbo_line.v6"
+					;;
+			esac
+		fi
+		;;
+esac

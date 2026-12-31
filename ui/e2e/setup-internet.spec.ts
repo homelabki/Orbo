@@ -122,3 +122,20 @@ test('Internet: satellite of another Orbo router, over a cable (#250)', async ({
   await expect(heading(page)).toHaveText('Last details');
   await expect(page.getByRole('list').getByText('LAN', { exact: true })).toHaveCount(0);
 });
+
+test('Internet: Orange (France) in the wizard, no probe result shown (#425)', async ({ page }) => {
+  await openInternet(page);
+  const single = page.getByRole('radio', { name: 'Single connection' });
+  await single.focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('radio', { name: 'Orange (France) · experimental' }).click();
+  await expect(page.getByText('answered on DHCP')).toHaveCount(0);
+  await expect(page.getByText('Keep the Livebox.')).toBeVisible();
+  await expect(next(page)).toBeDisabled();
+  await page.getByLabel('Orange login').fill('fti/abc1234');
+  await page.getByLabel('Orange password', { exact: true }).fill('xyz9876');
+  await page.getByLabel('MAC address of the Livebox').fill('021122AABBCC');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(heading(page)).toHaveText('Set up your home network');
+});

@@ -431,6 +431,7 @@
     <BridgeModal on={dialog.on} cfg={c} overview={ov} onclose={() => (dialog = null)} />
   {:else if dialog}
     <UplinkModal
+      reload={cfg.reload}
       mode={dialog.kind}
       target={dialog.kind === 'edit' ? dialog.id : undefined}
       cfg={c}

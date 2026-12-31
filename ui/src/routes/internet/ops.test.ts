@@ -364,3 +364,23 @@ describe('format', () => {
     );
   });
 });
+
+describe('DHCP extras (#425)', () => {
+  it('reads the VLAN, the MAC address and Orange, and hides the authentication value', () => {
+    const c = cfg();
+    const base = String(c.network!.wan!.device);
+    c.network!.wan!.device = `${base}.832`;
+    expect(readUplink(c, 'wan')).toMatchObject({ proto: 'dhcp', vlan: 832 });
+    const head = { '.type': 'device', '.name': 'x', '.anonymous': false, '.index': 90 };
+    c.network!.x = { ...head, name: `${base}.832`, macaddr: '02:11:22:aa:bb:cc', orbo_uplink: 'wan' };
+    expect(readUplink(c, 'wan')).toMatchObject({ vlan: 832, macaddr: '02:11:22:aa:bb:cc' });
+    c.orbo!.provider_wan = { ...head, '.type': 'provider', provider: 'orange', login: 'fti/abc1234' };
+    expect(readUplink(c, 'wan')).toEqual({
+      name: 'Fiber',
+      proto: 'dhcp',
+      orange: { username: 'fti/abc1234', macaddr: '02:11:22:aa:bb:cc' },
+    });
+    c.network!.wan!.sendopts = ['90:00aabb'];
+    expect(uciText([c.network!.wan!])).not.toContain('00aabb');
+  });
+});

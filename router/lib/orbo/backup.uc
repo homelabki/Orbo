@@ -571,7 +571,7 @@ function remote_rotate(sent, name, keep) {
 /* ── comparing two configurations ────────────────────────────────────── */
 
 /** Options whose values are not shown (passwords, keys): only that they changed. */
-const SECRET = /(^|_)(key|password|passwd|secret|psk|passphrase|hash|token|private_key|preshared_key)$/;
+const SECRET = /(^|_)(sendopts|key|password|passwd|secret|psk|passphrase|hash|token|private_key|preshared_key)$/;
 const HIDDEN = '(hidden)';
 
 function show(option, v) {

@@ -284,6 +284,10 @@ function changes_of(ops, label) {
 	let n = 0;
 
 	const add = (c) => {
+		// Orange (#425): the line's authentication value, as in `orbo.apply diff`.
+		if (c.option == 'sendopts' && c.value != null)
+			c.value = '(hidden)';
+
 		if (label != null)
 			c.label = label;
 

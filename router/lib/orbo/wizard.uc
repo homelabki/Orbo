@@ -18,6 +18,8 @@ import * as K from 'orbo.packages';	// router packages (#403)
 import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
+import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
+import * as O from 'orbo.orange';	// Orange (#425)
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as S from 'orbo.switchmode';	// switch mode (#401)
 
@@ -334,6 +336,21 @@ function uplink_of(cfg, id) {
 
 		if (m)
 			u.pppoe.vlan = +m[1];
+	}
+	else if (proto == 'dhcp') {
+		// VLAN, MAC address and the Orange profile (#425)
+		const mac = D.mac_of(cfg?.network, id), orange = O.read(cfg, id, mac);
+		const vlan = D.split_device(U.opt(s, 'device'))?.vlan;
+
+		if (orange)
+			u.orange = orange;
+		else {
+			if (vlan != null)
+				u.vlan = vlan;
+
+			if (mac)
+				u.macaddr = mac;
+		}
 	}
 	else if (proto == 'static') {
 		const c = U.iface_cidr(s);
@@ -760,42 +777,8 @@ function validate_plan(plan, ctx) {
 			if (u.name != null && (!is_str(u.name) || !length(u.name) || chars(u.name) > 32 || has_newline(u.name)))
 				e(`${f}.name`, 'too-long');
 
-			if (u.proto == 'pppoe') {
-				if (!is_str(u.pppoe?.username) || !length(u.pppoe.username))
-					e(`${f}.pppoe.username`, 'required');
-
-				if (!is_str(u.pppoe?.password) || !length(u.pppoe.password))
-					e(`${f}.pppoe.password`, 'required');
-
-				if (u.pppoe?.vlan != null && !is_int(u.pppoe.vlan, 1, 4094))
-					e(`${f}.pppoe.vlan`, 'out-of-range');
-			}
-			else if (u.proto == 'static') {
-				const st = u.static;
-
-				if (!U.is_ipv4(st?.address))
-					e(`${f}.static.address`, 'bad-value');
-
-				if (!is_int(st?.mask, 1, 32))
-					e(`${f}.static.mask`, 'out-of-range');
-
-				if (!U.is_ipv4(st?.gateway))
-					e(`${f}.static.gateway`, 'bad-value');
-
-				const dns = arr(st?.dns);
-
-				for (let j = 0; j < length(dns); j++)
-					if (!U.is_ipv4(dns[j]))
-						e(`${f}.static.dns.${j}`, 'bad-value');
-			}
-			else if (u.proto == 'modem') {
-				if (!(u.modem?.device in (ctx.modems ?? [])))
-					e(`${f}.proto`, 'no-modem');
-				else if (!is_str(u.modem?.apn) || !length(u.modem.apn))
-					e(`${f}.modem.apn`, 'required');
-			}
-			else if (u.proto != 'dhcp')
-				e(`${f}.proto`, 'bad-value');
+			for (let x in W.uplink_errors(u, ctx))
+				e(`${f}.${x[0]}`, x[1]);
 		}
 
 		if (inet.mode == 'dual') {

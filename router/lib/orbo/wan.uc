@@ -12,6 +12,8 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
+import * as O from 'orbo.orange';	// Orange (#425)
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -255,7 +257,7 @@ function link_of(assoc, info) {
 }
 
 /** `WanStatus` of uplink `id`, or null when it is not configured (no section, or `disabled 1`). */
-function uplink_status(cfg, dump, id, mwan3, speeds) {
+function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 	const s = cfg?.network?.[id];
 
 	if (s == null || s['.type'] != 'interface' || opt(s, 'disabled') == '1')
@@ -312,6 +314,17 @@ function uplink_status(cfg, dump, id, mwan3, speeds) {
 		}
 	}
 
+	// Orange (#425): the line's answer, when it is a refusal.
+	if (id != 'wwan' && O.read(cfg, id)) {
+		st.provider = O.PROVIDER;
+
+		if (O.refused(st.ipv4?.address)) {
+			const code = O.code_of(replies?.[id]?.v4) ?? O.code_of(replies?.[id]?.v6);
+
+			st.refused = code ? { code } : {};
+		}
+	}
+
 	if (mwan3?.[id])
 		st.mwan3 = mwan3[id];
 
@@ -323,9 +336,9 @@ function uplink_status(cfg, dump, id, mwan3, speeds) {
 
 /**
  * `WanOverview` from a UCI snapshot, netifd's dump, mwan3track states, the detected modems and the
- * speed test results (`speeds_of`).
+ * speed test results (`speeds_of`). `replies`: what an Orange line answered ({ wan: { v4, v6 } }, hex, #425).
  */
-function overview(cfg, dump, track, modems, results) {
+function overview(cfg, dump, track, modems, results, replies) {
 	const speeds = speeds_of(results);
 	const up = {};
 
@@ -336,7 +349,7 @@ function overview(cfg, dump, track, modems, results) {
 	const uplinks = [];
 
 	for (let id in UPLINKS) {
-		const st = uplink_status(cfg, dump, id, states, speeds);
+		const st = uplink_status(cfg, dump, id, states, speeds, replies);
 
 		if (st)
 			push(uplinks, st);
@@ -714,12 +727,101 @@ function zone_named(b, name) {
 	return null;
 }
 
+/** Adds (or takes away) network `net` in the firewall zone named `wan`. */
+function wan_zone_net(b, net, on) {
+	const zone = zone_named(b, 'wan');
+	const nets = zone ? list(b.now('firewall', zone['.name']), 'network') : [];
+
+	if (zone && (net in nets) != on)
+		b.set('firewall', zone['.name'], { network: on ? [...nets, net] : filter(nets, (n) => n != net) });
+}
+
+/** Field errors [[field, code]] of one `WizardUplink`. `ctx`: { cfg, modems, egress() } */
+function uplink_errors(u, ctx) {
+	const out = [];
+	const e = (field, code) => push(out, [field, code]);
+	const is_int = (v, lo, hi) => type(v) == 'int' && v >= lo && v <= hi;
+	const text = (v) => type(v) == 'string' && length(v) > 0;
+
+	if (u.proto == 'pppoe') {
+		if (!text(u.pppoe?.username))
+			e('pppoe.username', 'required');
+
+		if (!text(u.pppoe?.password))
+			e('pppoe.password', 'required');
+
+		if (u.pppoe?.vlan != null && !is_int(u.pppoe.vlan, 1, 4094))
+			e('pppoe.vlan', 'out-of-range');
+	}
+	else if (u.proto == 'static') {
+		const st = u.static;
+
+		if (!U.is_ipv4(st?.address))
+			e('static.address', 'bad-value');
+
+		if (!is_int(st?.mask, 1, 32))
+			e('static.mask', 'out-of-range');
+
+		if (!U.is_ipv4(st?.gateway))
+			e('static.gateway', 'bad-value');
+
+		const dns = type(st?.dns) == 'array' ? st.dns : [];
+
+		for (let j = 0; j < length(dns); j++)
+			if (!U.is_ipv4(dns[j]))
+				e(`static.dns.${j}`, 'bad-value');
+	}
+	else if (u.proto == 'modem') {
+		if (!(u.modem?.device in (ctx?.modems ?? [])))
+			e('proto', 'no-modem');
+		else if (!text(u.modem?.apn))
+			e('modem.apn', 'required');
+	}
+	else if (u.proto != 'dhcp')
+		e('proto', 'bad-value');
+	else if (u.orange != null) {
+		// Orange (#425)
+		push(out, ...O.errors(u.orange, ctx?.cfg, u.interface, D.valid_mac));
+
+		// An older switch (swconfig) would need VLAN 832 on its own ports too.
+		const old_switch = length(filter(values(ctx?.cfg?.network ?? {}), (s) => s?.['.type'] == 'switch_vlan'));
+
+		if (old_switch || (ctx?.egress && !ctx.egress()))
+			e('proto', 'not-supported');
+	}
+	else {
+		if (u.vlan != null && !is_int(u.vlan, 1, 4094))
+			e('vlan', 'out-of-range');
+
+		if (u.macaddr != null && !D.valid_mac(u.macaddr))
+			e('macaddr', 'bad-value');
+	}
+
+	return out;
+}
+
 /**
  * `network.<wan|wan2>` for one wired (or 4G) uplink (`WizardUplink`). `port` is the device of the
- * port with that role (from the port roles), null to keep the configured one.
+ * port with that role (from the port roles), null to keep the configured one. DHCP takes an optional VLAN
+ * and MAC address, or the Orange profile (#425; `u.orange.auth`: the new authentication value, made by the
+ * plugin when there is a new password).
  */
 function uplink_ops(b, u, port) {
 	const id = u.interface;
+	const orange = u.proto == 'dhcp' ? u.orange : null;
+
+	if (!orange && O.leave_ops(b, id))
+		wan_zone_net(b, `${id}6`, false);
+
+	const old = opt(b.now('network', id), 'device');
+	const vlan = orange ? O.VLAN : u.proto == 'dhcp' ? u.vlan : u.proto == 'pppoe' ? u.pppoe?.vlan : null;
+	const mac = orange ? orange.macaddr : u.proto == 'dhcp' ? u.macaddr : null;
+
+	// Only the VLAN or MAC address changes: on the port the uplink is on.
+	if (port == null && (vlan != null || mac != null))
+		port = D.split_device(old)?.base;
+
+	const device = port ? (vlan != null ? `${port}.${vlan}` : port) : null;
 	const values = {
 		proto: u.proto == 'modem' ? 'modemmanager' : u.proto,
 		metric: METRIC[id],
@@ -731,9 +833,6 @@ function uplink_ops(b, u, port) {
 	if (u.proto == 'pppoe') {
 		values.username = u.pppoe?.username ?? '';
 		values.password = u.pppoe?.password ?? '';
-
-		if (port)
-			values.device = u.pppoe?.vlan != null ? `${port}.${u.pppoe.vlan}` : port;
 	}
 	else if (u.proto == 'static') {
 		values.ipaddr = `${u.static.address}/${u.static.mask}`;
@@ -748,10 +847,32 @@ function uplink_ops(b, u, port) {
 		values.password = u.modem?.password ?? '';
 	}
 
-	if (u.proto != 'pppoe' && u.proto != 'modem' && port)
-		values.device = port;
+	if (u.proto != 'modem' && device)
+		values.device = device;
 
 	b.ensure('network', 'interface', id, values);
+
+	const at = port ?? D.split_device(old)?.base;
+
+	if (at)
+		D.device_ops(b, id, at, { vlan, macaddr: mac != null ? lc(mac) : null, egress: orange ? O.EGRESS : null });
+
+	// What sat on the uplink's device follows it: DHCPv6 and the smart queue.
+	if (u.proto != 'modem' && device && old && device != old) {
+		if (opt(b.now('network', `${id}6`), 'device') == old)
+			b.set('network', `${id}6`, { device });
+
+		for (let q in b.sections('sqm', 'queue'))
+			if (opt(q, 'interface') == old)
+				b.set('sqm', q['.name'], { interface: device });
+	}
+
+	if (orange && O.apply_ops(b, id, device, orange)) {
+		wan_zone_net(b, `${id}6`, true);
+
+		if (id != 'wan')
+			b.set('network', `${id}6`, { metric: METRIC[id] });
+	}
 
 	if (u.name)
 		b.ensure('orbo', 'uplink', id, { name: u.name });
@@ -1169,6 +1290,7 @@ export {
 	wwan_iface,
 	wwan_link,
 	builder,
+	uplink_errors,
 	uplink_ops,
 	wwan_ops,
 	mwan3_ops,

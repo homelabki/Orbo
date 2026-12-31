@@ -84,14 +84,18 @@ log "ports: ssh $p_ssh, 8888 -> $p_http, 8889 -> $p_https, 80 -> $p_luci"
 
 # --- boot -----------------------------------------------------------------------
 
+p_og=$(free_port) p_og_here=$(free_port) p_og_vm=$(free_port) # Orange (#425): eth3 and its peer
 args=$(qemu_args "$work/rootfs.img" "$p_ssh-192.168.1.1:22" "$p_http-192.168.1.1:8888" \
   "$p_https-192.168.1.1:8889" "$p_luci-192.168.1.1:80")
 log "$QEMU $args"
 eval "set -- $args"
-"$QEMU" "$@" -drive "file=$work/extra.img,if=none,format=raw,id=hd1" -device virtio-blk-pci,drive=hd1 -serial "file:$logs/console.log" -monitor none -display none \
+"$QEMU" "$@" -netdev "socket,id=orange,udp=127.0.0.1:$p_og_here,localaddr=127.0.0.1:$p_og_vm" \
+  -device virtio-net-pci,netdev=orange,mac=52:54:00:12:34:59,romfile= \
+  -drive "file=$work/extra.img,if=none,format=raw,id=hd1" -device virtio-blk-pci,drive=hd1 -serial "file:$logs/console.log" -monitor none -display none \
   -pidfile "$work/qemu.pid" </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
 st_pid=
+og_pid=
 pubip_pid= # public address (#426)
 relay_pid=
 preload_pid=
@@ -100,6 +104,7 @@ cleanup() {
   kill "$qemu_pid" 2>/dev/null || true
   wait "$qemu_pid" 2>/dev/null || true
   [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
+  [ -z "$og_pid" ] || kill "$og_pid" 2>/dev/null || true # Orange (#425)
   [ -z "$pubip_pid" ] || kill "$pubip_pid" 2>/dev/null || true # public address (#426)
   [ -z "$relay_pid" ] || kill "$relay_pid" 2>/dev/null || true # package relay
 }
@@ -440,6 +445,9 @@ p_st=$(free_port)
 python3 "$root/tests/integration/speedtest-server.py" "$p_st" 2>"$logs/speedtest-server.log" &
 st_pid=$!
 log "speed test server on 127.0.0.1:$p_st (10.0.2.2:$p_st in the VM)"
+# Orange (#425): the other end of eth3, an Orange-like line on VLAN 832. Passed as ORBO_TEST_ORANGE.
+python3 "$root/tests/integration/orange-peer.py" "$p_og" "$p_og_here" "$p_og_vm" 2>"$logs/orange-peer.log" &
+og_pid=$!
 # public address (#426): a local HTTPS stand-in for RIPEstat, one port per uplink (ORBO_TEST_PUBIP_PORTS).
 # Its self-signed certificate is trusted by the VM only during the test.
 p_ip1=$(free_port)
@@ -516,7 +524,7 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   # dhcp applies in the suite must leave DNS working on their own.
   ssh_back || true
   t0=$(date +%s)
-  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st ORBO_TEST_PUBIP_PORTS='$p_ip1 $p_ip2' $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
+  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st ORBO_TEST_ORANGE=http://10.0.2.2:$p_og ORBO_TEST_PUBIP_PORTS='$p_ip1 $p_ip2' $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
   else
     fail "router/tests/$name"

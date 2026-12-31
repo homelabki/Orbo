@@ -5,13 +5,15 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { ModemInfo, PortInfo, UplinkProto, WizardUplink } from '$api';
+  import type { ModemInfo, PortInfo, WizardUplink } from '$api';
   import { t } from '$i18n';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import { linkSpeed } from '$lib/units';
+  import DhcpFields from '$lib/uplink/DhcpFields.svelte';
+  import { kindOf, type UplinkKind } from '$lib/uplink/uplink';
   import { PROTOS, withProto, type Probe } from './plan';
 
   interface Props {
@@ -25,9 +27,11 @@
     fieldId: (field: string) => string;
     onChange: (u: WizardUplink) => void;
     onProbe: () => void;
+    /** The Orange login whose password the router already has (#425). */
+    saved?: string;
   }
 
-  let { uplink, index, port, modems, probe, err, fieldId, onChange, onProbe }: Props = $props();
+  let { uplink, index, port, modems, probe, err, fieldId, onChange, onProbe, saved }: Props = $props();
 
   const uid = $props.id();
   const f = $derived(`internet.uplinks.${index}`);
@@ -43,10 +47,11 @@
       : t('setup.internet.noPort'),
   );
   const what = $derived(port?.name ?? (port ? t('ports.port', { label: port.label }) : ''));
-  const enabled = (p: UplinkProto) => p !== 'modem' || modems.length > 0;
+  const kind = $derived(kindOf(uplink)); // Orange is DHCP with its profile (#425)
+  const enabled = (p: UplinkKind) => p !== 'modem' || modems.length > 0;
 
-  function setProto(p: UplinkProto) {
-    if (!enabled(p) || uplink.proto === p) return;
+  function setProto(p: UplinkKind) {
+    if (!enabled(p) || kind === p) return;
     onChange(withProto(uplink, p, modems[0]?.device));
   }
 
@@ -55,7 +60,7 @@
     if (!by) return;
     e.preventDefault();
     const list = PROTOS.filter(enabled);
-    const n = list[(list.indexOf(uplink.proto) + by + list.length) % list.length]!;
+    const n = list[(list.indexOf(kind) + by + list.length) % list.length]!;
     setProto(n);
     void tick().then(() => document.getElementById(`${uid}-proto-${n}`)?.focus());
   }
@@ -76,6 +81,16 @@
     onChange({ ...uplink, static: { ...st, dns: dns[1] ? dns : dns[0] ? [dns[0]] : [] } });
   }
 </script>
+
+{#snippet dhcp()}
+  <DhcpFields
+    value={uplink}
+    onChange={(v) => onChange({ ...uplink, ...v })}
+    err={(k) => err(`${f}.${k}`)}
+    fieldId={(k) => fieldId(`${f}.${k}`)}
+    {saved}
+  />
+{/snippet}
 
 <div class="uplink">
   <div class="who">
@@ -101,8 +116,8 @@
             type="button"
             role="radio"
             id="{uid}-proto-{p}"
-            aria-checked={uplink.proto === p}
-            tabindex={uplink.proto === p ? 0 : -1}
+            aria-checked={kind === p}
+            tabindex={kind === p ? 0 : -1}
             disabled={!enabled(p)}
             aria-describedby={!enabled(p) ? `${uid}-nomodem` : undefined}
             onclick={() => setProto(p)}
@@ -118,7 +133,8 @@
     </div>
     {#if err(`${f}.proto`)}<span class="error">{err(`${f}.proto`)}</span>{/if}
 
-    {#if uplink.proto !== 'modem'}
+    <!-- The check cannot see a line that only answers on Orange's VLAN (#425). -->
+    {#if uplink.proto !== 'modem' && kind !== 'orange'}
       <div
         class={[
           'found',
@@ -269,6 +285,13 @@
           oninput={(e) => setDns(1, e.currentTarget.value)}
         />
       </div>
+    {:else if kind === 'orange'}
+      <div class="stack">{@render dhcp()}</div>
+    {:else if kind === 'dhcp'}
+      <details open={uplink.vlan !== undefined || !!uplink.macaddr}>
+        <summary>{t('uplink.more')}</summary>
+        <div class="grid">{@render dhcp()}</div>
+      </details>
     {:else if uplink.proto === 'modem'}
       <p class="muted small">
         {t('setup.internet.modem.found', {
@@ -428,6 +451,19 @@
       animation: none;
     }
   }
+  .stack {
+    display: grid;
+    gap: 12px;
+    max-width: 520px;
+  }
+  summary {
+    cursor: pointer;
+    font-size: 13px;
+    min-height: 24px;
+  }
+  details .grid {
+    margin-top: 10px;
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -471,8 +507,13 @@
     .seg button:nth-child(2n) {
       border-right: 0;
     }
-    .seg button:nth-last-child(-n + 2) {
+    .seg button:last-child {
+      grid-column: 1 / -1; /* five types: the last one has a row of its own */
       border-bottom: 0;
+    }
+    summary {
+      min-height: 44px;
+      align-content: center;
     }
     .eye {
       width: 44px;

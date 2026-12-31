@@ -82,6 +82,12 @@ define Package/orbo/install
 	$(INSTALL_DATA) ./files/hotplug/net/90-orbo-events $(1)/etc/hotplug.d/net/90-orbo-events
 	# mesh networks (#367): the VXLAN of Guest and Smart home joins its bridge
 	$(INSTALL_DATA) ./files/hotplug/iface/20-orbo-mesh $(1)/etc/hotplug.d/iface/20-orbo-mesh
+	# Orange (#425): the packet priorities of the line, loaded by the DHCP clients' hooks and hotplug (no daemon)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-orange $(1)/usr/libexec/orbo-orange
+	$(INSTALL_DATA) ./files/hotplug/iface/20-orbo-orange $(1)/etc/hotplug.d/iface/20-orbo-orange
+	$(INSTALL_DIR) $(1)/etc/udhcpc.user.d $(1)/etc/odhcp6c.user.d
+	$(INSTALL_DATA) ./files/hotplug/udhcpc/orbo-orange $(1)/etc/udhcpc.user.d/orbo-orange
+	$(INSTALL_DATA) ./files/hotplug/odhcp6c/orbo-orange $(1)/etc/odhcp6c.user.d/orbo-orange
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
@@ -387,6 +393,9 @@ rm -rf /tmp/orbo/approval
 nft delete table inet orbo_mesh 2>/dev/null
 # change history (#399): the RAM file goes; the history (/etc/orbo/history.log) stays with the settings.
 rm -f /var/run/orbo/history.json
+# Orange (#425): the settings of the line stay, and its priority rules too while it is in use, until the next
+# restart: without them Orange may refuse the line.
+uci -q show orbo | grep -q "provider='orange'" || rm -f /var/run/orbo/orange-*
 # captive portal (#185): the sign-in access (nftables table, routing rules) goes.
 nft delete table inet orbo_portal 2>/dev/null
 ip -4 rule del priority 790 2>/dev/null

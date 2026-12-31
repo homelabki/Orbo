@@ -22,6 +22,7 @@ import type {
 } from '../api/types';
 import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
+import * as uplinkMock from './uplink';
 import { bridgeFallback, bridgeOps, isBridge, routedLan, type Cidr } from './bridge'; // bridge mode (#232)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as sw from './switch'; // switch mode (#401)
@@ -87,7 +88,7 @@ export function rolesOf(cfg: Configs): PortRoles {
     }
   }
   for (const wan of ['wan', 'wan2'] as const) {
-    const dev = opt(cfg.network?.[wan], 'device');
+    const dev = uplinkMock.splitDevice(opt(cfg.network?.[wan], 'device')).base; // a VLAN's port (#425)
     if (dev && dev in roles && opt(cfg.network?.[wan], 'disabled') !== '1') roles[dev] = wan;
   }
   return roles;
@@ -144,7 +145,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
     if (!s || opt(s, 'disabled') === '1') return;
     const device = opt(s, 'device');
     // The Wi-Fi uplink gets an address from the network it joined (repeater mode, #182).
-    const plug = PORTS.find((p) => p.device === device);
+    const plug = PORTS.find((p) => p.device === uplinkMock.splitDevice(device).base);
     // A wired uplink is down while its port has no cable (#199).
     const live =
       id === 'wwan'
@@ -165,6 +166,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
       proto,
       up: !!live,
       dns: live ? [...live.dns] : [],
+      ...(uplinkMock.orangeLogin(cfg, id) === undefined ? {} : { provider: 'orange' as const }), // #425
     };
     if (live) {
       st.uptime = live.uptime + uptimeExtra;
@@ -217,6 +219,7 @@ function uplinkOf(cfg: Configs, id: 'wan' | 'wan2'): WizardUplink {
       dns: list(s, 'dns'),
     };
   }
+  if (proto === 'dhcp') Object.assign(u, uplinkMock.readDhcp(cfg, id)); // #425
   return u;
 }
 
@@ -475,6 +478,7 @@ export function validatePlan(
         (st?.dns ?? []).forEach((d, j) => isIpv4(d) || e(`${f}.static.dns.${j}`, 'bad-value'));
       } else if (u.proto === 'modem') e(`${f}.proto`, 'no-modem');
       else if (u.proto !== 'dhcp') e(`${f}.proto`, 'bad-value');
+      else for (const [k, code] of Object.entries(uplinkMock.errorsOf(cfg, u))) e(`${f}.${k}`, code); // #425
     });
     if (inet.mode === 'dual') {
       const d = inet.dual;
@@ -775,36 +779,17 @@ export function portOps(o: Ops, cfg: Configs, roles: PortRoles, carry?: string[]
   }
   for (const wan of ['wan', 'wan2'] as const) {
     const dev = byRole(wan)[0];
-    if (dev) o.ensure('network', 'interface', wan, { device: dev, disabled: '' });
+    // The uplink keeps its VLAN (#425).
+    const { vlan } = uplinkMock.splitDevice(opt(o.section('network', wan), 'device'));
+    const device = vlan === undefined ? dev : `${dev}.${vlan}`;
+    if (dev) o.ensure('network', 'interface', wan, { device: device!, disabled: '' });
     else if (o.section('network', wan)) o.set('network', wan, { disabled: '1' });
   }
 }
 
-function uplinkOps(o: Ops, u: WizardUplink, metric: number) {
-  const values: Values = {
-    proto: u.proto,
-    metric: String(metric),
-    username: '',
-    password: '',
-    ipaddr: '',
-    gateway: '',
-    dns: [],
-  };
-  if (u.proto === 'pppoe' && u.pppoe)
-    Object.assign(values, { username: u.pppoe.username, password: u.pppoe.password });
-  if (u.proto === 'static' && u.static)
-    Object.assign(values, {
-      ipaddr: `${u.static.address}/${u.static.mask}`,
-      gateway: u.static.gateway,
-      dns: u.static.dns,
-    });
-  o.set('network', u.interface, values);
-  if (u.name) o.ensure('orbo', 'uplink', u.interface, { name: u.name });
-}
-
 function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
   const inet = plan.internet!;
-  inet.uplinks.forEach((u) => uplinkOps(o, u, u.interface === 'wan' ? 10 : 20));
+  inet.uplinks.forEach((u) => uplinkMock.uplinkOps(o, u));
   const ww = inet.wwan;
   if (ww) {
     o.ensure('wireless', 'wifi-iface', 'wwan', {
