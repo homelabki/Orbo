@@ -11,7 +11,7 @@ import type {
   WifiEncryption,
 } from '$api';
 import { t } from '$i18n';
-import { rolesForMode } from '../ports/roles';
+import { rolesForMode, tvUplink } from '../ports/roles';
 import type { StepId } from '../steps';
 
 type Sections = Partial<Record<StepId, unknown>>;
@@ -32,7 +32,12 @@ export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
   const lan = pick(sections.lan, base.lan);
   const wifi = pick(sections.wifi, base.wifi);
   // switch mode (#401): a role of the other mode, chosen before the mode changed.
-  if (ports) plan.ports = { ...ports, roles: rolesForMode(ports.roles, internet?.mode === 'switch') };
+  // TV box port (#425): the provider was changed for one without a TV service.
+  if (ports)
+    plan.ports = {
+      ...ports,
+      roles: rolesForMode(ports.roles, internet?.mode === 'switch', !!tvUplink(internet)),
+    };
   if (internet) plan.internet = internet;
   if (lan) plan.lan = lan;
   if (wifi) plan.wifi = wifi;
@@ -48,8 +53,8 @@ export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
 export function routerFeatures(plan: WizardPlan): FeatureId[] {
   const inet = plan.internet;
   if (!['single', 'dual', 'wwan'].includes(inet?.mode ?? 'single') || inet?.wwan?.bridge) return [];
-  if (plan.router_packages !== false) return ['mwan3', 'sqm', 'wireguard', 'doh'];
-  const ids: FeatureId[] = [];
+  const ids: FeatureId[] = Object.values(plan.ports?.roles ?? {}).includes('tv') ? ['igmpproxy'] : []; // #425
+  if (plan.router_packages !== false) return [...ids, 'mwan3', 'sqm', 'wireguard', 'doh'];
   if (inet?.mode === 'dual') ids.push('mwan3');
   if (plan.lan?.dns.mode === 'encrypted') ids.push('doh');
   return ids;
@@ -83,6 +88,7 @@ const ISSUE_CODES = new Set([
   'uplink-port',
   'no-trunk',
   'later', // router packages (#403)
+  'no-tv', // TV box port (#425)
 ]);
 
 /** One sentence for a validation issue, e.g. "Too short: at least 10 characters." */
@@ -103,6 +109,7 @@ export function portsLine(roles: Record<string, PortRole>): string {
       ['trunk', ['trunk']],
       ['iot', ['iot']],
       ['guest', ['guest']],
+      ['tv', ['tv']],
       ['off', ['off']],
     ] as const
   )

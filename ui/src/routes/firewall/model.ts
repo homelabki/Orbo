@@ -43,6 +43,9 @@ const KNOWN: Record<string, { label: string; role: Role; icon: IconName; order: 
   // vpn (#54): the WireGuard server's zone and the VPN client tunnels' zone (router/lib/orbo/vpn.uc).
   vpn: { label: 'firewall.zone.vpn', role: 'off', icon: 'vpn', order: 5 },
   vpnc: { label: 'firewall.zone.vpnc', role: 'off', icon: 'vpn', order: 6 },
+  // TV box port (#425): the box's zone and the provider's TV service (router/lib/orbo/tv.uc).
+  orbo_tv: { label: 'setup.ports.net.tv', role: 'tv', icon: 'tv', order: 7 },
+  orbo_tvwan: { label: 'firewall.zone.tvwan', role: 'off', icon: 'tv', order: 8 },
 };
 
 /** One fw4 zone behind a zone of this screen. */

@@ -13,11 +13,12 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import type { StepProps } from '../steps';
   import RolesEditor from '../ports/RolesEditor.svelte';
-  import { portIssues, rolesForMode } from '../ports/roles';
+  import { portIssues, rolesForMode, tvUplink } from '../ports/roles';
   import { setSection, wizard } from '../draft.svelte';
 
   interface Section {
     roles: PortRoles;
+    tv?: { serial?: string };
   }
 
   let { draft, onChange, onValid, registerNext }: StepProps<Section> = $props();
@@ -30,13 +31,18 @@
   let roles: PortRoles | undefined = $state(draft ? { ...draft.roles } : undefined);
   let suggested: PortRoles = $state({});
   let model = $state('');
-  let base: WizardPlan | null = null;
+  let base = $state.raw<WizardPlan | null>(null);
+  // svelte-ignore state_referenced_locally
+  let serial = $state(draft?.tv?.serial ?? ''); // TV box port (#425)
   let failed = $state(false);
   let selected: string | undefined = $state();
   let expanded: string | undefined = $state();
   let issues: WizardIssue[] = $state([]);
 
   const isSwitch = $derived((wizard.sections.internet as { mode?: string } | undefined)?.mode === 'switch');
+  /** The answers of the Internet step, which comes later, else how the router is set up now. */
+  const internet = $derived((wizard.sections.internet as WizardPlan['internet']) ?? base?.internet);
+  const tv = $derived(!isSwitch && !!tvUplink(internet)); // #425
   /** No WAN port of its own: any port can be the Internet one. */
   function useAsRouter() {
     setSection('internet', { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] });
@@ -53,24 +59,29 @@
   function seed(list: PortInfo[], now: PortRoles) {
     const start: PortRoles = {};
     for (const p of list) start[p.device] = roles?.[p.device] ?? now[p.device] ?? p.role;
-    roles = rolesForMode(start, isSwitch);
+    roles = rolesForMode(start, isSwitch, tv);
   }
 
   async function load() {
     failed = false;
-    const [lr, rr] = await Promise.all([backend.ports.list(), backend.ports.getRoles()]);
+    const [lr, rr, dr] = await Promise.all([
+      backend.ports.list(),
+      backend.ports.getRoles(),
+      backend.wizard.defaults(),
+    ]);
+    base = dr.ok ? dr.data : null;
     if (!lr.ok || !rr.ok) {
       failed = true;
       return;
     }
     suggested = rr.data.suggested;
+    serial ||= rr.data.tv?.serial ?? '';
     seed(lr.data, rr.data.roles);
     ports = lr.data;
   }
 
   onMount(() => {
     void load();
-    void backend.wizard.defaults().then((r) => (base = r.ok ? r.data : null));
     void backend.system.board().then((r) => (model = r.ok ? r.data.model : ''));
     const timer = setInterval(() => {
       if (!ports) return;
@@ -87,23 +98,31 @@
 
   // untrack: saving the draft reads all of it (JSON), which must not make these effects depend on it.
   $effect(() => {
-    const r = roles && $state.snapshot(roles);
-    if (r && ports) untrack(() => onChange({ roles: r }));
+    const r = section();
+    if (r && ports) untrack(() => onChange(r));
   });
   $effect(() => {
     const ok = valid;
     untrack(() => onValid(ok));
   });
 
+  const section = (): Section | undefined =>
+    roles && {
+      roles: $state.snapshot(roles),
+      ...(Object.values(roles).includes('tv') && serial.trim() ? { tv: { serial: serial.trim() } } : {}),
+    };
+
   async function next(): Promise<boolean> {
     if (!roles || !ports) return false;
     const found = await portIssues(base, {
-      ports: { roles: $state.snapshot(roles) },
+      ports: section()!,
       internet: isSwitch
         ? { mode: 'switch', uplinks: [] }
         : base?.internet?.mode === 'switch'
           ? { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] }
-          : base?.internet,
+          : tv
+            ? $state.snapshot(internet)
+            : base?.internet,
     });
     issues = found;
     if (!found.length) return true;
@@ -140,6 +159,8 @@
     bind:roles
     suggested={isSwitch ? Object.fromEntries(ports.map((p) => [p.device, 'lan' as const])) : suggested}
     {isSwitch}
+    {tv}
+    bind:serial
     {model}
     bind:issues
     issuesId="{uid}-issues"

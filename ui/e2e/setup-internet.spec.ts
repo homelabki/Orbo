@@ -123,7 +123,7 @@ test('Internet: satellite of another Orbo router, over a cable (#250)', async ({
   await expect(page.getByRole('list').getByText('LAN', { exact: true })).toHaveCount(0);
 });
 
-test('Internet: Orange (France) in the wizard, no probe result shown (#425)', async ({ page }) => {
+test('Internet: Orange (France) in the wizard, no probe result shown (#425)', async ({ page, isMobile }) => {
   await openInternet(page);
   const single = page.getByRole('radio', { name: 'Single connection' });
   await single.focus();
@@ -135,6 +135,22 @@ test('Internet: Orange (France) in the wizard, no probe result shown (#425)', as
   await page.getByLabel('Orange login').fill('fti/abc1234');
   await page.getByLabel('Orange password', { exact: true }).fill('xyz9876');
   await page.getByLabel('MAC address of the Livebox').fill('021122AABBCC');
+  await expect(next(page)).toBeEnabled();
+
+  // TV box port: the ports come before this step, so it offers the way back.
+  await page.getByRole('button', { name: 'Choose the port' }).click();
+  await expect(heading(page)).toHaveText('What is each port for?');
+  if (!isMobile) {
+    await page
+      .getByRole('list', { name: /^Router ports/ })
+      .getByRole('button', { name: /^Port 4,/ })
+      .click();
+    await page.getByRole('radio', { name: /^TV box/ }).click();
+    await expect(page.getByRole('region', { name: 'TV box port' })).toContainText('Experimental');
+  }
+  await next(page).click();
+  if (!isMobile) await expect(page.getByText('TV box on port 4 (experimental).')).toBeVisible();
+  await expect(page.getByLabel('Orange login')).toHaveValue('fti/abc1234');
   await expect(next(page)).toBeEnabled();
   await next(page).click();
   await expect(heading(page)).toHaveText('Set up your home network');

@@ -14,7 +14,7 @@ import type { Port } from '$lib/components/PortPanel.svelte';
 import { linkSpeed, shortSpeed } from '$lib/units';
 
 /** Roles in the order of the choices (W3) and of the network summary. */
-export const ROLES: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+export const ROLES: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'tv', 'off'];
 
 /** Switch mode (#401): no Internet port; a trunk carries every network. */
 export const SWITCH_ROLES: PortRole[] = ['lan', 'trunk', 'guest', 'iot', 'off'];
@@ -22,11 +22,18 @@ export const SWITCH_ROLES: PortRole[] = ['lan', 'trunk', 'guest', 'iot', 'off'];
 /** On the home network: this page stays reachable through such a port. */
 export const isHome = (role: PortRole | undefined) => role === 'lan' || role === 'trunk';
 
-/** Roles from the other mode, in this one: an uplink becomes a home port on a switch, a trunk on a router. */
-export function rolesForMode(roles: PortRoles, isSwitch: boolean): PortRoles {
-  const drop: PortRole[] = isSwitch ? ['wan', 'wan2'] : ['trunk'];
+/**
+ * Roles from the other mode, in this one: an uplink becomes a home port on a switch, a trunk on a router. A TV
+ * box port (#425) too on a switch, and with `tv` false: no provider with a TV service.
+ */
+export function rolesForMode(roles: PortRoles, isSwitch: boolean, tv = true): PortRoles {
+  const drop: PortRole[] = isSwitch ? ['wan', 'wan2', 'tv'] : tv ? ['trunk'] : ['trunk', 'tv'];
   return Object.fromEntries(Object.entries(roles).map(([d, r]) => [d, drop.includes(r) ? 'lan' : r]));
 }
+
+/** The uplink whose provider has a TV service (#425): a port can then be the TV box's. */
+export const tvUplink = (internet: WizardPlan['internet']) =>
+  internet?.uplinks?.find((u) => u.proto === 'dhcp' && u.orange)?.interface;
 
 /** A port as the panel draws it. */
 export const panelPort = (p: PortInfo, role: PortRole = p.role): Port => ({
@@ -157,6 +164,11 @@ export function mapping(ports: PortInfo[], roles: PortRoles): string {
     const p = ports.find((x) => role(x) === id);
     if (p) lines.push(`config interface ${q(id)}  option device ${q(p.device)}`);
   }
+  const tv = ports.filter((p) => role(p) === 'tv'); // TV box port (#425)
+  if (tv.length)
+    lines.push(
+      `config device          option name 'br-orbo-tv'  option type 'bridge'  list ports ${tv.map((p) => q(p.device)).join(' ')}`,
+    );
   for (const p of ports.filter((x) => role(x) === 'off'))
     lines.push(`config device          option name ${q(p.device)}  option enabled '0'`);
   return lines.join('\n');
@@ -199,6 +211,7 @@ export async function portIssues(base: WizardPlan | null, plan: Partial<WizardPl
 export function issueMessage(i: WizardIssue, ports: PortInfo[]): string {
   // switch mode (#401): a problem of all the ports together
   if (i.code === 'no-home') return t('setup.ports.error.no-home');
+  if (i.field === 'ports.tv.serial') return t('tv.error.serial'); // #425
   const dev = /^ports\.roles\.(.+)$/.exec(i.field)?.[1];
   const label = ports.find((p) => p.device === dev)?.label ?? dev ?? '';
   const key = `setup.ports.error.${i.code}`;

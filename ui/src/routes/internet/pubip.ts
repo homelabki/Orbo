@@ -6,9 +6,11 @@ import { addressKind, type LineState } from './address';
 
 /**
  * How the line reaches the Internet, known without asking anyone. No IPv4 address of its own while the
- * service saw one: the provider's NAT (DS-Lite, MAP).
+ * service saw one: the provider's NAT (DS-Lite, MAP). The private address of a line the provider refuses (#425)
+ * says nothing of the kind: there is no other router, and no Internet either.
  */
 export function kindOf(u: WanStatus, r?: PublicAddressResult): LineState {
+  if (u.refused) return 'none';
   const kind = addressKind(u.ipv4?.address);
   return kind === 'none' && r?.ipv4 ? 'cgnat' : kind;
 }

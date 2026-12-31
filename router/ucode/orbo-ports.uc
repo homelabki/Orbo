@@ -139,12 +139,14 @@ function m_list(ctx) {
 		const uplink = role_of(cfg) in ['off', 'main'] ? null : S.uplink_of(ports, o, gateway(), P.bridge_name(cfg.network));
 		const neigh = P.arp_by_dev(o.arp);
 		const hosts = P.leases_parse(readfile(leasefile()));
+		// The TV box's bridge (#425) has no VLANs: with one port, all its neighbours are behind that one.
+		const tv = filter(keys(roles), (d) => roles[d] == 'tv');
 
 		respond(ctx, {
 			ports: map(ports, (p) => {
 				const link = { carrier: sys(p.device, 'carrier'), speed: sys(p.device, 'speed'), duplex: sys(p.device, 'duplex'),
 					rx_bytes: sys(p.device, 'statistics/rx_bytes'), tx_bytes: sys(p.device, 'statistics/tx_bytes') };
-				const macs = o.behind[p.device] ?? neigh[p.device] ?? [];
+				const macs = o.behind[p.device] ?? neigh[p.device] ?? (length(tv) == 1 && tv[0] == p.device ? neigh[T.BRIDGE] : null) ?? [];
 
 				const info = P.port_info(p, roles[p.device], link, macs, hosts, o.here);
 

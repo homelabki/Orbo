@@ -122,6 +122,9 @@ function readLines(cfg: Configs, nets: string[], ifaces: NetworkInterface[]): Li
     const b = n.replace(/_?6$/, '');
     return nets.includes(b) ? b : n;
   };
+  // Orange gives an address of 172.19.0.0/16 to a line it refuses (#425): no Internet, and no other router.
+  const refused = (id: string, a: string) =>
+    opt(cfg.orbo?.[`provider_${id}`], 'provider') === 'orange' && a.startsWith('172.19.');
   const ids = [...new Set(nets.map(base))];
   return ids.map((id) => {
     const mine = ifaces.filter(
@@ -132,7 +135,12 @@ function readLines(cfg: Configs, nets: string[], ifaces: NetworkInterface[]): Li
     const v4 = mine.flatMap((i) =>
       i['ipv4-address'].map((a) => ({
         address: a.address,
-        state: i.proto === 'map' ? ('cgnat' as const) : addressKind(a.address),
+        state:
+          i.proto === 'map'
+            ? ('cgnat' as const)
+            : refused(id, a.address)
+              ? ('none' as const)
+              : addressKind(a.address),
       })),
     );
     const best = v4.find((a) => a.state === 'public') ??

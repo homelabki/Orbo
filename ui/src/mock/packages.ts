@@ -139,6 +139,8 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'doh',
   }),
+  // TV box port (#425)
+  p('igmpproxy', '0.4-r1', 60, 'Multicast routing daemon', { world: true, feature: 'igmpproxy' }),
   p('nlbwmon', '2025.07.14-r1', 184, 'Per-device traffic history', { world: true, feature: 'nlbwmon' }),
   p('ddns-scripts', '2.8.2-r67', 80, 'Dynamic DNS client scripts', { world: true, feature: 'ddns' }),
   // casting and printers (#362)

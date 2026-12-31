@@ -327,6 +327,7 @@ export type FeatureId =
   | 'sqm'
   | 'wireguard'
   | /* router packages (#403) */ 'doh'
+  | /* TV box port (#425) */ 'igmpproxy'
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
@@ -650,7 +651,17 @@ export type WifiEncryption = 'sae-mixed' | 'sae' | 'psk2' | 'none';
  * What a port is for. `wan2` is the second uplink (dual WAN); `off` leaves the port unused. `trunk` (switch mode
  * #401, which has no `wan`): Home untagged with Guest and Smart home tagged, for the main router and access points.
  */
-export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off' | 'trunk';
+export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off' | 'trunk' | /* TV box (#425) */ 'tv';
+
+/** The provider of an uplink has a TV service: a port can take the role `tv` (#425, experimental). */
+export interface TvService {
+  provider: 'orange';
+  uplink: 'wan' | 'wan2';
+  /** Serial number of the provider's own router, told to the TV box; '' when not given. */
+  serial: string;
+  /** igmpproxy is there. The router installs it by itself once a TV port is kept and there is Internet. */
+  installed: boolean;
+}
 
 /** One physical Ethernet port, as on the case (from `/etc/board.json` and netifd). */
 export interface PortInfo {
@@ -969,6 +980,8 @@ export interface WizardAdmin {
 /** Step "Port roles". */
 export interface WizardPorts {
   roles: PortRoles;
+  /** With a `tv` port (#425): serial number of the provider's own router, optional. */
+  tv?: { serial?: string };
 }
 
 export interface WizardStatic {

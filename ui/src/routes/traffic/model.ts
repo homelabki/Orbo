@@ -33,6 +33,7 @@ export const sum = (b: TrafficBytes) => b.down + b.up;
 export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 export function networkLabel(name: string): string {
+  if (name === 'orbo_tv') return t('setup.ports.net.tv'); // TV box port (#425)
   return (NETWORKS as readonly string[]).includes(name) ? t(`traffic.net.${name}`) : name;
 }
 
