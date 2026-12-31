@@ -115,8 +115,10 @@ define Package/orbo/install
 	$(INSTALL_CONF) $(ORBO_ROOT)/router/config/orbo_parental $(1)/etc/config/orbo_parental
 	# wan (#28): print-only udhcpc script for orbo.wan detect
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-dhcp-probe $(1)/usr/libexec/orbo-dhcp-probe
-	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon, never scheduled)
+	# speed test (#61): the one-shot runner orbo.speedtest start launches (no daemon)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
+	# scheduled speed tests (#397): run by busybox crond at the chosen time, only while turned on
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-speedsched $(1)/usr/libexec/orbo-speedsched
 	# connection check (#357): the one-shot runner orbo.check start / tool launches (never scheduled)
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-check $(1)/usr/libexec/orbo-check
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
@@ -394,6 +396,8 @@ rmdir /var/run/orbo/guestpass.lock 2>/dev/null
 orbo_uncron '/usr/libexec/orbo-wifischedule'
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
+# scheduled speed tests (#397): the cron line goes; the counts (/etc/orbo/speedsched.json) stay.
+orbo_uncron '/usr/libexec/orbo-speedsched'
 # lights (#400): the cron line and the RAM state go (prerm turned them on again).
 orbo_uncron '/usr/libexec/orbo-leds'
 rm -f /var/run/orbo/leds.json /var/run/orbo/leds.json.tmp

@@ -2,12 +2,14 @@
   @component
   Speed test on the Internet page (#309): one row per line the router can test, with its last download,
   upload and bufferbloat grade, and a Run button (the same test as QoS / SQM, `orbo.speedtest`). One
-  test at a time: while a line is tested, its row shows the progress and the other buttons wait.
+  test at a time: while a line is tested, its row shows the progress and the other buttons wait. Below, the
+  tests at a chosen time (#397) and what the last one says about each line.
 -->
 <script lang="ts">
   import { backend, type WanOverview } from '$api';
   import { t } from '$i18n';
   import Badge from '$lib/components/Badge.svelte';
+  import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import { href } from '$lib/router.svelte';
   import { dataSize, speedtestRun } from '$lib/speedtest/run.svelte';
@@ -17,6 +19,8 @@
   import { uplinkName } from './format';
   import type { Configs } from './ops';
   import { speedRows } from './speedtest';
+  import { lastText, whenText } from './speedsched';
+  import SpeedScheduleModal from './SpeedScheduleModal.svelte';
 
   interface Props {
     cfg: Configs;
@@ -30,6 +34,13 @@
   const settings = resource(() => backend.speedtest.settings(), { connection: null });
   const history = resource(() => backend.speedtest.history({ limit: 30 }), { connection: null });
   const run = speedtestRun({ onend: () => void history.reload() });
+  // scheduled speed tests (#397)
+  const schedule = resource(() => backend.speedtest.schedule(), { connection: null });
+  let editing = $state(false);
+  const said = (iface: string) => {
+    const l = schedule.data?.lines.find((x) => x.iface === iface);
+    return l ? lastText(schedule.data!, l) : null;
+  };
 
   const rows = $derived(speedRows(settings.data, history.data ?? [], order));
   const several = $derived(rows.length > 1);
@@ -68,6 +79,12 @@
           {:else}
             <span class="muted small">{t('internet.speedtest.never')}</span>
           {/if}
+          {#if said(r.iface)}
+            {@const s = said(r.iface)!}
+            <span class={['small', s.tone === 'warning' ? 'warn' : 'muted']}>
+              {t('internet.speedsched.last', { text: s.text })}
+            </span>
+          {/if}
           {#if !r.allowed}
             <span class="muted small">{t('internet.speedtest.needsMwan3')}</span>
           {/if}
@@ -83,12 +100,39 @@
         </div>
       </div>
     {/each}
+    {#if schedule.data}
+      <div class="row schedule">
+        <div class="text">
+          <strong>{t('internet.speedsched.title')}</strong>
+          <span class="muted small">{whenText(schedule.data)}</span>
+        </div>
+        <Button
+          size="sm"
+          onclick={() => (editing = true)}
+          aria-label={t(schedule.data.enabled ? 'internet.speedsched.edit' : 'internet.speedsched.setUp')}
+        >
+          {t(schedule.data.enabled ? 'internet.edit' : 'internet.speedsched.set')}
+        </Button>
+      </div>
+    {/if}
     {#if run.status}
       <p class="muted tiny">
         {t('qos.test.uses', { server: run.status.server, size: dataSize(run.status.estimate.bytes) })}
       </p>
     {/if}
   </Card>
+{/if}
+
+{#if editing && schedule.data}
+  <SpeedScheduleModal
+    schedule={schedule.data}
+    {name}
+    onclose={() => (editing = false)}
+    onsaved={(s) => {
+      editing = false;
+      schedule.data = s;
+    }}
+  />
 {/if}
 
 <style>
@@ -129,6 +173,10 @@
   .small {
     font-size: 13px;
     line-height: 18px;
+  }
+  .warn {
+    color: var(--warning);
+    font-weight: 600;
   }
   .tiny {
     font-size: 12px;

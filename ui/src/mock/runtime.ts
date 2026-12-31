@@ -30,6 +30,7 @@ import {
   type DemoClient,
 } from './fixtures';
 import { mbps, rateAt, totalAt } from './traffic';
+import { bridgeName } from './switch';
 import type { Configs } from './uci';
 
 export interface RuntimeCtx {
@@ -362,7 +363,9 @@ export function devices(ctx: RuntimeCtx): Record<string, DeviceStatus> {
       macaddr: p.device === 'wan' ? routerMac(1) : routerMac(0),
       mtu: 1500,
     };
-    if (p.role === 'wan') dev(p.device, base, allDown * 1.03, allUp * 1.04);
+    if (p.uplink)
+      dev(p.device, base, allDown, allUp); // switch mode (#401): towards the main router
+    else if (p.role === 'wan') dev(p.device, base, allDown * 1.03, allUp * 1.04);
     else if (p.mean) dev(p.device, base, mbps(p.mean[0]), mbps(p.mean[1]));
     else {
       const [rx, tx] = sum(
@@ -371,10 +374,11 @@ export function devices(ctx: RuntimeCtx): Record<string, DeviceStatus> {
       dev(p.device, base, rx, tx);
     }
   }
-  const bridge = sections(ctx, 'network', 'device').find((s) => opt(s, 'name') === 'br-lan');
+  const br = bridgeName(ctx.cfg);
+  const bridge = sections(ctx, 'network', 'device').find((s) => opt(s, 'name') === br);
   const [lanRx, lanTx] = sum(() => true);
   dev(
-    'br-lan',
+    br,
     {
       type: 'bridge',
       up: true,
@@ -394,7 +398,7 @@ export function devices(ctx: RuntimeCtx): Record<string, DeviceStatus> {
   ] as const) {
     const [rx, tx] = sum((x) => x.c.network === net);
     dev(
-      `br-lan.${vid}`,
+      `${br}.${vid}`,
       { type: 'VLAN', up: true, carrier: true, present: true, macaddr: routerMac(0), mtu: 1500 },
       rx,
       tx,

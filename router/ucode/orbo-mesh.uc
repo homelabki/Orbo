@@ -23,6 +23,7 @@ import { cursor } from 'uci';
 import * as M from 'orbo.mesh';
 import * as U from 'orbo.uciops';
 import { board_ports, port_ops } from 'orbo.ports';
+import { roles_of as switch_roles } from 'orbo.switchmode';
 import { is_bridge } from 'orbo.wan';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
@@ -422,7 +423,10 @@ function m_set_satellite(ctx, args) {
 
 		const fallback = on ? M.fallback_of(pair) : null;
 
-		M.satellite_ops(b, on, { pair, backhaul: args.backhaul, wnm: w.wnm, fallback });
+		// Leaving switch mode (#401): its Guest and Smart home ports get a routed network again.
+		const was = !on && M.role_of(cfg) == 'switch' ? switch_roles(board_ports(read_board()), cfg.network) : null;
+
+		M.satellite_ops(b, on, { pair, backhaul: args.backhaul, wnm: w.wnm, fallback, roles: was });
 
 		const st = cfg?.orbo?.[M.STATE];
 		const routed = U.parse_cidr(U.opt(st, 'lan_ipaddr')) ?? U.iface_cidr(cfg?.network?.lan);

@@ -23,6 +23,7 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { switchMode } from '$lib/switch-mode.svelte'; // switch mode (#401)
   import { linkSpeed } from '$lib/units';
   import {
     bandLabel,
@@ -213,8 +214,9 @@
       add(u.id, 'router', 'curve', u.style, u.role);
     }
     if (!tp.links.length) {
-      add('internet', 'uplink:none', 'curve', 'down');
-      add('uplink:none', 'router', 'curve', 'down');
+      const s: LinkStyle = switchMode.on ? 'wired' : 'down'; // switch mode (#401): the main router
+      add('internet', 'uplink:none', 'curve', s);
+      add('uplink:none', 'router', 'curve', s);
     }
     const branch = (hub: string, style: LinkStyle, cols: { id: string; devs: Device[] }[]) => {
       add('router', hub, stack ? 'elbow' : 'curve', style);
@@ -375,7 +377,9 @@
   <ErrorBanner error={clients.error} what={t('topology.what')} onRetry={clients.reload} />
 {:else}
   <div class="head">
-    <h2 class="title">{headline(tp)}</h2>
+    <h2 class="title">
+      {switchMode.on ? t('switch.headline', { devices: devicesText(tp.online) }) : headline(tp)}
+    </h2>
     <span class="muted small push">{t('topology.updated', { time: updated })}</span>
     <Button icon="refresh" size="sm" onclick={refresh}>{t('topology.refresh')}</Button>
   </div>
@@ -430,9 +434,11 @@
                   t('topology.internet'),
                   [
                     policy,
-                    tp.links.length === 1
-                      ? t('topology.uplinkOne')
-                      : t('topology.uplinks', { n: tp.links.length }),
+                    switchMode.on
+                      ? ''
+                      : tp.links.length === 1
+                        ? t('topology.uplinkOne')
+                        : t('topology.uplinks', { n: tp.links.length }),
                   ]
                     .filter(Boolean)
                     .join(' · '),
@@ -455,8 +461,8 @@
                     <span class="sub num">{linkSub(u)}</span>
                   </button>
                 {:else}
-                  <span class="up down" data-anchor="uplink:none">
-                    <span class="sub">{t('topology.noUplink')}</span>
+                  <span class={['up', switchMode.on ? 'wired' : 'down']} data-anchor="uplink:none">
+                    <span class="sub">{t(switchMode.on ? 'ports.uplink' : 'topology.noUplink')}</span>
                   </span>
                 {/each}
               </div>

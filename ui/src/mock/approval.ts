@@ -12,7 +12,7 @@ export const enabled = (orbo: UciConfig | undefined) => orbo?.approval?.enabled 
 
 export function modeOf(cfg: Record<string, UciConfig | undefined>): ApprovalStatus['mode'] {
   const role = cfg.orbo?.mesh?.role;
-  if (role === 'ap' || role === 'satellite') return 'ap';
+  if (role === 'ap' || role === 'satellite' || role === 'switch') return 'ap';
   const relay = Object.values(cfg.network ?? {}).some((s) => s.proto === 'relay' && s.disabled !== '1');
   return relay ? 'bridge' : undefined;
 }

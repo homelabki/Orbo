@@ -402,7 +402,7 @@ function clean(o) {
 
 /** Makers of dedicated access points (display names of orbo/oui.uc). Not broad brands (TP-Link, Netgear). */
 const AP_VENDORS = ['HPE Aruba', 'Ubiquiti', 'Ruckus', 'Meraki', 'EnGenius', 'Cambium'];
-const ORBO_ROLES = ['router', 'satellite', 'ap'];
+const ORBO_ROLES = ['router', 'satellite', 'ap', 'switch'];
 
 function as_strings(v) {
 	return type(v) == 'array' ? filter(v, (s) => type(s) == 'string') : type(v) == 'string' ? [v] : [];
@@ -410,7 +410,7 @@ function as_strings(v) {
 
 /**
  * Other Orbo devices from `umdns browse` (`{ "_http._tcp": { instance: { txt, ipv4, … } } }`): their
- * web UI announcement carries the TXT `app=orbo` and, since #346, `role=router|satellite|ap`.
+ * web UI announcement carries the TXT `app=orbo` and, since #346, `role=router|satellite|ap|switch`.
  * → { ipv4: role } (role '' when an older Orbo does not say).
  */
 function orbo_hosts(browse) {

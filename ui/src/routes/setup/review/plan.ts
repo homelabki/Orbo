@@ -11,6 +11,7 @@ import type {
   WifiEncryption,
 } from '$api';
 import { t } from '$i18n';
+import { rolesForMode } from '../ports/roles';
 import type { StepId } from '../steps';
 
 type Sections = Partial<Record<StepId, unknown>>;
@@ -30,7 +31,8 @@ export function buildPlan(sections: Sections, base: WizardPlan): WizardPlan {
   const internet = pick(sections.internet, base.internet);
   const lan = pick(sections.lan, base.lan);
   const wifi = pick(sections.wifi, base.wifi);
-  if (ports) plan.ports = ports;
+  // switch mode (#401): a role of the other mode, chosen before the mode changed.
+  if (ports) plan.ports = { ...ports, roles: rolesForMode(ports.roles, internet?.mode === 'switch') };
   if (internet) plan.internet = internet;
   if (lan) plan.lan = lan;
   if (wifi) plan.wifi = wifi;
@@ -76,6 +78,10 @@ const ISSUE_CODES = new Set([
   'exists',
   'request-port',
   'reconnect',
+  // switch mode (#401)
+  'no-home',
+  'uplink-port',
+  'no-trunk',
   'later', // router packages (#403)
 ]);
 
@@ -94,6 +100,7 @@ export function portsLine(roles: Record<string, PortRole>): string {
     [
       ['internet', ['wan', 'wan2']],
       ['lan', ['lan']],
+      ['trunk', ['trunk']],
       ['iot', ['iot']],
       ['guest', ['guest']],
       ['off', ['off']],

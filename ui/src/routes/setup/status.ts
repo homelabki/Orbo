@@ -10,6 +10,9 @@ export const SETUP_PATH = '/setup';
 export interface SetupStatus {
   /** An admin password is set and the router has been through setup (or was set up with LuCI). */
   configured: boolean;
+  /** switch mode (#401) is on or proposed. */
+  switch?: boolean;
+  radios?: boolean;
 }
 
 /**
@@ -19,7 +22,8 @@ export interface SetupStatus {
 export async function setupStatus(): Promise<SetupStatus> {
   const r = await backend.wizard.status();
   if (!r.ok) throw new Error(r.error.message);
-  return { configured: r.data.configured };
+  const { configured, switch: sw, radios } = r.data;
+  return { configured, radios: radios.length > 0, ...(sw ? { switch: true } : {}) };
 }
 
 const finished = new Set<(status: SetupStatus) => void>();
@@ -65,10 +69,16 @@ export function rerunSetup(): void {
 /**
  * mesh (#250): satellite mode on or off goes through the wizard's Internet step (it moves every port to
  * LAN, skips the LAN and Wi-Fi steps and shows the reconnect guide). On: that step opens on the satellite
- * choice (or the access point one, #345: `'ap'`); off: on the router's suggestion.
+ * choice (or the access point one, #345: `'ap'`); off: on the router's suggestion. `'switch'` (#401) opens the
+ * Port roles step, its Internet step is skipped.
  */
-export function setupSatellite(on: boolean | 'ap'): void {
+export function setupSatellite(on: boolean | 'ap' | 'switch'): void {
   resetDraft();
+  if (on === 'switch') {
+    setSection('internet', { mode: 'switch', uplinks: [] });
+    goTo('ports');
+    return navigate(SETUP_PATH);
+  }
   if (on === 'ap') setSection('internet', { mode: 'ap', uplinks: [] });
   else if (on)
     setSection('internet', { mode: 'satellite', uplinks: [], satellite: { code: '', backhaul: 'wireless' } });

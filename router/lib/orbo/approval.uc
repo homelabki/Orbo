@@ -103,7 +103,7 @@ function default_route(i) {
  * `cfg`: { orbo, network, firewall } UCI configs, `dump`: `network.interface dump`.
  */
 function mode_of(cfg, dump) {
-	if (cfg?.orbo?.mesh?.role in ['ap', 'satellite'])
+	if (cfg?.orbo?.mesh?.role in ['ap', 'satellite', 'switch'])
 		return 'ap';
 
 	if (length(C.relayed_networks(cfg?.network)))
