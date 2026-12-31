@@ -24,7 +24,7 @@ const PEER = getenv('ORBO_TEST_ORANGE');
 const HERE = sourcepath(0, true);
 const conn = ubus.connect();
 const MAC = '02:11:22:aa:bb:cc';
-const JOINED = '239.100.0.1', OTHER = '239.100.0.2', STREAM = 5500;
+const JOINED = '239.100.0.1', OTHER = '239.100.0.2', QUIET = '239.100.0.3', STREAM = 5500;
 const HOME = '192.168.1.78', LINE = 'eth3.100';
 let failures = 0;
 
@@ -293,19 +293,6 @@ ip route add default via "$router"
 `);
 	check('counters on both ports', system('nft -f /tmp/orbo-tv-test.nft') == 0);
 	check('flow offloading is on (control)', index(sh('nft list table inet fw4'), 'flowtable ft') > 0);
-	/* DEBUG */
-	system(`mkdir -p /tmp/real; cp /usr/sbin/igmpproxy /tmp/real/igmpproxy; rm /usr/sbin/igmpproxy
-		printf '#!/bin/sh\nexec /tmp/real/igmpproxy -d -v -v "$@" 2>/tmp/igmp.log\n' >/usr/sbin/igmpproxy; chmod +x /usr/sbin/igmpproxy
-		/etc/init.d/orbo-tv restart; sleep 8; pidof igmpproxy
-		nft -f - <<'X'
-table inet dbg {
-	chain pre { type filter hook prerouting priority -400; ip protocol igmp log prefix "PRE "; }
-	chain inp { type filter hook input priority 300; ip protocol igmp log prefix "INP "; }
-	chain out { type filter hook output priority -400; ip protocol igmp log prefix "OUT "; }
-	chain post { type filter hook postrouting priority 400; ip protocol igmp log prefix "POST "; }
-}
-X`);
-	system(`(for i in $(seq 1 60); do echo "== $(cut -d' ' -f1 /proc/uptime)"; cat /proc/net/igmp; ip netns exec orbotvbox cat /proc/net/igmp; bridge mdb show; sleep 1; done) >/tmp/igmp-sample.txt 2>&1 &`);
 	peer('/clear');
 	peer('/stream/on');
 	sleep(3000);
@@ -331,11 +318,14 @@ X`);
 	check('the device on Home that joined it receives nothing', trim(readfile('/tmp/orbo-tv-home.txt') ?? '') === '0', readfile('/tmp/orbo-tv-home.txt'));
 	check('no TV stream leaves by a Home port', counted('home') === 0, counted('home'));
 
-	sleep(45000);
-	print('DEBUG peer ', sprintf('%J', filter(peer('/log') ?? [], (f) => f.kind == 'igmp')), '\n');
-	print('DEBUG conntrack ', join('\n', filter(tracked, (l) => index(l, 'dst=239.100.') >= 0)), '\n');
-	print(sh('dmesg | grep -E "(PRE|INP|OUT|POST) "; cat /tmp/igmp.log; cat /tmp/igmp-sample.txt; nft list ruleset | grep -n -i igmp'));
-	exit(1);
+	/* A group nobody sends, as on a real line, where a stream comes only once it is asked for: igmpproxy leaves it
+	   at once. When the stream was there before the box asked, as the peer does it, igmpproxy 0.4 takes the sender
+	   for one more viewer: the group is left only when it ages out. */
+	const gave_up = (group) => length(filter(peer('/log') ?? [], (f) => f.vlan == 100 && f.kind == 'igmp' && group in f.left)) > 0;
+
+	watch('orbotvbox', ip, QUIET, 4);
+	wait_until('a channel is given up on the line at once', () => gave_up(QUIET), 5);
+	wait_until('the one that came unasked too, later', () => gave_up(JOINED), 60);
 
 	/* 4. the wire ───────────────────────────────────────────────────── */
 
@@ -346,7 +336,7 @@ X`);
 
 	all_pcp('IGMP', igmp, 5, 100);
 	check('only IGMPv2, from the address of the line', length(igmp) > 0 && !length(filter(igmp, (f) => !(f.type in [0x16, 0x17]) || f.ip_src != '89.0.0.77')), igmp);
-	check('the channel was asked for, then left', length(filter(igmp, (f) => JOINED in f.groups)) > 0 && length(filter(igmp, (f) => JOINED in f.left)) > 0, igmp);
+	check('the channel was asked for', length(filter(igmp, (f) => JOINED in f.groups)) > 0, igmp);
 	check('and not the other one', !length(filter(igmp, (f) => OTHER in f.groups)));
 	all_pcp('DHCP', filter(wire, (f) => f.kind in ['dhcp4', 'dhcp6']), 6, 100);
 	check('all the rest at 0', !length(filter(wire, (f) => !(f.kind in ['igmp', 'dhcp4', 'dhcp6']) && f.pcp != 0)),
