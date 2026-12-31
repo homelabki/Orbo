@@ -363,6 +363,10 @@ function adopt() {
 
 	mwan3_adopt();
 
+	// TV box port (#425): starts igmpproxy when a port has the role.
+	if (access(`${ROOT}/etc/init.d/orbo-tv`))
+		system('/etc/init.d/orbo-tv restart >/dev/null 2>&1');
+
 	// Put back after an upgrade: the config was kept, so apk left the stock one next to it.
 	for (let name in ['mwan3', 'sqm', 'https-dns-proxy'])
 		if (stat(`${ROOT}/etc/config/${name}.apk-new`))

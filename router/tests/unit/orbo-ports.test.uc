@@ -153,7 +153,7 @@ const ROLES = { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' }
 
 test('signature', () => {
 	eq(sort(keys(api)), ['getRoles', 'health', 'list', 'resetHealth', 'setRoles']);
-	eq(api.setRoles.args, { roles: {} });
+	eq(api.setRoles.args, { roles: {}, /* TV box port (#425) */ tv: {} });
 });
 
 test('list: panel order, labels, link, devices behind, You are here', () => {
@@ -450,6 +450,28 @@ test('switch: the own port, or the uplink of a caller on another network, is nev
 	eq(call('setRoles', { roles: { ...roles, lan2: 'lan', lan3: 'off' } }, A).data.error.fields, { roles: 'request-port' });
 	eq(call('setRoles', { roles: { ...roles, lan2: 'lan', lan3: 'wan' } }, A).data.error.fields, { 'roles.lan3': 'bad-value' });
 	eq(call('setRoles', { roles }, A).data.state, 'staged');
+});
+
+/* ── TV box port (#425) ──────────────────────────────────────────────── */
+
+test('TV port: offered with the provider of the line, staged with the serial number, taken back', () => {
+	reset();
+
+	const roles = { ...ROLES, lan4: 'tv' };
+
+	eq(call('setRoles', { roles }, A).data.error.fields, { 'roles.lan4': 'no-tv' });
+
+	global.FAKE.committed.orbo.provider_wan = { '.type': 'provider', provider: 'orange', login: 'fti/test' };
+	global.FAKE.committed.network.wan.device = 'wan.832';
+	eq(call('getRoles', {}, A).data.tv, { provider: 'orange', uplink: 'wan', serial: '', installed: false });
+	eq(call('setRoles', { roles, tv: { serial: 'a b' } }, A).data.error.fields, { 'tv.serial': 'bad-value' });
+
+	eq(call('setRoles', { roles, tv: { serial: 'TEST00000000001' } }, A).data.state, 'staged');
+	eq(call('getRoles', {}, A).data.roles, roles);
+	eq(call('getRoles', {}, A).data.tv.serial, 'TEST00000000001');
+	eq([view('network').orbo_tv_dev.name, view('network').orbo_tv_br.ports], ['wan.840', ['lan4']]);
+
+	eq(call('setRoles', { roles: ROLES }, A).data.state, 'idle', 'nothing left to apply');
 });
 
 done();

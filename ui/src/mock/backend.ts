@@ -86,7 +86,8 @@ import * as banipMock from './banip'; // banip (#364)
 import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
-import * as uplinkMock from './uplink'; // #425
+import * as uplinkMock from './uplink';
+import * as tvMock from './tv'; // TV box port (#425) // #425
 import * as tsMock from './tailscale'; // tailscale (#209)
 import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
@@ -1684,9 +1685,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       list: () => call('orbo.ports.list', () => ok(portsNow())),
       getRoles: () =>
         call('orbo.ports.getRoles', () =>
-          ok({ roles: wz.rolesOf(current()), suggested: { ...SUGGESTED_ROLES } }),
+          ok({
+            roles: wz.rolesOf(current()),
+            suggested: { ...SUGGESTED_ROLES },
+            tv: sw.isSwitch(current()) ? undefined : tvMock.service(current(), !!state.installed.igmpproxy), // TV box port (#425)
+          }),
         ),
-      setRoles: (roles) =>
+      setRoles: (roles, tv) =>
         call<ApplyStatus>('orbo.ports.setRoles', (t) => {
           const name = 'orbo.ports.setRoles';
           // switch mode (#401)
@@ -1700,7 +1705,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             return (ops.length ? stageSet(name, ops, wz.PORTS_LABEL) : null) ?? status(t);
           }
           const fields: Record<string, string> = {};
-          const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+          const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'tv', 'off'];
           for (const [dev, r] of Object.entries(roles ?? {})) {
             if (!PORTS.some((p) => p.device === dev)) fields[`roles.${dev}`] = 'not-found';
             else if (!valid.includes(r)) fields[`roles.${dev}`] = 'bad-value';
@@ -1710,10 +1715,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (!Object.values(roles ?? {}).includes('wan') && !wz.hasWwan(current())) fields.roles = 'no-wan';
           const here = wz.requestPort();
           if (here && roles?.[here] === 'off') fields.roles = 'request-port';
+          // TV box port (#425)
+          const line = tvMock.service(current(), false)?.uplink;
+          if (!line || !Object.values(roles ?? {}).includes(line))
+            for (const [d, r] of Object.entries(roles ?? {})) if (r === 'tv') fields[`roles.${d}`] = 'no-tv';
+          Object.assign(fields, tvMock.errorsOf(tv));
           if (Object.keys(fields).length)
             return err('invalid', 'Invalid port roles, nothing was staged', { call: name, fields });
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
-          const ops = wz.roleOps(roles, current());
+          const ops = wz.roleOps(roles, current(), tv);
           if (ops.length) {
             const e = stageSet(name, ops, wz.PORTS_LABEL);
             if (e) return e;
@@ -1845,6 +1855,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
           const o = new wz.Ops(cfg);
           uplinkMock.uplinkOps(o, uplink);
+          // TV box port (#425): with another provider the TV ports are Home ports again.
+          const line = tvMock.service(cfg, false)?.uplink;
+          if (line === uplink.interface && !(uplink.proto === 'dhcp' && uplink.orange)) {
+            const roles = Object.entries(wz.rolesOf(cfg)).map(([d, r]) => [d, r === 'tv' ? 'lan' : r]);
+            if (tvMock.portsOf(cfg).length) wz.portOps(o, cfg, Object.fromEntries(roles) as PortRoles);
+            tvMock.tvOps(o, cfg, {}, undefined);
+          }
           if (o.ops.length) {
             const e = stageSet(name, o.ops, label ?? 'Internet connection');
             if (e) return e;

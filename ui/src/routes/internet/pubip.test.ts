@@ -21,6 +21,9 @@ describe('public address (#426)', () => {
     expect(kindOf(up('192.168.1.20'))).toBe('private');
     expect(kindOf(up())).toBe('none');
     expect(kindOf(up(), { at: 1, ipv4 })).toBe('cgnat'); // DS-Lite
+    // Orange refuses the line and gives it a private address (#425): not "behind another router".
+    expect(kindOf({ ...up('172.19.3.4'), provider: 'orange', refused: { code: '0201' } })).toBe('none');
+    expect(kindOf(up('172.19.3.4'))).toBe('private');
   });
 
   it('names the provider, the place and the service', () => {

@@ -37,6 +37,8 @@ export const ICONS = {
   guest: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21v-1a7 7 0 0 1 14 0v1',
   'smart-home': 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z',
   backup: 'M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4',
+  // TV box port (#425)
+  tv: 'M3 5h18v12H3zM8 21h8M12 17v4',
   power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   more: 'M5 12h.01M12 12h.01M19 12h.01',

@@ -35,6 +35,44 @@ test('shows the networks, ports, fixed addresses and VLANs', async ({ page }) =>
   }
 });
 
+test('a port for the TV box, once Orange is set up (#425)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await start(page);
+  const edit = page.getByRole('button', { name: 'Edit port roles' });
+  await edit.click();
+  const panel = page.getByRole('list', { name: 'Router ports, choose one to change its role' });
+  await panel.getByRole('button', { name: /^Port 4,/ }).click();
+  await expect(page.getByRole('radio', { name: /^Guests/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^TV box/ })).toHaveCount(0);
+
+  await page.goto('./#/internet');
+  await page.getByRole('button', { name: 'Edit Fiber' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Connection type').selectOption('orange');
+  await dialog.getByLabel('Orange login').fill('fti/abc1234');
+  await dialog.getByLabel('Orange password', { exact: true }).fill('xyz9876');
+  await dialog.getByLabel('MAC address of the Livebox').fill('02-11-22-AA-BB-CC');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await applyAndKeep(page);
+
+  await page.goto('./#/lan');
+  await edit.click();
+  await panel.getByRole('button', { name: /^Port 4,/ }).click();
+  await page.getByRole('radio', { name: /^TV box/ }).click();
+  const tv = page.getByRole('region', { name: 'TV box port' });
+  await expect(tv).toContainText('Experimental');
+  const serial = tv.getByLabel('Serial number of the Livebox (optional)');
+  await serial.fill('not ok');
+  await page.getByRole('button', { name: 'Save port roles' }).click();
+  await expect(tv).toContainText('Letters and digits only, 32 at most.');
+  await serial.fill('TEST0001');
+  await page.getByRole('button', { name: 'Save port roles' }).click();
+  await applyAndKeep(page);
+  await edit.click();
+  await expect(panel.getByRole('button', { name: /^Port 4, .*TV,/ })).toBeVisible();
+  await expect(serial).toHaveValue('TEST0001');
+});
+
 test('change the Home lease time → apply → keep', async ({ page }) => {
   await start(page);
   const form = page.getByRole('form', { name: 'Home settings' });

@@ -10,12 +10,15 @@
 
 import { sh_quote } from 'orbo.files';
 import * as U from 'orbo.uciops';
+import * as TV from 'orbo.tv';
 
 const DIR = '/tmp/orbo/packages';
 
 /* router packages (#403) */
 /** The features a router gets from the setup wizard; no other role does, and orbo depends on none of them. */
 const ROUTER_FEATURES = ['mwan3', 'sqm', 'wireguard', 'doh'];
+/** What the router installs on its own when the configuration needs it: those, and the TV box port's (#425). */
+const WANTABLE = [...ROUTER_FEATURES, 'igmpproxy'];
 /** Features still to install (once there is Internet): { features, reason, at }. In /etc/orbo: kept by sysupgrade. */
 const WANT_FILE = '/etc/orbo/packages.json';
 /** What comes after they are installed: Orbo's settings for them, netifd's WireGuard handler, the list above. */
@@ -29,6 +32,9 @@ const FEATURES = [
 	{ id: 'wireguard', packages: ['wireguard-tools'], after: ADOPT },
 	// encrypted DNS (#403): DNS over HTTPS, set up by orbo.dns.
 	{ id: 'doh', packages: ['https-dns-proxy'], after: ADOPT },
+	// TV box port (#425): optional, not a dependency of orbo. Run by /etc/init.d/orbo-tv with its own
+	// configuration, which turns the package's own service off (it would relay to Home).
+	{ id: 'igmpproxy', packages: ['igmpproxy'], after: ADOPT },
 	{ id: 'nlbwmon', packages: ['nlbwmon'] },
 	{ id: 'ddns', packages: ['ddns-scripts'] },
 	// vpn clients (#53): optional, not a dependency of orbo.
@@ -842,6 +848,9 @@ function features_in_use(cfg) {
 	if (uses_doh(cfg) || U.opt(cfg?.orbo?.dns, 'doh_pending') != null)
 		push(out, 'doh');
 
+	if (TV.in_use(cfg))
+		push(out, 'igmpproxy');
+
 	return out;
 }
 
@@ -916,7 +925,7 @@ function only_for(db, world, names) {
 
 /** The want file's content, cleaned: { features, reason, at }, or null when nothing is wanted. */
 function want_of(raw) {
-	const ids = filter(ROUTER_FEATURES, (id) => type(raw?.features) == 'array' && id in raw.features);
+	const ids = filter(WANTABLE, (id) => type(raw?.features) == 'array' && id in raw.features);
 
 	return length(ids) ? { features: ids, reason: raw.reason == 'upgrade' ? 'upgrade' : 'setup', at: +(raw.at ?? 0) } : null;
 }
@@ -965,7 +974,7 @@ function want_view(want, last, job) {
 /* /router packages (#403) */
 
 export {
-	ROUTER_FEATURES, WANT_FILE, ADOPT, is_router, doh_server_test, uses_doh, features_in_use, missing_features, packages_of,
+	ROUTER_FEATURES, WANTABLE, WANT_FILE, ADOPT, is_router, doh_server_test, uses_doh, features_in_use, missing_features, packages_of,
 	orphans_of_upgrade, only_for, want_of, retry_after, want_view,
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,

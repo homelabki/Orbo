@@ -38,6 +38,7 @@ import type {
   SessionAcl,
   SystemInfo,
   TimeZone,
+  TvService, // TV box port (#425)
   UciConfig,
   UciSection,
   WakeResult,
@@ -391,13 +392,14 @@ export interface Backend {
   ports: {
     /** Every port with link state, speed, what is behind it and whether this browser uses it. Poll every few seconds. */
     list(): R<PortInfo[]>;
-    /** Current role of every port, and the board's suggested layout. */
-    getRoles(): R<{ roles: PortRoles; suggested: PortRoles }>;
+    /** Current role of every port, and the board's suggested layout. `tv`: a port can be the TV box's (#425). */
+    getRoles(): R<{ roles: PortRoles; suggested: PortRoles; tv?: TvService }>;
     /**
      * Stage new roles (bridge VLANs, wan/wan2 devices, guest and iot networks and zones) into safe
      * apply, outside the wizard (LAN screen). `invalid` with `fields: { "roles.<device>": code }`.
+     * `tv` (#425): the serial number told to the TV box; left out, it stays as it is.
      */
-    setRoles(roles: PortRoles): R<ApplyStatus>;
+    setRoles(roles: PortRoles, tv?: { serial?: string }): R<ApplyStatus>;
     /** cable health (#393): slow links, receive errors and loops found by the check that runs once a minute. */
     health(): R<CableHealth>;
     /** `speed`: the speed the port has now is its usual one. `errors`: the cable was replaced, count again. */

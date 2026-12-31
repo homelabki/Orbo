@@ -60,7 +60,9 @@ const text: Array<[string, string]> = [
   ['danger', 'surface'],
   ['on-danger', 'danger'],
   ['ink-muted', 'success-tint'],
-  ...['wan', 'wan2', 'lan', 'guest', 'iot', 'off'].map((r) => ['on-role', `role-${r}`] as [string, string]),
+  ...['wan', 'wan2', 'lan', 'guest', 'iot', 'tv', 'off'].map(
+    (r) => ['on-role', `role-${r}`] as [string, string],
+  ),
   ['chassis-ink', 'chassis'],
 ];
 const nonText: Array<[string, string]> = [

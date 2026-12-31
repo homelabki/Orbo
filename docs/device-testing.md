@@ -47,6 +47,18 @@ Run it on a fresh install (`firstboot` + reinstall, or Settings › Run the setu
 - [ ] Review, apply: the countdown appears, checks turn green, **Keep**. Internet works from the laptop and from the phone on the new Wi-Fi.
 - [ ] Re-open Orbo afterwards: no wizard again, dashboard shows the right uplink.
 
+### Orange (France) line and TV box port (#425, experimental)
+
+Only with an Orange line of your own, and the Livebox kept at hand. Nobody has done this yet: write down everything, also what works.
+
+- [ ] Internet with the Orange profile works for an hour first (see the user guide), IPv4 and IPv6.
+- [ ] **LAN & VLANs › Edit port roles**: the role **TV box** is offered. Give it to a port, type the Livebox's serial number, apply, keep. Packages shows igmpproxy installed within a few minutes.
+- [ ] Plug the TV box in and restart it. It gets a 192.168.50.x address, starts, and shows its menus.
+- [ ] Live channels play for 10 minutes, and changing channel works. If there is no picture: `logread | grep -e igmpproxy -e orbo-tv` and `ip mroute`, and note the box's model and whether the serial number was given.
+- [ ] Replay and video on demand (they use the Internet line, not the TV VLAN).
+- [ ] While a channel plays, Wi-Fi and other ports stay quiet (Traffic: no matching load on Home).
+- [ ] Give the port back to Home: a computer on it gets a Home address again, and Firewall shows no TV zone.
+
 ## 4. Safe apply and rollback (on purpose)
 
 The most important part: "never lock the user out". Do each and write down what happened.

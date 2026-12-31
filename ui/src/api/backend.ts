@@ -18,6 +18,7 @@ import type {
   SessionAcl, // accounts (#257)
   SpeedtestResult, // speedtest (#61)
   TimeZone,
+  TvService, // TV box port (#425)
   UciConfig,
   UciSection,
   // wifi scan (#45)
@@ -272,8 +273,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
 
     ports: {
       list: async () => map(await call<{ ports: PortInfo[] }>('orbo.ports', 'list'), (d) => d.ports),
-      getRoles: () => call<{ roles: PortRoles; suggested: PortRoles }>('orbo.ports', 'getRoles'),
-      setRoles: (roles) => call('orbo.ports', 'setRoles', { roles }),
+      getRoles: () =>
+        call<{ roles: PortRoles; suggested: PortRoles; tv?: TvService }>('orbo.ports', 'getRoles'),
+      setRoles: (roles, tv) => call('orbo.ports', 'setRoles', { roles, ...(tv ? { tv } : {}) }),
       // cable health (#393)
       health: () => call('orbo.ports', 'health'),
       resetHealth: (device, what) => call('orbo.ports', 'resetHealth', { device, what }),

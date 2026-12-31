@@ -422,7 +422,7 @@ function m_want(req, args) {
 		return fail(req, 'invalid', 'features must be a list', { features: 'required' });
 
 	for (let i, id in ids)
-		if (!(id in P.ROUTER_FEATURES))
+		if (!(id in P.WANTABLE))
 			return fail(req, 'invalid', `Unknown router feature "${id}"`, { [`features.${i}`]: 'unknown' });
 
 	if (!J.want(ids, 'setup', db()))

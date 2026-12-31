@@ -104,6 +104,7 @@
     if (p.role === 'wan') return t('setup.ports.net.wan');
     if (p.role === 'wan2') return t('setup.ports.net.wan2');
     if (p.role === 'off') return t('setup.ports.net.off');
+    if (p.role === 'tv') return t('setup.ports.net.tv'); // #425
     if (p.role === 'trunk') return t('setup.ports.net.trunk');
     if (isSwitch && p.role !== 'lan')
       return t('lan.ports.onVlan', { name: t(`setup.ports.net.${p.role}`), vlan: VLAN[p.role] ?? 1 });
@@ -191,6 +192,7 @@
       model={board.data?.model ?? ''}
       {netName}
       {isSwitch}
+      tv={roles.data?.tv}
       clients={clients.data}
       wwan={cfg.data && hasWwan(cfg.data)
         ? (opt(cfg.data.wireless?.wwan, 'ssid') ?? opt(cfg.data.wireless?.wwan, 'bssid') ?? '')

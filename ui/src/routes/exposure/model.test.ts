@@ -388,6 +388,18 @@ describe('the line', () => {
   });
 });
 
+describe('a line Orange refuses (#425)', () => {
+  it('has no Internet, and is not behind another router', () => {
+    const s = sources();
+    s.ifaces = [v4('wan', '172.19.3.4')];
+    expect(analyse(s).lines[0]!.state).toBe('private');
+    s.cfg.orbo = sections([['provider', 'provider_wan', { provider: 'orange' }]]);
+    expect(analyse(s).lines[0]!.state).toBe('none');
+    s.ifaces = [v4('wan', '90.0.0.77')];
+    expect(analyse(s).lines[0]!.state).toBe('public');
+  });
+});
+
 describe('where it does not apply', () => {
   it('access point, satellite and bridge mode; a device without an uplink', () => {
     const mode = (orbo: S[], net: S[] = []) => {

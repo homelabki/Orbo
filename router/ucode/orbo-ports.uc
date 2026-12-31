@@ -15,7 +15,7 @@
 
 'use strict';
 
-import { readfile, lsdir, open, rename, mkdir, rmdir, stat } from 'fs';
+import { access, readfile, lsdir, open, rename, mkdir, rmdir, stat } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as P from 'orbo.ports';
@@ -23,6 +23,7 @@ import * as S from 'orbo.switchmode';
 import * as U from 'orbo.uciops';
 import { role_of } from 'orbo.mesh';
 import * as W from 'orbo.wan';
+import * as T from 'orbo.tv';	// TV box port (#425)
 import * as CB from 'orbo.cables';	// cable health (#393)
 import { files } from 'orbo.files';
 import { listen_ports } from 'orbo.safeapply';
@@ -138,12 +139,14 @@ function m_list(ctx) {
 		const uplink = role_of(cfg) in ['off', 'main'] ? null : S.uplink_of(ports, o, gateway(), P.bridge_name(cfg.network));
 		const neigh = P.arp_by_dev(o.arp);
 		const hosts = P.leases_parse(readfile(leasefile()));
+		// The TV box's bridge (#425) has no VLANs: with one port, all its neighbours are behind that one.
+		const tv = filter(keys(roles), (d) => roles[d] == 'tv');
 
 		respond(ctx, {
 			ports: map(ports, (p) => {
 				const link = { carrier: sys(p.device, 'carrier'), speed: sys(p.device, 'speed'), duplex: sys(p.device, 'duplex'),
 					rx_bytes: sys(p.device, 'statistics/rx_bytes'), tx_bytes: sys(p.device, 'statistics/tx_bytes') };
-				const macs = o.behind[p.device] ?? neigh[p.device] ?? [];
+				const macs = o.behind[p.device] ?? neigh[p.device] ?? (length(tv) == 1 && tv[0] == p.device ? neigh[T.BRIDGE] : null) ?? [];
 
 				const info = P.port_info(p, roles[p.device], link, macs, hosts, o.here);
 
@@ -161,7 +164,14 @@ function m_get_roles(ctx) {
 	const ports = board_ports();
 
 	configs(ctx, ['network', 'orbo'], (cfg) => {
-		respond(ctx, { roles: (is_switch(cfg) ? S : P).roles_of(ports, cfg.network), suggested: P.suggested_of(suggested(ports, cfg)) });
+		const out = { roles: (is_switch(cfg) ? S : P).roles_of(ports, cfg.network), suggested: P.suggested_of(suggested(ports, cfg)) };
+		const tv = is_switch(cfg) ? null : T.read(cfg);
+
+		// The provider of an uplink has a TV service (#425): a port can be the TV box's.
+		if (tv)
+			out.tv = { ...tv, installed: !!access(T.PROG, 'x') };
+
+		respond(ctx, out);
 	});
 }
 
@@ -226,12 +236,15 @@ function m_set_roles(ctx, args) {
 
 		const here = seen?.here;
 		// A map without a `wan` port is fine when a Wi-Fi uplink exists (committed or staged here).
-		const bad = P.validate_roles(ports, roles, here, P.has_wwan(cfg));
+		let bad = P.validate_roles(ports, roles, here, P.has_wwan(cfg), T.provider_in(cfg)?.uplink);
+
+		for (let x in T.errors(args.tv))
+			(bad ??= {})[x[0]] = x[1];
 
 		if (bad)
 			return fail(ctx, 'invalid', 'invalid port roles, nothing was staged', bad);
 
-		const ops = P.role_ops(ports, cfg, roles);
+		const ops = P.role_ops(ports, cfg, roles, args.tv);
 
 		if (!length(ops))
 			return relay(ctx, 'status', {});
@@ -307,7 +320,7 @@ return {
 	'orbo.ports': {
 		list: { args: {}, call: handler(m_list) },
 		getRoles: { args: {}, call: handler(m_get_roles) },
-		setRoles: { args: { roles: {} }, call: handler(m_set_roles) },
+		setRoles: { args: { roles: {}, tv: {} }, call: handler(m_set_roles) },
 		// cable health (#393)
 		health: { args: {}, call: handler(m_health) },
 		resetHealth: { args: { device: '', what: '' }, call: handler(m_reset_health) },

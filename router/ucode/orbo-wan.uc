@@ -37,7 +37,7 @@ import * as P from 'orbo.portal';
 import * as D from 'orbo.uplinkdev';
 import * as OI from 'orbo.orangeio';	// Orange (#425)
 import * as Q from 'orbo.quality';
-import { big_endian, tcp_peers, arp_parse, board_ports, roles_of, wired_uplink } from 'orbo.ports';
+import { big_endian, tcp_peers, arp_parse, board_ports, roles_of, wired_uplink, tv_follow } from 'orbo.ports';
 import { listen_ports } from 'orbo.safeapply';
 import * as R from 'orbo.rpc';
 
@@ -621,21 +621,21 @@ function wwan_address(dump) {
 	return a?.address ? { address: a.address, mask: a.mask ?? 32 } : null;
 }
 
+function read_board() {
+	try {
+		return json(fs.readfile(BOARD) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
 function m_set_bridge(ctx, args) {
 	if (!ctx.sid)
 		return fail(ctx, 'invalid', 'ubus_rpc_session required', { ubus_rpc_session: 'required' });
 
 	session_configs(ctx, ['network', 'dhcp', 'firewall', 'wireless', 'mwan3', 'orbo', 'system'], (cfg) => {
-		let board = null;
-
-		try {
-			board = json(fs.readfile(BOARD) ?? 'null');
-		}
-		catch (e) {
-			board = null;
-		}
-
-		const ports = board_ports(board);
+		const ports = board_ports(read_board());
 		const wwan = wwan_address(call_or_null('network.interface', 'dump'));
 		const facts = {
 			relayd: !!fs.access(RELAYD, 'x'),
@@ -708,7 +708,7 @@ function m_set_uplink(ctx, args) {
 	if (!(u.interface in ['wan', 'wan2']))
 		return fail(ctx, 'invalid', 'uplink must be wan or wan2', { interface: 'bad-value' });
 
-	session_configs(ctx, ['network', 'firewall', 'orbo', 'sqm'], (cfg) => {
+	session_configs(ctx, ['network', 'firewall', 'orbo', 'sqm', 'dhcp', 'mwan3'], (cfg) => {
 		const s = cfg.network?.[u.interface];
 
 		if (s == null)
@@ -740,6 +740,7 @@ function m_set_uplink(ctx, args) {
 		const b = W.builder(cfg);
 
 		W.uplink_ops(b, OI.prepare(fs, u), base);
+		tv_follow(b, board_ports(read_board()));
 
 		const ops = b.ops();
 

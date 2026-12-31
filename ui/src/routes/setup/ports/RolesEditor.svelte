@@ -2,7 +2,7 @@
   @component
   The port roles editor shared by the setup wizard's Port roles step (#24) and the LAN screen (#43): the rear
   panel (link, speed, "You are here"), the role of the picked port (Internet, Backup internet, Home, Guests,
-  Smart home, Off), the networks that result and the DSA / bridge-VLAN mapping. One Internet and one Backup
+  Smart home, TV box with a provider that has a TV service, Off), the networks that result and the DSA / bridge-VLAN mapping. One Internet and one Backup
   port at most (the other one swaps). Giving the browser's port a role that cuts this page off asks first,
   and Off is not offered there. Phones get one row per port with the roles under it. The caller loads the
   ports, keeps `roles` and checks them (wizard.validate or ports.setRoles); `issues` shows what it found.
@@ -17,6 +17,7 @@
   import Modal from '$lib/components/Modal.svelte';
   import PortPanel, { DENSE, ROLE_ICON, type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
+  import TvBox from './TvBox.svelte';
   import { linkSpeed } from '$lib/units';
   import { onMount } from 'svelte';
   import {
@@ -52,6 +53,10 @@
     noWanText?: string;
     /** Switch mode (#401). */
     isSwitch?: boolean;
+    /** The provider has a TV service (#425): the TV box role is offered. */
+    tv?: boolean;
+    /** Serial number of the provider's own router, for the TV box. */
+    serial?: string;
   }
 
   let {
@@ -65,6 +70,8 @@
     expanded = $bindable(),
     noWanText,
     isSwitch = false,
+    tv = false,
+    serial = $bindable(''),
   }: Props = $props();
 
   const PHONE = '(max-width: 639.98px)';
@@ -83,7 +90,9 @@
   const roleOf = (p: PortInfo): PortRole => roles[p.device] ?? p.role;
   const current = $derived(selected ? byDevice.get(selected) : undefined);
   const noWan = $derived(!isSwitch && !ports.some((p) => roleOf(p) === 'wan'));
-  const roleList = $derived(isSwitch ? SWITCH_ROLES : ROLES);
+  const hasTv = $derived(!isSwitch && ports.some((p) => roleOf(p) === 'tv')); // #425
+  const roleList = $derived(isSwitch ? SWITCH_ROLES : tv || hasTv ? ROLES : ROLES.filter((r) => r !== 'tv'));
+  const serialIssue = $derived(issues.find((i) => i.field === 'ports.tv.serial'));
   const rows = $derived(networks(ports, roles, roleList));
   const details = $derived((isSwitch ? switchMapping : mapping)(ports, roles));
   const many = $derived(ports.length > DENSE);
@@ -336,6 +345,9 @@
 
   {#if change}
     <Banner tone="warning" title={change.title}>{change.body}</Banner>
+  {/if}
+  {#if hasTv}
+    <TvBox bind:serial error={serialIssue && issueMessage(serialIssue, ports)} />
   {/if}
   {#if uplinkCut}
     <Banner tone="danger" title={t('setup.ports.uplinkCut.title', { label: uplinkCut.label })}>
@@ -765,6 +777,9 @@
   .iot {
     background: var(--role-iot);
   }
+  .tv {
+    background: var(--role-tv);
+  }
   .off {
     background: var(--role-off);
   }
@@ -787,6 +802,10 @@
   .m-sock.iot {
     background: var(--socket);
     border-color: var(--role-iot);
+  }
+  .m-sock.tv {
+    background: var(--socket);
+    border-color: var(--role-tv);
   }
   .m-sock.off {
     background: var(--socket);

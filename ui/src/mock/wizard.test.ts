@@ -5,6 +5,7 @@ import type { ChangeOp, WizardPlan } from '../api/types';
 import { createMockBackend, type MockBackend } from './backend';
 import { manualClock, type ManualClock } from './clock';
 import { WIFI_PASSWORD } from './fixtures';
+import { routerFeatures } from './wizard';
 
 let clock: ManualClock;
 let b: MockBackend;
@@ -420,6 +421,61 @@ describe('wan.setUplink', () => {
     expect(after.wan).toEqual(before.wan);
     expect(after.orbo_dev_wan).toBeUndefined();
     expect(unwrap(await b.uci.get('orbo')).provider_wan).toBeUndefined();
+  });
+});
+
+// TV box port (#425)
+describe('a port for the TV box', () => {
+  const orange = { username: 'fti/abc1234', password: 'xyz9876', macaddr: '02-11-22-AA-BB-CC' };
+  const kept = async () => {
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+  };
+
+  it('needs a provider with a TV service, and goes with it', async () => {
+    const first = unwrap(await b.ports.getRoles());
+    expect(first.tv).toBeUndefined();
+    let r = await b.ports.setRoles({ ...first.roles, lan4: 'tv' });
+    expect(!r.ok && r.error.fields).toEqual({ 'roles.lan4': 'no-tv' });
+
+    unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp', orange }));
+    await kept();
+    expect(unwrap(await b.ports.getRoles()).tv).toMatchObject({
+      provider: 'orange',
+      uplink: 'wan',
+      serial: '',
+    });
+    r = await b.ports.setRoles({ ...first.roles, lan4: 'tv' }, { serial: 'no spaces' });
+    expect(!r.ok && r.error.fields).toEqual({ 'tv.serial': 'bad-value' });
+    unwrap(await b.ports.setRoles({ ...first.roles, lan4: 'tv' }, { serial: 'test0001' }));
+    await kept();
+    const now = unwrap(await b.ports.getRoles());
+    expect(now.roles).toEqual({ ...first.roles, lan4: 'tv' });
+    expect(now.tv?.serial).toBe('TEST0001');
+    const plan = await defaults();
+    expect(plan.ports).toEqual({ roles: now.roles, tv: { serial: 'TEST0001' } });
+    // Saving the roles again without a serial number keeps it.
+    unwrap(await b.ports.setRoles(now.roles));
+    expect(unwrap(await b.apply.status()).state).toBe('idle');
+
+    unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp' }));
+    await kept();
+    const after = unwrap(await b.ports.getRoles());
+    expect(after).toMatchObject({ roles: { ...first.roles, lan4: 'lan' } });
+    expect(after.tv).toBeUndefined();
+    for (const c of ['network', 'dhcp', 'firewall', 'orbo'] as const)
+      expect(JSON.stringify(unwrap(await b.uci.get(c)))).not.toContain('orbo_tv');
+  });
+
+  it('in the wizard: igmpproxy is installed with the router packages', async () => {
+    const plan = await defaults();
+    plan.ports!.roles.lan4 = 'tv';
+    let r = unwrap(await b.wizard.validate(plan));
+    expect(r.errors).toContainEqual({ step: 'ports', field: 'ports.roles.lan4', code: 'no-tv' });
+    plan.internet!.uplinks[0]!.orange = orange;
+    r = unwrap(await b.wizard.validate(plan));
+    expect(r.errors).toEqual([]);
+    expect(routerFeatures(plan)).toContain('igmpproxy');
   });
 });
 

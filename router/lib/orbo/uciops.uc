@@ -270,9 +270,55 @@ function builder(cfg) {
 		deleted[k] = true;
 	};
 
+	/** Moves these sections to the top of the config, in this order. */
+	b.order = (config, names) => push(out, { op: 'order', config, sections: [...names] });
+
 	b.ops = () => filter(out, (op) => op.op != 'set' || length(op.values));
 
 	return b;
+}
+
+/**
+ * The snapshot `cfg` with `ops` applied: what a second builder needs to go on from the result of a first one.
+ * Sections added without a name get one that starts with `#`; the order of sections is not followed.
+ */
+function applied(cfg, ops) {
+	const out = {};
+	let n = 0;
+
+	for (let config, secs in cfg) {
+		out[config] = secs == null ? null : {};
+
+		for (let name, s in secs ?? {})
+			out[config][name] = type(s) == 'object' ? { ...s, '.name': s['.name'] ?? name } : s;
+	}
+
+	for (let op in ops) {
+		const secs = out[op.config] ??= {};
+
+		if (op.op == 'add') {
+			const name = op.name ?? `#${n}`;
+
+			secs[name] = { '.type': op.type, '.name': name, '.index': 1000 + n++ };
+		}
+		else if (op.op == 'delete' && !length(op.options ?? [])) {
+			delete secs[op.section];
+			continue;
+		}
+
+		const s = secs[op.section ?? op.name ?? `#${n - 1}`];
+
+		for (let o, v in op.values ?? {})
+			if (is_empty(v))
+				delete s[o];
+			else
+				s[o] = copy(v);
+
+		for (let o in op.options ?? [])
+			delete s[o];
+	}
+
+	return out;
 }
 
 /**
@@ -371,6 +417,7 @@ export { labels_fit, sections,
 	is_empty,
 	same_value,
 	builder,
+	applied,
 	changes_of,
 	existing_of
 };

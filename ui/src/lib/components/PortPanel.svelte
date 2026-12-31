@@ -20,6 +20,7 @@
     lan: 'home',
     guest: 'guest',
     iot: 'smart-home',
+    tv: 'tv',
     trunk: 'topology',
     off: 'power',
   };
@@ -471,6 +472,9 @@
   }
   .iot {
     border-color: var(--role-iot);
+  }
+  .tv {
+    border-color: var(--role-tv);
   }
   .off {
     border-color: var(--role-off);

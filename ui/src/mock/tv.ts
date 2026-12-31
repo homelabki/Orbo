@@ -1,0 +1,103 @@
+// TV box port (#425) in the mock: what `orbo.ports`, `orbo.wan setUplink` and the wizard write for it, a short form of
+// sync() in router/lib/orbo/tv.uc (the source of truth, unit-tested there).
+import type { PortRoles, TvService, UciSection } from '../api/types';
+import type { BridgeBuilder } from './bridge';
+import type { Configs } from './uci';
+
+const VLAN = 840;
+const OWN: Record<string, string[]> = {
+  network: ['orbo_tv_up', 'orbo_tv_dev', 'orbo_tv', 'orbo_tv_br'],
+  dhcp: ['orbo_tv'],
+  firewall: ['orbo_tv_wan', 'orbo_tv_tvwan', 'orbo_tv', 'orbo_tvwan'],
+  orbo: ['tv'],
+};
+
+const opt = (s: UciSection | undefined, o: string) =>
+  typeof s?.[o] === 'string' ? (s[o] as string) : undefined;
+
+/** Ports of the TV bridge. */
+export const portsOf = (cfg: Configs): string[] => {
+  const v = cfg.network?.orbo_tv_br?.ports;
+  return Array.isArray(v) ? v : [];
+};
+
+/** The uplink whose provider has a TV service, as `getRoles` gives it. */
+export function service(cfg: Configs, installed: boolean): TvService | undefined {
+  const uplink = (['wan', 'wan2'] as const).find(
+    (id) =>
+      opt(cfg.orbo?.[`provider_${id}`], 'provider') === 'orange' &&
+      opt(cfg.network?.[id], 'disabled') !== '1',
+  );
+  return uplink && { provider: 'orange', uplink, serial: opt(cfg.orbo?.tv, 'serial') ?? '', installed };
+}
+
+/** Field errors of the `tv` argument. */
+export function errorsOf(tv: { serial?: string } | undefined): Record<string, string> {
+  const s = tv?.serial ?? '';
+  if (!s) return {};
+  if (!/^[A-Za-z0-9-]+$/.test(s)) return { 'tv.serial': 'bad-value' };
+  return s.length > 32 ? { 'tv.serial': 'too-long' } : {};
+}
+
+/** The TV network on the ports of `roles`, or nothing. `uplink`: the provider's, with the port it is on. */
+export function tvOps(
+  o: BridgeBuilder,
+  cfg: Configs,
+  roles: PortRoles,
+  uplink: 'wan' | 'wan2' | undefined,
+  serial?: string,
+) {
+  const ports = Object.keys(roles).filter((d) => roles[d] === 'tv');
+  const port = uplink && (Object.keys(roles).find((d) => roles[d] === uplink) ?? '');
+  if (!ports.length || !port) {
+    for (const [config, names] of Object.entries(OWN)) for (const n of names) o.remove(config, n);
+    return;
+  }
+  const dev = `${port}.${VLAN}`;
+  o.ensure('network', 'device', 'orbo_tv_br', {
+    name: 'br-orbo-tv',
+    type: 'bridge',
+    igmp_snooping: '1',
+    ports,
+  });
+  o.ensure('network', 'interface', 'orbo_tv', {
+    device: 'br-orbo-tv',
+    proto: 'static',
+    ipaddr: '192.168.50.1/24',
+  });
+  o.ensure('network', 'device', 'orbo_tv_dev', { name: dev, type: '8021q', ifname: port, vid: `${VLAN}` });
+  o.ensure('network', 'interface', 'orbo_tv_up', {
+    device: dev,
+    proto: 'static',
+    ipaddr: '192.168.255.254/32',
+  });
+  o.ensure('dhcp', 'dhcp', 'orbo_tv', {
+    interface: 'orbo_tv',
+    start: '100',
+    limit: '100',
+    leasetime: '12h',
+    dhcp_option: ['6,81.253.149.10,80.10.246.3', '15,orange.fr'],
+  });
+  const policy = { output: 'ACCEPT' };
+  o.ensure('firewall', 'zone', 'orbo_tv', {
+    name: 'orbo_tv',
+    network: ['orbo_tv'],
+    input: 'REJECT',
+    forward: 'REJECT',
+    ...policy,
+  });
+  o.ensure('firewall', 'zone', 'orbo_tvwan', {
+    name: 'orbo_tvwan',
+    network: ['orbo_tv_up'],
+    input: 'DROP',
+    forward: 'DROP',
+    masq: '1',
+    ...policy,
+  });
+  o.ensure('firewall', 'forwarding', 'orbo_tv_wan', { src: 'orbo_tv', dest: 'wan' });
+  o.ensure('firewall', 'forwarding', 'orbo_tv_tvwan', { src: 'orbo_tv', dest: 'orbo_tvwan' });
+  o.ensure('orbo', 'tv', 'tv', {
+    provider: 'orange',
+    ...(serial === undefined ? {} : { serial: serial.toUpperCase() }),
+  });
+}
