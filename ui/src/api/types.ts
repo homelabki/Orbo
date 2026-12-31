@@ -560,7 +560,7 @@ export interface Client {
  */
 export interface ClientAp {
   kind: 'orbo' | 'vendor' | 'user';
-  role?: 'router' | 'satellite' | 'ap';
+  role?: 'router' | 'satellite' | 'ap' | 'switch';
   /** How it reaches this router, when known. */
   link?: 'wired' | 'mesh';
 }
@@ -644,8 +644,11 @@ export type WifiEncryption = 'sae-mixed' | 'sae' | 'psk2' | 'none';
 
 /* ── ports (orbo.ports) ──────────────────────────────────────────────── */
 
-/** What a port is for. `wan2` is the second uplink (dual WAN); `off` leaves the port unused. */
-export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off';
+/**
+ * What a port is for. `wan2` is the second uplink (dual WAN); `off` leaves the port unused. `trunk` (switch mode
+ * #401, which has no `wan`): Home untagged with Guest and Smart home tagged, for the main router and access points.
+ */
+export type PortRole = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'off' | 'trunk';
 
 /** One physical Ethernet port, as on the case (from `/etc/board.json` and netifd). */
 export interface PortInfo {
@@ -673,6 +676,12 @@ export interface PortInfo {
   devices: number;
   /** The browser's request came in on this port ("You are here"). At most one port has it. */
   is_request_port: boolean;
+  /* switch mode (#401) */
+  /** Behind another router (access point, satellite, switch): the main router is on this port. */
+  uplink?: boolean;
+  /** Counters of the port as this device sees them: `rx` comes from the plugged device, `tx` goes to it. */
+  rx_bytes?: number;
+  tx_bytes?: number;
 }
 
 /** Role per port, keyed by `PortInfo.device`. Every port of the board is listed. */
@@ -1027,8 +1036,10 @@ export interface WizardInternet {
    * `ap` (#345): an access point behind any router on a cable: every port LAN, DHCP from that router, no
    * Local network step; the Wi-Fi step stays (its own Home Wi-Fi, fast roaming on, Guest and Smart home off
    * unless `ap.side`).
+   * `switch` (#401): a managed switch behind the main router, a network per port (`trunk` ports to the router and
+   * access points); no Internet and Local network steps, a Wi-Fi step only with radios.
    */
-  mode: 'single' | 'dual' | 'wwan' | 'satellite' | 'ap';
+  mode: 'single' | 'dual' | 'wwan' | 'satellite' | 'ap' | 'switch';
   /** One per WAN-role port: `single` 1, `dual` 2, `wwan` 0. */
   uplinks: WizardUplink[];
   /** Required in `dual` mode. */
@@ -1166,6 +1177,8 @@ export interface WizardValidation {
     main?: string;
     /** access point mode (#345) turns on (`bridge: "on"`, `satellite: true`): the guide speaks of the upstream router. */
     ap?: boolean;
+    /** switch mode (#401) turns on (`bridge: "on"`, `satellite: true`): as `ap`. */
+    switch?: boolean;
   };
 }
 
@@ -1186,6 +1199,8 @@ export interface WizardStatus {
   pending: boolean;
   /** Unix time the wizard last finished. */
   finished_at?: number;
+  /** switch mode (#401) is on, or proposed: a device with many ports, no WAN port and no radio. */
+  switch?: boolean;
 }
 
 /** A time zone from the router's zoneinfo table, e.g. { name: "Europe/Paris", tz: "CET-1CEST,M3.5.0,M10.5.0/3" }. */
@@ -1755,6 +1770,8 @@ export interface SpeedtestResult {
   /** `loaded_ms - idle_ms`, never negative. */
   bloat_ms?: number;
   grade?: BufferbloatGrade;
+  /** Run by the schedule (#397). */
+  scheduled?: boolean;
 }
 
 export interface SpeedtestEstimate {
@@ -1773,6 +1790,8 @@ export interface SpeedtestStatus {
   started?: number;
   finished?: number;
   iface?: string;
+  /** The run was started by the schedule (#397). */
+  scheduled?: boolean;
   /** Measured so far in this run. */
   live?: { idle_ms?: number; down_bps?: number; up_bps?: number };
   error?: SpeedtestError;
@@ -1806,6 +1825,72 @@ export interface SpeedtestSettings {
   limit_mb: number;
   lines: SpeedtestLine[];
   mwan3: boolean;
+}
+
+/* ── scheduled speed tests (#397) ────────────────────────────────────── */
+
+/**
+ * What a scheduled test said about the line: `ok`, `low` (clearly under the promise, nothing on the router
+ * explains it), `unsure` (under it, but the router may be the limit: `reason`), `unrated` (no promised speed
+ * given), `failed`, `skipped`.
+ */
+export type SpeedVerdict = 'ok' | 'low' | 'unsure' | 'unrated' | 'failed' | 'skipped';
+
+export interface SpeedScheduleLast {
+  ts: number;
+  verdict: SpeedVerdict;
+  /**
+   * unsure: `sqm`, `link`, `cpu`, `test-limit`, `wifi`, `in-use`; skipped: `allowance`, `allowance-left`, `down`,
+   * `mwan3`, `running`, `in-use`, `clock`, `cancelled`; failed: a `SpeedtestError`.
+   */
+  reason?: string;
+  /** The directions that are under the promise. */
+  low?: ('down' | 'up')[];
+  down_bps?: number;
+  up_bps?: number;
+}
+
+export interface SpeedScheduleLine {
+  iface: string;
+  /** The line has an Internet connection now. */
+  up: boolean;
+  /** The router can test it: the main line, or any line with mwan3. */
+  testable: boolean;
+  enabled: boolean;
+  /** What the provider promises, kbit/s; 0 = not given. */
+  down_kbit: number;
+  up_kbit: number;
+  /** Has a data allowance (#363): skipped unless `allow_metered`. */
+  metered: boolean;
+  allow_metered: boolean;
+  /** Bytes a test should take. */
+  estimate: number;
+  /** Low results in a row (at most `alert_after`). */
+  low: number;
+  /** When the alert was given, until the line is well again. */
+  alerted?: number;
+  last?: SpeedScheduleLast;
+}
+
+export interface SpeedSchedule {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly';
+  /** For `weekly`. */
+  day: ParentalDay;
+  /** HH:MM, the router's local time. */
+  time: string;
+  /** Host name of the server the tests contact. */
+  server: string;
+  /** Under this percentage of the promise a result is low. */
+  low_pct: number;
+  /** Low results in a row before the alert. */
+  alert_after: number;
+  lines: SpeedScheduleLine[];
+}
+
+export interface SpeedScheduleInput extends Pick<SpeedSchedule, 'enabled' | 'frequency' | 'day' | 'time'> {
+  /** Lines left out keep their settings. */
+  lines: Pick<SpeedScheduleLine, 'iface' | 'enabled' | 'down_kbit' | 'up_kbit' | 'allow_metered'>[];
 }
 
 /* ── upnp (#51): UPnP / NAT-PMP mappings (orbo.upnp) ─────────────────── */
@@ -2325,7 +2410,8 @@ export type NotifyEvent =
   | 'update'
   | 'rollback'
   | 'allowance'
-  | 'cable'; // data allowance (#363), cable health (#393)
+  | 'cable'
+  | 'speed'; // data allowance (#363), cable health (#393), scheduled speed tests (#397)
 export type NotifyChannelId = 'ntfy' | 'telegram' | 'email';
 export type NotifyLang = 'en' | 'fr';
 export type NotifySecurity = 'starttls' | 'tls' | 'none';
@@ -2669,7 +2755,7 @@ export interface MeshStatus {
    * `main`: hosts the backhaul for satellites; `satellite`: one of another router; `ap` (#345): an access
    * point behind any router (set up in the wizard, ended by `setSatellite(false)`); `off`.
    */
-  role: 'main' | 'satellite' | 'ap' | 'off';
+  role: 'main' | 'satellite' | 'ap' | 'switch' | 'off';
   /** role `main`: the backhaul (an 802.11s mesh point bridged into the LAN). */
   host?: MeshHost;
   /** role `satellite`. */

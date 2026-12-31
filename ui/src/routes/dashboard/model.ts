@@ -66,7 +66,7 @@ export function summary(
   ov: WanOverview | undefined,
   clients: Client[] | undefined,
   alerts: RouterEvent[] = [],
-  ap?: { gateway?: string },
+  ap?: { gateway?: string; switch?: boolean },
 ): Summary {
   const n = clients?.filter((c) => c.online).length;
   const devices =
@@ -76,8 +76,10 @@ export function summary(
   if (ap)
     return {
       tone: ap.gateway ? 'success' : 'warning',
-      badge: t('internet.mode.ap'),
-      title: t('internet.ap.title', { gateway: ap.gateway ?? t('ap.yourRouter') }),
+      badge: t(ap.switch ? 'internet.mode.switch' : 'internet.mode.ap'),
+      title: t(ap.switch ? 'switch.title' : 'internet.ap.title', {
+        gateway: ap.gateway ?? t('ap.yourRouter'),
+      }),
       text: devices,
     };
   if (!ov)

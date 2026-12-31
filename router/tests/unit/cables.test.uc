@@ -407,4 +407,40 @@ test('sampler: a busy lock and a device without ports', () => {
 	eq(call('health').ports, []);
 });
 
+test('sampler: a 52-port switch, its bridge named `switch` (#401)', () => {
+	const names = [];
+
+	for (let i = 1; i <= 52; i++) {
+		push(names, `lan${i}`);
+		global.FAKE.links[`${SYS}/lan${i}/master`] = '../switch';
+		global.FAKE.files[`${SYS}/switch/brif/lan${i}/port_no`] = sprintf('0x%x\n', i);
+		port(`lan${i}`, { carrier: i > 49 ? 1 : 0, speed: i > 49 ? 1000 : -1, carrier_changes: 1, 'brport/state': 3 });
+	}
+
+	global.FAKE.files['/etc/board.json'] = sprintf('%J', { network: { lan: { ports: names, protocol: 'static' } } });
+	global.FAKE.listings[`${SYS}/switch/brif`] = names;
+	global.FAKE.files[`${SYS}/switch/brforward`] = fdb(AP, 52);
+	delete global.FAKE.files[DB];
+	lines = [own(5, 'lan1')];
+
+	const busy = () => {
+		for (let i = 0; i < 15; i++) {
+			port('lan52', { 'statistics/rx_packets': global.FAKE.now * 10 });
+			minutes(1);
+		}
+	};
+
+	busy();
+	port('lan52', { speed: 100, carrier_changes: 3 });
+	busy();
+
+	const h = call('health');
+
+	eq(length(h.ports), 52);
+	eq(h.ports[51], { device: 'lan52', usual: 1000, slow: { speed: 100, usual: 1000 } });
+	eq(length(filter(h.ports, (p) => p.usual)), 3);
+	eq(json(global.FAKE.files['/tmp/orbo/notify/queue.json'])[-1].p.port, 'LAN 52');
+	ok(length(global.FAKE.files[STATE]) < 16384, 'state stays small');
+});
+
 done();

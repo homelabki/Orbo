@@ -14,7 +14,7 @@
 #   system.@system[0].hostname first, as /etc/init.d/system does, because procd runs both reload
 #   triggers in no fixed order.
 # - access points (#346): writes Orbo's role to the TXT records of /etc/umdns/orbo.json
-#   (role=router|satellite|ap, from orbo.mesh.role, #250/#345; no section = router), so the main
+#   (role=router|satellite|ap|switch, from orbo.mesh.role, #250/#345; no section = router), so the main
 #   router's client list can say what this box is. procd also reloads us on /etc/config/orbo
 #   changes, the way the role changes (safe apply).
 # uci-defaults/90-orbo runs the same sync on install and upgrade (`/etc/init.d/orbo-mdns update`).
@@ -65,11 +65,12 @@ orbo_mdns_config() {
 	echo changed
 }
 
-# access points (#346): router, satellite or ap.
+# access points (#346): router, satellite, ap or switch (#401).
 orbo_mdns_role() {
 	case "$(uci -q get orbo.mesh.role)" in
 		satellite) echo satellite ;;
 		ap) echo ap ;;
+		switch) echo switch ;;
 		*) echo router ;;
 	esac
 }

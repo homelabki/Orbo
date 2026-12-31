@@ -19,6 +19,8 @@
   const health = resource(() => backend.ports.health(), { poll: 30_000 });
   const issues = $derived(health.data ? issuesOf(health.data, ports) : []);
   const usual = $derived(new Map(health.data?.ports.map((p) => [p.device, p.usual])));
+  // Not the empty ports nothing is known about: most of a 52-port switch.
+  const listed = $derived(ports.filter((p) => p.carrier || usual.get(p.device)));
   let busy = $state(false);
   let failure = $state('');
 
@@ -52,7 +54,7 @@
         <summary>{t('lan.cables.usual')}</summary>
         <p class="muted">{t('lan.cables.usual.text')}</p>
         <ul>
-          {#each ports as p (p.device)}
+          {#each listed as p (p.device)}
             {@const u = usual.get(p.device)}
             <li>
               <strong>{t('ports.port', { label: p.label })}</strong>

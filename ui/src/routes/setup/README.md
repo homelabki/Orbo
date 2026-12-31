@@ -51,6 +51,12 @@ renders only its body. Props (`StepProps<T>` from `steps.ts`, `T` is the type of
   shows the next page and resolves `false`, and `setView({ title, lead, back })` makes the frame show that
   page's heading and send Back to the previous page.
 
+## Switch mode (#401)
+
+`internet.mode: 'switch'` drops the Internet and Local network steps, and Wi-Fi when the device has no radio. When
+`orbo.wizard status` says `switch`, `seedSwitch()` starts the draft in that mode, unless it already has an answer.
+The Port roles step then uses `SWITCH_ROLES` (`ports/roles.ts`) and offers "Use it as a router instead".
+
 ## First access, Skip and re-run
 
 - After sign-in, `App.svelte` calls `redirectIfUnconfigured()`: an unconfigured router goes to `#/setup`.

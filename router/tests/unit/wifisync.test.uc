@@ -1117,4 +1117,30 @@ test('updates: an access point without any radio (a switch) takes part', () => {
 	eq(states(M), ['done']);
 });
 
+test('switch mode (#401): no radio and no /etc/config/wireless: joins, follows, is updated, and can leave', () => {
+	const r = fleet(1, '1.8.0-r1', '1.8.1-r1'), M = r[0], F = r[1];
+
+	F.uciconf.orbo.mesh.role = 'switch';
+	delete F.uciconf.wireless;
+	F.wifi = null;
+	call(F, 'leave');
+	eq(call(F, 'status')[1], { role: 'follower' });
+	call(M, 'removePeer', { id: F.id });
+
+	const p = call(M, 'addPeer', { name: 'Rack switch' })[1];
+
+	F.id = p.id;
+	eq(call(F, 'join', { code: p.code })[0], 0);
+	eq(call(F, 'updatesAllow', { enabled: true })[1].link.allowed, true);
+	minute(M, [F]);
+	minute(M, [F]);
+	eq([peer(M).state, updates(M).peers[0].updates, updates(M).peers[0].behind], ['ok', 'on', true]);
+	eq([F.applied, F.uciconf.wireless], [[], null], 'no Wi-Fi settings are written');
+	eq(call(M, 'updatesStart', { ids: [F.id] })[0], 0);
+	minute(M, [F]);
+	minute(M, [F]);
+	eq([states(M), updates(M).peers[0].version], [['done'], '1.8.1-r1']);
+	eq(call(F, 'addPeer', { name: 'x' })[1].error.fields.role, 'not-allowed');
+});
+
 done();

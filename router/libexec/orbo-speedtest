@@ -4,7 +4,9 @@
 //
 // Speed test runner (#61), installed as /usr/libexec/orbo-speedtest. Not a daemon: orbo.speedtest
 // `start` launches `orbo-speedtest run [<iface>]` detached when the user asks for a test; it runs
-// once (about 25 s with the defaults) and exits. Nothing schedules it.
+// once (about 25 s with the defaults) and exits. `orbo-speedsched` (#397, off by default) runs
+// `orbo-speedtest run <iface> scheduled`, which also leaves in state.json (`probe`) what could have held
+// the test back on the router: a busy CPU, other traffic on the line, requests too small for the speed.
 //
 // A run: idle latency (ping), download, then upload, each for orbo.speedtest.duration seconds with
 // `streams` parallel uclient-fetch requests per round and ping running alongside (loaded latency).
@@ -13,7 +15,7 @@
 // A `cancel` file in the directory stops the run between rounds.
 //
 // The server (orbo.speedtest.download_url, upload_url, ping_host) is, with the captive portal check, an exception to
-// Orbo's "no runtime external requests" rule: it is contacted only by a run the user started.
+// Orbo's "no runtime external requests" rule: it is contacted only by a run the user started or scheduled.
 
 'use strict';
 
@@ -49,6 +51,18 @@ function cancelled() {
 	return !!stat(`${DIR}/cancel`);
 }
 
+/** Per CPU core: [busy, total] ticks (#397). */
+function cpu_ticks() {
+	return S.parse_cpu(readfile('/proc/stat'));
+}
+
+/** Bytes the line's device received (down) or sent (up) so far, or null. */
+function dev_bytes(device, dir) {
+	const t = readfile(`/sys/class/net/${device}/statistics/${dir == 'down' ? 'rx' : 'tx'}_bytes`);
+
+	return t == null ? null : +trim(t);
+}
+
 /** Writes an upload payload of `bytes` zero bytes (rewritten only when the size changes). */
 function payload(path, bytes) {
 	const s = stat(path);
@@ -78,7 +92,7 @@ function payload(path, bytes) {
 
 /**
  * One direction: rounds of parallel requests until `duration` seconds or the byte limit, with ping
- * running alongside. → { bps, bytes, rtt, failed }
+ * running alongside. → { bps, bytes, rtt, failed, probe (scheduled runs) }
  */
 function transfer(dir, ctx, st, report) {
 	const lim = S.CHUNK[dir];
@@ -87,7 +101,9 @@ function transfer(dir, ctx, st, report) {
 	const upf = `${DIR}/up.bin`;
 	const rounds = [];
 	let chunk = dir == 'up' ? min(lim.first, ctx.upcap) : lim.first;
-	let bytes = 0, fails = 0;
+	let bytes = 0, fails = 0, capped = false;
+	const cpu0 = ctx.scheduled ? cpu_ticks() : null;
+	const dev0 = ctx.scheduled ? dev_bytes(ctx.line.device, dir) : null;
 
 	unlink(pingf);
 	system(`${S.ping_cmd(ctx.cfg.ping_host, ctx.cfg.duration + 2, ctx.line, ctx.cfg.duration + 2)} >${pingf} 2>&1 </dev/null &`);
@@ -97,8 +113,14 @@ function transfer(dir, ctx, st, report) {
 	while (!cancelled()) {
 		const elapsed = mono() - t0;
 
-		if (elapsed >= ctx.cfg.duration - 0.3 || cap - bytes < lim.lo * ctx.cfg.streams)
+		if (elapsed >= ctx.cfg.duration - 0.3)
 			break;
+
+		if (cap - bytes < lim.lo * ctx.cfg.streams) {
+			// Out of data long before the end: too short to show the line's speed.
+			capped ||= elapsed * 3 < ctx.cfg.duration;
+			break;
+		}
 
 		if (dir == 'up' && !payload(upf, chunk))
 			break;
@@ -118,6 +140,7 @@ function transfer(dir, ctx, st, report) {
 		}
 
 		push(rounds, { bytes: n * chunk, secs });
+		capped ||= secs < 1 && chunk >= (dir == 'up' ? ctx.upcap : lim.hi);
 		bytes += n * chunk;
 
 		st.live ??= {};
@@ -129,6 +152,9 @@ function transfer(dir, ctx, st, report) {
 			dir == 'up' ? { lo: lim.lo, hi: ctx.upcap } : lim);
 	}
 
+	const probe = ctx.scheduled
+		? S.probe(cpu0, cpu_ticks(), dev0, dev_bytes(ctx.line.device, dir), bytes, mono() - t0, capped) : null;
+
 	// Only the pings sent while this direction ran.
 	const rtt = S.parse_ping(readfile(pingf));
 
@@ -137,7 +163,7 @@ function transfer(dir, ctx, st, report) {
 	if (dir == 'up')
 		unlink(upf);
 
-	return { bps: S.throughput(rounds), bytes, rtt, failed: !length(rounds) };
+	return { bps: S.throughput(rounds), bytes, rtt, failed: !length(rounds), probe };
 }
 
 function record_event(e) {
@@ -162,7 +188,7 @@ function store(cfg, r) {
 	}
 }
 
-function measure(iface) {
+function measure(iface, scheduled) {
 	const now = time();
 	const c = cursor();
 	const cfg = S.settings(c.get_all('orbo', 'speedtest'));
@@ -175,6 +201,9 @@ function measure(iface) {
 	st.phase = 'starting';
 	st.progress = 0;
 	delete st.live;
+
+	if (scheduled)
+		st.scheduled = true;
 
 	const report = (s) => save(`${DIR}/state.json`, s);
 	const finish = (state, error, r) => {
@@ -204,6 +233,10 @@ function measure(iface) {
 	if (!line)
 		return finish('failed', 'no-wan');
 
+	// mwan3 may balance the router's own traffic or send it to the other line: hold it on this one.
+	if (scheduled && length(lines) > 1 && access(MWAN3, 'x'))
+		line.forced = true;
+
 	st.iface = line.iface;
 
 	const https = substr(cfg.download_url, 0, 6) == 'https:' || substr(cfg.upload_url, 0, 6) == 'https:';
@@ -216,7 +249,7 @@ function measure(iface) {
 	c.foreach('sqm', 'queue', (s) => push(sqm, s));
 
 	const ctx = {
-		cfg, line,
+		cfg, line, scheduled,
 		upcap: S.upload_cap(readfile('/proc/meminfo'), cfg.streams),
 	};
 
@@ -260,22 +293,25 @@ function measure(iface) {
 
 	const r = S.make_result({
 		ts: now, line, server: S.url_host(cfg.download_url), sqm: S.sqm_on(sqm, line), duration: cfg.duration,
-		down, up, idle, loaded_down: down.rtt, loaded_up: up.rtt,
+		down, up, idle, loaded_down: down.rtt, loaded_up: up.rtt, scheduled,
 	});
+
+	if (scheduled)
+		st.probe = { down: down.probe, up: up.probe };
 
 	store(cfg, r);
 
 	return finish('done', null, r);
 }
 
-function main(iface) {
+function main(iface, scheduled) {
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
 
 	let rc = 1;
 
 	try {
-		rc = measure(iface);
+		rc = measure(iface, scheduled);
 	}
 	catch (e) {
 		warn(`orbo-speedtest: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
@@ -304,9 +340,9 @@ if (global.ORBO_SPEEDTEST_TEST)
 
 switch (ARGV[0]) {
 case 'run':
-	exit(main(ARGV[1]));
+	exit(main(ARGV[1], ARGV[2] == 'scheduled'));
 
 default:
-	warn('usage: orbo-speedtest run [<interface>]\n');
+	warn('usage: orbo-speedtest run [<interface> [scheduled]]\n');
 	exit(2);
 }
