@@ -442,6 +442,18 @@ test('plugin: add, show, revoke; the password is in the file and in `show` only'
 	eq(call('status')[1].passwords, []);
 });
 
+test('plugin: a driver loaded after rpcd looked for one is asked in another process', () => {
+	const F = router();
+	let cmd = null;
+
+	F.wiphy = {};
+	F.popen = (c) => { cmd = c; return { out: '[{"supported_iftypes":{"ap":true,"ap_vlan":true}}]', rc: 0 }; };
+	eq(call('status')[1].networks[0].targets.guest, 'ok');
+	ok(index(cmd, 'wiphy: 0,') > 0, cmd);
+	F.popen = () => ({ out: '', rc: 255 });
+	eq(call('status')[1].networks[0].targets.guest, 'off');
+});
+
 test('plugin: refusals, each on its field', () => {
 	router();
 

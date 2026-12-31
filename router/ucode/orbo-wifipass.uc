@@ -13,7 +13,7 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, unlink, stat, lsdir, chmod, chown } from 'fs';
+import { readfile, open, rename, mkdir, unlink, stat, lsdir, chmod, chown, popen } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as W from 'orbo.wifipass';
@@ -64,6 +64,22 @@ function staged(ctx, then) {
 /** This router copies the Wi-Fi of another one (#354): passwords are made there. */
 const follows = (cfg) => is_client(cfg) && F.load(SYNC_FILE)?.link != null;
 
+/**
+ * nl80211 asked in a process of its own. The module looks up the kernel's families once: when rpcd used it before
+ * a Wi-Fi driver was loaded (a USB adapter's, installed later), it finds none until rpcd restarts.
+ */
+const FRESH = {
+	const: {},
+	request: (cmd, flags, args) => {
+		const p = popen(`ucode -e 'const nl = require("nl80211"); printf("%J", map(filter(nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { wiphy: ${int(args.wiphy)}, split_wiphy_dump: true }) ?? [], (i) => i.supported_iftypes), (i) => ({ supported_iftypes: i.supported_iftypes })))' 2>/dev/null`, 'r');
+		const out = p?.read('all');
+
+		p?.close();
+
+		return length(out) ? json(out) : null;
+	},
+};
+
 function caps() {
 	let st = null, nl = null;
 
@@ -75,7 +91,10 @@ function caps() {
 		// No Wi-Fi: nothing is known.
 	}
 
-	return W.capable(st, readfile, nl);
+	const known = W.capable(st, readfile, nl);
+
+	return length(filter(keys(st ?? {}), (r) => known[r] == null && length(filter(st[r]?.interfaces ?? [], (i) => i?.ifname))))
+		? { ...W.capable(st, readfile, FRESH), ...known } : known;
 }
 
 /** A new file with `entries`, for hostapd (user and group `network`). Null when it cannot be written. */
