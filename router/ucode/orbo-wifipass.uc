@@ -71,7 +71,7 @@ const follows = (cfg) => is_client(cfg) && F.load(SYNC_FILE)?.link != null;
 const FRESH = {
 	const: {},
 	request: (cmd, flags, args) => {
-		const p = popen(`ucode -e 'const nl = require("nl80211"); printf("%J", map(filter(nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { wiphy: ${int(args.wiphy)}, split_wiphy_dump: true }) ?? [], (i) => i.supported_iftypes), (i) => ({ supported_iftypes: i.supported_iftypes })))' 2>/dev/null`, 'r');
+		const p = popen(`ucode -e 'const nl = require("nl80211"), r = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { wiphy: ${int(args.wiphy)}, split_wiphy_dump: true }); printf("%J", map(filter(type(r) == "array" ? r : [r], (i) => i?.supported_iftypes), (i) => ({ supported_iftypes: i.supported_iftypes })))' 2>/dev/null`, 'r');
 		const out = p?.read('all');
 
 		p?.close();
