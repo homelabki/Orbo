@@ -1,0 +1,184 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Cable health sampler (#393), installed as /usr/libexec/orbo-cables. Not a daemon: busybox crond runs
+// `orbo-cables sample` once a minute (line added by uci-defaults/90-orbo). One run: link state and counters of
+// each Ethernet port from sysfs, the bridges' address tables, the kernel lines of logd. State in RAM
+// (/tmp/orbo/cables); the usual speeds in /etc/orbo/cables.json, once a day at most. It only looks: no
+// packet is sent and no setting changed. Logic in router/lib/orbo/cables.uc.
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as C from 'orbo.cables';
+import * as P from 'orbo.ports';
+import * as N from 'orbo.notify';
+import * as NQ from 'orbo.notifyq';
+import * as EL from 'orbo.eventlog';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const DIR = getenv('ORBO_CABLES_DIR') ?? C.DIR;
+const DB = getenv('ORBO_CABLES_DB') ?? C.DB;
+const BOARD = getenv('ORBO_BOARD_JSON') ?? '/etc/board.json';
+const SYS = getenv('ORBO_CABLES_SYS') ?? '/sys/class/net';
+const LOCK_STALE = 300;
+
+/** logd lines per run: the kernel prints at most 120 of ours a minute. */
+const LOG_LINES = 200;
+
+/** A number from sysfs, null when the file is absent, unreadable (no link) or negative (unknown speed). */
+function read(dev, attr) {
+	const t = trim(fs.readfile(`${SYS}/${dev}/${attr}`) ?? '');
+
+	return match(t, /^[0-9]+$/) ? +t : null;
+}
+
+function errors_of(dev) {
+	const s = { errors: read(dev, 'statistics/rx_errors'), crc: read(dev, 'statistics/rx_crc_errors') };
+
+	// The details only when there is something to explain: fewer reads on a 52-port switch.
+	if (s.errors)
+		for (let k, f in { frame: 'frame', length: 'length', over: 'over', fifo: 'fifo', missed: 'missed' })
+			s[k] = read(dev, `statistics/rx_${f}_errors`);
+
+	return C.cable_errors(s);
+}
+
+/** MAC addresses behind each port of `bridge`: { dev: [mac…] }. */
+function behind(bridge) {
+	const brif = {};
+
+	for (let d in fs.lsdir(`${SYS}/${bridge}/brif`) ?? []) {
+		const n = hex(trim(fs.readfile(`${SYS}/${bridge}/brif/${d}/port_no`) ?? ''));
+
+		if (type(n) == 'int')
+			brif[n] = d;
+	}
+
+	return P.fdb_by_dev(P.fdb_parse(fs.readfile(`${SYS}/${bridge}/brforward`)), brif);
+}
+
+function observe(ports) {
+	const out = {}, tables = {};
+
+	for (let p in ports) {
+		const d = p.device, o = out[d] = { carrier: read(d, 'carrier') == 1 };
+
+		if (!o.carrier)
+			continue;
+
+		const master = fs.readlink(`${SYS}/${d}/master`);
+		const bridge = master ? replace(master, /^.*\//, '') : null;
+
+		o.speed = read(d, 'speed') || null;
+		o.relinks = read(d, 'carrier_changes');
+		o.packets = read(d, 'statistics/rx_packets');
+		o.errors = errors_of(d);
+		o.bridged = bridge != null;
+
+		if (bridge) {
+			o.macs = (tables[bridge] ??= behind(bridge))[d] ?? [];
+			// STP: 4 is BR_STATE_BLOCKING.
+			o.blocked = !!read(bridge, 'bridge/stp_state') && read(d, 'brport/state') == 4;
+		}
+	}
+
+	return out;
+}
+
+function read_log() {
+	try {
+		return connect(null, 5)?.call('log', 'read', { lines: LOG_LINES, stream: false, oneshot: true });
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+/** Everything to the event log; what needs somebody to look at a cable to the notifications. */
+function tell(cur, ports, events, now) {
+	const label = {};
+
+	for (let p in P.with_names(ports, cur.get_all('orbo')))
+		label[p.device] = p.name ? `${p.label} (${p.name})` : p.label;
+
+	const log = EL.create(fs, getenv('ORBO_EVENTS_DIR') ?? EL.DIR);
+	const items = [];
+
+	for (let e in events) {
+		const p = { port: join(', ', map(e.devices ?? [e.device], (d) => label[d] ?? d)) };
+
+		for (let k in ['speed', 'usual', 'count'])
+			if (e[k] != null)
+				p[k] = e[k];
+
+		const alert = e.kind in ['slow', 'errors', 'loop'];
+
+		log.record({ type: 'device', severity: alert ? 'warning' : 'info', key: `events.cable.${e.kind}`, params: p }, now);
+
+		if (alert)
+			push(items, { event: 'cable', kind: e.kind, ts: now, p });
+	}
+
+	if (!length(items) || !N.wants(NQ.settings(cur), 'cable', !!fs.access(NQ.MSMTP)))
+		return;
+
+	if (NQ.create(fs, { dir: getenv('ORBO_NOTIFY_DIR') ?? NQ.DIR }).enqueue(items))
+		NQ.spawn_flush();
+}
+
+function sample() {
+	const ports = P.board_ports(F.load(BOARD));
+
+	if (!length(ports))
+		return 0;
+
+	fs.mkdir('/tmp/orbo', 0755);
+	fs.mkdir(DIR, 0700);
+
+	if (!F.lock(`${DIR}/lock`, LOCK_STALE))
+		return 0;
+
+	try {
+		const now = time(), path = `${DIR}/state.json`;
+		const st = C.check_state(F.load(path), F.load(DB));
+		const log = C.own_packets(read_log(), st.log);
+
+		st.log = log.last;
+
+		const events = C.step(st, { up: clock(true)[0], ports: observe(ports), own: log.own });
+
+		if (C.save_due(st, now)) {
+			fs.mkdir('/etc/orbo', 0700);
+
+			if (F.save(DB, C.snapshot(st, now)))
+				C.saved(st, now);
+		}
+
+		F.save(path, st);
+
+		if (length(events))
+			tell(cursor(), ports, events, now);
+	}
+	catch (e) {
+		warn(`orbo-cables: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
+	}
+
+	fs.rmdir(`${DIR}/lock`);
+
+	return 0;
+}
+
+// router/tests/unit/cables.test.uc loads this file and calls sample() itself.
+if (global.ORBO_CABLES_TEST)
+	return { sample };
+
+if (ARGV[0] == 'sample')
+	exit(sample());
+
+warn('usage: orbo-cables sample\n');
+exit(2);

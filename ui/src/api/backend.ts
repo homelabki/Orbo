@@ -274,6 +274,9 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       list: async () => map(await call<{ ports: PortInfo[] }>('orbo.ports', 'list'), (d) => d.ports),
       getRoles: () => call<{ roles: PortRoles; suggested: PortRoles }>('orbo.ports', 'getRoles'),
       setRoles: (roles) => call('orbo.ports', 'setRoles', { roles }),
+      // cable health (#393)
+      health: () => call('orbo.ports', 'health'),
+      resetHealth: (device, what) => call('orbo.ports', 'resetHealth', { device, what }),
     },
 
     wan: {

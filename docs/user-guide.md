@@ -294,6 +294,18 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
 
+## Slow or damaged cables, and loops
+
+**LAN & VLANs › Cable health** tells you when a port gets slower than it usually is (an access point that falls from
+1 Gbps to 100 Mbps, most often a damaged cable), when a port keeps receiving damaged data, and when two ports are
+probably joined in a loop, each with what to do. You also get it in your notifications, once a day at most per port.
+
+Orbo learns the usual speed of a port in 10 minutes. A device that is always 100 Mbps raises nothing, nor does a
+computer that slows its link while it sleeps, nor another, slower device plugged into the port. If a slower speed is
+fine, press **This speed is normal**. Some switch chips do not report damaged data: then only the speed is checked.
+
+Orbo only tells you about a loop. It does not cut any port and does not turn loop protection (STP) on.
+
 ## Is my line as fast as promised?
 
 **Internet › Speed test › Scheduled speed test** (off by default) runs the speed test every day or every week at the

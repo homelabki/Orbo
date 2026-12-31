@@ -141,6 +141,7 @@ import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 import type { LedsInput, LedsStatus } from './types'; // lights (#400)
 import type { PoeStatus } from './types'; // PoE (#402)
 
+import type { CableHealth } from './types'; // cable health (#393)
 import type { TwoStepChallenge, TwoStepCodes, TwoStepStatus } from './types'; // two-step sign-in (#395)
 
 // data allowance (#363)
@@ -394,6 +395,10 @@ export interface Backend {
      * apply, outside the wizard (LAN screen). `invalid` with `fields: { "roles.<device>": code }`.
      */
     setRoles(roles: PortRoles): R<ApplyStatus>;
+    /** cable health (#393): slow links, receive errors and loops found by the check that runs once a minute. */
+    health(): R<CableHealth>;
+    /** `speed`: the speed the port has now is its usual one. `errors`: the cable was replaced, count again. */
+    resetHealth(device: string, what: 'speed' | 'errors'): R<CableHealth>;
   };
 
   /** Uplinks (`orbo.wan`, #28). Read-only: the wizard and screens configure them through `wizard.stage`. */

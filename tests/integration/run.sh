@@ -542,6 +542,7 @@ vm "grep -q orbo-wifisync /etc/crontabs/root" && fail "wifisync cron line remove
 vm "grep -q orbo-guestpass /etc/crontabs/root" && fail "guest access cron line removed" || pass "guest access cron line removed"
 vm "[ ! -e /etc/hotplug.d/ntp/90-orbo-clock ]" && pass "ntpd hook removed" || fail "ntpd hook removed"
 # wi-fi schedules (#360): removal takes the cron line with it.
+vm "grep -q orbo-cables /etc/crontabs/root" && fail "cables cron line removed" || pass "cables cron line removed"
 vm "grep -q orbo-wifischedule /etc/crontabs/root" && fail "wifischedule cron line removed" || pass "wifischedule cron line removed"
 # lights (#400): removal takes the cron line and the boot link with it.
 vm "grep -q orbo-leds /etc/crontabs/root" && fail "lights cron line removed" || pass "lights cron line removed"
@@ -623,6 +624,7 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 # guest access (#359): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-guestpass tick' /etc/crontabs/root")" = 1 ] && pass "guest access cron line back once after reinstall" || fail "guest access cron line back once after reinstall"
 # wi-fi schedules (#360): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-cables sample' /etc/crontabs/root")" = 1 ] && pass "cables cron line back once after reinstall" || fail "cables cron line back once after reinstall"
 [ "$(vm "grep -c '/usr/libexec/orbo-wifischedule tick' /etc/crontabs/root")" = 1 ] && pass "wifischedule cron line back once after reinstall" || fail "wifischedule cron line back once after reinstall"
 # lights (#400): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-leds tick' /etc/crontabs/root")" = 1 ] && pass "lights cron line back once after reinstall" || fail "lights cron line back once after reinstall"

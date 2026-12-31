@@ -23,6 +23,7 @@
   import { settingPath } from '$lib/search/focus';
   import { howText, netTitle } from './format';
   import { tn } from '../wifi/format';
+  import CableHealth from './CableHealth.svelte'; // cable health (#393)
   import LeaseModal from './LeaseModal.svelte';
   import LeasesCard from './LeasesCard.svelte';
   import {
@@ -196,6 +197,9 @@
         : undefined}
     />
   </div>
+
+  <!-- cable health (#393) -->
+  <div id="cables"><CableHealth ports={portList} /></div>
 
   {#if !isSwitch}
     <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->

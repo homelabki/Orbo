@@ -24,6 +24,7 @@ export const EVENTS: NotifyEvent[] = [
   'update',
   'rollback',
   'allowance', // data allowance (#363)
+  'cable', // cable health (#393)
   'speed', // scheduled speed tests (#397)
 ];
 export const CHANNELS: NotifyChannelId[] = ['ntfy', 'telegram', 'email'];
