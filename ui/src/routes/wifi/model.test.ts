@@ -15,6 +15,7 @@ import {
   toggleOps,
   widthsFor,
   type Configs,
+  type WifiNet,
 } from './model';
 
 const cfg = (): Configs => initialConfigs();
@@ -212,5 +213,67 @@ describe('fast roaming', () => {
     expect(netErrors({ ...v, encryption: 'none', bands: ['2g'], roaming: true }, cfg()).roaming).toEqual({
       code: 'open',
     });
+  });
+});
+
+describe('passwords per device (#392)', () => {
+  const s = (type: string, name: string, v: object) => ({
+    '.type': type,
+    '.name': name,
+    '.anonymous': false,
+    ...v,
+  });
+  const ap = (name: string, device: string, more: object) =>
+    s('wifi-iface', name, {
+      device,
+      mode: 'ap',
+      network: 'lan',
+      ssid: 'Home',
+      encryption: 'psk2',
+      key: 'k'.repeat(9),
+      ...more,
+    });
+  const PSK = { wpa_psk_file: '/etc/orbo-wifi-00000000000000aa.psk' };
+  const cfg = {
+    wireless: {
+      r2: s('wifi-device', 'r2', { band: '2g' }),
+      r5: s('wifi-device', 'r5', { band: '5g' }),
+      h2: ap('h2', 'r2', PSK),
+      orbo_vlan_guest: s('wifi-vlan', 'orbo_vlan_guest', { iface: ['h2'] }),
+    },
+    orbo: { wifi_pass_1: s('wifi_pass', 'wifi_pass_1', { ssid: 'Home' }) },
+  } as unknown as Configs;
+  const of = (n: WifiNet, more: object) => ({
+    ssid: n.ssid,
+    network: n.network,
+    encryption: n.encryption,
+    key: n.key_,
+    bands: n.bands,
+    hidden: false,
+    ...more,
+  });
+
+  it('a band added has them too; a new name follows', () => {
+    const n = readNets(cfg)[0]!;
+    expect([n.pskFile, n.away]).toEqual([PSK.wpa_psk_file, true]);
+    const ops = netOps(cfg, of(n, { ssid: 'New', bands: ['2g', '5g'] }), n);
+    expect(ops).toContainEqual(
+      expect.objectContaining({ op: 'add', values: expect.objectContaining(PSK) as object }),
+    );
+    expect(ops).toContainEqual({
+      op: 'set',
+      config: 'orbo',
+      section: 'wifi_pass_1',
+      values: { ssid: 'New' },
+    });
+  });
+
+  it('a wifi-vlan never stays without an access point: it would apply to all of them', () => {
+    const n = readNets(cfg)[0]!;
+    const gone = { op: 'delete', config: 'wireless', section: 'orbo_vlan_guest' };
+    expect(netOps(cfg, of(n, { bands: ['5g'] }), n)).toContainEqual(gone);
+    const ops = removeNetOps(cfg, n);
+    expect(ops).toContainEqual(gone);
+    expect(ops).toContainEqual({ op: 'delete', config: 'orbo', section: 'wifi_pass_1' });
   });
 });

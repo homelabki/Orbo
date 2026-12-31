@@ -218,6 +218,21 @@ provider with IPv6 is not needed). Packets are a little smaller on these network
 themselves. As with VLAN tags on a cable, a device on your Home network could reach into Guest or Smart home, never
 the other way round. If something does not work, turn the switch off: everything goes back to how it was.
 
+### Passwords per person or device
+
+**Wi-Fi › Passwords per person or device** gives one Wi-Fi name several passwords: one for the cleaner that leads to
+Guest, one for the lamps that leads to Smart home, one for a child that leads to Home. Each has a name; **Show** gives
+its QR code, **Revoke** disconnects the devices that use it, and only those.
+
+- The network becomes **WPA2**: with WPA3 a router cannot tell which password a device uses. On 6 GHz, which is WPA3
+  only, the network's own password is the only one.
+- With a password that leads to another network, **fast roaming** is off on that Wi-Fi name.
+- Some Wi-Fi chips (recent Qualcomm ones: the `ath11k` and `ath12k` drivers) cannot send devices of one name to
+  different networks. The screen says so, and offers passwords for the network itself only.
+- Access points that follow the main router get the passwords too; add and revoke them on the main router.
+- Two guests who use such passwords on the same band may be able to reach each other, unlike on the guest Wi-Fi itself.
+- LuCI does not show these passwords. The full backup (System) contains them, the history of changes does not.
+
 ### Wi-Fi schedules
 
 **Wi-Fi › Wi-Fi schedules** turns a network off at the hours and days you choose, for example the guest Wi-Fi at

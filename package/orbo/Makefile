@@ -190,6 +190,8 @@ define Package/orbo/install
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
+	# Wi-Fi passwords (#392): the files /etc/config/wireless names. apk del orbo leaves them: the Wi-Fi uses them
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/keep.d/orbo-wifi $(1)/lib/upgrade/keep.d/orbo-wifi
 	# self-update (#225): Orbo's feed and the key it is signed with (keys/orbo.pem, the release key)
 	$(INSTALL_DIR) $(1)/etc/apk/keys $(1)/etc/apk/repositories.d
 	$(INSTALL_DATA) $(ORBO_ROOT)/keys/orbo.pem $(1)/etc/apk/keys/orbo.pem

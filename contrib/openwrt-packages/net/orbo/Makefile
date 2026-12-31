@@ -186,6 +186,7 @@ define Package/orbo/install
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
+	$(INSTALL_DATA) ./files/keep.d/orbo-wifi $(1)/lib/upgrade/keep.d/orbo-wifi
 	$(INSTALL_DIR) $(1)/etc/apk/keys $(1)/etc/apk/repositories.d
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/keys/orbo.pem $(1)/etc/apk/keys/orbo.pem
 	$(INSTALL_CONF) ./files/apk/orbo.list $(1)/etc/apk/repositories.d/orbo.list
