@@ -50,6 +50,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |
 | `orbo-dhcp-probe` | `orbo.wan detect` | print-only udhcpc script (#28) |
 | `orbo-speedtest` | `orbo.speedtest start` | speed test runner (#61) |
+| `orbo-speedsched` | cron, at the chosen time (only while turned on) | scheduled speed tests: runs `orbo-speedtest` per line, compares with the plan, alerts (#397) |
 | `orbo-check` | `orbo.check start` / `tool` | one connection check, or a ping, traceroute or DNS lookup → `/tmp/orbo/check` (#357) |
 | `orbo-asu` | `orbo.firmware check/build` | talks to the ASU server, downloads and checks the image (#252) |
 | `orbo-backup` | cron, `orbo.apply`, `orbo.backup` | automatic configuration backups and their remote copy (#255) |
@@ -88,6 +89,8 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 ## Port roles (`orbo.ports`, #25)
 
 `ucode/orbo-ports.uc` reads `/etc/board.json`, sysfs, the `br-lan` FDB and the neighbour table; `lib/orbo/ports.uc` is the only place that maps roles to UCI and back (the setup wizard imports it too). The mapping is in [docs/api.md › orbo.ports](../docs/api.md#orboports-25). `setRoles` only stages, through `orbo.apply stage` (label `Port roles`); the change is applied with rollback like any other.
+
+In switch mode (#401) `lib/orbo/switchmode.uc` maps the roles instead (Home, trunk, Guest, Smart home, off, on one VLAN-aware bridge); it runs after `port_ops` and only writes the `bridge-vlan` sections. Tests: `tests/unit/switchmode.test.uc` (Realtek and `br-lan` configs) and `tests/switch.uc` in the VM.
 
 Panel order is the board's WAN port first, then its LAN ports in `board.json` order. The labels printed on the case and names by use go in `/etc/config/orbo`:
 

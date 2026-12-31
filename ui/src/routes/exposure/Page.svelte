@@ -171,7 +171,9 @@
           ? 'exposure.na.bridge'
           : r.mode === 'ap' || r.mode === 'satellite'
             ? 'exposure.na.ap'
-            : 'exposure.na.none',
+            : r.mode === 'switch' // switch mode (#401)
+              ? 'exposure.na.switch'
+              : 'exposure.na.none',
       )}
     />
   </Card>

@@ -68,7 +68,7 @@ export function clientDay(c: DemoClient): TrafficBytes {
 
 const active = () => CLIENTS.filter((c) => c.usage24h > 0);
 
-/** The Cable uplink only carries health checks (fixtures: PORTS mean). */
+/** The Cable uplink only carries health checks (fixtures: PORTS mean, of the demo home at load time). */
 const WAN2_DAY = {
   down: Math.round(mbps(PORTS[1]!.mean![0]) * DAY),
   up: Math.round(mbps(PORTS[1]!.mean![1]) * DAY),

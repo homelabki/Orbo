@@ -6,3 +6,7 @@ export function linkSpeed(mbit: number | undefined): string {
   if (!mbit) return '';
   return mbit >= 1000 ? t('unit.gbps', { n: +(mbit / 1000).toFixed(1) }) : t('unit.mbps', { n: mbit });
 }
+
+/** The same as printed on switches: "2.5G", "100M" (dense port panel, #401). */
+export const shortSpeed = (mbit: number | undefined): string =>
+  !mbit ? '' : mbit >= 1000 ? `${+(mbit / 1000).toFixed(1)}G` : `${mbit}M`;

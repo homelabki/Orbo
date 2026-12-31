@@ -18,7 +18,7 @@
   import type { PageProps } from '../index';
   import { hasWwan, opt } from '../internet/ops';
   import { stage } from '../internet/stage';
-  import { modeOf } from '../internet/mode'; // router mode (#290)
+  import { modeOf, upstreamOf } from '../internet/mode'; // router mode (#290)
   import { href } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
   import { howText, netTitle } from './format';
@@ -42,6 +42,7 @@
     type Vlan,
   } from './model';
   import NetworkCard from './NetworkCard.svelte';
+  import { VLAN } from '../setup/ports/roles';
   import PortsCard from './PortsCard.svelte';
   import VlanModal from './VlanModal.svelte';
   import VlansCard from './VlansCard.svelte';
@@ -57,6 +58,10 @@
   const roles = resource(() => backend.ports.getRoles());
   const leases = resource(() => backend.hosts.leases(), { poll: 30_000 });
   const board = resource(() => backend.system.board());
+  // switch mode (#401): the ports only; the networks are the main router's.
+  const isSwitch = $derived(!!cfg.data && modeOf(cfg.data) === 'switch');
+  const ifaces = resource(() => backend.network.interfaces(), { poll: 60_000, connection: null });
+  const clients = resource(() => backend.clients.list(), { poll: 30_000, connection: null });
 
   // Read everything again after each safe-apply step (staged, applied, kept, reverted, rolled back).
   let version = $state(0);
@@ -98,6 +103,9 @@
     if (p.role === 'wan') return t('setup.ports.net.wan');
     if (p.role === 'wan2') return t('setup.ports.net.wan2');
     if (p.role === 'off') return t('setup.ports.net.off');
+    if (p.role === 'trunk') return t('setup.ports.net.trunk');
+    if (isSwitch && p.role !== 'lan')
+      return t('lan.ports.onVlan', { name: t(`setup.ports.net.${p.role}`), vlan: VLAN[p.role] ?? 1 });
     const n = nets.find((x) => x.role === p.role && ['lan', 'guest', 'iot'].includes(x.id));
     const name = n ? netTitle(n) : t(`setup.ports.net.${p.role}`);
     return n?.vlan && n.vlan > 1 ? t('lan.ports.onVlan', { name, vlan: n.vlan }) : name;
@@ -139,8 +147,18 @@
   {@const c = cfg.data}
   <div class="head">
     <div class="head-text">
-      <h2 class="title">{tn('lan.head', nets.length, { devices: total })}</h2>
-      <p class="lead">{t('lan.lead')}</p>
+      {#if isSwitch}
+        {@const up = upstreamOf(ifaces.data)}
+        <h2 class="title">
+          {t('lan.switch.head', { n: portList.length, used: portList.filter((p) => p.carrier).length })}
+        </h2>
+        <p class="lead">
+          {t('lan.switch.lead', { gateway: up.gateway ?? t('ap.yourRouter'), address: up.address ?? '…' })}
+        </p>
+      {:else}
+        <h2 class="title">{tn('lan.head', nets.length, { devices: total })}</h2>
+        <p class="lead">{t('lan.lead')}</p>
+      {/if}
       <!-- router mode (#290) -->
       {#if cfg.data}
         <p class="lead mode">
@@ -149,9 +167,11 @@
         </p>
       {/if}
     </div>
-    <Button variant="primary" icon="plus" onclick={() => (dialog = { kind: 'vlan' })}>
-      {t('lan.addNetwork')}
-    </Button>
+    {#if !isSwitch}
+      <Button variant="primary" icon="plus" onclick={() => (dialog = { kind: 'vlan' })}>
+        {t('lan.addNetwork')}
+      </Button>
+    {/if}
   </div>
 
   {#if ports.error}
@@ -169,138 +189,142 @@
       suggested={roles.data?.suggested ?? {}}
       model={board.data?.model ?? ''}
       {netName}
+      {isSwitch}
+      clients={clients.data}
       wwan={cfg.data && hasWwan(cfg.data)
         ? (opt(cfg.data.wireless?.wwan, 'ssid') ?? opt(cfg.data.wireless?.wwan, 'bssid') ?? '')
         : undefined}
     />
   </div>
 
-  <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="table-wrap" tabindex="0" role="region" aria-label={t('lan.nets.title')}>
-    <table>
-      <caption class="sr-only">{t('lan.nets.title')}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{t('lan.nets.network')}</th>
-          <th scope="col">{t('lan.nets.address')}</th>
-          <th scope="col">{t('lan.nets.how')}</th>
-          <th scope="col">{t('lan.nets.ports')}</th>
-          <th scope="col">{t('lan.nets.wifi')}</th>
-          <th scope="col" class="end">{t('lan.nets.devices')}</th>
-          <th scope="col" class="end"><span class="sr-only">{t('lan.actions')}</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each nets as n (n.id)}
-          {@const np = portsOf(n, portList, vlans)}
-          {@const ssids = ssidsOf(c, n.id)}
-          <tr class={{ sel: current?.id === n.id }} id="network-{n.id}">
-            <td>
-              <span class="name">
-                <RoleTag role={n.role}>
-                  {n.custom ? t('lan.vlan.tag') : t(`setup.ports.tag.${n.role}`)}
-                </RoleTag>
-                <strong>{netTitle(n)}</strong>
-              </span>
-            </td>
-            <td class="num">{n.address}/{n.mask}</td>
-            <td>{howText(n)}</td>
-            <td>
-              <span class="chips">
-                {#each np as p (p.device)}<span class="chip num">
-                    {t('ports.port', { label: p.label })}
-                  </span>{/each}
-                {#if !np.length}<span class="muted">{t('lan.nets.noPorts')}</span>{/if}
-              </span>
-            </td>
-            <td>
-              <span class="chips">
-                {#each ssids as s (s)}<span class="chip">{s}</span>{/each}
-                {#if !ssids.length}<span class="muted">{t('lan.nets.noWifi')}</span>{/if}
-              </span>
-            </td>
-            <td class="end num"><strong>{devicesIn(n, known)}</strong></td>
-            <td class="end">
-              <Button
-                size="sm"
-                aria-label={t('lan.nets.edit', { name: netTitle(n) })}
-                aria-pressed={current?.id === n.id}
-                onclick={() => edit(n.id)}
-              >
-                {t('lan.edit')}
-              </Button>
-            </td>
+  {#if !isSwitch}
+    <!-- Scrolls sideways when the columns do not fit: focusable so the keyboard can scroll it. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="table-wrap" tabindex="0" role="region" aria-label={t('lan.nets.title')}>
+      <table>
+        <caption class="sr-only">{t('lan.nets.title')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('lan.nets.network')}</th>
+            <th scope="col">{t('lan.nets.address')}</th>
+            <th scope="col">{t('lan.nets.how')}</th>
+            <th scope="col">{t('lan.nets.ports')}</th>
+            <th scope="col">{t('lan.nets.wifi')}</th>
+            <th scope="col" class="end">{t('lan.nets.devices')}</th>
+            <th scope="col" class="end"><span class="sr-only">{t('lan.actions')}</span></th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+        </thead>
+        <tbody>
+          {#each nets as n (n.id)}
+            {@const np = portsOf(n, portList, vlans)}
+            {@const ssids = ssidsOf(c, n.id)}
+            <tr class={{ sel: current?.id === n.id }} id="network-{n.id}">
+              <td>
+                <span class="name">
+                  <RoleTag role={n.role}>
+                    {n.custom ? t('lan.vlan.tag') : t(`setup.ports.tag.${n.role}`)}
+                  </RoleTag>
+                  <strong>{netTitle(n)}</strong>
+                </span>
+              </td>
+              <td class="num">{n.address}/{n.mask}</td>
+              <td>{howText(n)}</td>
+              <td>
+                <span class="chips">
+                  {#each np as p (p.device)}<span class="chip num">
+                      {t('ports.port', { label: p.label })}
+                    </span>{/each}
+                  {#if !np.length}<span class="muted">{t('lan.nets.noPorts')}</span>{/if}
+                </span>
+              </td>
+              <td>
+                <span class="chips">
+                  {#each ssids as s (s)}<span class="chip">{s}</span>{/each}
+                  {#if !ssids.length}<span class="muted">{t('lan.nets.noWifi')}</span>{/if}
+                </span>
+              </td>
+              <td class="end num"><strong>{devicesIn(n, known)}</strong></td>
+              <td class="end">
+                <Button
+                  size="sm"
+                  aria-label={t('lan.nets.edit', { name: netTitle(n) })}
+                  aria-pressed={current?.id === n.id}
+                  onclick={() => edit(n.id)}
+                >
+                  {t('lan.edit')}
+                </Button>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
 
-  <ul class="m-nets" aria-label={t('lan.nets.title')}>
-    {#each nets as n (n.id)}
-      {@const np = portsOf(n, portList, vlans)}
-      {@const ssids = ssidsOf(c, n.id)}
-      <li class={{ sel: current?.id === n.id }}>
-        <div class="m-head">
-          <RoleTag role={n.role}>{n.custom ? t('lan.vlan.tag') : t(`setup.ports.tag.${n.role}`)}</RoleTag>
-          <strong>{netTitle(n)}</strong>
-          <span class="m-dev num">{tn('lan.leases.meta', devicesIn(n, known))}</span>
-        </div>
-        <span class="num">{n.address}/{n.mask} · {howText(n)}</span>
-        <span class="muted small">
-          {[
-            np.map((p) => t('ports.port', { label: p.label })).join(', ') || t('lan.nets.noPorts'),
-            ssids.join(', ') || t('lan.nets.noWifi'),
-          ].join(' · ')}
-        </span>
-        <Button
-          size="lg"
-          aria-label={t('lan.nets.edit', { name: netTitle(n) })}
-          aria-pressed={current?.id === n.id}
-          onclick={() => edit(n.id)}
-        >
-          {t('lan.edit')}
-        </Button>
-      </li>
-    {/each}
-  </ul>
+    <ul class="m-nets" aria-label={t('lan.nets.title')}>
+      {#each nets as n (n.id)}
+        {@const np = portsOf(n, portList, vlans)}
+        {@const ssids = ssidsOf(c, n.id)}
+        <li class={{ sel: current?.id === n.id }}>
+          <div class="m-head">
+            <RoleTag role={n.role}>{n.custom ? t('lan.vlan.tag') : t(`setup.ports.tag.${n.role}`)}</RoleTag>
+            <strong>{netTitle(n)}</strong>
+            <span class="m-dev num">{tn('lan.leases.meta', devicesIn(n, known))}</span>
+          </div>
+          <span class="num">{n.address}/{n.mask} · {howText(n)}</span>
+          <span class="muted small">
+            {[
+              np.map((p) => t('ports.port', { label: p.label })).join(', ') || t('lan.nets.noPorts'),
+              ssids.join(', ') || t('lan.nets.noWifi'),
+            ].join(' · ')}
+          </span>
+          <Button
+            size="lg"
+            aria-label={t('lan.nets.edit', { name: netTitle(n) })}
+            aria-pressed={current?.id === n.id}
+            onclick={() => edit(n.id)}
+          >
+            {t('lan.edit')}
+          </Button>
+        </li>
+      {/each}
+    </ul>
 
-  <div class="grid">
-    <div class="wide" id="dhcp">
-      {#if current}
-        {#key `${current.id}:${version}`}
-          <NetworkCard
-            network={current}
-            networks={nets}
+    <div class="grid">
+      <div class="wide" id="dhcp">
+        {#if current}
+          {#key `${current.id}:${version}`}
+            <NetworkCard
+              network={current}
+              networks={nets}
+              cfg={c}
+              browserHere={!here || here.role === current.role}
+            />
+          {/key}
+        {/if}
+      </div>
+      <div class="narrow">
+        <div id="leases">
+          <LeasesCard
             cfg={c}
-            browserHere={!here || here.role === current.role}
+            leases={statics}
+            networks={nets}
+            onadd={() => (dialog = { kind: 'lease' })}
+            onedit={(l) => (dialog = { kind: 'lease', lease: l })}
           />
-        {/key}
-      {/if}
-    </div>
-    <div class="narrow">
-      <div id="leases">
-        <LeasesCard
-          cfg={c}
-          leases={statics}
-          networks={nets}
-          onadd={() => (dialog = { kind: 'lease' })}
-          onedit={(l) => (dialog = { kind: 'lease', lease: l })}
-        />
-      </div>
-      <div id="vlans">
-        <VlansCard
-          {vlans}
-          ports={portList}
-          onadd={() => (dialog = { kind: 'vlan' })}
-          onedit={(v) => (dialog = { kind: 'vlan', vlan: v })}
-          shared={sideNets(nets).length ? isShared(c, nets) : undefined}
-          onshare={(on) => stage(shareOps(c, nets, on), t(on ? 'lan.label.share' : 'lan.label.unshare'))}
-        />
+        </div>
+        <div id="vlans">
+          <VlansCard
+            {vlans}
+            ports={portList}
+            onadd={() => (dialog = { kind: 'vlan' })}
+            onedit={(v) => (dialog = { kind: 'vlan', vlan: v })}
+            shared={sideNets(nets).length ? isShared(c, nets) : undefined}
+            onshare={(on) => stage(shareOps(c, nets, on), t(on ? 'lan.label.share' : 'lan.label.unshare'))}
+          />
+        </div>
       </div>
     </div>
-  </div>
+  {/if}
 
   {#if advanced}
     <details class="advanced">

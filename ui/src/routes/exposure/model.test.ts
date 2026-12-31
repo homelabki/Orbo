@@ -397,6 +397,16 @@ describe('where it does not apply', () => {
     };
     expect(mode([['mesh', 'mesh', { role: 'ap' }]])).toMatchObject({ applies: false, mode: 'ap' });
     expect(mode([['mesh', 'mesh', { role: 'satellite' }]]).applies).toBe(false);
+    // A switch (#401), even with the WAN section OpenWrt or LuCI left enabled.
+    const wan: S[] = [
+      ['interface', 'wan', { proto: 'dhcp', device: 'eth0' }],
+      ['interface', 'satellite', { proto: 'dhcp', device: 'switch.1' }],
+    ];
+    expect(mode([['mesh', 'mesh', { role: 'switch' }]], wan)).toMatchObject({
+      applies: false,
+      mode: 'switch',
+      items: [],
+    });
     expect(mode([], [['interface', 'relay', { proto: 'relay' }]])).toMatchObject({
       applies: false,
       mode: 'bridge',

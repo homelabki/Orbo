@@ -10,20 +10,34 @@ import {
   type WizardPlan,
 } from '$api';
 import { t } from '$i18n';
-import type { IconName } from '$lib/icons';
-import { linkSpeed } from '$lib/units';
+import type { Port } from '$lib/components/PortPanel.svelte';
+import { linkSpeed, shortSpeed } from '$lib/units';
 
 /** Roles in the order of the choices (W3) and of the network summary. */
 export const ROLES: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
 
-export const ROLE_ICON: Record<PortRole, IconName> = {
-  wan: 'internet',
-  wan2: 'backup',
-  lan: 'home',
-  guest: 'guest',
-  iot: 'smart-home',
-  off: 'power',
-};
+/** Switch mode (#401): no Internet port; a trunk carries every network. */
+export const SWITCH_ROLES: PortRole[] = ['lan', 'trunk', 'guest', 'iot', 'off'];
+
+/** On the home network: this page stays reachable through such a port. */
+export const isHome = (role: PortRole | undefined) => role === 'lan' || role === 'trunk';
+
+/** Roles from the other mode, in this one: an uplink becomes a home port on a switch, a trunk on a router. */
+export function rolesForMode(roles: PortRoles, isSwitch: boolean): PortRoles {
+  const drop: PortRole[] = isSwitch ? ['wan', 'wan2'] : ['trunk'];
+  return Object.fromEntries(Object.entries(roles).map(([d, r]) => [d, drop.includes(r) ? 'lan' : r]));
+}
+
+/** A port as the panel draws it. */
+export const panelPort = (p: PortInfo, role: PortRole = p.role): Port => ({
+  label: p.label,
+  role,
+  link: p.carrier ? 'up' : 'down',
+  speed: linkSpeed(p.speed),
+  short: shortSpeed(p.speed),
+  here: p.is_request_port,
+  ...(p.uplink ? { marks: [{ icon: 'internet', label: t('ports.uplink') }] } : {}),
+});
 
 /** Bridge VLAN of each LAN-side role once VLAN filtering is on. */
 export const VLAN: Partial<Record<PortRole, number>> = { lan: 1, iot: 30, guest: 40 };
@@ -68,7 +82,7 @@ export function assignRole(
 
 /** This page would stop loading after apply: the browser's port leaves the home network. */
 export function cutsConnection(p: PortInfo | undefined, role: PortRole): boolean {
-  return !!p?.is_request_port && role !== 'lan';
+  return !!p?.is_request_port && !isHome(role);
 }
 
 export interface NetworkRow {
@@ -79,10 +93,26 @@ export interface NetworkRow {
   changed: boolean;
 }
 
+/** A longer list of ports is written as ranges. */
+const MANY = 8;
+
+/** "1, 3–12, 15": neighbours on the panel, as a range from three on. */
+export function ranges(ports: Pick<PortInfo, 'label' | 'index'>[]): string {
+  const runs: (typeof ports)[] = [];
+  for (const p of ports) {
+    const run = runs.at(-1);
+    if (run && run.at(-1)!.index === p.index - 1) run.push(p);
+    else runs.push([p]);
+  }
+  return runs
+    .flatMap((r) => (r.length > 2 ? [`${r[0]!.label}–${r.at(-1)!.label}`] : r.map((p) => p.label)))
+    .join(', ');
+}
+
 /** The networks the roles make, in `ROLES` order, only those with a port. */
-export function networks(ports: PortInfo[], roles: PortRoles): NetworkRow[] {
+export function networks(ports: PortInfo[], roles: PortRoles, order: PortRole[] = ROLES): NetworkRow[] {
   const rows: NetworkRow[] = [];
-  for (const role of ROLES) {
+  for (const role of order) {
     const mine = ports.filter((p) => (roles[p.device] ?? p.role) === role);
     if (!mine.length) continue;
     const labels = mine.map((p) =>
@@ -91,7 +121,7 @@ export function networks(ports: PortInfo[], roles: PortRoles): NetworkRow[] {
     rows.push({
       role,
       ports: t(mine.length === 1 ? 'setup.ports.net.one' : 'setup.ports.net.many', {
-        list: labels.join(', '),
+        list: labels.length > MANY ? ranges(mine) : labels.join(', '),
       }),
       changed: mine.some((p) => p.role !== role),
     });
@@ -132,6 +162,28 @@ export function mapping(ports: PortInfo[], roles: PortRoles): string {
   return lines.join('\n');
 }
 
+/** The same in switch mode (`orbo.switchmode`): one VLAN-aware bridge, trunks tagged. */
+export function switchMapping(ports: PortInfo[], roles: PortRoles): string {
+  const role = (p: PortInfo) => roles[p.device] ?? p.role;
+  const lines = ports.length ? [`/etc/config/network  (${ports[0]!.device} … ${ports.at(-1)!.device})`] : [];
+  for (const r of ['lan', 'iot', 'guest'] as const) {
+    const members = ports.flatMap((p) =>
+      role(p) === r || (r === 'lan' && role(p) === 'trunk')
+        ? [`'${p.device}:u*'`]
+        : r !== 'lan' && role(p) === 'trunk'
+          ? [`'${p.device}:t'`]
+          : [],
+    );
+    if (members.length)
+      lines.push(
+        `config bridge-vlan     option vlan '${VLAN[r]}'  list ports ${members.join(' ')}    # ${t(`setup.ports.net.${r}`)}`,
+      );
+  }
+  const off = ports.filter((p) => role(p) === 'off');
+  if (off.length) lines.push(`# ${t('setup.ports.net.off')}: ${off.map((p) => p.device).join(' ')}`);
+  return lines.join('\n');
+}
+
 /**
  * The router's blocking problems with these roles (`wizard.validate`, issues of the `ports` step). `no-wan`
  * is left out: a router can get its internet over Wi-Fi, which the next step decides.
@@ -145,6 +197,8 @@ export async function portIssues(base: WizardPlan | null, plan: Partial<WizardPl
 
 /** Message for a router issue: `setup.ports.error.<code>`, else a generic one. */
 export function issueMessage(i: WizardIssue, ports: PortInfo[]): string {
+  // switch mode (#401): a problem of all the ports together
+  if (i.code === 'no-home') return t('setup.ports.error.no-home');
   const dev = /^ports\.roles\.(.+)$/.exec(i.field)?.[1];
   const label = ports.find((p) => p.device === dev)?.label ?? dev ?? '';
   const key = `setup.ports.error.${i.code}`;

@@ -11,6 +11,7 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Logo from '$lib/components/Logo.svelte';
+  import { switchMode } from '$lib/switch-mode.svelte';
   import { VERSION } from '$lib/version';
   import { NAV } from '../../routes/nav';
 
@@ -50,7 +51,7 @@
     {#if device && !collapsed}<span class="device">{device}</span>{/if}
   </div>
   <div class="groups">
-    {#each NAV as group (group.id)}
+    {#each NAV.filter((g) => g.items.some((i) => !switchMode.hides(i.id))) as group (group.id)}
       <div
         class="group"
         role="group"
@@ -58,7 +59,7 @@
         aria-label={collapsed ? t(group.label) : undefined}
       >
         {#if !collapsed}<span class="label" id="nav-{id}-{group.id}">{t(group.label)}</span>{/if}
-        {#each group.items as item (item.id)}
+        {#each group.items.filter((i) => !switchMode.hides(i.id)) as item (item.id)}
           {@const on = item.id === current}
           <a
             class={['item', on && 'active']}

@@ -140,6 +140,32 @@ the access point in your router's device list, or use the fallback address `192.
 on the computer. The dashboard and the Internet screen then show "Access point behind" the router's address;
 *Router* mode on the Internet screen re-runs the wizard to make it a router again.
 
+### Switch mode: Orbo on a managed switch
+
+A managed switch that runs OpenWrt can run Orbo too. It stays behind your main router, which gives the addresses and
+the internet. On a device with no Internet port and no Wi-Fi, the setup wizard proposes this mode by itself; on any
+other device choose **Use this device as a switch** in the wizard's Internet step, or *Switch* on the **Internet**
+screen. It applies with a 5 minute rollback and the same reconnection guide as an access point.
+
+Each port then has one use:
+
+| Port | What it carries |
+| --- | --- |
+| **Home** | Your home network, for computers, TVs and simple switches. |
+| **Trunk** | Home, Guest and Smart home together: for the cable to the main router, for access points and other switches. |
+| **Guest**, **Smart home** | Only that network. |
+| **Off** | Nothing. |
+
+Guest and Smart home come from the main router: on an Orbo router, turn on *Share Guest and Smart home with access
+points* first (below), then make the port to the main router a **Trunk** here. Another brand's router must use the same
+VLAN tags, 40 (Guest) and 30 (Smart home).
+
+**LAN & VLANs** shows the front panel, up to 52 ports: pick a port to see its speed, its traffic and the devices behind
+it. A globe marks the port to the main router, and a highlighted number is the port you are connected through. Orbo asks
+before moving either to another network, and if you lose the connection the change undoes itself after 60 seconds.
+Screens for things the main router does (firewall, DNS, VPN…) are hidden. To update
+Orbo on the switch from an Orbo main router, paste that router's code in **Settings** on the switch and allow it there. Link aggregation is not supported yet.
+
 **Guest and Smart home on access points.** Behind an Orbo router, access points can serve these networks too:
 
 1. On the main router, **LAN & VLANs › VLANs**: turn on *Share Guest and Smart home with access points*. Its LAN
@@ -242,6 +268,21 @@ connection*. Below it, ping, traceroute and DNS lookup of a host you choose.
 
 A device's page has the same card for that device: is it connected, blocked, paused by parental controls, without an
 address, or on a weak Wi-Fi signal?
+
+## Is my line as fast as promised?
+
+**Internet › Speed test › Scheduled speed test** (off by default) runs the speed test every day or every week at the
+time you choose. For each line, type the speed of your plan. Orbo tells you once, through your notifications and in
+**Logs**, when three tests in a row are under 70 % of it.
+
+- Orbo does not blame your provider when the limit is on your side: the smart queue's own speed, a slow port or cable,
+  a router whose processor cannot keep up, Wi-Fi in between, or somebody using the line during the test. The card then
+  says which one, and the test does not count.
+- Each test uses data: up to 1 GB or more each way on a very fast line. The dialog shows how much per test and per
+  month. Lines with a data allowance (below) are skipped unless you say otherwise.
+- With several lines, testing one other than the main one needs multi-WAN (mwan3).
+- At that time the router contacts the speed-test server by itself. A far or busy server also gives low results: try a
+  test by hand at another hour before you call your provider.
 
 ## Data allowance for 4G and metered lines
 
