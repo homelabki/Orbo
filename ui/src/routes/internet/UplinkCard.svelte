@@ -13,6 +13,9 @@
   import { resource } from '$lib/states/resource.svelte';
   import { bucketMbps, duration, linkRate, protoLabel, speed, uplinkName, uplinkState } from './format';
   import { opt, type Configs, type DualSettings } from './ops';
+  // public address (#426)
+  import PublicAddress from './PublicAddress.svelte';
+  import type { PublicAddresses } from './pubip.svelte';
 
   interface Props {
     uplink: WanStatus;
@@ -25,9 +28,12 @@
     onremove?: () => void;
     /** `ports.list`, to say "No cable" for an unplugged wired uplink. */
     ports?: PortInfo[];
+    /** public address (#426); `main`: this card has its settings. */
+    addresses?: PublicAddresses;
+    main?: boolean;
   }
 
-  let { uplink, overview, cfg, dual, active, onedit, onremove, ports }: Props = $props();
+  let { uplink, overview, cfg, dual, active, onedit, onremove, ports, addresses, main }: Props = $props();
 
   const id = $derived(uplink.interface);
   const name = $derived(uplinkName(id, cfg, overview));
@@ -141,6 +147,7 @@
       <dd class="num">{uplink.up && uplink.uptime !== undefined ? duration(uplink.uptime) : '—'}</dd>
     </div>
   </dl>
+  {#if addresses}<PublicAddress {uplink} {name} {addresses} settings={main} />{/if}
   {#if series}
     <div class="chart">
       <span class="muted small">{t('internet.traffic.title')}</span>

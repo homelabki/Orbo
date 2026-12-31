@@ -116,6 +116,12 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-speedtest $(1)/usr/libexec/orbo-speedtest
 	# scheduled speed tests (#397): run by busybox crond at the chosen time, only while turned on
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-speedsched $(1)/usr/libexec/orbo-speedsched
+	# public address (#426): the one-shot runner orbo.pubip lookup launches; the hooks do nothing unless the
+	# automatic lookup is on
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-pubip $(1)/usr/libexec/orbo-pubip
+	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-pubip $(1)/etc/hotplug.d/iface/95-orbo-pubip
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/ntp
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/router/hotplug/ntp/95-orbo-pubip $(1)/etc/hotplug.d/ntp/95-orbo-pubip
 	# connection check (#357): the one-shot runner orbo.check start / tool launches (never scheduled)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-check $(1)/usr/libexec/orbo-check
 	# apps (#78): the per-app traffic collector busybox crond runs once a minute (no daemon)
@@ -313,6 +319,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 # lights (#400): on again, as OpenWrt set them.
 /etc/init.d/orbo-leds disable 2>/dev/null
 [ -x /usr/libexec/orbo-leds ] && /usr/libexec/orbo-leds release
+# public address (#426): the ip rule of a lookup that was killed.
+[ -x /usr/libexec/orbo-pubip ] && /usr/libexec/orbo-pubip clean
 # poe (#402): a port whose device is being restarted gets its power back.
 [ -x /usr/libexec/orbo-poe ] && /usr/libexec/orbo-poe release
 exit 0
@@ -432,6 +440,8 @@ orbo_uncron '/usr/libexec/orbo-poe'
 rm -rf /var/run/orbo/poe
 # speed test (#61): the RAM results go; /etc/orbo/speedtest.json (only with persist on) stays.
 rm -rf /tmp/orbo/speedtest
+# public address (#426): what was looked up (RAM only).
+rm -rf /tmp/orbo/pubip
 # connection check (#357): the last results in RAM go.
 rm -rf /tmp/orbo/check
 # system (#66): the reboot schedule's cron line and any upload in RAM go; orbo.reboot stays.

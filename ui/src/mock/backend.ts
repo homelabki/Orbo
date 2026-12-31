@@ -102,6 +102,7 @@ import * as passMock from './guestpass'; // guest access (#359)
 import * as pwMock from './wifipass'; // wi-fi passwords (#392)
 import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as ledsMock from './leds'; // lights (#400)
+import * as pubipMock from './pubip'; // public address (#426)
 import * as poeMock from './poe'; // PoE (#402)
 import * as acc from './accounts'; // accounts (#257)
 import * as ts from './twostep'; // two-step sign-in (#395)
@@ -209,6 +210,8 @@ export interface MockState {
   wifiSchedule?: schedMock.MockWifiSchedule;
   /** lights (#400): the settings and the end of a blink. */
   leds?: ledsMock.MockLeds;
+  /** public address (#426): lookups made in this demo, the automatic mode. */
+  pubip?: pubipMock.MockPubip;
   /** PoE (#402): when each port's device was restarted (clock ms). */
   poe?: Record<string, number>;
   /** guided connection check (#357): when it was started, the last tool. */
@@ -2988,6 +2991,31 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             if (bad) return bad;
             if (now?.restarting) return err('conflict', 'this port is already restarting', { call: name });
             state.poe = { ...state.poe, [port]: t };
+            return view(t);
+          }),
+      };
+    })(),
+
+    /* public address (#426): see mock/pubip.ts. */
+    pubip: (() => {
+      const st = () => (state.pubip ??= {});
+      const uplinks = (t: number) => wz.wanOverview(running(), Math.floor((t - state.start) / 1000)).uplinks;
+      const view = (t: number) => ok(pubipMock.status(st(), uplinks(t), t));
+      return {
+        status: () => call('orbo.pubip.status', view),
+        lookup: (id) =>
+          call('orbo.pubip.lookup', (t) => {
+            if (!uplinks(t).some((u) => u.interface === id))
+              return err('not-found', 'no such uplink', {
+                call: 'orbo.pubip.lookup',
+                fields: { interface: 'not-found' },
+              });
+            pubipMock.lookup(st(), id, t);
+            return view(t);
+          }),
+        configure: (auto) =>
+          call('orbo.pubip.configure', (t) => {
+            pubipMock.configure(st(), auto, uplinks(t), t);
             return view(t);
           }),
       };

@@ -47,6 +47,7 @@
   import { cutUplinks, resetDate } from './allowance';
   import { describeError } from '$lib/states/describe';
   import type { PageProps } from '../index';
+  import { publicAddresses } from './pubip.svelte'; // public address (#426)
   import SpeedtestCard from './SpeedtestCard.svelte'; // speed test (#309)
   import WwanModal from './WwanModal.svelte';
   import WwanEdit from './WwanEdit.svelte'; // wwan band (#286)
@@ -120,6 +121,13 @@
   const active = $derived(wan.data ? activeUplink(wan.data, dual) : undefined);
   // The uplink the search's "Internet connection" opens: the one in use, wired or Wi-Fi (#217).
   const main = $derived((active ?? (wan.data && shownUplinks(wan.data)[0]) ?? uplinks[0])?.interface);
+
+  // public address (#426): read again when a line comes up, goes down or gets another address.
+  const addresses = publicAddresses(() =>
+    (wan.data?.uplinks ?? [])
+      .map((u) => [u.interface, u.up, u.ipv4?.address, u.ipv6_prefix?.address].join())
+      .join(' '),
+  );
 
   type Dialog =
     | { kind: 'edit'; id: UplinkId }
@@ -296,6 +304,8 @@
           {dual}
           active={active?.interface === u.interface}
           ports={ports.data}
+          {addresses}
+          main={u.interface === main}
           onedit={() =>
             (dialog =
               u.interface === 'wwan'

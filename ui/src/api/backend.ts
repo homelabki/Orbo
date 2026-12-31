@@ -566,6 +566,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       restart: (port, force) => call('orbo.poe', 'restart', { port, force }),
     },
 
+    /* public address (#426) */
+    pubip: {
+      status: () => call('orbo.pubip', 'status'),
+      lookup: (id) => call('orbo.pubip', 'lookup', { interface: id }),
+      configure: (auto) => call('orbo.pubip', 'configure', { auto }),
+    },
+
     /* guided connection check (#357) */
     check: {
       status: () => call('orbo.check', 'status'),

@@ -1,0 +1,19 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Public address (#426): a line came up or its address changed. Does nothing unless the automatic lookup is
+# on (off by default); detached so hotplug is never held up.
+
+case "$ACTION" in
+	ifup) ;;
+	ifupdate) [ -n "$IFUPDATE_ADDRESSES$IFUPDATE_PREFIXES" ] || exit 0 ;;
+	*) exit 0 ;;
+esac
+
+case "$INTERFACE" in
+	wan | wan6 | wan_[46] | wan2 | wan26 | wan2_[46] | wwan | wwan6 | wwan_[46]) ;;
+	*) exit 0 ;;
+esac
+
+[ -x /usr/libexec/orbo-pubip ] && [ "$(uci -q get orbo.pubip.auto)" = 1 ] && \
+	( /usr/libexec/orbo-pubip event "$INTERFACE" "$ACTION" </dev/null >/dev/null 2>&1 & )
