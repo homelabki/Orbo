@@ -527,7 +527,7 @@ until vm 'apk add ip-full kmod-veth' >"$logs/apk-netns.log" 2>&1; do
   sleep 10
 done
 # router/tests/*.sh run with sh, router/tests/*.uc with ucode; exit 0 = pass.
-for t in "$root"/router/tests/free.uc; do
+for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
   name=$(basename "$t")
   case "$name" in *.uc) runner='ucode' ;; *) runner='sh' ;; esac
