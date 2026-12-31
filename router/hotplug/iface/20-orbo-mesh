@@ -15,6 +15,11 @@ esac
 
 vx="orbo_vx_$net"
 br="br-$net"
+rules=/usr/share/nftables.d/ruleset-post/92-orbo-mesh.nft
+
+# Before any packet of the bridge goes through: what this router must not learn from (#419). fw4 loads it
+# with the firewall, which may be off on a satellite.
+[ -e "/sys/class/net/$vx" ] && ! nft list table inet orbo_mesh >/dev/null 2>&1 && nft -f "$rules" 2>/dev/null
 
 [ -e "/sys/class/net/$vx" ] && [ -e "/sys/class/net/$br/bridge" ] && [ ! -e "/sys/class/net/$br/brif/$vx" ] || exit 0
 

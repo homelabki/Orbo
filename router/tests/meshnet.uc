@@ -224,6 +224,9 @@ try {
 	// ip-full is only in this VM: the hotplug script must work with busybox's ip.
 	check("busybox's ip can do it", sh(`${IP} link set orbo_vx_guest nomaster && ACTION=ifup INTERFACE=orbo_vx_guest sh -c 'ip() { busybox ip "$@"; }; . /etc/hotplug.d/iface/20-orbo-mesh'`).rc == 0 && access('/sys/class/net/br-guest/brif/orbo_vx_guest'));
 
+	// A satellite may have its firewall off: the script loads the rules then.
+	check('the hotplug script loads the VXLAN rules', sh('nft delete table inet orbo_mesh && ACTION=ifup INTERFACE=orbo_vx_guest sh /etc/hotplug.d/iface/20-orbo-mesh; nft list table inet orbo_mesh').rc == 0);
+
 	/* Guest on its VLAN, tagged on the LAN ports too (#353) */
 
 	b = U.builder(snapshot());
