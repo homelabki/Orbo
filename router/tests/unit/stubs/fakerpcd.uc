@@ -223,6 +223,11 @@ function make() {
 
 			F.snapshot = clone(F.delta[sid]);
 			F.applied = clone(F.delta[sid]);
+
+			// change history (#399): with F.live, applying really changes the committed configs.
+			if (F.live)
+				F.commit(sid);
+
 			F.delta[sid] = {};
 
 			if (a.rollback) {
@@ -258,10 +263,61 @@ function make() {
 		return [INVALID, null];
 	}
 
+	/**
+	 * change history (#399), F.live: writes the session's delta into the committed configs (one object
+	 * for rpcd and the uci module) and names anonymous sections like libuci: position and content.
+	 */
+	F.commit = (sid) => {
+		F.saved = clone(F.committed);
+
+		const next = clone(F.committed);
+
+		for (let config in keys(F.delta[sid] ?? {})) {
+			const v = view(sid, config, sections(sid, config));
+			let names = keys(v);
+
+			for (let e in F.delta[sid][config])
+				if (e[0] == 'order') {
+					names = filter(names, (n) => n != e[1]);
+					splice(names, e[2], 0, e[1]);
+				}
+
+			next[config] = {};
+
+			for (let i = 0; i < length(names); i++) {
+				const s = v[names[i]];
+
+				delete s['.name'];
+				delete s['.index'];
+				F.name_section(next[config], names[i], s, i);
+			}
+		}
+
+		F.committed = F.uciconf = next;
+	};
+
+	F.name_section = (cfg, name, s, i) => {
+		let h = 5381;
+
+		if (s['.anonymous']) {
+			const t = sprintf('%J', s);
+
+			for (let k = 0; k < length(t); k++)
+				h = (h * 33 + ord(t, k)) & 0xffff;
+
+			name = sprintf('cfg%02x%04x', i + 1, h);
+		}
+
+		cfg[name] = { ...s, '.index': i };
+	};
+
 	/** rpcd's rollback timer firing (also what `uci rollback` does). */
 	F.expire = () => {
 		if (F.apply_sid)
 			F.delta[F.apply_sid] = F.snapshot;
+
+		if (F.apply_sid && F.live)
+			F.committed = F.uciconf = F.saved;
 
 		F.apply_sid = null;
 		F.snapshot = null;
