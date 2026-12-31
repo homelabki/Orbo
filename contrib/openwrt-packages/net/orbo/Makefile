@@ -408,10 +408,7 @@ orbo_uncron '/usr/libexec/orbo-wifischedule'
 rm -f /var/run/orbo/wifischedule.json /var/run/orbo/wifischedule.req
 rmdir /var/run/orbo/wifischedule.lock 2>/dev/null
 # cable health (#393): the cron line and the RAM state go; the usual speeds (/etc/orbo/cables.json) stay.
-if grep -qs '/usr/libexec/orbo-cables' /etc/crontabs/root; then
-	sed -i '/\/usr\/libexec\/orbo-cables/d' /etc/crontabs/root
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart
-fi
+orbo_uncron '/usr/libexec/orbo-cables'
 rm -rf /tmp/orbo/cables
 # scheduled speed tests (#397): the cron line goes; the counts (/etc/orbo/speedsched.json) stay.
 orbo_uncron '/usr/libexec/orbo-speedsched'
