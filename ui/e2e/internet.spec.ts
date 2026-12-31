@@ -485,6 +485,40 @@ test('Orange (France): experimental profile on, kept without the password, and b
   await expect(page.getByRole('dialog').getByLabel('Connection type')).toHaveValue('dhcp');
 });
 
+test('Bouygues, then SFR: experimental profiles, one after the other (#425)', async ({ page }) => {
+  await start(page);
+  const open = async () => {
+    await page.getByRole('button', { name: 'Edit Fiber' }).click();
+    return page.getByRole('dialog');
+  };
+  let dialog = await open();
+  await dialog.getByLabel('Connection type').selectOption('bouygues');
+  await expect(dialog).toContainText('Keep the Bbox.');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText('Type the MAC address printed on the Bbox.');
+  await dialog.getByLabel('MAC address of the Bbox').fill('02-11-22-AA-BB-CC');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  dialog = await open();
+  await expect(dialog.getByLabel('Connection type')).toHaveValue('bouygues');
+  await expect(dialog.getByLabel('MAC address of the Bbox')).toHaveValue('02:11:22:aa:bb:cc');
+  await dialog.getByLabel('Connection type').selectOption('sfr');
+  await expect(dialog).toContainText('dedicated IPv4 address');
+  await expect(dialog.getByLabel('MAC address of the box (optional)')).toHaveValue('');
+  await dialog.getByText('Box identifier', { exact: true }).click();
+  await dialog.getByLabel('Box identifier (optional)').fill('livebox');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText('It starts with neufbox and has only');
+  await dialog.getByLabel('Box identifier (optional)').fill('neufbox_test');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  dialog = await open();
+  await expect(dialog.getByLabel('Connection type')).toHaveValue('sfr');
+  await expect(dialog.getByLabel('Box identifier (optional)')).toHaveValue('neufbox_test');
+});
+
 test('public address: named service, one lookup per line, then kept up to date (#426)', async ({ page }) => {
   await start(page);
   const fiber = page.getByRole('region', { name: 'Public address of Fiber' });

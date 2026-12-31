@@ -388,6 +388,25 @@ describe('the line', () => {
   });
 });
 
+describe('a provider profile (#425)', () => {
+  it('SFR: a private address is shared by the provider, not another router', () => {
+    const s = sources();
+    const line = () => analyse({ ...s, ifaces: [v4('wan', '10.12.0.3')] }).lines[0]!.state;
+    expect(line()).toBe('private');
+    s.cfg.orbo = {
+      ...s.cfg.orbo,
+      provider_wan: {
+        '.type': 'provider',
+        '.name': 'provider_wan',
+        '.anonymous': false,
+        '.index': 9,
+        provider: 'sfr',
+      },
+    };
+    expect(line()).toBe('cgnat');
+  });
+});
+
 describe('where it does not apply', () => {
   it('access point, satellite and bridge mode; a device without an uplink', () => {
     const mode = (orbo: S[], net: S[] = []) => {

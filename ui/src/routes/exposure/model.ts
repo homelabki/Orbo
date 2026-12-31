@@ -22,7 +22,7 @@ import type {
 import { t } from '$i18n';
 import { portList, protoLabel, protosOf, readDevices, type Range } from '../firewall/forwards';
 import { BUILTIN, list, opt, policyOf, readZones, sectionsOf, zoneOf, type Configs } from '../firewall/model';
-import { addressKind, ipv4, type LineState } from '../internet/address';
+import { addressKind, ipv4, isDirect, type LineState } from '../internet/address';
 import { modeOf, type RouterMode } from '../internet/mode';
 
 export interface Sources {
@@ -132,7 +132,10 @@ function readLines(cfg: Configs, nets: string[], ifaces: NetworkInterface[]): Li
     const v4 = mine.flatMap((i) =>
       i['ipv4-address'].map((a) => ({
         address: a.address,
-        state: i.proto === 'map' ? ('cgnat' as const) : addressKind(a.address),
+        state:
+          i.proto === 'map'
+            ? ('cgnat' as const)
+            : addressKind(a.address, isDirect(cfg.orbo?.[`provider_${id}`]?.provider)),
       })),
     );
     const best = v4.find((a) => a.state === 'public') ??

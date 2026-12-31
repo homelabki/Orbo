@@ -2,14 +2,14 @@
 import type { PublicAddressLine, PublicAddressResult, WanStatus } from '$api';
 import { lang, t } from '$i18n';
 import { daysAgo } from '../qos/model';
-import { addressKind, type LineState } from './address';
+import { addressKind, isDirect, type LineState } from './address';
 
 /**
  * How the line reaches the Internet, known without asking anyone. No IPv4 address of its own while the
  * service saw one: the provider's NAT (DS-Lite, MAP).
  */
 export function kindOf(u: WanStatus, r?: PublicAddressResult): LineState {
-  const kind = addressKind(u.ipv4?.address);
+  const kind = addressKind(u.ipv4?.address, isDirect(u.provider));
   return kind === 'none' && r?.ipv4 ? 'cgnat' : kind;
 }
 

@@ -12,7 +12,17 @@
   import Select from '$lib/components/Select.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import DhcpFields from '$lib/uplink/DhcpFields.svelte';
-  import { dhcpSettings, kindOf, type UplinkKind } from '$lib/uplink/uplink';
+  import {
+    blank,
+    dhcpSettings,
+    isProvider,
+    kindOf,
+    PROVIDER_IDS,
+    protoOf,
+    providerOf,
+    type DhcpSettings,
+    type UplinkKind,
+  } from '$lib/uplink/uplink';
   import { protoLabel, uplinkName } from './format';
   import {
     build,
@@ -80,11 +90,16 @@
 
   let id = $state<UplinkId>(init.id);
   let name = $state(init.name);
-  // #425: Orange is DHCP with its profile.
+  // #425: a provider is DHCP with its profile.
   let kind = $state<UplinkKind>(init.kind);
-  const proto = $derived<UplinkProto>(kind === 'orange' ? 'dhcp' : kind);
+  const proto = $derived<UplinkProto>(protoOf(kind));
   let plain = $state({ vlan: start.vlan, macaddr: start.macaddr });
-  let orange = $state(start.orange ?? { username: '', macaddr: '' });
+  /** What was typed for each provider. */
+  let boxes = $state<DhcpSettings>({
+    ...Object.assign({}, ...PROVIDER_IDS.map(blank)),
+    ...(providerOf(start) ? dhcpSettings(start) : {}),
+  });
+  const dhcp = $derived<DhcpSettings>(isProvider(kind) ? { [kind]: boxes[kind] } : plain);
   let username = $state(start.pppoe?.username ?? start.modem?.username ?? '');
   let password = $state(start.pppoe?.password ?? start.modem?.password ?? '');
   let vlan = $state(start.pppoe?.vlan ? String(start.pppoe.vlan) : '');
@@ -103,7 +118,7 @@
   const protos = $derived(
     (isModem && mode === 'edit'
       ? (['modem'] as UplinkKind[])
-      : (['dhcp', 'pppoe', 'static', 'orange'] as UplinkKind[])
+      : (['dhcp', 'pppoe', 'static', ...PROVIDER_IDS] as UplinkKind[])
     ).map((p) => ({ value: p, label: protoLabel(p) })),
   );
   const modem = $derived(modems.find((m) => m.device === device));
@@ -116,7 +131,7 @@
         : t('internet.editName', { name: uplinkName(id, cfg, overview) }),
   );
 
-  const FIELDS = /^(name|pppoe|static|modem|vlan|macaddr|orange)(\.|$)/;
+  const FIELDS = /^(name|pppoe|static|modem|vlan|macaddr|orange|bouygues|sfr)(\.|$)/;
   const uplinkFields = (e: Record<string, string>) =>
     Object.fromEntries(Object.entries(e).filter(([f]) => FIELDS.test(f)));
   /** A message of its own for the DHCP fields, else the general one. */
@@ -143,7 +158,7 @@
         ...(username ? { username: username.trim() } : {}),
         ...(password ? { password } : {}),
       };
-    return { ...u, ...dhcpSettings({ proto, ...(kind === 'orange' ? { orange } : plain) }) };
+    return { ...u, ...dhcpSettings({ proto, ...dhcp }) };
   }
 
   const focusError = () =>
@@ -291,9 +306,9 @@
     {:else}
       {#if kind === 'dhcp'}<p class="lead">{t('internet.form.dhcpText')}</p>{/if}
       <DhcpFields
-        value={kind === 'orange' ? { orange } : plain}
+        value={dhcp}
         onChange={(v) => {
-          if (v.orange) orange = v.orange;
+          if (isProvider(kind)) boxes = { ...boxes, ...v };
           else plain = { vlan: v.vlan, macaddr: v.macaddr };
         }}
         err={(f) => uplinkError(f, errors[f])}

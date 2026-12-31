@@ -166,7 +166,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
       proto,
       up: !!live,
       dns: live ? [...live.dns] : [],
-      ...(uplinkMock.orangeLogin(cfg, id) === undefined ? {} : { provider: 'orange' as const }), // #425
+      ...(uplinkMock.providerIn(cfg, id) ? { provider: uplinkMock.providerIn(cfg, id) } : {}), // #425
     };
     if (live) {
       st.uptime = live.uptime + uptimeExtra;

@@ -139,3 +139,21 @@ test('Internet: Orange (France) in the wizard, no probe result shown (#425)', as
   await next(page).click();
   await expect(heading(page)).toHaveText('Set up your home network');
 });
+
+test('Internet: SFR in the wizard needs nothing typed, Bouygues the MAC address (#425)', async ({ page }) => {
+  await openInternet(page);
+  const single = page.getByRole('radio', { name: 'Single connection' });
+  await single.focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('radio', { name: 'Bouygues Telecom · experimental' }).click();
+  await expect(page.getByText('answered on DHCP')).toHaveCount(0);
+  await expect(next(page)).toBeDisabled();
+  await page.getByLabel('MAC address of the Bbox').fill('021122AABBCC');
+  await expect(next(page)).toBeEnabled();
+  await page.getByRole('radio', { name: 'SFR / RED · experimental' }).click();
+  await expect(page.getByText('Keep the box.')).toBeVisible();
+  await expect(page.getByText('answered on DHCP')).toHaveCount(0);
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(heading(page)).toHaveText('Set up your home network');
+});
