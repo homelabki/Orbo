@@ -316,6 +316,14 @@ orbo_leds() {
 	orbo_cron '/usr/libexec/orbo-leds' "$ORBO_LEDS_CRON"
 }
 
+# poe (#402): the cron line of /usr/libexec/orbo-poe (once a minute, never twice; postrm removes it). The
+# directory is in RAM and only there while a PoE port restarts its device: ucode starts only then.
+ORBO_POE_CRON='* * * * * [ ! -e /var/run/orbo/poe ] || /usr/libexec/orbo-poe tick'
+
+orbo_poe() {
+	orbo_cron '/usr/libexec/orbo-poe' "$ORBO_POE_CRON"
+}
+
 # mdns (#317): umdns (a package dependency) answers <hostname>.local and announces Orbo's web UI
 # (/etc/umdns/orbo.json). /etc/init.d/orbo-mdns keeps umdns.@umdns[-1].network right (lan, plus the
 # Wi-Fi uplink wwan in bridge mode) and its hostname current; the same update runs here on every
@@ -344,6 +352,7 @@ orbo_guestpass
 orbo_wifischedule
 orbo_cables
 orbo_leds
+orbo_poe
 orbo_mdns
 orbo_cron_restart
 

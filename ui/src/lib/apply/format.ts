@@ -95,6 +95,7 @@ export function impact(changes: PendingChange[]): string {
   const configs = new Set(changes.map((c) => c.config));
   if (configs.has('network') || configs.has('firewall')) return t('apply.review.network');
   if (configs.has('wireless')) return t('apply.review.wifi');
+  if (configs.has('poe') && configs.size === 1) return t('apply.review.poe'); // PoE (#402)
   return t('apply.review.generic');
 }
 

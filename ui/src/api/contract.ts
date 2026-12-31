@@ -140,6 +140,7 @@ import type { GuestPassInput, GuestPassStatus } from './types';
 import type { WifiPassInput, WifiPassSecret, WifiPassStatus } from './types'; // wi-fi passwords (#392)
 import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 import type { LedsInput, LedsStatus } from './types'; // lights (#400)
+import type { PoeStatus } from './types'; // PoE (#402)
 
 import type { CableHealth } from './types'; // cable health (#393)
 import type { TwoStepChallenge, TwoStepCodes, TwoStepStatus } from './types'; // two-step sign-in (#395)
@@ -895,6 +896,19 @@ export interface Backend {
     set(s: LedsInput): R<LedsStatus>;
     /** All of them for a minute, or `stop`. `not-found` without a LED. */
     blink(stop: boolean): R<LedsStatus>;
+  };
+
+  /* PoE (#402) */
+  /**
+   * Power over Ethernet per port (`orbo.poe`). Cutting the port of this browser or of the main router answers
+   * `invalid` with `fields.port` `request-port`, `uplink-port` or `unchecked` unless `force`.
+   */
+  poe: {
+    status(): R<PoeStatus>;
+    /** Stages the port's power on or off (safe apply). */
+    setPort(port: string, enabled: boolean, force: boolean): R<ApplyStatus>;
+    /** Cuts the power for a few seconds. `invalid` `port` `off` without power, `conflict` while it restarts. */
+    restart(port: string, force: boolean): R<PoeStatus>;
   };
 
   /* guided connection check (#357) */
