@@ -48,3 +48,7 @@ macOS (Apple Silicon): `brew install qemu e2fsprogs coreutils`, with `$(brew --p
 ## Real devices
 
 The reference device is the Netgear RBS350 (IPQ6018, arm64, 2 LAN ports, no labelled WAN). Community results come in through the "Device report" issue template.
+
+## Package downloads in the QEMU suite
+
+The VM gets its OpenWrt packages through `tests/integration/feed-relay.py`, a small relay `run.sh` starts on the host: it fetches each file whole, tries again when a download is cut (the VM's `apk` gives up at once) and keeps it for the rest of the run. `apk` still checks every signature. Retries are listed in `feed-relay.log`, with the other integration logs.
