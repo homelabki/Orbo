@@ -2,6 +2,7 @@
   Step 3, Port roles (#24, boards W3-PortRoles and M-Wizard): the shared port roles editor
   (ports/RolesEditor.svelte, also on the LAN screen) on the ports from `ports.list`, kept in the draft and
   checked by `wizard.validate` on Next. Link state and speed follow the cables while the step is open.
+  In switch mode (#401, chosen or proposed) the roles are a switch's, and a banner offers the router's.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -12,7 +13,8 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import type { StepProps } from '../steps';
   import RolesEditor from '../ports/RolesEditor.svelte';
-  import { portIssues } from '../ports/roles';
+  import { portIssues, rolesForMode } from '../ports/roles';
+  import { setSection, wizard } from '../draft.svelte';
 
   interface Section {
     roles: PortRoles;
@@ -34,13 +36,24 @@
   let expanded: string | undefined = $state();
   let issues: WizardIssue[] = $state([]);
 
+  const isSwitch = $derived((wizard.sections.internet as { mode?: string } | undefined)?.mode === 'switch');
+  /** No WAN port of its own: any port can be the Internet one. */
+  function useAsRouter() {
+    setSection('internet', { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] });
+    issues = [];
+    const first = ports?.find((p) => !p.is_request_port)?.device;
+    const now = rolesForMode(roles ?? {}, false);
+    roles = first && !Object.values(now).includes('wan') ? { ...now, [first]: 'wan' } : now;
+    if (first) selected = first;
+  }
+
   const here = $derived(ports?.find((p) => p.is_request_port));
   const valid = $derived(!!ports && !!roles && !(here && (roles[here.device] ?? here.role) === 'off'));
 
   function seed(list: PortInfo[], now: PortRoles) {
     const start: PortRoles = {};
     for (const p of list) start[p.device] = roles?.[p.device] ?? now[p.device] ?? p.role;
-    roles = start;
+    roles = rolesForMode(start, isSwitch);
   }
 
   async function load() {
@@ -84,7 +97,14 @@
 
   async function next(): Promise<boolean> {
     if (!roles || !ports) return false;
-    const found = await portIssues(base, { ports: { roles: $state.snapshot(roles) } });
+    const found = await portIssues(base, {
+      ports: { roles: $state.snapshot(roles) },
+      internet: isSwitch
+        ? { mode: 'switch', uplinks: [] }
+        : base?.internet?.mode === 'switch'
+          ? { mode: 'single', uplinks: [{ interface: 'wan', proto: 'dhcp' }] }
+          : base?.internet,
+    });
     issues = found;
     if (!found.length) return true;
     const dev = /^ports\.roles\.(.+)$/.exec(found[0]!.field)?.[1];
@@ -107,10 +127,19 @@
 {:else if !ports || !roles}
   <Skeleton lines={5} announce />
 {:else}
+  {#if isSwitch}
+    <Banner tone="info" title={t('setup.ports.switch.title')}>
+      {t('setup.ports.switch.body')}
+      {#snippet actions()}
+        <Button onclick={useAsRouter}>{t('setup.ports.switch.router')}</Button>
+      {/snippet}
+    </Banner>
+  {/if}
   <RolesEditor
     {ports}
     bind:roles
-    {suggested}
+    suggested={isSwitch ? Object.fromEntries(ports.map((p) => [p.device, 'lan' as const])) : suggested}
+    {isSwitch}
     {model}
     bind:issues
     issuesId="{uid}-issues"

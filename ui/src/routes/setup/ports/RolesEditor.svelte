@@ -6,6 +6,7 @@
   port at most (the other one swaps). Giving the browser's port a role that cuts this page off asks first,
   and Off is not offered there. Phones get one row per port with the roles under it. The caller loads the
   ports, keeps `roles` and checks them (wizard.validate or ports.setRoles); `issues` shows what it found.
+  In switch mode (#401) there is no Internet port but a trunk role, and with many ports phones get the panel too.
 -->
 <script lang="ts">
   import type { PortInfo, PortRole, PortRoles, WizardIssue } from '$api';
@@ -14,20 +15,23 @@
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Modal from '$lib/components/Modal.svelte';
-  import PortPanel, { type Port } from '$lib/components/PortPanel.svelte';
+  import PortPanel, { DENSE, ROLE_ICON, type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { linkSpeed } from '$lib/units';
   import { onMount } from 'svelte';
   import {
     ROLES,
-    ROLE_ICON,
+    SWITCH_ROLES,
     assignRole,
     cutsConnection,
+    isHome,
     issueMessage,
     mapping,
     networks,
+    panelPort,
     portName,
     portSummary,
+    switchMapping,
   } from './roles';
 
   interface Props {
@@ -46,6 +50,8 @@
     expanded?: string;
     /** Text of the "No port is set to Internet" note (the wizard's mentions the next step). */
     noWanText?: string;
+    /** Switch mode (#401). */
+    isSwitch?: boolean;
   }
 
   let {
@@ -58,6 +64,7 @@
     selected = $bindable(),
     expanded = $bindable(),
     noWanText,
+    isSwitch = false,
   }: Props = $props();
 
   const PHONE = '(max-width: 639.98px)';
@@ -75,25 +82,29 @@
   const here = $derived(ports.find((p) => p.is_request_port));
   const roleOf = (p: PortInfo): PortRole => roles[p.device] ?? p.role;
   const current = $derived(selected ? byDevice.get(selected) : undefined);
-  const noWan = $derived(!ports.some((p) => roleOf(p) === 'wan'));
-  const rows = $derived(networks(ports, roles));
-  const details = $derived(mapping(ports, roles));
+  const noWan = $derived(!isSwitch && !ports.some((p) => roleOf(p) === 'wan'));
+  const roleList = $derived(isSwitch ? SWITCH_ROLES : ROLES);
+  const rows = $derived(networks(ports, roles, roleList));
+  const details = $derived((isSwitch ? switchMapping : mapping)(ports, roles));
+  const many = $derived(ports.length > DENSE);
+  const noTrunk = $derived(
+    isSwitch &&
+      ports.some((p) => ['guest', 'iot'].includes(roleOf(p))) &&
+      !ports.some((p) => roleOf(p) === 'trunk'),
+  );
+  /** The main router's port leaves Home: the switch would lose its router. */
+  const uplinkCut = $derived(
+    isSwitch ? ports.find((p) => p.uplink && !p.is_request_port && !isHome(roleOf(p))) : undefined,
+  );
   const panel = $derived<Port[]>(
-    (ports ?? []).map((p) => ({
-      label: p.label,
-      role: roleOf(p),
-      link: p.carrier ? 'up' : 'down',
-      speed: linkSpeed(p.speed),
-      here: p.is_request_port,
-      selected: p.device === selected,
-    })),
+    ports.map((p) => ({ ...panelPort(p, roleOf(p)), selected: p.device === selected })),
   );
   /** What changes for the picked port, when it leaves its current role. */
   const change = $derived.by(() => {
     const p = current;
     if (!p || p.is_request_port) return undefined;
     const r = roleOf(p);
-    if (r === p.role || r === 'lan') return undefined;
+    if (r === p.role || isHome(r) || p === uplinkCut) return undefined;
     const who =
       p.devices > 0
         ? t(p.devices === 1 ? 'setup.ports.who.device' : 'setup.ports.who.devices', { count: p.devices })
@@ -118,7 +129,7 @@
     if (!p || roleOf(p) === role) return;
     if (cutsConnection(p, role)) {
       if (role === 'off') return;
-      if (roleOf(p) === 'lan') {
+      if (isHome(roleOf(p))) {
         confirm = { device, role };
         return;
       }
@@ -148,7 +159,7 @@
     }
     roles = next;
     issues = [];
-    note = t('setup.ports.resetDone');
+    note = t(isSwitch ? 'setup.ports.resetHomeDone' : 'setup.ports.resetDone');
   }
 
   function selectPort(p: Port) {
@@ -179,10 +190,11 @@
     class={compact ? 'm-roles' : 'roles'}
     role="radiogroup"
     aria-labelledby="{uid}-pick-{p.device}"
+    style:--n={roleList.length}
     tabindex="-1"
     onkeydown={onRoleKey}
   >
-    {#each ROLES as r (r)}
+    {#each roleList as r (r)}
       {@const on = roleOf(p) === r}
       {@const blocked = offBlocked(p, r)}
       <button
@@ -225,7 +237,7 @@
     </div>
   {/if}
 
-  {#if here && roleOf(here) !== 'lan'}
+  {#if here && !isHome(roleOf(here))}
     <Banner tone="warning" title={t('setup.ports.cut.title', { label: here.label })}>
       {t('setup.ports.cut.body', { role: roleTitle(roleOf(here)) })}
       {#snippet actions()}
@@ -236,7 +248,7 @@
     <Banner tone="warning">{t('setup.ports.here.phone', { label: here.label })}</Banner>
   {/if}
 
-  {#if phone}
+  {#if phone && !many}
     <ul class="m-list" aria-label={t('ports.label')}>
       {#each ports as p (p.device)}
         {@const open = expanded === p.device}
@@ -281,7 +293,7 @@
       {/each}
     </ul>
   {:else}
-    <div class="top">
+    <div class={['top', many && 'many']}>
       <section class="panel" aria-label={t('setup.ports.panel')}>
         <PortPanel
           ports={panel}
@@ -289,7 +301,7 @@
           caption={model ? t('setup.ports.caption', { model }) : t('setup.ports.captionPlain')}
           label={t('setup.ports.panelLabel')}
         />
-        {#if !here || roleOf(here) === 'lan'}
+        {#if !here || (isHome(roleOf(here)) && !phone)}
           <p class="line">
             <Icon name="info" size={16} />
             <span>
@@ -298,7 +310,7 @@
           </p>
         {/if}
       </section>
-      {@render summary()}
+      {#if !phone}{@render summary()}{/if}
     </div>
 
     {#if current}
@@ -307,10 +319,14 @@
           <h2 class="text-heading" id="{uid}-pick-{current.device}">
             {t('setup.ports.pick', { label: current.label, name: portSummary(current) })}
           </h2>
-          <Button variant="ghost" size="sm" icon="refresh" onclick={reset}>{t('setup.ports.reset')}</Button>
+          {#if !phone}
+            <Button variant="ghost" size="sm" icon="refresh" onclick={reset}>
+              {t(isSwitch ? 'setup.ports.resetHome' : 'setup.ports.reset')}
+            </Button>
+          {/if}
         </div>
-        {@render choices(current, false)}
-        <p class="foot">{t('setup.ports.anyWan')}</p>
+        {@render choices(current, phone)}
+        {#if !isSwitch}<p class="foot">{t('setup.ports.anyWan')}</p>{/if}
       </section>
     {/if}
   {/if}
@@ -321,6 +337,19 @@
   {#if change}
     <Banner tone="warning" title={change.title}>{change.body}</Banner>
   {/if}
+  {#if uplinkCut}
+    <Banner tone="danger" title={t('setup.ports.uplinkCut.title', { label: uplinkCut.label })}>
+      {t('setup.ports.uplinkCut.body', { role: roleTitle(roleOf(uplinkCut)) })}
+      {#snippet actions()}
+        <Button onclick={() => uplinkCut && set(uplinkCut.device, 'trunk')}>
+          {t('setup.ports.uplinkCut.undo')}
+        </Button>
+      {/snippet}
+    </Banner>
+  {/if}
+  {#if noTrunk}
+    <Banner tone="warning" title={t('setup.ports.noTrunk.title')}>{t('setup.ports.noTrunk.body')}</Banner>
+  {/if}
   {#if noWan}
     <Banner tone="info" title={t('setup.ports.noWan.title')}>
       {noWanText ?? t('setup.ports.noWan.body')}
@@ -330,7 +359,9 @@
   {#if phone}
     {@render summary()}
     <div class="m-reset">
-      <Button size="lg" icon="refresh" onclick={reset}>{t('setup.ports.reset')}</Button>
+      <Button size="lg" icon="refresh" onclick={reset}>
+        {t(isSwitch ? 'setup.ports.resetHome' : 'setup.ports.reset')}
+      </Button>
     </div>
   {/if}
 
@@ -395,6 +426,9 @@
     grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
     gap: 16px;
     align-items: stretch;
+  }
+  .top.many {
+    grid-template-columns: minmax(0, 1fr);
   }
   .panel {
     background: var(--surface);
@@ -474,7 +508,7 @@
   }
   .roles {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr));
     gap: 10px;
     outline: none;
   }
@@ -715,6 +749,7 @@
   .m-label {
     min-width: 0;
   }
+  .trunk,
   .wan {
     background: var(--role-wan);
   }
@@ -761,6 +796,15 @@
   @media (max-width: 1199.98px) {
     .roles {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  /* A switch's panel on a phone needs the whole width. */
+  @media (max-width: 639.98px) {
+    .many .panel {
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+      background: none;
     }
   }
   @media (max-width: 899.98px) {

@@ -15,7 +15,7 @@
   import Logo from '$lib/components/Logo.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import Stepper from '$lib/components/Stepper.svelte';
-  import { goTo, move, setSection, steps, wizard } from './draft.svelte';
+  import { goTo, move, seedSwitch, setSection, steps, wizard } from './draft.svelte';
   import { toDashboard } from './leave';
   import { onSetupFinished, setupStatus } from './status';
   import { loadStep, type StepDef, type StepId, type StepView } from './steps';
@@ -53,7 +53,10 @@
     void route.query;
     untrack(() => {
       void setupStatus()
-        .then((s) => (configured = s.configured))
+        .then((s) => {
+          configured = s.configured;
+          seedSwitch({ switch: s.switch, radios: !!s.radios }); // switch mode (#401)
+        })
         .catch(() => (configured = false));
     });
   });

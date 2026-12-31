@@ -103,6 +103,11 @@ check "TXT role=ap in AP mode" [ "$(txt ap)" = 2 ]
 uci set orbo.mesh.role=satellite
 /etc/init.d/orbo-mdns update
 check "TXT role=satellite on a satellite" [ "$(txt satellite)" = 2 ]
+uci set orbo.mesh.role=switch
+/etc/init.d/orbo-mdns update
+check "TXT role=switch on a switch (#401)" [ "$(txt switch)" = 2 ]
+uci set orbo.mesh.role=satellite
+/etc/init.d/orbo-mdns update
 check "orbo.json is still valid JSON" sh -c 'jsonfilter -i /etc/umdns/orbo.json -e "@.orbo_http.port" | grep -qx 8888'
 if ubus -v list umdns 2>/dev/null | grep -q '"announcements"'; then
 	check "umdns announces the new role" sh -c 'ubus -t 5 call umdns announcements | grep -q "role=satellite"'

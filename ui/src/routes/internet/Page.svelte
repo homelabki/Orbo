@@ -54,7 +54,7 @@
   import { mainOfCode } from '$lib/mesh/mesh'; // mesh (#250)
   // router mode (#290)
   import ModeCard from './ModeCard.svelte';
-  import { upstreamOf, type ModeStep } from './mode';
+  import { modeOf, upstreamOf, type ModeStep } from './mode';
   import { navigate } from '$lib/router.svelte';
   import { settingPath } from '$lib/search/focus';
 
@@ -184,6 +184,20 @@
       onRetry={() => Promise.all([wan.reload(), cfg.reload()])}
     />
   {/if}
+{:else if modeOf(cfg.data) === 'switch'}
+  {@const up = upstreamOf(ifaces.data)}
+  <!-- switch mode (#401): no internet of its own, only the way out of the mode -->
+  <Banner
+    tone="info"
+    icon="topology"
+    title={t('switch.title', { gateway: up.gateway ?? t('ap.yourRouter') })}
+  >
+    {t('internet.ap.body', {
+      address: up.address ?? '…',
+      fallback: (opt(cfg.data.network?.lan, 'ipaddr') ?? '').split('/')[0] ?? '',
+    })}
+  </Banner>
+  <div id="mode"><ModeCard cfg={cfg.data} onpick={pickMode} /></div>
 {:else}
   {@const c = cfg.data}
   {@const ov = wan.data}

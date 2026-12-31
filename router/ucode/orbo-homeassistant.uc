@@ -98,7 +98,7 @@ function m_status(req) {
 }
 
 function lan_mac() {
-	return trim(readfile('/sys/class/net/br-lan/address') ?? readfile('/sys/class/net/eth0/address') ?? '');
+	return trim(readfile('/sys/class/net/br-lan/address') ?? readfile('/sys/class/net/switch/address') ?? readfile('/sys/class/net/eth0/address') ?? '');
 }
 
 function spawn(args) {

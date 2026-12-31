@@ -17,6 +17,7 @@ import type {
   HealthCheckId,
   PackageJob,
   PortRole,
+  PortRoles,
   RouterEvent,
   Session,
   WizardAdmin,
@@ -90,6 +91,8 @@ import * as notifyMock from './notify'; // notifications (#253)
 import * as allowanceMock from './allowance'; // data allowance (#363)
 import * as bkMock from './backups'; // backups (#255)
 import * as meshMock from './mesh'; // mesh (#250)
+import * as sw from './switch'; // switch mode (#401)
+import { switchConfigs, switchRoles, useDevice, type SwitchDevice } from './fixtures/switch';
 import * as syncMock from './wifisync'; // wi-fi sync (#354)
 import * as planMock from './wifiplan'; // channel plan (#356)
 import * as passMock from './guestpass'; // guest access (#359)
@@ -181,6 +184,8 @@ export interface MockState {
   banip?: banipMock.MockBanip;
   /** mesh (#250): the mesh peers the backhaul sees (the `meshScenario`). */
   meshPeers?: MeshPeer[];
+  /** switch mode (#401): the demo shows a managed switch (`switchScenario`) instead of the demo home. */
+  device?: SwitchDevice;
   /** wi-fi sync (#354): the access points added here, or the main router followed. */
   wifiSync?: syncMock.MockWifiSync;
   /** channel plan (#356): when it was asked for, the access points' radios, what was sent. */
@@ -278,6 +283,11 @@ export interface DemoControls {
    * installed, the router hosting the backhaul on 5 GHz and two satellites linked to it.
    */
   meshScenario(): void;
+  /**
+   * switch mode (#401): the demo becomes a managed switch with `ports` ports (default 52), set up behind the main
+   * router, or fresh from the box (`setUp: false`: the wizard runs and proposes switch mode).
+   */
+  switchScenario(opts?: { ports?: number; setUp?: boolean }): void;
 }
 
 export interface MockBackend extends Backend {
@@ -324,6 +334,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const seed = opts.seed ?? 7319;
   const key = opts.storageKey ?? STORAGE_KEY;
   let state = load(opts, key) ?? freshState(clock.now(), seed);
+  useDevice(state.device); // switch mode (#401)
   /** Captive portal of the open network (#185). */
   let portalSignedIn = false;
   const expiredHandlers = new Set<() => void>();
@@ -688,6 +699,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const demo: DemoControls = {
     reset() {
       state = freshState(clock.now(), seed);
+      useDevice(undefined);
       save();
     },
     expireSession() {
@@ -733,6 +745,30 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       });
       state.committed = replay(state.committed, [{ ops: o.ops }]);
       state.meshPeers = meshMock.SCENARIO_PEERS.map((p) => ({ ...p }));
+      save();
+    },
+    switchScenario({ ports = 52, setUp = true } = {}) {
+      const fresh = freshState(clock.now(), seed);
+      const device = { ports };
+      useDevice(device);
+      const stock = switchConfigs(fresh.committed, device);
+      state = {
+        ...fresh,
+        session: state.session,
+        sessionSeq: state.sessionSeq,
+        device,
+        committed: stock,
+        installed: Object.fromEntries(Object.keys(fresh.installed).map((f) => [f, false])),
+      };
+      if (setUp) {
+        const o = new wz.Ops(stock);
+        sw.vlanOps(o, stock, switchRoles());
+        meshMock.satelliteOps(o, stock, true, { ap: true, role: 'switch', side: [] });
+        state.committed = replay(stock, [{ ops: o.ops }]);
+      } else {
+        state.wizard = { passwordSet: false, ssh: { key_only: false, keys: [] } };
+        if (stock.orbo?.main) stock.orbo.main.configured = '0';
+      }
       save();
     },
   };
@@ -898,6 +934,15 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     return out;
   }
 
+  /** switch mode (#401): the ports, with their counters. */
+  function portsNow() {
+    const devices = rt.devices(ctx());
+    return wz.portList(current(), (d) => {
+      const s = devices[d]?.statistics;
+      return s && { rx_bytes: s.rx_bytes, tx_bytes: s.tx_bytes };
+    });
+  }
+
   /* router packages (#403) */
   function want(ids: FeatureId[], reason: 'setup' | 'upgrade', t: number): void {
     const missing = ids.filter((id) => !state.installed[id]);
@@ -949,11 +994,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       'system',
       'review',
     ];
+    // switch mode (#401): on, or proposed.
+    const isSw = sw.isSwitch(running()) || (meshMock.roleOf(running()) === 'off' && sw.proposed(running()));
     const main = state.committed.orbo?.main;
     return {
       configured: main ? main.configured === '1' : state.wizard.passwordSet,
       password_set: state.wizard.passwordSet,
-      steps: radios.length ? steps : steps.filter((s) => s !== 'wifi'),
+      steps: steps.filter(
+        (s) => (s !== 'wifi' || radios.length > 0) && !(isSw && (s === 'internet' || s === 'lan')),
+      ),
+      ...(isSw ? { switch: true } : {}),
       radios,
       pending: !!state.wizard.held,
       ...(state.wizard.finishedAt ? { finished_at: Math.floor(state.wizard.finishedAt / 1000) } : {}),
@@ -1582,7 +1632,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
 
     ports: {
-      list: () => call('orbo.ports.list', () => ok(wz.portList(current()))),
+      list: () => call('orbo.ports.list', () => ok(portsNow())),
       getRoles: () =>
         call('orbo.ports.getRoles', () =>
           ok({ roles: wz.rolesOf(current()), suggested: { ...SUGGESTED_ROLES } }),
@@ -1590,6 +1640,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       setRoles: (roles) =>
         call<ApplyStatus>('orbo.ports.setRoles', (t) => {
           const name = 'orbo.ports.setRoles';
+          // switch mode (#401)
+          if (sw.isSwitch(current())) {
+            const bad = sw.validateRoles(roles, { here: wz.requestPort(), uplink: sw.uplinkPort() });
+            if (bad)
+              return err('invalid', 'Invalid port roles, nothing was staged', { call: name, fields: bad });
+            if (busyApply())
+              return err('conflict', 'a change set is waiting for confirmation', { call: name });
+            const ops = wz.roleOps(roles, current());
+            return (ops.length ? stageSet(name, ops, wz.PORTS_LABEL) : null) ?? status(t);
+          }
           const fields: Record<string, string> = {};
           const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
           for (const [dev, r] of Object.entries(roles ?? {})) {
@@ -2635,6 +2695,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const fb = meshMock.fallbackOf(pair);
           const o = new wz.Ops(cfg);
           const allLan = Object.fromEntries(PORTS.map((p) => [p.device, 'lan' as const]));
+          if (!enabled && sw.isSwitch(cfg)) {
+            // switch mode (#401): the trunk tags go, Guest and Smart home ports are routed again.
+            const back = Object.entries(sw.rolesOf(cfg)).map(([d, r]) => [d, r === 'trunk' ? 'lan' : r]);
+            wz.portOps(o, cfg, Object.fromEntries(back) as PortRoles, []);
+          }
           if (enabled) wz.portOps(o, cfg, allLan, meshMock.pairSide(pair, backhaul));
           meshMock.satelliteOps(o, cfg, enabled, {
             pair,

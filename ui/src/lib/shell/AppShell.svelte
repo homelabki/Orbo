@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { t } from '$i18n';
   import SearchBar from '$lib/components/SearchBar.svelte';
@@ -19,6 +20,8 @@
   import AccountMenu from './AccountMenu.svelte';
   import AccountPanel from './AccountPanel.svelte';
   import SideNav from './SideNav.svelte';
+  import { apply } from '$lib/apply/apply.svelte';
+  import { loadSwitchMode } from '$lib/switch-mode.svelte';
   import { openSearch, searchFieldKey } from './state.svelte';
 
   interface Props {
@@ -38,6 +41,12 @@
   }
 
   let { current, title, device, onLogout, banner, status, heading = $bindable(), children }: Props = $props();
+
+  // switch mode (#401): on after sign-in, and after each safe-apply step (it may be what changed).
+  $effect(() => {
+    void apply.step;
+    untrack(() => void loadSwitchMode());
+  });
 
   const COLLAPSE_KEY = 'orbo.sidebar';
   const phone = new MediaQuery('max-width: 639.98px');

@@ -89,6 +89,8 @@ Rules: no shell CGI, no long-running daemon, never modify LuCI's uhttpd instance
 
 `ucode/orbo-ports.uc` reads `/etc/board.json`, sysfs, the `br-lan` FDB and the neighbour table; `lib/orbo/ports.uc` is the only place that maps roles to UCI and back (the setup wizard imports it too). The mapping is in [docs/api.md › orbo.ports](../docs/api.md#orboports-25). `setRoles` only stages, through `orbo.apply stage` (label `Port roles`); the change is applied with rollback like any other.
 
+In switch mode (#401) `lib/orbo/switchmode.uc` maps the roles instead (Home, trunk, Guest, Smart home, off, on one VLAN-aware bridge); it runs after `port_ops` and only writes the `bridge-vlan` sections. Tests: `tests/unit/switchmode.test.uc` (Realtek and `br-lan` configs) and `tests/switch.uc` in the VM.
+
 Panel order is the board's WAN port first, then its LAN ports in `board.json` order. The labels printed on the case and names by use go in `/etc/config/orbo`:
 
 ```

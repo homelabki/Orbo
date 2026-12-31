@@ -29,6 +29,8 @@ export interface BridgeTarget {
   main?: string;
   /** access point mode (#345), with `satellite`: behind any router, the guide says "your router". */
   ap?: boolean;
+  /** switch mode (#401), with `ap`. */
+  switch?: boolean;
 }
 
 const url = (address: string, port: number) => `http://${address}:${port}`;

@@ -82,9 +82,9 @@ describe('status', () => {
   });
 
   it('reads orbo.wizard status: a fresh install is not configured', async () => {
-    expect(await status.setupStatus()).toEqual({ configured: true });
+    expect(await status.setupStatus()).toEqual({ configured: true, radios: true });
     backend.demo.firstRun();
-    expect(await status.setupStatus()).toEqual({ configured: false });
+    expect(await status.setupStatus()).toEqual({ configured: false, radios: true });
     vi.spyOn(backend.wizard, 'status').mockResolvedValue({
       ok: false,
       error: { kind: 'network', message: 'offline', call: 'orbo.wizard.status' },

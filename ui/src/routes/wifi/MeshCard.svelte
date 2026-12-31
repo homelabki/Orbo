@@ -66,7 +66,7 @@
       {#if down.length}<Banner tone="warning" flat>
           {t('mesh.side.down', { networks: down.join(', ') })}
         </Banner>{/if}
-    {:else if s.role === 'ap'}
+    {:else if s.role === 'ap' || s.role === 'switch'}
       <!-- access point mode (#345): no backhaul to host -->
       <p>
         {t('ap.wifi', { gateway: s.upstream?.gateway ?? t('ap.yourRouter') })}
@@ -127,7 +127,7 @@
         <Banner tone="warning" flat>{t('mesh.host.noRadio')}</Banner>
       {/if}
     {/if}
-    {#if s.role !== 'satellite' && s.role !== 'ap'}
+    {#if s.role !== 'satellite' && s.role !== 'ap' && s.role !== 'switch'}
       {#each blocked as r (r.radio)}
         <p class="muted small">
           {t(`mesh.radio.${radioBlocker(r)}`, { band: bandLabel(r.band ?? r.radio) })}
