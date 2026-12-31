@@ -183,6 +183,9 @@ define Package/orbo/install
 	$(INSTALL_DATA) ./files/hotplug/iface/95-orbo-approval $(1)/etc/hotplug.d/iface/95-orbo-approval
 	$(INSTALL_DATA) ./files/nftables.d/ruleset-post/91-orbo-approval.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/91-orbo-approval.nft
+	# mesh networks (#419): the VXLAN packets the router must not learn from
+	$(INSTALL_DATA) ./files/nftables.d/ruleset-post/92-orbo-mesh.nft \
+		$(1)/usr/share/nftables.d/ruleset-post/92-orbo-mesh.nft
 	# system (#66): sysupgrade keeps the crontab (the scheduled reboot and Orbo's cron lines)
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/keep.d/orbo-crontab $(1)/lib/upgrade/keep.d/orbo-crontab
@@ -254,6 +257,8 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # data allowance (#363): count at boot, save on a clean restart.
 /etc/init.d/orbo-allowance enable
 /etc/init.d/orbo-allowance restart
+# mesh networks (#419): their rules now, not at the next firewall start.
+[ -e /sys/class/net/orbo_vx_guest ] || [ -e /sys/class/net/orbo_vx_iot ] && nft -f /usr/share/nftables.d/ruleset-post/92-orbo-mesh.nft
 # lights (#400): off at boot and at night when they should be; nothing is touched unless turned on.
 /etc/init.d/orbo-leds enable
 /etc/init.d/orbo-leds restart
@@ -370,6 +375,8 @@ rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # (/etc/orbo/approved.json) stays with /etc/config/orbo.
 nft delete table inet orbo_approval 2>/dev/null
 rm -rf /tmp/orbo/approval
+# mesh networks (#419)
+nft delete table inet orbo_mesh 2>/dev/null
 # change history (#399): the RAM file goes; the history (/etc/orbo/history.log) stays with the settings.
 rm -f /var/run/orbo/history.json
 # captive portal (#185): the sign-in access (nftables table, routing rules) goes.

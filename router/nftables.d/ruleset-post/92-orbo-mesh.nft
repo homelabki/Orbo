@@ -1,0 +1,24 @@
+# Guest and Smart home over the mesh link (#367, #419), installed as
+# /usr/share/nftables.d/ruleset-post/92-orbo-mesh.nft. Do not edit.
+#
+# fw4 includes this file after its own table on every firewall start and reload, and
+# /etc/hotplug.d/iface/20-orbo-mesh loads it when the firewall is off.
+#
+# Orbo's VXLANs run between link-local addresses. While a router's own is not ready (duplicate address
+# detection, the first second or two of its LAN), its packets leave with another address, e.g. of the ULA
+# prefix. The kernel that receives one notes the sender without an interface, and never adds the interface
+# when the link-local address comes (vxlan_snoop in drivers/net/vxlan): what it sends back to that device
+# is then lost until the VXLAN is made again. So these packets are dropped here: the device's next
+# ones, a moment later, come from the link-local address.
+#
+# Only Orbo's two networks: @th,96,24 is the VXLAN's number (VNI), 40 Guest and 30 Smart home.
+
+table inet orbo_mesh {
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+	}
+}
+
+flush chain inet orbo_mesh input
+add rule inet orbo_mesh input udp dport 4789 @th,96,24 40 ip6 saddr != fe80::/10 counter drop comment "guest"
+add rule inet orbo_mesh input udp dport 4789 @th,96,24 30 ip6 saddr != fe80::/10 counter drop comment "iot"
