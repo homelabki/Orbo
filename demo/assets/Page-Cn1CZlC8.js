@@ -1,1 +1,0 @@
-export{n as default}from"./insights-B_as1e53.js";
