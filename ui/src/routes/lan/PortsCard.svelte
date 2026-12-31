@@ -9,7 +9,14 @@
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { backend, type Client, type PortInfo, type PortRoles, type WizardIssue } from '$api';
+  import {
+    backend,
+    type Client,
+    type PortInfo,
+    type PortRoles,
+    type TvService,
+    type WizardIssue,
+  } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
   import Banner from '$lib/components/Banner.svelte';
@@ -41,11 +48,13 @@
     wwan?: string;
     /** Switch mode (#401). */
     isSwitch?: boolean;
+    /** A port can be the TV box's (#425). */
+    tv?: TvService;
     /** The known devices, for the picked port. */
     clients?: Client[];
   }
 
-  let { ports, suggested, model, netName, wwan, isSwitch = false, clients = [] }: Props = $props();
+  let { ports, suggested, model, netName, wwan, isSwitch = false, tv, clients = [] }: Props = $props();
 
   // ── PoE (#402): asked once, then only on a device that has it ──
   const power = resource(() => backend.poe.status(), { poll: 5_000, connection: null });
@@ -84,6 +93,7 @@
   const uid = $props.id();
   let editing = $state(false);
   let roles: PortRoles = $state({});
+  let serial = $state(''); // TV box port (#425)
   let issues: WizardIssue[] = $state([]);
   let failure = $state('');
   let busy = $state(false);
@@ -176,7 +186,8 @@
   }
 
   const here = $derived(ports.find((p) => p.is_request_port));
-  const changed = $derived(ports.some((p) => (roles[p.device] ?? p.role) !== p.role));
+  const newSerial = $derived(Object.values(roles).includes('tv') && serial.trim() !== (tv?.serial ?? ''));
+  const changed = $derived(newSerial || ports.some((p) => (roles[p.device] ?? p.role) !== p.role));
   const noWan = $derived(
     !isSwitch && !ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined,
   );
@@ -197,6 +208,7 @@
 
   async function edit() {
     roles = Object.fromEntries(ports.map((p) => [p.device, p.role]));
+    serial = tv?.serial ?? '';
     issues = [];
     failure = '';
     editing = true;
@@ -213,7 +225,10 @@
   async function save() {
     busy = true;
     failure = '';
-    const r = await backend.ports.setRoles($state.snapshot(roles));
+    const r = await backend.ports.setRoles(
+      $state.snapshot(roles),
+      newSerial ? { serial: serial.trim() } : undefined,
+    );
     busy = false;
     if (r.ok) {
       await apply.refresh();
@@ -257,6 +272,8 @@
         bind:roles
         {suggested}
         {isSwitch}
+        tv={!!tv}
+        bind:serial
         {model}
         bind:issues
         issuesId="{uid}-issues"

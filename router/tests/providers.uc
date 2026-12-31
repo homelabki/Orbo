@@ -180,11 +180,15 @@ function run_test() {
 
 	check('SOLICIT: DUID 00030001 + MAC, a prefix and an address asked for', s6['1'] == `00030001${HEX}` && s6['25'] != null && s6['3'] != null, s6);
 
-	/* ordinary traffic, some of it marked: TOS 0x10 makes the kernel give a packet priority 6 */
+	/* ordinary traffic, some of it marked: as a program on the router could */
 	sh('ip route add 198.51.100.0/24 via 89.0.0.1 dev eth3.100; ip rule add pref 1 to 198.51.100.0/24 lookup main; ip neigh flush dev eth3.100');
 	peer('/clear');
 	check('ping through the line', system('ping -c 2 -W 2 198.51.100.1 >/dev/null 2>&1') == 0);
-	sh(`nft 'table inet orbo_test { chain o { type route hook output priority 0; ip daddr 198.51.100.2 ip dscp set 4 meta priority set 0:6; }; }'`);
+
+	// `meta priority` first: nft cannot read it after `ip dscp set`.
+	const mark = sh(`nft 'table inet orbo_test { chain o { type route hook output priority 0; ip daddr 198.51.100.2 meta priority set 0:6 ip dscp set 4; }; }'`);
+
+	check('packets can be marked', !length(mark), mark);
 	sh('ping -c 2 -W 2 198.51.100.2');
 	log = peer('/log');
 	all_pcp('ARP', of(log, 'arp'), 0, 100);
@@ -252,14 +256,14 @@ function run_test() {
 
 	const seen = filter(split(readfile(HOOK_LOG) ?? '', '\n'), (l) => match(l, / wan2 /));
 
-	check('netifd only says "update", without a new address', length(seen) >= 2 && !length(filter(seen, (l) => l != 'ifupdate wan2 ')), seen);
+	check('netifd says nothing when a renewal changes nothing', !length(seen), seen);
 	check('no event is recorded', events() == had, [had, events()]);
 
 	/* the server does not answer unicast: the lease is kept by a broadcast */
 	peer('/mode/deaf');
 	peer('/clear');
 	wait_until('a broadcast renewal', () => length(filter(renewals(), (f) => f.renew == 'broadcast')), 60);
-	check('the line stayed up', iface('wan2')?.up && !match(readfile(HOOK_LOG), /ifdown wan2 /), readfile(HOOK_LOG));
+	check('the line stayed up', iface('wan2')?.up && !match(readfile(HOOK_LOG) ?? '', /ifdown wan2 /), readfile(HOOK_LOG));
 
 	/* no answer at all: the lease is lost, then comes back by itself */
 	peer('/mode/silent');
@@ -272,6 +276,7 @@ function run_test() {
 	check('while it is lost: one DISCOVER every 3 s, no more', length(tries) >= 3 && length(tries) <= 8, length(tries));
 	peer('/mode/ok');
 	line_up('10.12.0.3', 31, '2001:db8:cc00::', 56);
+	wait_until('the test\'s hook saw the line come back (control)', () => match(readfile(HOOK_LOG) ?? '', /ifup wan2 /), 10);
 
 	/* with the MAC address and vendor class of the user's own box */
 	peer('/clear');

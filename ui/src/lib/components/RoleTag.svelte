@@ -1,10 +1,10 @@
 <!--
   @component
-  The colored label of a port or network role (WAN, WAN2, LAN, Guest, IoT, Trunk, Off). Pass children to override
+  The colored label of a port or network role (WAN, WAN2, LAN, Guest, IoT, TV, Trunk, Off). Pass children to override
   the label, for example "VLAN 30". The text is always shown; color is never the only signal.
 -->
 <script lang="ts" module>
-  export type Role = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'trunk' | 'off';
+  export type Role = 'wan' | 'wan2' | 'lan' | 'guest' | 'iot' | 'tv' | 'trunk' | 'off';
 </script>
 
 <script lang="ts">
@@ -54,6 +54,9 @@
   }
   .iot {
     background: var(--role-iot);
+  }
+  .tv {
+    background: var(--role-tv);
   }
   .off {
     background: var(--role-off);

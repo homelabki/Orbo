@@ -23,6 +23,7 @@ import type {
 import { CLIENTS, PORTS, SUGGESTED_ROLES, TIMEZONES, UPLINKS, WWAN_UPLINK } from './fixtures';
 import type { Configs } from './uci';
 import * as uplinkMock from './uplink';
+import * as tvMock from './tv'; // TV box port (#425)
 import { bridgeFallback, bridgeOps, isBridge, routedLan, type Cidr } from './bridge'; // bridge mode (#232)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as sw from './switch'; // switch mode (#401)
@@ -87,6 +88,7 @@ export function rolesOf(cfg: Configs): PortRoles {
       if (dev in roles && roles[dev] === 'off') roles[dev] = role;
     }
   }
+  for (const dev of tvMock.portsOf(cfg)) if (dev in roles) roles[dev] = 'tv'; // TV box port (#425)
   for (const wan of ['wan', 'wan2'] as const) {
     const dev = uplinkMock.splitDevice(opt(cfg.network?.[wan], 'device')).base; // a VLAN's port (#425)
     if (dev && dev in roles && opt(cfg.network?.[wan], 'disabled') !== '1') roles[dev] = wan;
@@ -284,10 +286,11 @@ export function defaultsOf(cfg: Configs, ssh: { key_only: boolean; keys: string[
   }
   const sys = sections(cfg, 'system', 'system')[0];
   const main = cfg.orbo?.main;
+  const serial = tvMock.service(cfg, false)?.serial; // TV box port (#425)
 
   return {
     admin: { ssh: { key_only: ssh.key_only, keys: [...ssh.keys] } },
-    ports: { roles },
+    ports: { roles, ...(serial ? { tv: { serial } } : {}) },
     internet: (meshMock.roleOf(cfg) === 'switch'
       ? { mode: 'switch', uplinks: [] }
       : meshMock.roleOf(cfg) === 'ap'
@@ -434,7 +437,7 @@ export function validatePlan(
     for (const x of r.errors) e(x.field, x.code);
     for (const x of r.warnings) w(x.field, x.code);
   } else if (plan.ports) {
-    const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'off'];
+    const valid: PortRole[] = ['wan', 'wan2', 'lan', 'guest', 'iot', 'tv', 'off'];
     for (const p of PORTS) {
       const r = roles[p.device];
       if (r === undefined) e(`ports.roles.${p.device}`, 'required');
@@ -446,6 +449,11 @@ export function validatePlan(
       const devs = Object.keys(roles).filter((d) => roles[d] === wan);
       devs.slice(1).forEach((d) => e(`ports.roles.${d}`, 'too-many'));
     }
+    // TV box port (#425)
+    const tv = tvPlanned(plan);
+    if (!tv || !Object.values(roles).includes(tv))
+      for (const [d, r] of Object.entries(roles)) if (r === 'tv') e(`ports.roles.${d}`, 'no-tv');
+    for (const [f, code] of Object.entries(tvMock.errorsOf(plan.ports.tv))) e(`ports.${f}`, code);
     if (mode !== 'wwan' && mode !== 'satellite' && mode !== 'ap' && !Object.values(roles).includes('wan'))
       e('ports.roles', 'no-wan');
     const here = requestPort();
@@ -843,10 +851,16 @@ function internetOps(o: Ops, cfg: Configs, plan: WizardPlan) {
 const routerPlan = (plan: WizardPlan) =>
   ['single', 'dual', 'wwan'].includes(plan.internet?.mode ?? 'single') && !plan.internet?.wwan?.bridge;
 
+/** The uplink of the plan whose provider has a TV service (#425). */
+const tvPlanned = (plan: WizardPlan) =>
+  plan.internet?.uplinks?.find((u) => u.proto === 'dhcp' && u.orange)?.interface;
+
 export function routerFeatures(plan: WizardPlan): FeatureId[] {
   if (!routerPlan(plan)) return [];
-  if (plan.router_packages !== false) return ['mwan3', 'sqm', 'wireguard', 'doh'];
+  const tv: FeatureId[] = Object.values(plan.ports?.roles ?? {}).includes('tv') ? ['igmpproxy'] : [];
+  if (plan.router_packages !== false) return [...tv, 'mwan3', 'sqm', 'wireguard', 'doh'];
   return [
+    ...tv,
     ...(plan.internet?.mode === 'dual' ? (['mwan3'] as const) : []),
     ...(plan.lan?.dns.mode === 'encrypted' ? (['doh'] as const) : []),
   ];
@@ -959,6 +973,9 @@ export function planOps(plan: WizardPlan, cfg: Configs, ctx?: PlanContext): Chan
     satellite || ap ? side : meshMock.sideOf(cfg).length || sw.isSwitch(cfg) ? [] : undefined,
   );
   internetOps(o, cfg, plan);
+  // TV box port (#425)
+  if (satellite || ap) tvMock.tvOps(o, cfg, {}, undefined);
+  else tvMock.tvOps(o, cfg, plan.ports!.roles, tvPlanned(plan), plan.ports!.tv?.serial);
   if (!satellite && !ap) meshMock.satelliteOps(o, cfg, false);
   lanOps(o, cfg, plan, side, ctx?.doh !== false);
   // bridge mode (#232)
@@ -1021,13 +1038,14 @@ function singleOps(o: Ops, cfg: Configs, id: 'wan' | 'wan2' | 'wwan') {
  * The ops `ports setRoles` makes. Repeater mode: when the last wired uplink loses its port, mwan3 keeps
  * the Wi-Fi uplink alone; when a port gets `wan` back, that uplink becomes the single one again.
  */
-export function roleOps(roles: PortRoles, cfg: Configs): ChangeOp[] {
+export function roleOps(roles: PortRoles, cfg: Configs, tv?: { serial?: string }): ChangeOp[] {
   const o = new Ops(cfg);
   if (sw.isSwitch(cfg)) {
     sw.vlanOps(o, cfg, roles);
     return o.ops;
   }
   portOps(o, cfg, roles);
+  tvMock.tvOps(o, cfg, roles, tvMock.service(cfg, false)?.uplink, tv?.serial); // TV box port (#425)
   const before = wiredIn(rolesOf(cfg));
   const after = wiredIn(roles);
   if (o.ops.length && before && !after && hasWwan(cfg)) singleOps(o, cfg, 'wwan');

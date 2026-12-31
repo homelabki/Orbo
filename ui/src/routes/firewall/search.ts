@@ -34,6 +34,8 @@ const ZONE: Record<string, string> = {
   wan: 'setup.ports.net.wan',
   guest: 'setup.ports.net.guest',
   iot: 'setup.ports.net.iot',
+  orbo_tv: 'setup.ports.net.tv', // TV box port (#425)
+  orbo_tvwan: 'firewall.zone.tvwan',
 };
 
 export const provider: SearchModule['provider'] = async () => {

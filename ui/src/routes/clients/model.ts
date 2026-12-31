@@ -69,7 +69,11 @@ export function networkOf(c: Pick<Client, 'network'>): ClientNetwork {
 
 export const networkRole = (n: ClientNetwork): Role => (n === 'other' ? 'off' : n);
 export const networkLabel = (r: Pick<Row, 'network' | 'networkName'>) =>
-  r.network === 'other' ? (r.networkName ?? t('clients.network.other')) : t(`clients.network.${r.network}`);
+  r.networkName === 'orbo_tv'
+    ? t('setup.ports.net.tv') // #425
+    : r.network === 'other'
+      ? (r.networkName ?? t('clients.network.other'))
+      : t(`clients.network.${r.network}`);
 
 export const bandLabel = (b: WifiBand) => t(`clients.band.${b}`);
 

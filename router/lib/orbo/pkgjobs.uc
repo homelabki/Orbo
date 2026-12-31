@@ -217,7 +217,7 @@ function pkgjobs(fs, opts) {
 		}
 
 		// Written only when it changes: it lives on the flash.
-		if (sprintf('%J', cur?.features) != sprintf('%J', filter(P.ROUTER_FEATURES, (id) => id in ids))) {
+		if (sprintf('%J', cur?.features) != sprintf('%J', filter(P.WANTABLE, (id) => id in ids))) {
 			fs.mkdir(`${ROOT}/etc/orbo`, 0700);
 
 			if (!save(`${ROOT}${P.WANT_FILE}`, { features: ids, reason, at: time() }))

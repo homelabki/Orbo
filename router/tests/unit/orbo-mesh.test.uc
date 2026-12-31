@@ -290,6 +290,21 @@ test('setSatellite on (wired): every port LAN, DHCP from the main router; the re
 	ok(length(filter(d, (c) => c.config == 'wireless' && c.section == 'home_5g' && c.option == 'ssid' && c.value == 'Main-Home')) == 1, 'the main router Wi-Fi');
 });
 
+test('setSatellite on: the TV box port (#425) goes with the uplink', () => {
+	reset();
+
+	const c = global.FAKE.committed;
+
+	c.orbo.provider_wan = { '.type': 'provider', provider: 'orange' };
+	c.orbo.tv = { '.type': 'tv', provider: 'orange' };
+	c.network.orbo_tv_br = { '.type': 'device', name: 'br-orbo-tv', type: 'bridge', ports: ['lan1'] };
+	c.network.orbo_tv = { '.type': 'interface', device: 'br-orbo-tv', proto: 'static', ipaddr: '192.168.50.1/24' };
+	c.network.orbo_tv_up = { '.type': 'interface', device: 'wan.840', proto: 'static' };
+
+	eq(call('setSatellite', { enabled: true, code: main_code(), backhaul: 'wired' }, A).status.state, 'staged');
+	eq(sort(map(filter(diff(), (x) => match(x.section, /^(orbo_)?tv/) && x.op == 'remove' && x.option == null), (x) => x.section)), ['orbo_tv', 'orbo_tv_br', 'orbo_tv_up', 'tv']);
+});
+
 test('setSatellite on (wireless) with the mesh wpad, then off', () => {
 	reset('wpad-mesh-mbedtls');
 

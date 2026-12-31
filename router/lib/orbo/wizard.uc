@@ -20,6 +20,7 @@ import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
 import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
 import * as V from 'orbo.providers';	// provider profiles (#425)
+import * as T from 'orbo.tv';	// TV box port (#425)
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as S from 'orbo.switchmode';	// switch mode (#401)
 
@@ -406,8 +407,10 @@ function router_features(plan) {
 	if (!router_plan(plan?.internet))
 		return [];
 
-	return filter(K.ROUTER_FEATURES, (id) => plan.router_packages !== false ||
-		(id == 'mwan3' && plan.internet.mode == 'dual') || (id == 'doh' && plan.lan?.dns?.mode == 'encrypted'));
+	const tv = 'tv' in values(plan.ports?.roles ?? {}) ? ['igmpproxy'] : [];	// TV box port (#425)
+
+	return [...tv, ...filter(K.ROUTER_FEATURES, (id) => plan.router_packages !== false ||
+		(id == 'mwan3' && plan.internet.mode == 'dual') || (id == 'doh' && plan.lan?.dns?.mode == 'encrypted'))];
 }
 
 /** mesh (#250): the LAN address a satellite (or an access point, #345) saved for router mode, or null. */
@@ -424,6 +427,7 @@ function defaults_of(cfg, ports, ssh) {
 	const has = (r) => length(filter(values(roles), (x) => x == r)) > 0;
 	const ids = filter(['wan', 'wan2'], (id) => has(id) && cfg?.network?.[id] != null);
 	const radios = radios_of(cfg);
+	const serial = T.read(cfg)?.serial;	// TV box port (#425)
 	const band_of = (s) => {
 		for (let r in radios)
 			if (r.radio == U.opt(s, 'device'))
@@ -591,7 +595,7 @@ function defaults_of(cfg, ports, ssh) {
 
 	return {
 		admin: { ssh: { key_only: !!ssh?.key_only, keys: [...(ssh?.keys ?? [])] } },
-		ports: { roles },
+		ports: serial ? { roles, tv: { serial } } : { roles },
 		internet,
 		lan,
 		wifi: { country: U.opt(U.sections(cfg, 'wireless', 'wifi-device')[0], 'country') ?? 'US', networks },
@@ -735,6 +739,7 @@ function validate_plan(plan, ctx) {
 		const opts = {
 			wan_optional: inet?.mode in ['wwan', 'satellite', 'ap'],
 			request_port: ctx.request_port,
+			tv: T.planned(inet?.uplinks),
 		};
 		const r = (switch_plan(inet) ? S : P).check_roles(ctx.ports, plan.ports.roles, 'ports.roles.', opts);
 
@@ -743,6 +748,9 @@ function validate_plan(plan, ctx) {
 
 		for (let x in r.warnings)
 			w(x.field, x.code);
+
+		for (let x in T.errors(plan.ports.tv))
+			e(`ports.${x[0]}`, x[1]);
 	}
 
 	// internet
@@ -1413,6 +1421,9 @@ function plan_ops(plan, ctx) {
 	// switch mode (#401): the VLANs of every port, over what the steps above left.
 	if (sw)
 		S.vlan_ops(b, ctx.ports, plan.ports.roles);
+
+	// TV box port (#425): once the uplinks have their provider. Removed in every other role.
+	T.sync(b, plan.ports.tv);
 
 	system_ops(b, plan.system, ctx.zones);
 

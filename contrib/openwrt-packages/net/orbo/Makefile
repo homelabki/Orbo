@@ -112,6 +112,9 @@ define Package/orbo/install
 	# casting and printers (#362): avahi as an mDNS reflector, only while turned on (optional package)
 	$(INSTALL_BIN) ./files/init.d/orbo-reflector $(1)/etc/init.d/orbo-reflector
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-reflector $(1)/usr/libexec/orbo-reflector
+	# TV box port (#425): igmpproxy, only while a port has the role (optional package)
+	$(INSTALL_BIN) ./files/init.d/orbo-tv $(1)/etc/init.d/orbo-tv
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/router/libexec/orbo-tv $(1)/usr/libexec/orbo-tv
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) ./files/nftables.d/ruleset-post/90-orbo-parental.nft \
 		$(1)/usr/share/nftables.d/ruleset-post/90-orbo-parental.nft
@@ -260,6 +263,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # casting and printers (#362): follows orbo.mdns; no instance unless turned on.
 /etc/init.d/orbo-reflector enable
 /etc/init.d/orbo-reflector restart
+# TV box port (#425): no instance unless a port has the role.
+/etc/init.d/orbo-tv enable
+/etc/init.d/orbo-tv restart
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
@@ -313,6 +319,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-mdns disable 2>/dev/null
 /etc/init.d/orbo-reflector stop 2>/dev/null
 /etc/init.d/orbo-reflector disable 2>/dev/null
+/etc/init.d/orbo-tv stop 2>/dev/null
+/etc/init.d/orbo-tv disable 2>/dev/null
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null
@@ -485,6 +493,8 @@ ubus -t 5 call umdns reload >/dev/null 2>&1
 # package) stays installed, not running.
 uci -q delete orbo.mdns && uci commit orbo
 rm -f /var/etc/orbo-avahi.conf /var/run/orbo-reflector.fresh
+# TV box port (#425): its network and the TV service stay with the settings of the line; the relay is stopped.
+rm -f /var/etc/orbo-igmpproxy.conf
 orbo_mdns_fw=$$(uci -q show firewall | sed -n 's/^firewall\.\(orbo_mdns_[A-Za-z0-9_]*\)=.*/\1/p')
 if [ -n "$$orbo_mdns_fw" ]; then
 	for s in $$orbo_mdns_fw; do uci -q delete firewall.$$s; done

@@ -41,6 +41,7 @@
     sqm: { icon: 'qos', route: '/qos' },
     wireguard: { icon: 'vpn', route: '/vpn' },
     doh: { icon: 'dns', route: '/dns' }, // router packages (#403)
+    igmpproxy: { icon: 'tv', route: '/lan' }, // TV box port (#425)
     nlbwmon: { icon: 'traffic', route: '/traffic' },
     ddns: { icon: 'dns', route: '/internet' },
     openvpn: { icon: 'vpn', route: '/vpn' },

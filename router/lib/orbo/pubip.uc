@@ -201,8 +201,7 @@ function unroute_cmd(ip) {
 
 /**
  * The router's own requests (`iif lo`) to the service's `addresses` leave through this uplink, whatever
- * mwan3, a VPN or the main table say. By address and not with `mwan3 use`: that works without mwan3, and
- * a socket bound to the uplink cannot ask the router's own DNS.
+ * mwan3, a VPN or the main table say. By address and not with `mwan3 use`, so that it works without mwan3.
  */
 function route_cmd(ip, family, way, addresses) {
 	const f = flag(family);

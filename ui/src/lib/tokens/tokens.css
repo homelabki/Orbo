@@ -30,6 +30,7 @@
   --role-lan: #16794A;
   --role-guest: #B45309;
   --role-iot: #0E7C70;
+  --role-tv: #A8245E;
   --role-off: #5A6575;
   --on-role: #FFFFFF;
   --chart-1: #2B55E8;
@@ -74,6 +75,7 @@
     --role-lan: #4CC98A;
     --role-guest: #F5B54A;
     --role-iot: #2CC5B0;
+    --role-tv: #F58AB8;
     --role-off: #8D9AAB;
     --on-role: #0E131B;
     --chart-1: #6E92FF;
@@ -118,6 +120,7 @@
   --role-lan: #4CC98A;
   --role-guest: #F5B54A;
   --role-iot: #2CC5B0;
+  --role-tv: #F58AB8;
   --role-off: #8D9AAB;
   --on-role: #0E131B;
   --chart-1: #6E92FF;
@@ -187,6 +190,7 @@
   --color-role-lan: var(--role-lan);
   --color-role-guest: var(--role-guest);
   --color-role-iot: var(--role-iot);
+  --color-role-tv: var(--role-tv);
   --color-role-off: var(--role-off);
   --color-on-role: var(--on-role);
   --color-chart-1: var(--chart-1);

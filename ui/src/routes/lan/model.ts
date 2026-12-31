@@ -86,6 +86,7 @@ export function readNetworks(cfg: Configs): Network[] {
   for (const s of sections(cfg, 'network', 'interface')) {
     const id = s['.name'];
     const device = opt(s, 'device') ?? '';
+    if (id === 'orbo_tv') continue; // the TV box's (#425): Orbo sets all of it from the port roles
     if (opt(s, 'proto') !== 'static' || !/^br-/.test(device) || opt(s, 'disabled') === '1') continue;
     const ip = maskOf(s);
     if (!ip) continue;
