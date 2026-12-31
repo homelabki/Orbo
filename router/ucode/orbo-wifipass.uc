@@ -92,19 +92,6 @@ function caps() {
 	}
 
 	const known = W.capable(st, readfile, nl);
-	{ // TEMPORARY (#392)
-		const f = open('/tmp/wifipass.dbg', 'a');
-		const i = filter(map(values(st ?? {}), (r) => r?.interfaces?.[0]?.ifname), (x) => x)[0];
-		let raw = null, ex = null, fresh = null;
-		const idx = trim(readfile(`/sys/class/net/${i}/phy80211/index`) ?? 'null');
-		try { raw = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { wiphy: +idx, split_wiphy_dump: true }); } catch (e) { ex = `${e}`; }
-		const nerr = nl?.error?.();
-		try { fresh = FRESH.request(0, 0, { wiphy: idx }); } catch (e) { fresh = `${e}`; }
-		const p = popen(`ucode -e 'const nl = require("nl80211"); const r = nl.request(nl.const.NL80211_CMD_GET_WIPHY, nl.const.NLM_F_DUMP, { wiphy: ${idx}, split_wiphy_dump: true }); printf("%s %J %J", type(r), length(r), nl.error())' 2>&1`, 'r');
-		f.write(sprintf('st=%J if=%J idx=%J nl=%s raw=%s/%J ex=%J err=%J known=%J fresh=%J child=%J\n', keys(st ?? {}), i, idx, type(nl), type(raw), length(raw), ex, nerr, known, fresh, p.read('all')));
-		p.close();
-		f.close();
-	}
 
 	return length(filter(keys(st ?? {}), (r) => known[r] == null && length(filter(st[r]?.interfaces ?? [], (i) => i?.ifname))))
 		? { ...W.capable(st, readfile, FRESH), ...known } : known;
