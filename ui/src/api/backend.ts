@@ -64,6 +64,8 @@ export function eventArgs(f: EventFilter): Record<string, unknown> {
   return a;
 }
 
+const unixNow = () => Math.floor(Date.now() / 1000);
+
 export function createRouterBackend(rpc = new Rpc()): Backend {
   rpc.session = stored() ?? NULL_SESSION;
   const call = rpc.call.bind(rpc);
@@ -573,6 +575,18 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
         map(await call<{ accounts: Account[] }>('orbo.accounts', 'remove', { username }), (d) => d.accounts),
     },
 
+    /* two-step sign-in (#395): `time` is only used while no time server has set the router's clock. */
+    twostep: {
+      challenge: () => call('orbo.twostep', 'challenge'),
+      verify: async (code) => empty(await call('orbo.twostep', 'verify', { code, time: unixNow() })),
+      status: () => call('orbo.twostep', 'status'),
+      start: () => call('orbo.twostep', 'start'),
+      confirm: (code) => call('orbo.twostep', 'confirm', { code, time: unixNow() }),
+      disable: (code) => call('orbo.twostep', 'disable', { code, time: unixNow() }),
+      newCodes: (code) => call('orbo.twostep', 'newCodes', { code, time: unixNow() }),
+      reset: async (username) => empty(await call('orbo.twostep', 'reset', { username })),
+    },
+
     /* home assistant (#258) */
     homeassistant: {
       status: () => call('orbo.homeassistant', 'status'),
@@ -586,6 +600,12 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       status: () => call('orbo.allowance', 'status'),
       set: (input) => call('orbo.allowance', 'set', { ...input }),
       lift: (uplink, lifted) => call('orbo.allowance', 'lift', { uplink, lifted }),
+    },
+
+    /* change history (#399) */
+    history: {
+      list: (o) => call('orbo.history', 'list', { ...o }),
+      undo: (id, label) => call('orbo.history', 'undo', label ? { id, label } : { id }),
     },
   };
 }

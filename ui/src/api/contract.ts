@@ -141,8 +141,13 @@ import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 import type { LedsInput, LedsStatus } from './types'; // lights (#400)
 import type { PoeStatus } from './types'; // PoE (#402)
 
+import type { TwoStepChallenge, TwoStepCodes, TwoStepStatus } from './types'; // two-step sign-in (#395)
+
 // data allowance (#363)
 import type { AllowanceInput, AllowanceStatus, UplinkId } from './types';
+
+// change history (#399)
+import type { HistoryPage } from './types';
 
 export type R<T> = Promise<Result<T>>;
 
@@ -916,6 +921,27 @@ export interface Backend {
     remove(username: string): R<Account[]>;
   };
 
+  /* two-step sign-in (#395) */
+  /**
+   * A code after the password, checked by the router (`orbo.twostep`). Until `verify`, rpcd refuses the
+   * session everything of Orbo's but `challenge` and `verify`. `code` is the app's 6 digits or a recovery
+   * code. A refused code is `invalid` with `fields.code`: `required`, `bad-value`, `bad-code`, `used` or
+   * `wait` (`fields.wait`: seconds), and `fields.clock: "unset"` while the router does not have the time.
+   */
+  twostep: {
+    challenge(): R<TwoStepChallenge>;
+    verify(code: string): R<void>;
+    status(): R<TwoStepStatus>;
+    /** A new secret; nothing changes before `confirm`. */
+    start(): R<{ secret: string; uri: string }>;
+    /** Turns it on; ends the account's other sessions. */
+    confirm(code: string): R<TwoStepCodes>;
+    disable(code: string): R<TwoStepStatus>;
+    newCodes(code: string): R<TwoStepCodes>;
+    /** Turns it off for another account (admins). */
+    reset(username: string): R<void>;
+  };
+
   /* home assistant (#258) */
   /**
    * Home Assistant over MQTT (`orbo.homeassistant`): broker settings, written directly (not network
@@ -940,5 +966,17 @@ export interface Backend {
     set(input: AllowanceInput): R<AllowanceStatus>;
     /** Lets a cut uplink through until the reset (true), or cuts it again (false). */
     lift(uplink: UplinkId, lifted: boolean): R<AllowanceStatus>;
+  };
+
+  /* change history (#399) */
+  /** The changes kept through safe apply, and undoing one (`orbo.history`). */
+  history: {
+    /** Newest first; `before`: the `id` of the last entry already read. */
+    list(o?: { before?: number; limit?: number }): R<HistoryPage>;
+    /**
+     * Stages the earlier values (label `label`). `conflict` with `fields.changes: "pending"` when other changes
+     * are staged; `invalid` with `fields.id` = an `UndoReason`.
+     */
+    undo(id: number, label?: string): R<ApplyStatus>;
   };
 }

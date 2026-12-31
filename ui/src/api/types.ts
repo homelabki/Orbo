@@ -3125,6 +3125,39 @@ export interface Account {
   /** rpcd's ACL group patterns, as in the file. */
   read: string[];
   write: string[];
+  /** two-step sign-in (#395): Orbo asks this account for a code after the password. */
+  twostep?: boolean;
+}
+
+/* ── two-step sign-in (#395) ─────────────────────────────────────────── */
+
+/** `orbo.twostep challenge`: what this session still has to pass. */
+export interface TwoStepChallenge {
+  username: string;
+  required: boolean;
+  /** A time server set the router's clock since it started (codes depend on the time). */
+  clock: boolean;
+  /** Seconds before the next app code is looked at, after several wrong ones. */
+  wait: number;
+}
+
+/** Two-step sign-in of the account that is signed in. */
+export interface TwoStepStatus {
+  username: string;
+  on: boolean;
+  /** Unix time; 0 when off. */
+  since: number;
+  /** Unused recovery codes. */
+  codes_left: number;
+  clock: boolean;
+  /** false: the account's rights were edited by hand in a way two-step sign-in cannot work with. */
+  available: boolean;
+}
+
+/** Recovery codes, shown once: the router keeps only their hashes. */
+export interface TwoStepCodes {
+  codes: string[];
+  status: TwoStepStatus;
 }
 
 /* ── home assistant (#258) ───────────────────────────────────────────── */
@@ -3364,4 +3397,63 @@ export interface AllowanceInput {
   /** With `correct`: the usage so far, as the operator counts it. */
   correct?: boolean;
   used_mb?: number;
+}
+
+/* ── change history (#399): changes kept through safe apply, with undo (orbo.history) ── */
+
+/** orbo: applied by an account; automatic: by a script of Orbo's; outside: LuCI, the command line, a package… */
+export type HistorySource = 'orbo' | 'automatic' | 'outside';
+
+/** Why an entry cannot be undone (docs/api.md). */
+export type UndoReason = 'undone' | 'changed' | 'hidden' | 'gone' | 'order' | 'too-large' | 'outside';
+
+export interface HistoryChange {
+  config: string;
+  /** `moved`: the order of the config's sections changed (no `section`). */
+  change: 'added' | 'removed' | 'changed' | 'moved';
+  section?: string;
+  type?: string;
+  anonymous?: boolean;
+  /** What an anonymous section is known by (its name or MAC address). */
+  name?: string;
+  /** The label it was staged with. */
+  label?: string;
+  /** Absent when the whole section was added or removed: see `values`. */
+  option?: string;
+  /** Values that may be secret read `(hidden)`. */
+  before?: UciValue;
+  after?: UciValue;
+  too_long?: boolean;
+  values?: Record<string, UciValue>;
+}
+
+export interface HistoryEntry {
+  /** 0: an outside change noticed just now, not stored yet. */
+  id: number;
+  /** Unix seconds. */
+  time: number;
+  source: HistorySource;
+  /** Absent when the router does not know. */
+  user?: string;
+  labels?: string[];
+  /** Number of changes; `changes` may hold fewer (`truncated`). */
+  count?: number;
+  changes?: HistoryChange[];
+  truncated?: boolean;
+  /** Outside changes: the config files that differ. */
+  configs?: string[];
+  /** The backup taken just before, while it still exists. */
+  backup?: string;
+  undo: {
+    possible: boolean;
+    reason?: UndoReason;
+    /** The entry that put it back, or changed the same settings later. */
+    by?: number;
+  };
+}
+
+export interface HistoryPage {
+  /** Newest first. */
+  entries: HistoryEntry[];
+  more: boolean;
 }

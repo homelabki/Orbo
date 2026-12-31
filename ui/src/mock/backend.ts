@@ -9,7 +9,7 @@
 // - Everything is a pure function of the clock and the seed; tests pass a manual clock.
 // - In the demo build, `window.__orboDemo` exposes the `demo` controls for e2e and curious people.
 import type { Backend, R } from '../api/contract';
-import { err, ok, type ApiError, type Result } from '../api/errors';
+import { err, map, ok, type ApiError, type Result } from '../api/errors';
 import type {
   ApplyStatus,
   ChangeOp,
@@ -31,6 +31,7 @@ import type { WantedPackages } from '../api/types'; // router packages (#403)
 import type { AdminStatus } from '../api/types'; // settings (#64)
 import * as dnsMock from './dns'; // dns (#56)
 import type { ParentalStatus, ParentalTarget, UciConfig } from '../api/types'; // parental (#58)
+import type { Account } from '../api/types'; // two-step sign-in (#395)
 import type { ApprovalStatus, Client } from '../api/types'; // device approval (#358)
 import type { VpnClientImport, VpnPeerCreated } from '../api/types'; // vpn (#54)
 import type { UpnpStatus } from '../api/types'; // upnp (#51)
@@ -90,6 +91,7 @@ import * as haMock from './homeassistant'; // home assistant (#258)
 import * as notifyMock from './notify'; // notifications (#253)
 import * as allowanceMock from './allowance'; // data allowance (#363)
 import * as bkMock from './backups'; // backups (#255)
+import * as histMock from './history'; // change history (#399)
 import * as meshMock from './mesh'; // mesh (#250)
 import * as sw from './switch'; // switch mode (#401)
 import { switchConfigs, switchRoles, useDevice, type SwitchDevice } from './fixtures/switch';
@@ -100,6 +102,7 @@ import * as schedMock from './wifischedule'; // wi-fi schedules (#360)
 import * as ledsMock from './leds'; // lights (#400)
 import * as poeMock from './poe'; // PoE (#402)
 import * as acc from './accounts'; // accounts (#257)
+import * as ts from './twostep'; // two-step sign-in (#395)
 import * as qualityMock from './quality'; // connection quality (#254)
 
 /** The one password the mock refuses (besides an empty one), for e2e "wrong password" tests. */
@@ -115,6 +118,8 @@ interface MockSession {
   username: string;
   /** accounts (#257); absent = admin (state saved before it existed). */
   role?: acc.Role;
+  /** two-step (#395): the code has not been checked yet. */
+  code?: boolean;
   /** Idle timeout, seconds (absent in state saved before it existed). */
   timeout?: number;
   /** ms */
@@ -160,6 +165,8 @@ export interface MockState {
   wifiScans?: Record<string, number>;
   /** accounts (#257): rpcd logins besides root (DEMO_ACCOUNTS until changed). */
   accounts?: acc.MockAccount[];
+  /** two-step sign-in (#395), by account. */
+  twostep?: ts.MockTwoStep;
   /** traffic (#41): orbo.traffic.persist; absent = the demo home's choice (on, as on the Traffic board). */
   trafficPersist?: boolean;
   /** dns (#56): last "Update now" (ms). */
@@ -214,6 +221,8 @@ export interface MockState {
   allowance?: allowanceMock.MockAllowance;
   /** backups (#255): settings, copies taken and removed in this demo. */
   backups?: bkMock.MockBackups;
+  /** change history (#399): changes kept in this demo; the seeded ones are derived from `start`. */
+  history?: histMock.MockHistory;
   // events (#63)
   /** Live events (safe apply) recorded during this demo, oldest first; the seeded day is derived from `start`. */
   events?: RouterEvent[];
@@ -407,7 +416,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       s.expiresAt = t + (s.timeout ?? SESSION_TIMEOUT) * 1000;
       // accounts (#257): rpcd refuses a read-only session every write of the ACL (uhttpd answers -32002),
       // and a family session (#263) everything outside the orbo-family group.
-      if (acc.denied(s.role, name)) {
+      if (s.code ? acc.deniedBeforeCode(name) : acc.denied(s.role, name)) {
         save();
         return err('permission-denied', 'Access denied', { call: name, code: -32002 });
       }
@@ -460,6 +469,9 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     usb: !!state.installed.storage && !storageSt().ejected,
     installed: state.installed,
   });
+  /* change history (#399) */
+  const histSt = () => (state.history ??= {});
+  const histList = () => histMock.entries(histSt(), state.start, initialConfigs());
   /* upnp (#51) */
   function upnpStatus(): UpnpStatus {
     if (!state.installed.upnp) return { installed: false, enabled: false, running: false, mappings: [] };
@@ -535,6 +547,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     });
   }
   /* accounts (#257) */
+  const withTwoStep = (l: Account[]) => l.map((a) => ({ ...a, twostep: !!state.twostep?.users[a.username] }));
   const accounts = () => (state.accounts ??= acc.DEMO_ACCOUNTS.map((a) => ({ ...a })));
   /* settings (#64) */
   const adminStatus = (): AdminStatus => ({
@@ -1028,13 +1041,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             if (!role || !password || password === WRONG_PASSWORD)
               return err('permission-denied', 'Access denied', { call: 'session.login', code: -32002 });
             const timeout = opts?.timeout ?? SESSION_TIMEOUT;
-            state.session = { id: sessionId(), username, role, timeout, expiresAt: t + timeout * 1000 };
+            const code = !!state.twostep?.users[username];
+            state.session = { id: sessionId(), username, role, code, timeout, expiresAt: t + timeout * 1000 };
             return ok({
               ubus_rpc_session: state.session.id,
               timeout,
               expires: timeout,
               data: { username },
-              acls: acc.aclFor(role),
+              acls: code ? acc.ACL_BEFORE_CODE : acc.aclFor(role),
             });
           },
           { auth: false },
@@ -1058,7 +1072,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       onExpired(handler) {
         expiredHandlers.add(handler);
       },
-      acl: () => call('session.acl', () => ok(acc.aclFor(state.session?.role ?? 'admin'))), // accounts (#257)
+      acl: () =>
+        call('session.acl', () =>
+          ok(state.session?.code ? acc.ACL_BEFORE_CODE : acc.aclFor(state.session?.role ?? 'admin')),
+        ), // accounts (#257), two-step (#395)
     },
 
     system: {
@@ -1122,7 +1139,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           // backups (#255): like orbo-apply.uc, a copy of the committed configs just before applying.
           if (state.apply.sets.length && !busyApply() && bkMock.settingsOf(bkSt()).before_apply) {
             const labels = [...new Set(state.apply.sets.map((x) => x.label).filter(Boolean))].slice(0, 5);
-            bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+            const copy = bkMock.take(bkSt(), bkCtx(t), state.committed, 'apply', labels.join(', '));
+            histSt().backup = copy?.id; // change history (#399)
           }
           return machine.apply(state.apply, t, timeout);
         }),
@@ -1130,7 +1148,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       keep: () =>
         step('orbo.apply.keep', (t) =>
           machine.keep(state.apply, t, (sets) => {
+            const before = state.committed;
             state.committed = replay(state.committed, sets);
+            // change history (#399)
+            histMock.record(histSt(), before, state.committed, sets, state.session?.username ?? 'root', t);
           }),
         ),
       revert: () => step('orbo.apply.revert', (t) => machine.revert(state.apply, t)),
@@ -2950,18 +2971,29 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
     /* accounts (#257) */
     accounts: {
-      list: () => call('orbo.accounts.list', () => ok(acc.list(accounts()))),
-      add: (a) => call('orbo.accounts.add', () => acc.add(accounts(), a, 'orbo.accounts.add')),
+      list: () => call('orbo.accounts.list', () => ok(withTwoStep(acc.list(accounts())))),
+      add: (a) =>
+        call('orbo.accounts.add', () => map(acc.add(accounts(), a, 'orbo.accounts.add'), withTwoStep)),
       update: (username, changes) =>
-        call('orbo.accounts.update', () => acc.update(accounts(), username, changes, 'orbo.accounts.update')),
+        call('orbo.accounts.update', () =>
+          map(acc.update(accounts(), username, changes, 'orbo.accounts.update'), withTwoStep),
+        ),
       remove: (username) =>
         call('orbo.accounts.remove', () => {
           const r = acc.remove(accounts(), username, 'orbo.accounts.remove');
           // rpcd keeps a removed account's sessions until they time out; the demo ends them now.
           if (r.ok && state.session?.username === username) state.session = null;
-          return r;
+          if (r.ok) delete state.twostep?.users[username];
+          return map(r, withTwoStep);
         }),
     },
+
+    /* two-step sign-in (#395): see mock/twostep.ts for the codes the demo accepts. */
+    twostep: ts.mockTwoStep(
+      call,
+      () => (state.twostep ??= { users: {} }),
+      () => state.session,
+    ),
 
     /* home assistant (#258): not set up in the demo home; see mock/homeassistant.ts. */
     homeassistant: (() => {
@@ -3011,6 +3043,41 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           }),
       };
     })(),
+
+    /* change history (#399): see mock/history.ts. */
+    history: {
+      list: (o) =>
+        call('orbo.history.list', () =>
+          ok(
+            histMock.page(
+              histList(),
+              state.committed,
+              bkMock.entries(bkSt(), state.start).map((b) => b.id),
+              o,
+            ),
+          ),
+        ),
+      undo: (id, label) =>
+        call<ApplyStatus>('orbo.history.undo', (t) => {
+          const name = 'orbo.history.undo';
+          if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });
+          if (state.apply.sets.length)
+            return err('conflict', 'other changes are pending', {
+              call: name,
+              fields: { changes: 'pending' },
+            });
+          const plan = histMock.undoPlan(histList(), id, state.committed);
+          if (!plan)
+            return err('not-found', 'no such entry', { call: name, code: 4, fields: { id: 'not-found' } });
+          if ('reason' in plan)
+            return err('invalid', `cannot be undone: ${plan.reason}`, {
+              call: name,
+              code: 2,
+              fields: { id: plan.reason },
+            });
+          return stageSet(name, plan.ops, label ?? '') ?? status(t);
+        }),
+    },
   };
 }
 

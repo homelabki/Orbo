@@ -35,6 +35,20 @@ old settings for 60 seconds:
 
 Reloading the page during the countdown is fine: Orbo reads the countdown back from the router.
 
+## Who changed what, and undoing it
+
+**Logs › Changes** lists every change that was applied and kept: when, with which account, what changed,
+and the exact lines under *Advanced details*. Changes that were reverted or rolled back are not listed.
+
+**Undo** puts the earlier values back. It goes through safe apply like any change: review, apply, keep.
+When it is not possible, the entry says why: the same settings changed again since, or an earlier value
+may be a password. Orbo never stores passwords and keys in the history, so it cannot put them back; the
+**backup** taken before the change can (link in the entry, or Maintenance › Automatic backups).
+
+*Changed outside Orbo* means that settings are not as Orbo last left them: LuCI, the command line, a
+package or an update wrote them. Orbo cannot tell which, nor who; it notices the settings it manages only.
+The history keeps the last 60 changes at most, on the router. All accounts see it, except family accounts.
+
 ## The screens
 
 Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
@@ -54,7 +68,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Parental** | Groups of devices with offline schedules, Pause now, and adult-content filtering. The router enforces it even when no browser is open. |
 | **Traffic** | Usage over the last 24 hours or 30 days, per network and per device. |
 | **QoS & speed test** | Smart queue management (SQM) against lag when the line is busy, the bufferbloat grade, and a speed test. |
-| **Logs** | Events in plain words (Internet went down, new device, blocked attempt…) and the live system log. |
+| **Logs** | Events in plain words (Internet went down, new device, blocked attempt…), the changes made to the settings, with undo, and the live system log. |
 | **Settings** | Password and SSH, HTTPS, how long you stay signed in, router name, time zone, theme, language, setup wizard, About. |
 | **Integrations** | Home Assistant: the router shows up in Home Assistant by itself through your MQTT broker (presence of your devices, Internet up or down, speeds, connected devices, latency), with optional switches for Wi-Fi, guest Wi-Fi and pausing devices, and a restart button. |
 | **Maintenance** | Backup and restore, firmware upgrade (from a file, or online with your packages built into the image), scheduled restart, restart, factory reset, and the device's lights: off always or at night, or blinking for a minute to find it (only on hardware whose lights OpenWrt can drive; some, often the port lights, stay on). To blink an access point, open Orbo on it. |
@@ -355,6 +369,26 @@ it is ("Orbo access point", "Ubiquiti access point"…), whether it is online an
 (cable or mesh). **Open its interface** opens its own web page (Orbo on port 8888). An access point should keep
 its address: when it has no fixed IP yet, the card offers to give it one. Orbo guesses from the maker, so it can
 be wrong: the switch *This device is an access point* on any device's page marks or unmarks it.
+
+## Two-step sign-in
+
+Settings › Two-step sign-in asks for a 6-digit code from an authenticator app (Google Authenticator, Aegis,
+1Password, the iPhone's Passwords app…) after your password. Turn it on, scan the QR code, type the code the app
+shows, and save the ten recovery codes: each one signs you in once without the phone. Each account turns it on for
+itself; family accounts do not have it.
+
+**What it protects, and what it does not.** The router itself refuses Orbo to anyone who only has the password. But
+**LuCI and SSH still open with the password alone**, and whoever gets in there can change everything, this setting
+included. For a real gain, also use a strong password and an SSH key (Settings › SSH with keys only).
+
+- **Lost your phone?** Use a recovery code, then turn two-step sign-in off or on again with the new phone.
+- **Lost the codes too?** Another admin can turn it off for you in Settings › Accounts. Or connect over SSH,
+  which does not ask for a code, and run `/usr/libexec/orbo-twostep off root` (or your user name).
+- **After a power cut without Internet** the router may not know the time yet. It then goes by the clock of your phone
+  or computer; a recovery code always works.
+- **Backups** do not contain the secret. After a factory reset, or on another router, the password alone works again:
+  turn two-step sign-in on once more. A firmware upgrade that keeps the settings keeps it on.
+- **Going back to an Orbo older than 1.8**: turn it off first, that version does not know it.
 
 ## Themes and language
 

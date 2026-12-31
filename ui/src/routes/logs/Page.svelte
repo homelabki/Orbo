@@ -2,7 +2,7 @@
   @component
   Logs & events (#62): the event timeline from `orbo.events` (Internet, devices, security, system),
   grouped by day with filters, and the live system log from logd (`log read`) with text, level and
-  service filters, pause and download. The log keeps at most 10 000 lines and renders only the rows
+  service filters, pause and download; and the change history (#399, Changes.svelte). The log keeps at most 10 000 lines and renders only the rows
   on screen, so it stays smooth.
 -->
 <script lang="ts">
@@ -19,8 +19,10 @@
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import LoadingSkeleton from '$lib/states/LoadingSkeleton.svelte';
   import { resource } from '$lib/states/resource.svelte';
+  import { route } from '$lib/router.svelte';
   import { eventText, ifaceName, quietEvent } from '$lib/uplinks';
   import Segmented from '$lib/components/Segmented.svelte';
+  import Changes from './Changes.svelte'; // change history (#399)
   import {
     asText,
     badgeOf,
@@ -44,7 +46,12 @@
   const ROW = 20;
   const POLL_MS = 3000;
 
-  let view = $state<'events' | 'log'>('events');
+  type View = 'events' | 'changes' | 'log';
+  // change history (#399): `#/logs?view=changes` opens the history.
+  let view = $state<View>('events');
+  $effect(() => {
+    if (route.query.get('view') === 'changes') view = 'changes';
+  });
   let chip = $state<Chip>('all');
 
   const events = resource(
@@ -158,12 +165,15 @@
 </script>
 
 <div class="head">
-  <h2 class="title">{events.data ? headline : t('logs.title')}</h2>
+  <h2 class="title">
+    {view === 'changes' ? t('history.head') : events.data ? headline : t('logs.title')}
+  </h2>
   <Segmented
     plain
     label={t('logs.view')}
     options={[
       { value: 'events', label: t('logs.view.events') },
+      { value: 'changes', label: t('logs.view.changes') },
       { value: 'log', label: t('logs.view.log') },
     ]}
     bind:value={view}
@@ -234,6 +244,8 @@
       </div>
     </div>
   {/if}
+{:else if view === 'changes'}
+  <Changes />
 {:else}
   <Card title={t('logs.log.title')} meta={t(paused ? 'logs.log.metaPaused' : 'logs.log.meta')}>
     <div class="tools">

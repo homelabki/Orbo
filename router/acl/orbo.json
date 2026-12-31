@@ -45,9 +45,11 @@
         "orbo.poe": ["status"],
         "orbo.check": ["status"],
         "orbo.accounts": ["list"],
+        "orbo.twostep": ["confirm", "disable", "newCodes", "start", "status"],
         "orbo.firmware": ["status"],
         "orbo.homeassistant": ["status"],
-        "orbo.approval": ["status"]
+        "orbo.approval": ["status"],
+        "orbo.history": ["list"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna", "poe"]
     },
@@ -84,9 +86,11 @@
         "orbo.allowance": ["lift", "set"],
         "orbo.backup": ["configure", "remove", "restore", "take"],
         "orbo.accounts": ["add", "remove", "update"],
+        "orbo.twostep": ["reset"],
         "orbo.firmware": ["build", "cancel", "check"],
         "orbo.homeassistant": ["configure", "test"],
-        "orbo.approval": ["approve", "restart", "revoke", "setEnabled"]
+        "orbo.approval": ["approve", "restart", "revoke", "setEnabled"],
+        "orbo.history": ["undo"]
       },
       "uci": ["ddns", "dhcp", "firewall", "https-dns-proxy", "mwan3", "network", "orbo", "system", "wireless", "orbo_parental", "sqm", "upnpd", "ksmbd", "minidlna", "poe"]
     }
@@ -103,6 +107,15 @@
     "write": {
       "ubus": {
         "orbo.parental": ["pauseGroup", "resumeGroup"]
+      }
+    }
+  },
+  "orbo-twostep": {
+    "description": "Orbo's second sign-in step (#395): all an account with two-step sign-in gets from Orbo until its code is checked",
+    "read": {
+      "ubus": {
+        "session": ["access", "destroy"],
+        "orbo.twostep": ["challenge", "verify"]
       }
     }
   },
