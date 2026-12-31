@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 // Logs & events (#62) on the demo build: the event timeline with filters, the live system log with
@@ -80,4 +81,32 @@ test('dark theme at phone width has no horizontal page scroll', async ({ page })
   await expect(page.getByRole('heading', { name: /events? today/ })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// change history (#399)
+test('changes: what changed, undo through safe apply, and the backup from before', async ({ page }) => {
+  await start(page);
+  await page.getByRole('radio', { name: 'Changes' }).click();
+  const list = page.getByRole('list', { name: 'Changes' });
+  const entry = (id: number) => list.locator(`[data-entry="${id}"]`);
+  await expect(entry(3)).toContainText('Port forwarding');
+  await expect(entry(3)).toContainText('by root');
+  await entry(3).getByText('What changed').click();
+  await expect(entry(3)).toContainText('Firewall · NAS photos · internal port: 5000 → 5001');
+  await expect(entry(2)).toContainText('Changed outside Orbo');
+  await expect(entry(1)).toContainText('may be a password');
+  await expect(entry(1).getByRole('button', { name: /^Undo/ })).toBeHidden();
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Undo Port forwarding' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Review 1 change' });
+  await expect(dialog).toContainText('Undo: Port forwarding');
+  await dialog.getByRole('button', { name: 'Apply with rollback' }).click();
+  await page.getByRole('button', { name: 'Keep changes' }).click();
+  await expect(entry(4)).toContainText('Undo: Port forwarding');
+  await expect(entry(3)).toContainText('Undone');
+
+  await entry(3).getByRole('link', { name: 'Compare with the backup from before' }).click();
+  await expect(page.getByRole('dialog', { name: /^Copy of/ })).toBeVisible();
 });

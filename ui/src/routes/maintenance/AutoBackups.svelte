@@ -8,6 +8,7 @@
   `orbo.backup`.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     backend,
     type BackupCompare,
@@ -27,6 +28,7 @@
   import Select from '$lib/components/Select.svelte';
   import TextField from '$lib/components/TextField.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
+  import { route } from '$lib/router.svelte';
   import { describeError, formatSize } from '$lib/states/describe';
   import ErrorBanner from '$lib/states/ErrorBanner.svelte';
   import { features } from '$lib/states/features.svelte';
@@ -224,6 +226,15 @@
     if (r.ok) cmp = r.data;
     else cmpError = describeError(r.error).reason;
   }
+  // change history (#399): `#/maintenance?compare=<id>` opens the comparison with that copy.
+  let asked = '';
+  $effect(() => {
+    const id = route.query.get('compare') ?? '';
+    const e = st?.backups.find((b) => b.id === id);
+    if (!e || asked === id) return;
+    asked = id;
+    untrack(() => void compare(e));
+  });
   const show = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join(', ') : (v ?? ''));
   const cmpCount = $derived(cmp ? cmp.configs.reduce((n, c) => n + Math.max(1, c.changes.length), 0) : 0);
 

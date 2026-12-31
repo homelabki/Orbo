@@ -362,6 +362,8 @@ rmdir /tmp/orbo/parental/lock /tmp/orbo/parental 2>/dev/null
 # (/etc/orbo/approved.json) stays with /etc/config/orbo.
 nft delete table inet orbo_approval 2>/dev/null
 rm -rf /tmp/orbo/approval
+# change history (#399): the RAM file goes; the history (/etc/orbo/history.log) stays with the settings.
+rm -f /var/run/orbo/history.json
 # captive portal (#185): the sign-in access (nftables table, routing rules) goes.
 nft delete table inet orbo_portal 2>/dev/null
 ip -4 rule del priority 790 2>/dev/null
