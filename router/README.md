@@ -20,7 +20,7 @@ router/
   upgrade/orbo-twostep.sh  two-step sign-in (#395): /lib/upgrade hook, its secrets stay out of backup files
   nftables.d/ruleset-post/90-orbo-parental.nft  parental (#58): fw4 include, table inet orbo_parental
   nftables.d/ruleset-post/91-orbo-approval.nft  device approval (#358): fw4 include, table inet orbo_approval
-  hotplug/udhcpc/, hotplug/odhcp6c/             Orange (#425): hooks of the DHCP clients (/etc/udhcpc.user.d, /etc/odhcp6c.user.d)
+  hotplug/udhcpc/, hotplug/odhcp6c/             provider profiles (#425): hooks of the DHCP clients (/etc/udhcpc.user.d, /etc/odhcp6c.user.d)
   nftables.d/ruleset-post/92-orbo-mesh.nft      mesh networks (#419): fw4 include, table inet orbo_mesh
   init.d/orbo-tv, libexec/orbo-tv               TV box port (#425): igmpproxy (optional package), only while a port has the role
   init.d/orbo-reflector  casting and printers (#362): avahi as an mDNS reflector, only while turned on

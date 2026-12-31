@@ -19,7 +19,7 @@ import * as DNS from 'orbo.dns';	// dns (#56)
 import * as P from 'orbo.ports';
 import * as W from 'orbo.wan';
 import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
-import * as O from 'orbo.orange';	// Orange (#425)
+import * as V from 'orbo.providers';	// provider profiles (#425)
 import * as T from 'orbo.tv';	// TV box port (#425)
 import * as M from 'orbo.mesh';	// mesh (#250)
 import * as S from 'orbo.switchmode';	// switch mode (#401)
@@ -339,12 +339,12 @@ function uplink_of(cfg, id) {
 			u.pppoe.vlan = +m[1];
 	}
 	else if (proto == 'dhcp') {
-		// VLAN, MAC address and the Orange profile (#425)
-		const mac = D.mac_of(cfg?.network, id), orange = O.read(cfg, id, mac);
+		// VLAN, MAC address and the provider profiles (#425)
+		const mac = D.mac_of(cfg?.network, id), provider = V.current(cfg, id);
 		const vlan = D.split_device(U.opt(s, 'device'))?.vlan;
 
-		if (orange)
-			u.orange = orange;
+		if (provider)
+			u[provider] = V.PROFILES[provider].read(cfg, id, mac);
 		else {
 			if (vlan != null)
 				u.vlan = vlan;

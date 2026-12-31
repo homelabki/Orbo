@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../i18n/en.json';
-import { dhcpErrors, dhcpSettings, isMac, kindOf, normalMac, refusedKey } from './uplink';
+import fr from '../../i18n/fr.json';
+import {
+  dhcpErrors,
+  dhcpSettings,
+  isMac,
+  kindOf,
+  normalMac,
+  PROVIDER_IDS,
+  protoOf,
+  readSfr,
+  refusedKey,
+  SFR_VENDOR,
+} from './uplink';
 
 const orange = { username: 'fti/abc1234', password: 'xyz9876', macaddr: '02:11:22:aa:bb:cc' };
 
@@ -38,5 +50,43 @@ describe('DHCP uplink settings (#425)', () => {
       expect(en).toHaveProperty([refusedKey(c)]);
     expect(refusedKey('0199')).toBe('uplink.refused.priority');
     expect(refusedKey('0103')).toBe('uplink.refused.line');
+  });
+
+  it('Bouygues needs the MAC address, SFR nothing', () => {
+    expect(kindOf({ proto: 'dhcp', sfr: {} })).toBe('sfr');
+    expect(protoOf('bouygues')).toBe('dhcp');
+    expect(dhcpErrors({ proto: 'dhcp', bouygues: { macaddr: ' ' } })).toEqual({
+      'bouygues.macaddr': 'required',
+    });
+    expect(dhcpSettings({ proto: 'dhcp', vlan: 5, bouygues: { macaddr: '02-11-22-AA-BB-CC' } })).toEqual({
+      bouygues: { macaddr: '02:11:22:aa:bb:cc' },
+    });
+    expect(dhcpSettings({ proto: 'dhcp', sfr: { macaddr: '', vendorid: ' ' } })).toEqual({ sfr: {} });
+    expect(dhcpErrors({ proto: 'dhcp', sfr: {} })).toEqual({});
+    expect(dhcpErrors({ proto: 'dhcp', sfr: { macaddr: 'x', vendorid: 'box' } })).toEqual({
+      'sfr.macaddr': 'bad-value',
+      'sfr.vendorid': 'bad-value',
+    });
+    expect(dhcpErrors({ proto: 'dhcp', sfr: { vendorid: SFR_VENDOR } })).toEqual({});
+  });
+
+  it('shows the SFR box identifier only when it is not the usual one', () => {
+    const s = { '.type': 'interface', '.name': 'wan', '.anonymous': false, '.index': 1 };
+    expect(readSfr({ ...s, vendorid: SFR_VENDOR })).toEqual({});
+    expect(readSfr({ ...s, vendorid: 'neufbox_x' }, '02:11:22:aa:bb:cc')).toEqual({
+      macaddr: '02:11:22:aa:bb:cc',
+      vendorid: 'neufbox_x',
+    });
+  });
+
+  it('has words for every provider', () => {
+    for (const p of PROVIDER_IDS)
+      for (const k of ['experimental', 'keep', 'ont', 'tv'])
+        for (const l of [en, fr]) {
+          expect(l).toHaveProperty([`uplink.${p}.${k}`]);
+          expect(l).toHaveProperty([`internet.proto.${p}`]);
+          expect(l).toHaveProperty([`setup.internet.proto.${p}`]);
+          expect(l).toHaveProperty([`uplink.kind.${p}`]);
+        }
   });
 });

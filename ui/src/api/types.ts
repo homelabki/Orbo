@@ -731,7 +731,7 @@ export interface WanStatus {
   /** Wi-Fi uplink link rate (#292). */
   link?: WanLink;
   /** Provider profile in use (#425). */
-  provider?: 'orange';
+  provider?: ProviderId;
   /** The provider refused the line (#425). `code`: what it answered, e.g. "0201", when it could be read. */
   refused?: { code?: string };
 }
@@ -1012,7 +1012,16 @@ export interface WizardUplink {
    * (only while `username` stays the same). `macaddr`: the Livebox's.
    */
   orange?: { username: string; password?: string; macaddr: string };
+  /**
+   * `dhcp`: the experimental Bouygues Telecom and SFR / RED profiles (#425), like `orange` (one of the three).
+   * `macaddr`: the box's. `vendorid`: what the box says it is (`neufbox…`), absent for the usual one.
+   */
+  bouygues?: { macaddr: string };
+  sfr?: { macaddr?: string; vendorid?: string };
 }
+
+/** The provider profiles (#425), each with its settings under the same name in `WizardUplink`. */
+export type ProviderId = 'orange' | 'bouygues' | 'sfr';
 
 /** Upstream Wi-Fi as the uplink (mode `wwan`) or as the last backup in dual mode. */
 export interface WizardWwan {

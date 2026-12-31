@@ -152,6 +152,19 @@ test('the last TV port or the provider goes: nothing is left', () => {
 	eq(plain(uplink(c, dhcp())), plain(uplink(before, dhcp())));
 	eq(P.roles_of(PORTS, uplink(c, dhcp()).network), HOME);
 
+	// Straight to a provider without a TV service (#425): the same as if there had never been a TV port.
+	for (let next in [{ ...dhcp(), bouygues: { macaddr: MAC } }, { ...dhcp(), sfr: {} }, { ...dhcp(), sfr: { macaddr: MAC } }]) {
+		const after = uplink(c, next, 'wan');
+
+		eq(plain(after), plain(uplink(before, next, 'wan')));
+		eq(filter(keys(plain(after)), (k) => match(k, /tv/)), []);
+		eq(P.roles_of(PORTS, after.network), HOME);
+		eq([after.orbo.provider_wan.provider, T.read(after)], [next.bouygues ? 'bouygues' : 'sfr', null]);
+
+		// And on to plain DHCP: what Orange replaced is back.
+		eq(plain(uplink(after, dhcp(), 'wan')), plain(uplink(F.stock_router(), dhcp(), 'wan')));
+	}
+
 	// New settings for the same provider leave it alone, but its MAC address is in the DHCP option.
 	const other = uplink(c, { ...orange(), orange: { ...orange().orange, macaddr: '06:99:88:00:00:01' } });
 
@@ -247,6 +260,16 @@ test('wizard: the TV port with the Orange line, read back, and gone in every oth
 	const again = { ...ctx, cfg: c };
 
 	eq(filter(Z.plan_ops(plan, again), (o) => match(sprintf('%J', o), /tv/)), [], 'the same plan changes nothing');
+
+	// Another provider in the plan (#425): the role is refused, without it nothing is left.
+	const sfr = { ...plan, internet: { mode: 'single', uplinks: [{ ...dhcp(), sfr: {} }] } };
+
+	eq(codes(sfr), [['ports.roles.lan4', 'no-tv']]);
+
+	const moved = run(c, Z.plan_ops({ ...sfr, ports: { roles: HOME } }, again));
+
+	eq(filter(keys(plain(moved)), (k) => match(k, /tv/)), []);
+	eq([moved.orbo.provider_wan.provider, P.roles_of(PORTS, moved.network)], ['sfr', HOME]);
 
 	for (let p in [{ ...F.router_plan() }, { ...plan, internet: { mode: 'ap', uplinks: [] } }, { ...plan, internet: { mode: 'switch', uplinks: [] }, ports: { roles: { wan: 'lan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' } } }]) {
 		const left = run(c, Z.plan_ops(p, again));

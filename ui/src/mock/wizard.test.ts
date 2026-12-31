@@ -422,6 +422,32 @@ describe('wan.setUplink', () => {
     expect(after.orbo_dev_wan).toBeUndefined();
     expect(unwrap(await b.uci.get('orbo')).provider_wan).toBeUndefined();
   });
+
+  it('from Orange to Bouygues, SFR and back to DHCP: nothing is left of the one before (#425)', async () => {
+    const before = unwrap(await b.uci.get('network'));
+    const macaddr = '02:11:22:aa:bb:cc';
+    const wan = { interface: 'wan', name: 'Fiber', proto: 'dhcp' } as const;
+    const vendorid = 'neufbox_test';
+    const now = async () => unwrap(await b.uci.get('network'));
+    unwrap(await b.wan.setUplink({ ...wan, orange }));
+    unwrap(await b.wan.setUplink({ ...wan, bouygues: { macaddr } }));
+    expect((await now()).wan).toMatchObject({ device: 'wan.100', vendorid: 'BYGTELIAD' });
+    expect((await now()).wan?.sendopts).toBeUndefined();
+    expect(unwrap(await b.uci.get('orbo')).provider_wan?.login).toBeUndefined();
+    unwrap(await b.wan.setUplink({ ...wan, sfr: {} }));
+    expect((await now()).wan).toMatchObject({ device: 'wan' });
+    expect((await now()).orbo_dev_wan).toBeUndefined();
+    unwrap(await b.wan.setUplink({ ...wan, sfr: { macaddr, vendorid } }));
+    unwrap(await b.apply.apply());
+    unwrap(await b.apply.keep());
+    expect(unwrap(await b.wizard.defaults()).internet?.uplinks[0]).toMatchObject({
+      sfr: { macaddr, vendorid },
+    });
+    expect(unwrap(await b.wan.status()).uplinks[0]).toMatchObject({ provider: 'sfr' });
+    unwrap(await b.wan.setUplink(wan));
+    expect((await now()).wan).toEqual(before.wan);
+    expect((await now()).orbo_dev_wan).toBeUndefined();
+  });
 });
 
 // TV box port (#425)

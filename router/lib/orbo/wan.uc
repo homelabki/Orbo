@@ -13,7 +13,8 @@
 
 import * as U from 'orbo.uciops';
 import * as D from 'orbo.uplinkdev';	// VLAN and MAC address (#425)
-import * as O from 'orbo.orange';	// Orange (#425)
+import * as E from 'orbo.profile';	// provider profiles (#425)
+import * as V from 'orbo.providers';
 
 // Exports are listed at the end (`export { … }`): the ucode of OpenWrt 25.12.6 fails to parse
 // `export function`.
@@ -314,15 +315,16 @@ function uplink_status(cfg, dump, id, mwan3, speeds, replies) {
 		}
 	}
 
-	// Orange (#425): the line's answer, when it is a refusal.
-	if (id != 'wwan' && O.read(cfg, id)) {
-		st.provider = O.PROVIDER;
+	// Provider profile (#425), and the line's answer when it is a refusal.
+	const provider = id != 'wwan' ? V.current(cfg, id) : null;
 
-		if (O.refused(st.ipv4?.address)) {
-			const code = O.code_of(replies?.[id]?.v4) ?? O.code_of(replies?.[id]?.v6);
+	if (provider) {
+		const refused = V.PROFILES[provider].refusal?.(st.ipv4?.address, replies?.[id]);
 
-			st.refused = code ? { code } : {};
-		}
+		st.provider = provider;
+
+		if (refused)
+			st.refused = refused;
 	}
 
 	if (mwan3?.[id])
@@ -779,14 +781,17 @@ function uplink_errors(u, ctx) {
 	}
 	else if (u.proto != 'dhcp')
 		e('proto', 'bad-value');
-	else if (u.orange != null) {
-		// Orange (#425)
-		push(out, ...O.errors(u.orange, ctx?.cfg, u.interface, D.valid_mac));
+	else if (V.wanted(u)) {
+		// Provider profile (#425)
+		const name = V.wanted(u), p = V.PROFILES[name];
 
-		// An older switch (swconfig) would need VLAN 832 on its own ports too.
-		const old_switch = length(filter(values(ctx?.cfg?.network ?? {}), (s) => s?.['.type'] == 'switch_vlan'));
+		push(out, ...p.errors(u[name], ctx?.cfg, u.interface, D.valid_mac));
 
-		if (old_switch || (ctx?.egress && !ctx.egress()))
+		// An older switch (swconfig) would need the VLAN on its own ports too.
+		const old_switch = p.vlan != null &&
+			length(filter(values(ctx?.cfg?.network ?? {}), (s) => s?.['.type'] == 'switch_vlan'));
+
+		if (old_switch || (p.priority && ctx?.egress && !ctx.egress()))
 			e('proto', 'not-supported');
 	}
 	else {
@@ -803,19 +808,19 @@ function uplink_errors(u, ctx) {
 /**
  * `network.<wan|wan2>` for one wired (or 4G) uplink (`WizardUplink`). `port` is the device of the
  * port with that role (from the port roles), null to keep the configured one. DHCP takes an optional VLAN
- * and MAC address, or the Orange profile (#425; `u.orange.auth`: the new authentication value, made by the
+ * and MAC address, or a provider profile (#425; `u.orange.auth`: the new authentication value, made by the
  * plugin when there is a new password).
  */
 function uplink_ops(b, u, port) {
 	const id = u.interface;
-	const orange = u.proto == 'dhcp' ? u.orange : null;
+	const provider = V.wanted(u), profile = V.PROFILES[provider ?? ''];
 
-	if (!orange && O.leave_ops(b, id))
+	if (!provider && E.leave_ops(b, id))
 		wan_zone_net(b, `${id}6`, false);
 
 	const old = opt(b.now('network', id), 'device');
-	const vlan = orange ? O.VLAN : u.proto == 'dhcp' ? u.vlan : u.proto == 'pppoe' ? u.pppoe?.vlan : null;
-	const mac = orange ? orange.macaddr : u.proto == 'dhcp' ? u.macaddr : null;
+	const vlan = provider ? profile.vlan : u.proto == 'dhcp' ? u.vlan : u.proto == 'pppoe' ? u.pppoe?.vlan : null;
+	const mac = (provider ? u[provider].macaddr : u.proto == 'dhcp' ? u.macaddr : null) || null;
 
 	// Only the VLAN or MAC address changes: on the port the uplink is on.
 	if (port == null && (vlan != null || mac != null))
@@ -855,7 +860,7 @@ function uplink_ops(b, u, port) {
 	const at = port ?? D.split_device(old)?.base;
 
 	if (at)
-		D.device_ops(b, id, at, { vlan, macaddr: mac != null ? lc(mac) : null, egress: orange ? O.EGRESS : null });
+		D.device_ops(b, id, at, { vlan, macaddr: mac != null ? lc(mac) : null, egress: profile?.priority ? E.EGRESS : null });
 
 	// What sat on the uplink's device follows it: DHCPv6 and the smart queue.
 	if (u.proto != 'modem' && device && old && device != old) {
@@ -867,7 +872,7 @@ function uplink_ops(b, u, port) {
 				b.set('sqm', q['.name'], { interface: device });
 	}
 
-	if (orange && O.apply_ops(b, id, device, orange)) {
+	if (provider && E.apply_ops(b, id, provider, device, profile.options(b.cfg, id, u[provider]))) {
 		wan_zone_net(b, `${id}6`, true);
 
 		if (id != 'wan')

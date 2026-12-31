@@ -16,7 +16,18 @@ import {
 } from '$api';
 import { satelliteErrors } from '$lib/mesh/mesh'; // mesh (#250)
 import { t } from '$i18n';
-import { dhcpErrors, dhcpSettings, ORANGE_VLAN, type UplinkKind } from '$lib/uplink/uplink'; // #425
+// #425
+import {
+  blank,
+  dhcpErrors,
+  dhcpSettings,
+  isProvider,
+  PROVIDER_IDS,
+  PROVIDERS,
+  protoOf,
+  providerOf,
+  type UplinkKind,
+} from '$lib/uplink/uplink';
 
 export type WiredId = 'wan' | 'wan2';
 /** The tiles of W4: the three `WizardInternet` modes. */
@@ -29,7 +40,7 @@ export type Probe = { state: 'checking' } | { state: 'done'; result: WanDetect }
 export const probeCache = new Map<string, Probe>();
 
 export const WIRED: WiredId[] = ['wan', 'wan2'];
-export const PROTOS: UplinkKind[] = ['dhcp', 'pppoe', 'static', 'modem', 'orange'];
+export const PROTOS: UplinkKind[] = ['dhcp', 'pppoe', 'static', 'modem', ...PROVIDER_IDS];
 
 /** One problem with a field: an i18n code (`setup.internet.error.*`) and its values. */
 export interface FieldIssue {
@@ -138,10 +149,10 @@ export function dualErrors(d: WizardDual, wwan?: WizardWwan): InternetErrors {
 
 /** Switch an uplink's connection type, keeping what was typed for the others. */
 export function withProto(u: WizardUplink, kind: UplinkKind, modem?: string): WizardUplink {
-  const proto: UplinkProto = kind === 'orange' ? 'dhcp' : kind;
-  const { orange, ...rest } = u;
-  if (kind === 'orange') return { ...rest, proto, orange: orange ?? { username: '', macaddr: '' } };
-  const next: WizardUplink = { ...rest, proto };
+  const proto: UplinkProto = protoOf(kind);
+  const next: WizardUplink = { ...u, proto };
+  for (const p of PROVIDER_IDS) delete next[p];
+  if (isProvider(kind)) return { ...next, ...(u[kind] ? { [kind]: u[kind] } : blank(kind)) };
   if (proto === 'pppoe') next.pppoe ??= { username: '', password: '' };
   if (proto === 'static') next.static ??= { address: '', mask: 24, gateway: '', dns: [] };
   if (proto === 'modem') next.modem ??= { device: modem ?? '', apn: '' };
@@ -266,9 +277,11 @@ export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortIn
         `option ipaddr '${u.static?.address ?? ''}/${u.static?.mask ?? ''}'`,
         `option gateway '${u.static?.gateway ?? ''}'`,
       );
-    } else if (u.orange) {
+    } else if (providerOf(u)) {
       // #425
-      parts.push(`option device '${dev}.${ORANGE_VLAN}'`, `option proto 'dhcp'`, `list sendopts '••••'`);
+      const { vlan } = PROVIDERS[providerOf(u)!];
+      parts.push(`option device '${vlan ? `${dev}.${vlan}` : dev}'`, `option proto 'dhcp'`);
+      if (u.orange) parts.push(`list sendopts '••••'`);
     } else if (u.proto === 'modem')
       parts.push(`option proto 'modemmanager'`, `option apn '${u.modem?.apn ?? ''}'`);
     else parts.push(`option device '${u.vlan ? `${dev}.${u.vlan}` : dev}'`, `option proto 'dhcp'`);

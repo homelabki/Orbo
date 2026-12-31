@@ -1,8 +1,8 @@
 // Copyright 2026 The Orbo authors
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the Orange profile (#425, 'orbo.orange') needs from the router: random bytes and the kernel's egress
-// hook. Shared by the orbo.wan and orbo.wizard plugins.
+// What the provider profiles (#425, 'orbo.providers') need from the router: random bytes for Orange's login and
+// the kernel's egress hook. Shared by the orbo.wan and orbo.wizard plugins.
 // Installed as /usr/share/ucode/orbo/orangeio.uc, imported as 'orbo.orangeio'.
 
 'use strict';

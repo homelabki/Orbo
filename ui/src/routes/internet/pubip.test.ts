@@ -21,6 +21,10 @@ describe('public address (#426)', () => {
     expect(kindOf(up('192.168.1.20'))).toBe('private');
     expect(kindOf(up())).toBe('none');
     expect(kindOf(up(), { at: 1, ipv4 })).toBe('cgnat'); // DS-Lite
+    // SFR in the box's place (#425): the provider's NAT, no other router. A plain uplink may be behind the box.
+    expect(kindOf({ ...up('10.12.0.3'), provider: 'sfr' })).toBe('cgnat');
+    expect(kindOf({ ...up('84.12.53.201'), provider: 'sfr' })).toBe('public');
+    expect(kindOf(up('10.12.0.3'))).toBe('private');
     // Orange refuses the line and gives it a private address (#425): not "behind another router".
     expect(kindOf({ ...up('172.19.3.4'), provider: 'orange', refused: { code: '0201' } })).toBe('none');
     expect(kindOf(up('172.19.3.4'))).toBe('private');

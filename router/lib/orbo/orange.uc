@@ -4,14 +4,12 @@
 // The "Orange (France)" profile of a wired uplink (#425): the router takes the Livebox's place for Internet
 // access. EXPERIMENTAL: made from what users of lafibre.info published, never tried on a line by us.
 //
-//   network.<uplink>       proto dhcp on VLAN 832, with the options a Livebox sends
-//   network.<uplink>6      proto dhcpv6 on the same device (a prefix, no address)
-//   network.orbo_dev_…     the VLAN device: the Livebox's MAC address, 802.1p map 6:6 (orbo.uplinkdev)
-//   orbo.provider_<uplink> provider, login, and what the options above were before (`v4_…`, `v6_…`)
+// The options and how they are put on an uplink: 'orbo.profile'. DHCPv4 and DHCPv6 on VLAN 832 (a prefix, no
+// address), and the login in orbo.provider_<uplink>.
 //
 // Priority: DHCP, ARP and neighbour discovery leave with 802.1p 6 and everything else with 0 and DSCP 0. The
-// map only knows priority 6, which nft_ruleset() (netdev egress hook, loaded by /usr/libexec/orbo-orange)
-// gives to those packets: traffic that skips the hook (hardware offload) leaves with 0.
+// VLAN device's map only knows priority 6, which the nftables rules (netdev egress hook, loaded by
+// /usr/libexec/orbo-orange) give to those packets: traffic that skips the hook (hardware offload) leaves with 0.
 //
 // The authentication value is made once from the login and password, then sent as it is: the password is not
 // stored. The value is as secret as the password: it is only in network.<uplink>.sendopts.
@@ -21,10 +19,10 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import * as E from 'orbo.profile';
 
 const PROVIDER = 'orange';
 const VLAN = 832;
-const EGRESS = ['6:6'];
 
 const VENDOR = 'sagem';
 const USER_CLASS = 'FSVDSL_livebox.Internet.softathome.Livebox6';
@@ -33,22 +31,12 @@ const USER_CLASS = 'FSVDSL_livebox.Internet.softathome.Livebox6';
 const VENDOR_CLASS6 = '0000040e0005736167656d';
 const VENDOR_OPTS6 = '000005580006000e495056365f524551554553544544';
 
-const V4_OPTIONS = ['clientid', 'sendclientid', 'vendorid', 'hostname', 'broadcast', 'norelease', 'reqopts', 'defaultreqopts',
-	'sendopts', 'classlessroute', 'iface6rd', 'ipaddr'];
-const V6_OPTIONS = ['proto', 'disabled', 'reqaddress', 'reqprefix', 'clientid', 'sendclientid', 'norelease', 'reqopts',
-	'defaultreqopts', 'noclientfqdn', 'noacceptreconfig', 'skpriority', 'sendopts', 'userclass', 'vendorclass'];
-
 const LOGIN = /^fti\/[!-~]+$/;
 const PASSWORD = /^[!-~]+$/;
 
-const state_of = (id) => `provider_${id}`;
-
-/** Uplink `id` uses the profile (`orbo.provider_<id>`). `get`: (config, section) → section. */
-function active(get, id) {
-	return U.opt(get('orbo', state_of(id)), 'provider') == PROVIDER;
-}
-
-const from = (cfg) => (config, name) => cfg?.[config]?.[name];
+/** Uplink `id` uses the profile. `get`: (config, section) → section. */
+const active = (get, id) => E.current(get, id) == PROVIDER;
+const from = E.from;
 
 /* ── authentication ──────────────────────────────────────────────────── */
 
@@ -178,7 +166,7 @@ function read(cfg, id, mac) {
 	if (!active(from(cfg), id))
 		return null;
 
-	return { username: U.opt(cfg.orbo[state_of(id)], 'login') ?? '', macaddr: mac ?? '' };
+	return { username: U.opt(cfg.orbo[E.state_of(id)], 'login') ?? '', macaddr: mac ?? '' };
 }
 
 /** Field errors [[field, code]]. The password may be left out while the login does not change. */
@@ -254,122 +242,27 @@ function v6_values(mac, auth) {
 	};
 }
 
-/**
- * Turns uplink `id` (its proto and device already set) into an Orange line, in builder `b`. `o`: { username,
- * macaddr, auth }; without `auth` the stored value stays. True when `network.<id>6` was added.
- */
-function apply_ops(b, id, device, o) {
-	const six = `${id}6`, name = state_of(id);
-	const mac = lc(replace(o.macaddr, /:/g, ''));
-	const auth = o.auth ?? stored_auth(b.cfg, id);
-	const first = !active(b.section, id);
-	const v6 = v6_values(mac, auth);
-	let added = false;
+/** The options for `o`: { username, macaddr, auth }; without `auth` the stored value stays. */
+function options(cfg, id, o) {
+	const mac = lc(replace(o.macaddr, /:/g, '')), auth = o.auth ?? stored_auth(cfg, id);
 
-	if (first) {
-		const saved = { provider: PROVIDER, login: o.username }, v4 = b.now('network', id), old6 = b.now('network', six);
-
-		for (let k in V4_OPTIONS)
-			saved[`v4_${k}`] = v4?.[k];
-
-		if (old6 == null)
-			saved.v6_added = '1';
-		else {
-			for (let k in V6_OPTIONS)
-				saved[`v6_${k}`] = old6[k];
-
-			// The wan device itself follows the uplink; an alias (`@wan`) is put back.
-			if (substr(U.opt(old6, 'device') ?? '', 0, 1) == '@')
-				saved.v6_device = old6.device;
-		}
-
-		b.ensure('orbo', 'provider', name, saved);
-		added = old6 == null;
-		v6.disabled = '';
-	}
-	else
-		b.set('orbo', name, { login: o.username });
-
-	b.set('network', id, v4_values(mac, auth));
-
-	if (first || b.has('network', six))
-		b.ensure('network', 'interface', six, { ...v6, device });
-
-	return added;
-}
-
-/** Back to what the uplink was before the profile. True when `network.<id>6` (added by it) was removed. */
-function leave_ops(b, id) {
-	const name = state_of(id), six = `${id}6`;
-
-	if (!active(b.section, id))
-		return false;
-
-	const saved = b.now('orbo', name), v4 = {}, v6 = {};
-	const added = U.opt(saved, 'v6_added') == '1';
-
-	for (let k in V4_OPTIONS)
-		v4[k] = saved[`v4_${k}`] ?? '';
-
-	b.set('network', id, v4);
-
-	if (added)
-		b.remove('network', six);
-	else if (b.has('network', six)) {
-		for (let k in V6_OPTIONS)
-			v6[k] = saved[`v6_${k}`] ?? '';
-
-		if (saved.v6_device != null)
-			v6.device = saved.v6_device;
-
-		b.set('network', six, v6);
-	}
-
-	b.remove('orbo', name);
-	return added;
+	return { login: o.username, v4: v4_values(mac, auth), v6: v6_values(mac, auth) };
 }
 
 /* ── priority ────────────────────────────────────────────────────────── */
 
-const table_of = (id) => `orbo_orange_${id}`;
+const PRIORITY = {
+	match: [
+		'meta protocol arp',
+		'udp sport 68 udp dport 67',
+		'udp sport 546 udp dport 547',
+		'ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }',
+	],
+	dscp: true,
+};
 
-/** The nftables rules for `device`; loading them again replaces them. */
-function nft_ruleset(id, device) {
-	const t = `table netdev ${table_of(id)}`;
-
-	return `${t}
-delete ${t}
-${t} {
-	chain egress {
-		type filter hook egress device "${device}" priority 0; policy accept;
-		meta protocol arp meta priority set 0:6 accept
-		udp sport 68 udp dport 67 meta priority set 0:6 accept
-		udp sport 546 udp dport 547 meta priority set 0:6 accept
-		ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } meta priority set 0:6 accept
-		meta priority set 0:0
-		ip dscp != cs0 ip dscp set cs0
-		ip6 dscp != cs0 ip6 dscp set cs0
-	}
-}
-`;
-}
-
-/** Checked with `nft -c`: does this kernel have the egress hook? */
-const NFT_PROBE = 'table netdev orbo_orange_probe { chain egress { type filter hook egress device "lo" priority 0; }; }\n';
-
-/** { wan: "eth1.832" }: the uplinks that need the rules, from the committed `orbo` and `network`. */
-function lines_of(cfg) {
-	const out = {};
-
-	for (let id in ['wan', 'wan2']) {
-		const s = cfg?.network?.[id];
-
-		if (active(from(cfg), id) && U.opt(s, 'disabled') != '1' && match(U.opt(s, 'device') ?? '', /^[A-Za-z0-9._-]+$/))
-			out[id] = s.device;
-	}
-
-	return out;
-}
+const NFT_PROBE = E.NFT_PROBE;
+const lines_of = (cfg) => E.lines_of(cfg, [PROVIDER]);
 
 /* ── refusal ─────────────────────────────────────────────────────────── */
 
@@ -388,7 +281,17 @@ function code_of(raw) {
 	return m ? m[1] : null;
 }
 
-export {
-	PROVIDER, VLAN, EGRESS, USER_CLASS, active, md5, auth_value, stored_auth, read, errors, apply_ops, leave_ops,
-	table_of, nft_ruleset, NFT_PROBE, lines_of, refused, code_of
-};
+/** `WanStatus.refused` from the address and what the DHCP hooks kept ({ v4, v6 }, hex), or null. */
+function refusal(address, replies) {
+	if (!refused(address))
+		return null;
+
+	const code = code_of(replies?.v4) ?? code_of(replies?.v6);
+
+	return code ? { code } : {};
+}
+
+/** The entry of 'orbo.providers'. */
+const PROFILE = { vlan: VLAN, priority: PRIORITY, read, errors, options, refusal };
+
+export { PROFILE, md5, auth_value, stored_auth, NFT_PROBE, lines_of, code_of };

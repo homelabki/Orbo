@@ -13,7 +13,7 @@
   import TextField from '$lib/components/TextField.svelte';
   import { linkSpeed } from '$lib/units';
   import DhcpFields from '$lib/uplink/DhcpFields.svelte';
-  import { kindOf, type UplinkKind } from '$lib/uplink/uplink';
+  import { isProvider, kindOf, type UplinkKind } from '$lib/uplink/uplink';
   import { PROTOS, withProto, type Probe } from './plan';
 
   interface Props {
@@ -47,7 +47,7 @@
       : t('setup.internet.noPort'),
   );
   const what = $derived(port?.name ?? (port ? t('ports.port', { label: port.label }) : ''));
-  const kind = $derived(kindOf(uplink)); // Orange is DHCP with its profile (#425)
+  const kind = $derived(kindOf(uplink)); // a provider is DHCP with its profile (#425)
   const enabled = (p: UplinkKind) => p !== 'modem' || modems.length > 0;
 
   function setProto(p: UplinkKind) {
@@ -133,8 +133,8 @@
     </div>
     {#if err(`${f}.proto`)}<span class="error">{err(`${f}.proto`)}</span>{/if}
 
-    <!-- The check cannot see a line that only answers on Orange's VLAN (#425). -->
-    {#if uplink.proto !== 'modem' && kind !== 'orange'}
+    <!-- The check cannot see a line that only answers on its VLAN or to the provider's box (#425). -->
+    {#if uplink.proto !== 'modem' && !isProvider(kind)}
       <div
         class={[
           'found',
@@ -285,7 +285,7 @@
           oninput={(e) => setDns(1, e.currentTarget.value)}
         />
       </div>
-    {:else if kind === 'orange'}
+    {:else if isProvider(kind)}
       <div class="stack">{@render dhcp()}</div>
     {:else if kind === 'dhcp'}
       <details open={uplink.vlan !== undefined || !!uplink.macaddr}>
@@ -508,7 +508,7 @@
       border-right: 0;
     }
     .seg button:last-child {
-      grid-column: 1 / -1; /* five types: the last one has a row of its own */
+      grid-column: 1 / -1; /* seven types: the last one has a row of its own */
       border-bottom: 0;
     }
     summary {

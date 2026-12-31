@@ -1,8 +1,16 @@
 // DHCP uplink settings (#425) in the mock: the checks and ops `orbo.wan setUplink` and `orbo.wizard stage` make,
 // mirroring `uplink_errors` and `uplink_ops` in router/lib/orbo/wan.uc (the source of truth, unit-tested there).
 // The demo stores a made-up authentication value: it never leaves the browser.
-import type { UciSection, UciValue, WizardUplink } from '../api/types';
-import { dhcpErrors, normalMac, ORANGE_VLAN } from '../lib/uplink/uplink';
+import type { ProviderId, UciSection, UciValue, WizardUplink } from '../api/types';
+import {
+  dhcpErrors,
+  normalMac,
+  providerOf,
+  PROVIDERS,
+  readSfr,
+  SFR_VENDOR,
+  type DhcpSettings,
+} from '../lib/uplink/uplink';
 import type { BridgeBuilder } from './bridge';
 import type { Configs } from './uci';
 
@@ -16,25 +24,30 @@ export const splitDevice = (dev: string | undefined): { base?: string; vlan?: nu
   return m ? { base: m[1]!, vlan: +m[2]! } : { base: dev };
 };
 
-/** The Orange login of an uplink, when it uses the profile. */
-export const orangeLogin = (cfg: Configs, id: string) =>
-  opt(cfg.orbo?.[`provider_${id}`], 'provider') === 'orange'
-    ? opt(cfg.orbo?.[`provider_${id}`], 'login')
-    : undefined;
+/** The provider profile an uplink uses. */
+export const providerIn = (cfg: Configs, id: string) =>
+  opt(cfg.orbo?.[`provider_${id}`], 'provider') as ProviderId | undefined;
 
-/** `vlan`, `macaddr` and `orange` of a DHCP uplink, as `wizard defaults` gives them. */
-export function readDhcp(cfg: Configs, id: string): Pick<WizardUplink, 'vlan' | 'macaddr' | 'orange'> {
+/** The Orange login of an uplink, when it uses that profile. */
+const orangeLogin = (cfg: Configs, id: string) =>
+  providerIn(cfg, id) === 'orange' ? opt(cfg.orbo?.[`provider_${id}`], 'login') : undefined;
+
+/** `vlan`, `macaddr` and the provider's settings of a DHCP uplink, as `wizard defaults` gives them. */
+export function readDhcp(cfg: Configs, id: string): DhcpSettings {
   const username = orangeLogin(cfg, id);
   const macaddr = opt(cfg.network?.[`orbo_dev_${id}`], 'macaddr');
   const { vlan } = splitDevice(opt(cfg.network?.[id], 'device'));
+  const provider = providerIn(cfg, id);
   if (username !== undefined) return { orange: { username, macaddr: macaddr ?? '' } };
+  if (provider === 'bouygues') return { bouygues: { macaddr: macaddr ?? '' } };
+  if (provider === 'sfr') return { sfr: readSfr(cfg.network?.[id], macaddr) };
   return { ...(vlan === undefined ? {} : { vlan }), ...(macaddr ? { macaddr } : {}) };
 }
 
 export const errorsOf = (cfg: Configs, u: WizardUplink) => dhcpErrors(u, orangeLogin(cfg, u.interface));
 
 const V4 = ['clientid', 'vendorid', 'hostname', 'broadcast', 'reqopts', 'defaultreqopts', 'sendopts'];
-const V6 = ['clientid', 'reqopts', 'defaultreqopts', 'sendopts'];
+const V6 = ['clientid', 'reqopts', 'defaultreqopts', 'sendopts', 'norelease'];
 const none = (keys: string[]): Values => Object.fromEntries(keys.map((k) => [k, '']));
 
 export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
@@ -42,14 +55,15 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
   const six = `${id}6`;
   const old = opt(o.section('network', id), 'device');
   const orange = u.proto === 'dhcp' ? u.orange : undefined;
-  const vlan = orange
-    ? ORANGE_VLAN
+  const provider = u.proto === 'dhcp' ? providerOf(u) : undefined;
+  const vlan = provider
+    ? PROVIDERS[provider].vlan
     : u.proto === 'pppoe'
       ? u.pppoe?.vlan
       : u.proto === 'dhcp'
         ? u.vlan
         : undefined;
-  const mac = orange?.macaddr ?? (u.proto === 'dhcp' ? u.macaddr : undefined);
+  const mac = provider ? u[provider]!.macaddr : u.proto === 'dhcp' ? u.macaddr : undefined;
   const { base } = splitDevice(old);
   const device = base && (vlan === undefined ? base : `${base}.${vlan}`);
   const values: Values = {
@@ -74,10 +88,11 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
     Object.assign(values, { device: u.modem.device, apn: u.modem.apn, pincode: u.modem.pin ?? '' });
   else if (device) values.device = device;
 
-  if (!orange && o.section('orbo', `provider_${id}`)) {
+  const was = opt(o.section('orbo', `provider_${id}`), 'provider');
+  if (was && was !== provider) {
     Object.assign(values, none(V4));
     if (o.section('network', six)) o.set('network', six, none(V6));
-    o.remove('orbo', `provider_${id}`);
+    if (!provider) o.remove('orbo', `provider_${id}`);
   }
 
   if (orange) {
@@ -101,6 +116,20 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
       defaultreqopts: '0',
       disabled: '',
     });
+  } else if (provider) {
+    const hex = mac ? normalMac(mac).replaceAll(':', '') : '';
+    o.ensure('orbo', 'provider', `provider_${id}`, { provider, login: '' });
+    Object.assign(values, {
+      clientid: hex && `01${hex}`,
+      vendorid: provider === 'sfr' ? u.sfr?.vendorid || SFR_VENDOR : 'BYGTELIAD',
+    });
+    o.ensure('network', 'interface', six, {
+      proto: 'dhcpv6',
+      device: device ?? '',
+      clientid: hex && `00030001${hex}`,
+      norelease: provider === 'bouygues' ? '1' : '',
+      disabled: '',
+    });
   } else if (device && opt(o.section('network', six), 'device') === old) o.set('network', six, { device });
 
   o.set('network', id, values);
@@ -111,7 +140,7 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
       ifname: vlan === undefined ? '' : base!,
       vid: vlan === undefined ? '' : String(vlan),
       macaddr: normalMac(mac),
-      egress_qos_mapping: orange ? ['6:6'] : [],
+      egress_qos_mapping: provider && provider !== 'sfr' ? ['6:6'] : [],
     });
   else if (o.section('network', `orbo_dev_${id}`)) o.remove('network', `orbo_dev_${id}`);
   if (u.name) o.ensure('orbo', 'uplink', id, { name: u.name });

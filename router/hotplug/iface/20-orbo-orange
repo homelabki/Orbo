@@ -1,12 +1,12 @@
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Orange (#425): an uplink came or went, so its packet priority rules may be missing or no longer wanted.
-# Nothing runs unless the profile is, or was, in use.
+# Provider profiles (#425): an uplink came or went, so its packet priority rules may be missing or no longer
+# wanted. Nothing runs unless a profile that has some is, or was, in use.
 
 case "$INTERFACE" in
 	wan | wan2 | wan6 | wan26)
-		{ uci -q show orbo | grep -q "provider='orange'" || nft list tables netdev 2>/dev/null | grep -q orbo_orange_; } &&
+		{ uci -q show orbo | grep -qE "provider='(orange|bouygues)'" || nft list tables netdev 2>/dev/null | grep -qE 'orbo_(orange|bouygues)_'; } &&
 			/usr/libexec/orbo-orange sync
 		;;
 esac

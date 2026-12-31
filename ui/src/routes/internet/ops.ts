@@ -12,7 +12,7 @@
 // - DDNS: one `ddns` `service` section (`orbo`, or the first enabled one).
 import type { ChangeOp, PortRoles, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
 import { uciText as sectionsText } from '$lib/uci-text';
-import { dhcpErrors } from '$lib/uplink/uplink';
+import { dhcpErrors, readSfr, type DhcpSettings } from '$lib/uplink/uplink';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 type Values = Record<string, UciValue>;
@@ -109,16 +109,13 @@ export class Ops {
 
 export const WIRED: UplinkId[] = ['wan', 'wan2'];
 
-export interface UplinkSettings {
+/** `vlan`, `macaddr` and the provider's settings of a DHCP uplink (#425): as in `WizardUplink`. */
+export interface UplinkSettings extends DhcpSettings {
   name: string;
   proto: UplinkProto;
   pppoe?: { username: string; password: string; vlan?: number };
   static?: { address: string; mask: number; gateway: string; dns: string[] };
   modem?: { device: string; apn: string; pin?: string; username?: string; password?: string };
-  /** DHCP (#425), as in `WizardUplink`. */
-  vlan?: number;
-  macaddr?: string;
-  orange?: { username: string; password?: string; macaddr: string };
 }
 
 const splitDevice = (dev: string | undefined): { base?: string; vlan?: number } => {
@@ -146,6 +143,8 @@ export function readUplink(cfg: Configs, id: UplinkId): UplinkSettings {
     const { vlan } = splitDevice(opt(s, 'device'));
     if (opt(state, 'provider') === 'orange')
       u.orange = { username: opt(state, 'login') ?? '', macaddr: macaddr ?? '' };
+    else if (opt(state, 'provider') === 'bouygues') u.bouygues = { macaddr: macaddr ?? '' };
+    else if (opt(state, 'provider') === 'sfr') u.sfr = readSfr(s, macaddr);
     else {
       if (vlan !== undefined) u.vlan = vlan;
       if (macaddr) u.macaddr = macaddr;

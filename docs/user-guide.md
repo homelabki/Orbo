@@ -58,7 +58,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health (with the temperature when the hardware has a sensor) and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
-| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental Orange (France) profile, repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental profiles for Orange, Bouygues Telecom and SFR / RED (France), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for (with Orange, also one for the TV box, experimental), the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
@@ -139,6 +139,20 @@ What to expect:
 - With dual WAN, the box always uses the Orange line. It has no Internet when that line is down.
 
 If it does not work, plug the Livebox back in. To remove everything, give the port another role; it also goes when the uplink stops using the Orange profile (the port is then a home port again). Remove the role before you remove Orbo.
+
+## Bouygues Telecom and SFR / RED (France): using the router instead of the box
+
+**Experimental**, like Orange above, and with the same rules: nobody has tried them with Orbo on a real line yet, so **keep the box**, plug it back in if it does not work, and please report what you see. You need an ONT that the provider accepts, set up separately. TV and phone stop working.
+
+On **Internet**, open **Edit** on your uplink (or use the setup wizard) and pick the provider as the connection type.
+
+**Bouygues Telecom** needs the MAC address on the Bbox's label. Some users of other routers report that IPv4 is cut about every two hours since 2024, others that they get IPv6 but no IPv4, and no cause is known. It may happen here too. The router asks for its address again by itself: do not restart it again and again.
+
+**SFR / RED** works with nothing to type for most people who wrote about it. If the line stays down, add the MAC address of the box, then its identifier: what the box sends as DHCP option 60, which starts with `neufbox`. Orbo sends the one of a NB6VAC box. We found no value published for the Box 7 and Box 8.
+
+Many SFR and RED lines share one IPv4 address between several homes. Orbo then shows **Shared (CGNAT)**, and port forwards and a VPN server cannot be reached over IPv4 until SFR gives you a dedicated IPv4 address: ask them. SFR's TV decoder and app need SFR's own box.
+
+**Going back**: set the connection type to **DHCP**. You can also go from one provider to another directly: nothing of the first one is left. For Bouygues, do it before you remove Orbo too.
 
 ## Home Assistant
 

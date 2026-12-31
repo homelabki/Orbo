@@ -10,6 +10,7 @@ import type {
   WizardUplink,
   WifiEncryption,
 } from '$api';
+import { providerOf } from '$lib/uplink/uplink';
 import { t } from '$i18n';
 import { rolesForMode, tvUplink } from '../ports/roles';
 import type { StepId } from '../steps';
@@ -137,7 +138,9 @@ export function uplinkName(u: WizardUplink, ports: PortInfo[], roles: Record<str
 
 /** "DHCP · priority 1". */
 export function uplinkNote(u: WizardUplink, priority?: number): string {
-  const proto = t(u.orange ? 'uplink.kind.orange' : (PROTO[u.proto] ?? 'setup.review.proto.dhcp')); // #425
+  const proto = t(
+    providerOf(u) ? `uplink.kind.${providerOf(u)}` : (PROTO[u.proto] ?? 'setup.review.proto.dhcp'),
+  ); // #425
   return priority ? t('setup.review.internet.priority', { proto, n: priority }) : proto;
 }
 

@@ -16,7 +16,7 @@
 //             (#291), as the cron sampler /usr/libexec/orbo-quality saved it in RAM
 //   setBridge bridge mode on or off (#232): builds the ops with orbo.wan bridge_ops and stages them
 //             through `orbo.apply stage` (never writes UCI itself)
-//   setUplink the settings of a wired uplink (#425: VLAN, MAC address, the Orange profile), staged the same way
+//   setUplink the settings of a wired uplink (#425: VLAN, MAC address, a provider profile), staged the same way
 //   quality   latency, jitter and loss of each uplink over 24 h (#254): what the cron sampler
 //             /usr/libexec/orbo-quality keeps in RAM ('orbo.quality')
 //   qualityLive the live view (#308): the last round of one ping per target, and the next round
