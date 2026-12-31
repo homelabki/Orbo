@@ -1,0 +1,8 @@
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Public address (#426): the clock was just set, so a lookup at start-up that found the service's certificate
+# out of date can be made again. Does nothing unless the automatic lookup is on (off by default); detached.
+
+[ "$ACTION" = stratum ] && [ "${stratum:-16}" -lt 16 ] 2>/dev/null && [ -x /usr/libexec/orbo-pubip ] && \
+	[ "$(uci -q get orbo.pubip.auto)" = 1 ] && ( /usr/libexec/orbo-pubip all clock </dev/null >/dev/null 2>&1 & )

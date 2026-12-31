@@ -142,6 +142,7 @@ import type { WifiPassInput, WifiPassSecret, WifiPassStatus } from './types'; //
 import type { WifiScheduleStatus } from './types'; // wi-fi schedules (#360)
 import type { LedsInput, LedsStatus } from './types'; // lights (#400)
 import type { PoeStatus } from './types'; // PoE (#402)
+import type { PublicAddressStatus } from './types'; // public address (#426)
 
 import type { CableHealth } from './types'; // cable health (#393)
 import type { TwoStepChallenge, TwoStepCodes, TwoStepStatus } from './types'; // two-step sign-in (#395)
@@ -915,6 +916,16 @@ export interface Backend {
     setPort(port: string, enabled: boolean, force: boolean): R<ApplyStatus>;
     /** Cuts the power for a few seconds. `invalid` `port` `off` without power, `conflict` while it restarts. */
     restart(port: string, force: boolean): R<PoeStatus>;
+  };
+
+  /* public address (#426) */
+  /** What an outside service knows of each uplink's address (`orbo.pubip`). Asked only by `lookup` or while `auto` is on. */
+  pubip: {
+    status(): R<PublicAddressStatus>;
+    /** Starts a lookup through this uplink in the background; poll `status`. `invalid` / `not-found` `interface`. */
+    lookup(id: UplinkId): R<PublicAddressStatus>;
+    /** Look again when an address changes. `conflict` while a change waits for Keep. */
+    configure(auto: boolean): R<PublicAddressStatus>;
   };
 
   /* guided connection check (#357) */

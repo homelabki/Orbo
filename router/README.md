@@ -55,6 +55,7 @@ Scripts in `libexec/` (no daemon: busybox cron, hotplug, procd or a plugin start
 | `orbo-smb-users` | `init.d/orbo-smb-users` | SMB users → `/etc/ksmbd/ksmbdpwd.db` (#170) |
 | `orbo-dhcp-probe` | `orbo.wan detect` | print-only udhcpc script (#28) |
 | `orbo-speedtest` | `orbo.speedtest start` | speed test runner (#61) |
+| `orbo-pubip` | `orbo.pubip lookup`; `hotplug/iface/95-orbo-pubip` and `hotplug/ntp/95-orbo-pubip` only while the automatic lookup is on | asks RIPEstat what is known about an uplink's public address → `/tmp/orbo/pubip` (#426) |
 | `orbo-speedsched` | cron, at the chosen time (only while turned on) | scheduled speed tests: runs `orbo-speedtest` per line, compares with the plan, alerts (#397) |
 | `orbo-check` | `orbo.check start` / `tool` | one connection check, or a ping, traceroute or DNS lookup → `/tmp/orbo/check` (#357) |
 | `orbo-asu` | `orbo.firmware check/build` | talks to the ASU server, downloads and checks the image (#252) |

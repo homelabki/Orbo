@@ -96,6 +96,7 @@ eval "set -- $args"
 qemu_pid=$!
 st_pid=
 og_pid=
+pubip_pid= # public address (#426)
 relay_pid=
 preload_pid=
 cleanup() {
@@ -104,6 +105,7 @@ cleanup() {
   wait "$qemu_pid" 2>/dev/null || true
   [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
   [ -z "$og_pid" ] || kill "$og_pid" 2>/dev/null || true # Orange (#425)
+  [ -z "$pubip_pid" ] || kill "$pubip_pid" 2>/dev/null || true # public address (#426)
   [ -z "$relay_pid" ] || kill "$relay_pid" 2>/dev/null || true # package relay
 }
 trap cleanup EXIT INT TERM
@@ -446,6 +448,15 @@ log "speed test server on 127.0.0.1:$p_st (10.0.2.2:$p_st in the VM)"
 # Orange (#425): the other end of eth3, an Orange-like line on VLAN 832. Passed as ORBO_TEST_ORANGE.
 python3 "$root/tests/integration/orange-peer.py" "$p_og" "$p_og_here" "$p_og_vm" 2>"$logs/orange-peer.log" &
 og_pid=$!
+# public address (#426): a local HTTPS stand-in for RIPEstat, one port per uplink (ORBO_TEST_PUBIP_PORTS).
+# Its self-signed certificate is trusted by the VM only during the test.
+p_ip1=$(free_port)
+p_ip2=$(free_port)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=stat.orbo.test \
+  -addext subjectAltName=DNS:stat.orbo.test -keyout "$work/pubip.key" -out "$work/pubip.crt" 2>/dev/null
+python3 "$root/tests/integration/pubip-server.py" "$work/pubip.crt" "$work/pubip.key" "$p_ip1" "$p_ip2" 2>"$logs/pubip-server.log" &
+pubip_pid=$!
+vm 'cat >/tmp/orbo-src/pubip-test.crt' <"$work/pubip.crt"
 # A test that ends by putting the network back (mesh.uc) can finish while SSH is still coming back: without
 # this, every test after it failed within a second. A router that stays unreachable still fails them.
 ssh_back() {
@@ -513,7 +524,7 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   # dhcp applies in the suite must leave DNS working on their own.
   ssh_back || true
   t0=$(date +%s)
-  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st ORBO_TEST_ORANGE=http://10.0.2.2:$p_og $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
+  if vm "cd /tmp/orbo-src && ORBO_SRC=/tmp/orbo-src ORBO_TEST_HTTP=http://10.0.2.2:$p_st ORBO_TEST_ORANGE=http://10.0.2.2:$p_og ORBO_TEST_PUBIP_PORTS='$p_ip1 $p_ip2' $runner /tmp/orbo-src/tests/$name" >"$tlog" 2>&1; then
     pass "router/tests/$name ($(( $(date +%s) - t0 )) s)"
   else
     fail "router/tests/$name"
@@ -608,6 +619,8 @@ vm "[ ! -e /tmp/orbo/parental ]" && pass "parental RAM state removed" || fail "p
 vm "fw4 -q reload && nft list table inet fw4" >/dev/null 2>&1 && pass "firewall reloads after removal" || fail "firewall reloads after removal"
 # speedtest (#61): the runner and its RAM results go with the package.
 vm "[ ! -e /usr/libexec/orbo-speedtest ] && [ ! -e /tmp/orbo/speedtest ]" && pass "speed test runner and RAM results removed" || fail "speed test runner and RAM results removed"
+# public address (#426): the runner, its hooks and the RAM results go with the package.
+vm "[ ! -e /usr/libexec/orbo-pubip ] && [ ! -e /etc/hotplug.d/iface/95-orbo-pubip ] && [ ! -e /etc/hotplug.d/ntp/95-orbo-pubip ] && [ ! -e /tmp/orbo/pubip ]" && pass "public address: runner, hooks and results removed" || fail "public address: runner, hooks and results removed"
 # scheduled speed tests (#397): the script and its cron line go too.
 vm "[ -e /usr/libexec/orbo-speedsched ] || grep -q orbo-speedsched /etc/crontabs/root" && fail "scheduled speed tests removed" || pass "scheduled speed tests removed"
 # terminal (#202): the watchdog goes with the package; no ttyd of Orbo's is left listening.

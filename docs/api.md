@@ -833,7 +833,7 @@ config speedtest_line 'speedtest_wan'
 
 ### The speed test server: an exception to "no runtime external requests"
 
-Orbo makes no request to the internet on its own. Besides the [captive portal check](#captive-portal-sign-in-185), the speed test is the **only exception**, and only because the user starts it or turned on the [scheduled tests](#scheduled-speed-tests-397) (off by default; the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
+Orbo makes no request to the internet on its own. Besides the [captive portal check](#captive-portal-sign-in-185) and the [public address](#orbopubip-public-address-of-each-uplink-426), the speed test is the **only exception**, and only because the user starts it or turned on the [scheduled tests](#scheduled-speed-tests-397) (off by default; the UI shows the server and the data estimate before the run): during a test the router contacts the configured server. Defaults, in `/etc/config/orbo`:
 
 ```
 config speedtest 'speedtest'
@@ -868,6 +868,32 @@ Port forwarding (#50) is UCI only too (`ui/src/routes/firewall/forwards.ts`): a 
 <!-- upnp (#51) -->
 DMZ (#51, `ui/src/routes/firewall/dmz.ts`): a DNAT `redirect` from an internet zone with `proto all`, a `dest_ip` and no `src_dport` (LuCI-compatible). Orbo's is `orbo_dmz` (one made in LuCI is edited in place: `dest_ip`, `dest`, `enabled`); off = `enabled '0'` (the device is remembered); label `DMZ`. fw4 applies redirects in section order, so a port forward added while a DMZ exists comes with an `order` op that lists the port forwards first. UPnP on/off is `upnpd.<first upnpd section>.enabled` (`1`/`0`), label `UPnP`, staged like any change.
 <!-- /upnp (#51) -->
+
+## `orbo.pubip` (public address of each uplink, #426)
+
+<!-- public address (#426) -->
+
+Files `router/ucode/orbo-pubip.uc`, pure logic in `router/lib/orbo/pubip.uc`, one-shot runner `router/libexec/orbo-pubip` (installed as `/usr/libexec/orbo-pubip`), hooks `router/hotplug/iface/95-orbo-pubip` and `router/hotplug/ntp/95-orbo-pubip`. Backend namespace `pubip`, types `PublicAddress*`. UI: a part of each uplink card on the Internet screen (`ui/src/routes/internet/PublicAddress.svelte`).
+
+| Method | Arguments | Returns |
+| --- | --- | --- |
+| `status` | | `PublicAddressStatus`: `auto`, `service` (host asked), `lines`: per configured `wan`, `wan2`, `wwan`: `running`, `tried` (epoch s), `error` or `result`, `changed` (the line's own addresses are not those of `result` any more), `due` (automatic mode: it would look now). `result`: `at`, `ipv4` and `ipv6` (`ip`, `prefix`, `asn`, `holder`, `name`), `place` (`country`, `city`; `registered` when it is only the registry's country), `via`, `elsewhere`, `partial`. Asks nobody. |
+| `lookup` | `interface` (`wan`, `wan2`, `wwan`) | `PublicAddressStatus`, with that line `running`. Starts the runner in the background; joins a lookup already running. `invalid` / `not-found` with `fields.interface`. |
+| `configure` | `auto: boolean` | `PublicAddressStatus`. Saves `orbo.pubip.auto` directly; on: looks up every line not looked up yet. `conflict` while a change waits for Keep. |
+
+**An exception to "no runtime external requests".** The provider and country of an address are not on the router, so an outside service is asked, only when the user presses the button (which names it) or turned the automatic mode on (off by default). The router asks, not the browser, over HTTPS with certificate checks. Nothing but the address is sent: no identifier, no cookie, uclient-fetch's own User-Agent. The answers stay in RAM (`/tmp/orbo/pubip/<uplink>.json`, 0600) until the restart. Family accounts have no access; a read-only account sees results but cannot ask.
+
+**The service: RIPEstat** ([data API](https://stat.ripe.net/docs/data-api/ripestat-data-api), run by the RIPE NCC, the address registry for Europe, the Middle East and Central Asia). No key. A lookup makes 4 requests over IPv4 and 3 over IPv6, one after the other: `whats-my-ip`, `prefix-overview`, `reverse-dns-ip`, `maxmind-geo-lite` (for one family), and `rir-geo` when that has no country. Rules read on 2026-12-31: 8 requests at once per address at most, registration asked for above 1000 requests a day, no commercial use or redistribution of the data without permission ([terms](https://www.ripe.net/about-us/legal/ripestat-service-terms-and-conditions/)). The location is MaxMind's GeoLite data: the card credits it. `orbo.pubip.url` takes another server with the same data calls (`https://` only).
+
+- **Through its own uplink.** The service's addresses are resolved first, then an `ip rule` (priority 795, `iif lo`: the router's own requests only) sends them to table 795, whose default route is this uplink's. It comes before mwan3's and the VPN's rules, works without mwan3, and is removed at the end (also by the next lookup and by the package's removal). `ip route get` must then name the uplink's device, else nothing is asked (`other-line`). Not `mwan3 use`: a socket bound to the uplink cannot reach the router's own DNS.
+- **Never another line's address.** When the uplink has a public address of its own and the service saw another one, a VPN or relay carried the request: the family is listed in `elsewhere`, its address is neither kept nor asked about. `via` names the device the router's traffic usually leaves through when it is no uplink (a VPN).
+- **Untrusted answers.** 32 KiB, 8 s without data and 15 s at most per request; no new request after 60 s. Each field is checked: the address is public and of the right family, the block contains it, the AS number is one, names are host names, countries two letters, text is valid UTF-8 without control, invisible or direction characters. Anything else is left out; `partial` when a question got no answer.
+- **Errors**: `offline`, `dns`, `no-tls`, `certificate` (also a wrong clock or a sign-in page), `refused` (HTTP error), `unreachable`, `bad-answer`, `other-line`, `internal`.
+- **Automatic mode.** No daemon, cron line or polling: the hotplug hook of `ifup` and of an address or prefix change waits 15 s, then looks when the line's own address changed, or when the line reconnected behind a NAT (its own address does not tell). At most once in 30 minutes per line, 5 after a failure. A change inside that time is caught up when someone opens the Internet screen (`due`). The NTP hook tries again when a lookup at start-up failed because the clock was not set. An external address that changes behind another router without the line reconnecting is not noticed.
+- **Known without asking**: public, shared (CGNAT) or behind another router, from the uplink's own address (`ui/src/routes/internet/address.ts`, shared with What's open).
+
+Unit tests: `router/tests/unit/pubip.test.uc`; QEMU: `router/tests/pubip.sh` against `tests/integration/pubip-server.py`, never the real service.
+<!-- /public address (#426) -->
 
 ## `orbo.upnp` (UPnP mappings, #51)
 

@@ -56,6 +56,14 @@ config speedtest 'speedtest'
 config portal 'portal'
 	option url 'http://cp.cloudflare.com/generate_204'
 
+# public address (#426): what is known about each uplink's address as the Internet sees it (provider, country).
+# Asked from RIPEstat (RIPE NCC), over HTTPS and from the router, only when you press Look up on the Internet
+# screen or turned the automatic lookup on. Kept in RAM. `url`: any server with the same data API, https:// only.
+config pubip 'pubip'
+	# 1: look again when the address of a line changes (at most every 30 minutes). Off by default.
+	option auto '0'
+	option url 'https://stat.ripe.net/data'
+
 # home assistant (#258): `config homeassistant 'homeassistant'`, written by Settings > Integrations
 # (orbo.homeassistant configure): enabled, host, port, username, tls, tls_insecure, prefix
 # ('homeassistant'), interval (30 or 60 s), trackers ('named', 'all', 'none'), commands, node_id.

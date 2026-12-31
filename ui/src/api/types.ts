@@ -3566,3 +3566,52 @@ export interface HistoryPage {
   entries: HistoryEntry[];
   more: boolean;
 }
+
+/* ── public address (#426): what is known about each uplink's address on the Internet (orbo.pubip) ── */
+
+export interface PublicAddress {
+  ip: string;
+  /** The announced block it is in, `203.0.113.0/24`. */
+  prefix?: string;
+  asn?: number;
+  /** Holder of the AS as registered, `EXAMPLE - Example Telecom`. */
+  holder?: string;
+  /** Reverse name (PTR). */
+  name?: string;
+}
+
+export interface PublicAddressResult {
+  /** Unix seconds. */
+  at: number;
+  ipv4?: PublicAddress;
+  ipv6?: PublicAddress;
+  /** Estimated from the address, or (`registered`) the country its block is registered in. */
+  place?: { country: string; city?: string; registered?: boolean };
+  /** Device the router's own traffic usually leaves through when it is none of the uplinks (a VPN). */
+  via?: string;
+  /** Families whose request came out with another address than the line's own: not shown. */
+  elsewhere?: ('ipv4' | 'ipv6')[];
+  /** Some of the questions got no answer. */
+  partial?: boolean;
+}
+
+export interface PublicAddressLine {
+  interface: UplinkId;
+  running: boolean;
+  /** Why the last lookup failed: `offline`, `dns`, `no-tls`, `certificate`, `refused`, `unreachable`, `bad-answer`, `other-line`, `internal`. */
+  error?: string;
+  /** Unix seconds of the last lookup. */
+  tried?: number;
+  result?: PublicAddressResult;
+  /** The line's own addresses changed since `result`. */
+  changed?: boolean;
+  /** The automatic mode is on and would look now. */
+  due: boolean;
+}
+
+export interface PublicAddressStatus {
+  auto: boolean;
+  /** Host name of the service asked. */
+  service: string;
+  lines: PublicAddressLine[];
+}
