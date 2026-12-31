@@ -22,7 +22,20 @@ DB=/etc/orbo/speedtest.json
 HTTP=${ORBO_TEST_HTTP:-http://10.0.2.2:8080}
 
 cp /etc/config/orbo /tmp/orbo-config.speedtest-test
-restore() { cp /tmp/orbo-config.speedtest-test /etc/config/orbo; rm -f /tmp/orbo-config.speedtest-test; }
+cp /etc/config/network /tmp/network-config.speedtest-test
+restore() {
+	cp /tmp/orbo-config.speedtest-test /etc/config/orbo
+	rm -f /tmp/orbo-config.speedtest-test
+	if [ -e /tmp/speedtest-two-lines ]; then
+		cat /tmp/network-config.speedtest-test >/etc/config/network
+		nft delete table ip orbo_speedtest_test 2>/dev/null
+		uci -q delete dhcp.orbo_speedtest_test
+		uci commit dhcp
+		/etc/init.d/dnsmasq restart
+		ubus call network reload
+	fi
+	rm -f /tmp/network-config.speedtest-test /tmp/speedtest-two-lines
+}
 trap restore EXIT
 
 st() { ubus call orbo.speedtest status; }
@@ -219,5 +232,78 @@ wait_done
 schedule false 04:10 0 >/dev/null
 check "off: the cron line is gone" sh -c "! grep -q orbo-speedsched $TAB"
 rm -f "$SDB"
+
+# --- a second uplink and a server with a name (#429) ----------------------------------------
+# Only dnsmasq knows the name (not /etc/hosts, which programs read without asking DNS). It leads to
+# 198.51.100.20; what leaves for it by eth1 (wan) or eth2 (wan2) is counted, then sent to the local server.
+
+NAME=speed.orbo.test
+SVC=198.51.100.20
+PORT=${HTTP##*:}
+touch /tmp/speedtest-two-lines
+uci set dhcp.orbo_speedtest_test=domain
+uci set dhcp.orbo_speedtest_test.name=$NAME
+uci set dhcp.orbo_speedtest_test.ip=$SVC
+uci commit dhcp
+/etc/init.d/dnsmasq restart
+nft -f - <<NFT
+table ip orbo_speedtest_test {
+	chain out {
+		type nat hook output priority -100;
+		oifname "eth1" ip daddr $SVC tcp dport $PORT counter dnat to 10.0.2.2:$PORT
+		oifname "eth2" ip daddr $SVC tcp dport $PORT counter dnat to 10.0.3.2:$PORT
+	}
+}
+NFT
+uci set network.wan2=interface
+uci set network.wan2.device=eth2
+uci set network.wan2.proto=dhcp
+uci set network.wan2.metric=20
+uci commit network
+ubus call network reload
+i=0
+until ifstatus wan2 | grep -q '"address": "10.0.3' && nslookup $NAME 127.0.0.1 2>/dev/null | grep -q "$SVC" || [ $i -ge 40 ]; do sleep 1; i=$((i + 1)); done
+sleep 2
+# Connections to the server that left by an interface.
+left() { nft list table ip orbo_speedtest_test | sed -n "s/.*oifname \"$1\".*counter packets \([0-9]*\).*/\1/p"; }
+diag() {
+	echo "# --- resolv.conf:"; cat /etc/resolv.conf
+	echo "# --- rules and routes:"; ip -4 rule; ip -4 route show table all | grep -v broadcast
+	echo "# --- mwan3 use, by name then by address:"
+	for h in $NAME $SVC; do
+		/usr/sbin/mwan3 use wan2 uclient-fetch -T 5 -O /dev/null "http://$h:$PORT/__down?bytes=1000" 2>&1
+		echo "# rc=$?"
+	done
+	nft list table ip orbo_speedtest_test
+}
+
+check "mwan3 is installed" [ -x /usr/sbin/mwan3 ]
+check "the router resolves the name" sh -c "nslookup $NAME 127.0.0.1 | grep -q $SVC"
+diag
+uci set orbo.speedtest.download_url="http://$NAME:$PORT/__down?bytes={bytes}"
+uci set orbo.speedtest.upload_url="http://$NAME:$PORT/__up"
+uci set orbo.speedtest.duration=3
+uci set orbo.speedtest.limit_mb=50
+uci commit orbo
+
+e1=$(left eth1)
+e2=$(left eth2)
+ubus call orbo.speedtest start '{"iface":"wan2"}' >/dev/null
+wait_done
+s=$(st)
+echo "# status: $s"
+echo "# connections: eth1 $e1 -> $(left eth1), eth2 $e2 -> $(left eth2)"
+check "second uplink, server with a name: done" [ "$(echo "$s" | field '@.state') $(echo "$s" | field '@.last.iface')" = "done wan2" ]
+check "every connection of it left by eth2" [ "$(left eth1)" = "$e1" -a "$(left eth2)" -gt "$e2" ]
+
+# A scheduled test with several lines up is held on its line, the main one's too.
+e1=$(left eth1)
+e2=$(left eth2)
+$RUNNER run wan scheduled
+s=$(st)
+echo "# status: $s"
+echo "# connections: eth1 $e1 -> $(left eth1), eth2 $e2 -> $(left eth2)"
+check "scheduled, main uplink, server with a name: done" [ "$(echo "$s" | field '@.state') $(echo "$s" | field '@.last.iface')" = "done wan" ]
+check "every connection of it left by eth1" [ "$(left eth2)" = "$e2" -a "$(left eth1)" -gt "$e1" ]
 
 exit $fail
