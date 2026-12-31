@@ -65,8 +65,10 @@ test('off goes through safe apply, and comes back without Keep', async ({ page, 
   await page.getByRole('dialog').getByRole('button', { name: 'Apply with rollback' }).click();
   await expect(page.getByRole('button', { name: 'Keep changes' })).toBeVisible();
   await expect(details.getByRole('button', { name: 'Turn PoE on' })).toBeVisible();
+  await expect(details).not.toContainText('once applied', { timeout: 15_000 });
   await demo(page, (d) => d.fastForward(70));
-  await expect(details).toContainText('On · 9.4 W', { timeout: 15_000 });
+  // Rolled back: the power is on, the change waits again.
+  await expect(details).toContainText('On, off once applied', { timeout: 15_000 });
 });
 
 test('the own port and the main router: a clear warning first', async ({ page }) => {
@@ -74,9 +76,11 @@ test('the own port and the main router: a clear warning first', async ({ page })
   const details = page.getByTestId('port-details');
   const dialog = page.getByRole('dialog');
   await pick(page, 1);
-  await details.getByRole('button', { name: 'Restart the device' }).click();
+  await expect(details).toContainText('On, nothing takes power');
+  await expect(details.getByRole('button', { name: 'Restart the device' })).toHaveCount(0);
+  await details.getByRole('button', { name: 'Turn PoE off' }).click();
   await expect(dialog).toContainText('The main router is behind this port');
-  await expect(dialog.getByRole('button', { name: 'Restart now anyway' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Turn off anyway' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await pick(page, 3);
   await details.getByRole('button', { name: 'Turn PoE off' }).click();

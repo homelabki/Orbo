@@ -70,7 +70,8 @@
 </script>
 
 {#if poe.enabled}
-  {#if poe.state !== 'off' || poe.restarting}
+  <!-- Nothing takes power from the port: cutting it would restart nothing. -->
+  {#if poe.restarting || !['off', 'searching'].includes(poe.state)}
     <Button size="sm" icon="refresh" disabled={busy || poe.restarting} onclick={() => open('restart')}>
       {t('lan.poe.restart')}
     </Button>

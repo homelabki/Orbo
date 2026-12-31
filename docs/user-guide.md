@@ -171,7 +171,7 @@ screen shows the power used in all against what the device can give, a bolt on e
 watts of the port you pick. There you can:
 
 - **Restart the device**: cuts the power of the port for about ten seconds, for an access point or a camera that no
-  longer answers. The power always comes back by itself, even if you close the page.
+  longer answers (not shown when nothing takes power from the port). The power always comes back by itself, even if you close the page.
 - **Turn PoE off** or on for good. Like any change it waits for *Review and apply*.
 
 Both ask first, with a warning on the port you are connected through and on the port of the main router. When OpenWrt
