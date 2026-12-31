@@ -559,6 +559,13 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       blink: (stop) => call('orbo.leds', 'blink', { stop }),
     },
 
+    /* PoE (#402) */
+    poe: {
+      status: () => call('orbo.poe', 'status'),
+      setPort: (port, enabled, force) => call('orbo.poe', 'setPort', { port, enabled, force }),
+      restart: (port, force) => call('orbo.poe', 'restart', { port, force }),
+    },
+
     /* guided connection check (#357) */
     check: {
       status: () => call('orbo.check', 'status'),

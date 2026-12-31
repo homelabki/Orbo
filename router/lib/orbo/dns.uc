@@ -70,7 +70,7 @@ const TOP_KEEP = 500;
 const TOP_CLIENTS = 8;
 const PENDING_MAX = 256;
 
-const DOMAIN = /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)+$/;
+const DOMAIN = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$/;
 const URL = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~!$&()*+,;=:@%\/?-]*)?$/;
 const NAME = /^[A-Za-z0-9_]+$/;
 const TAG = /^[A-Za-z0-9_]{1,32}$/;
@@ -115,7 +115,7 @@ function domain_of(s) {
 	if (substr(s, 0, 2) == '*.')
 		s = substr(s, 2);
 
-	if (!length(s) || length(s) > 253 || NOT_BLOCKABLE[s] || !match(s, DOMAIN))
+	if (!length(s) || length(s) > 253 || NOT_BLOCKABLE[s] || !match(s, DOMAIN) || !U.labels_fit(s, 63))
 		return null;
 
 	// An IPv4 address is not a domain.

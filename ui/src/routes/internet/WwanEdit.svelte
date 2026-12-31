@@ -183,7 +183,7 @@
         <legend class="legend">{t('internet.wwanEdit.band')}</legend>
         <div class="list" role="radiogroup" aria-label={t('internet.wwanEdit.band')}>
           {#each radios as r (r.radio)}
-            {@const now = r.radio === cur.radio}
+            {const now = $derived(r.radio === cur.radio)}
             <label class={['net', radio === r.radio && 'on']}>
               <input
                 type="radio"

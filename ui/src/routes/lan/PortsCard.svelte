@@ -5,10 +5,10 @@
   "Reorder" (#212) puts the ports in the order printed on the case: drag a port, or use its move left/right
   buttons; Save stages `orbo.main.port_order` (safe apply, like the other `orbo.main` preferences) and every
   screen then lists the ports in that order.
-  A switch (#401), or any device with many ports: pick a port on the panel to see what it does (PortDetails).
+  A switch (#401), or any device with many ports or with PoE (#402): pick a port on the panel to see what it does (PortDetails).
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { backend, type Client, type PortInfo, type PortRoles, type WizardIssue } from '$api';
   import { t } from '$i18n';
   import { apply } from '$lib/apply/apply.svelte';
@@ -18,8 +18,12 @@
   import PortPanel, { DENSE, type Port } from '$lib/components/PortPanel.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { describeError } from '$lib/states/describe';
+  import { resource } from '$lib/states/resource.svelte';
   import RolesEditor from '../setup/ports/RolesEditor.svelte';
   import { panelPort, portName } from '../setup/ports/roles';
+  import { poeText, watts } from './poe';
+  import PoeActions from './PoeActions.svelte';
+  import PoeTotal from './PoeTotal.svelte';
   import PortDetails from './PortDetails.svelte';
   import { portRates, reading, type PortRate, type PortReading } from './rates';
   import { moveTo, portOrderOps } from './order';
@@ -43,8 +47,23 @@
 
   let { ports, suggested, model, netName, wwan, isSwitch = false, clients = [] }: Props = $props();
 
+  // ── PoE (#402): asked once, then only on a device that has it ──
+  const power = resource(() => backend.poe.status(), { poll: 5_000, connection: null });
+  const poe = $derived(power.data?.available ? power.data : undefined);
+  $effect(() => {
+    if (power.status === 'loading') return;
+    const cut = Object.values(poe?.ports ?? {}).some((p) => p.restarting);
+    power.setPoll(poe ? (cut ? 2_000 : 5_000) : 0);
+  });
+  let step = apply.step;
+  $effect(() => {
+    if (step === apply.step) return;
+    step = apply.step;
+    if (untrack(() => poe)) void power.reload();
+  });
+
   // ── one port at a time (#401) ──
-  const byPort = $derived(isSwitch || ports.length > DENSE);
+  const byPort = $derived(isSwitch || ports.length > DENSE || !!poe);
   let picked = $state<string>();
   const current = $derived(
     ports.find((p) => p.device === picked) ??
@@ -162,10 +181,18 @@
     !isSwitch && !ports.some((p) => (roles[p.device] ?? p.role) === 'wan') && wwan === undefined,
   );
   const panel = $derived<Port[]>(
-    ports.map((p) => ({
-      ...panelPort(p),
-      ...(byPort ? { selected: p === current, note: portName(p) } : {}),
-    })),
+    ports.map((p) => {
+      const base = panelPort(p);
+      if (!byPort) return base;
+      const w = poe?.ports?.[p.device];
+      if (w?.state !== 'on') return { ...base, selected: p === current, note: portName(p) };
+      return {
+        ...base,
+        selected: p === current,
+        note: `${portName(p)}, ${watts(w.watts ?? 0)} W`,
+        marks: [...(base.marks ?? []), { icon: 'bolt', label: t('lan.poe.gives') }],
+      };
+    }),
   );
 
   async function edit() {
@@ -323,8 +350,24 @@
       />
     </div>
     {#if byPort}
+      {#if poe}<PoeTotal {poe} />{/if}
       {#if current}
+        {const w = $derived(poe?.ports?.[current.device])}
+        {#snippet powerActions()}
+          {#if w}
+            <PoeActions
+              port={current}
+              poe={w}
+              onChange={(s) => {
+                if (s) power.data = s;
+                void power.reload();
+              }}
+            />
+          {/if}
+        {/snippet}
         <PortDetails
+          facts={w ? [{ label: t('lan.poe.fact'), value: poeText(w) }] : []}
+          actions={w ? powerActions : undefined}
           port={current}
           net={netName(current)}
           rate={rates[current.device]}

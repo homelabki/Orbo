@@ -73,7 +73,7 @@
     <thead>
       <tr>
         {#each columns as c (c.key)}
-          {@const sorted = sortKey === c.key}
+          {const sorted = $derived(sortKey === c.key)}
           <th
             scope="col"
             class={[c.align === 'right' && 'right']}
@@ -94,7 +94,7 @@
     </thead>
     <tbody>
       {#each rows as row, i (field(row, rowKey) ?? i)}
-        {@const selected = selectedKey !== undefined && field(row, rowKey) === selectedKey}
+        {const selected = $derived(selectedKey !== undefined && field(row, rowKey) === selectedKey)}
         <!-- Clickable rows are a convenience: each row's main cell should still hold a real link or button. -->
         <tr
           class={[selected && 'selected', onRowClick && 'clickable']}
@@ -104,7 +104,7 @@
           onkeydown={onRowClick ? (e) => rowKeydown(e, row) : undefined}
         >
           {#each columns as c (c.key)}
-            {@const value = field(row, c.key)}
+            {const value = $derived(field(row, c.key))}
             <td
               data-label={c.label}
               class={[

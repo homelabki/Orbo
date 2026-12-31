@@ -140,7 +140,7 @@
                     </span>
                   </button>
                   {#if open === r.id}
-                    {@const devs = devicesOf(s, r.id)}
+                    {const devs = $derived(devicesOf(s, r.id))}
                     <div id="devs-{r.id}" class="devs">
                       {#if devs.length}
                         <table>

@@ -292,7 +292,7 @@
 {#if phase === 'loading' || phase === 'finishing'}
   <Skeleton lines={6} announce />
 {:else if phase === 'failed'}
-  {@const text = errText(loadError!, t('error.title', { what: t('setup.review.loadWhat') }))}
+  {const text = $derived(errText(loadError!, t('error.title', { what: t('setup.review.loadWhat') })))}
   <Banner tone="danger" title={text.title}>
     {text.body}
     {#snippet actions()}
@@ -314,7 +314,7 @@
       onRevert={apply.revert}
     />
     {#if apply.error && (apply.error.action === 'keep' || apply.error.action === 'revert')}
-      {@const e = errText(apply.error.error, t(`apply.error.${apply.error.action}`))}
+      {const e = $derived(errText(apply.error.error, t(`apply.error.${apply.error.action}`)))}
       <Banner tone="danger" title={e.title}>{e.body}</Banner>
     {/if}
     {#if reconnect}
@@ -326,7 +326,7 @@
 {:else if phase === 'done'}
   <div class="stack">
     {#if finishError}
-      {@const e = errText(finishError, t('setup.review.finishFailed'))}
+      {const e = $derived(errText(finishError, t('setup.review.finishFailed')))}
       <Banner tone="danger" title={t('setup.review.finishFailed')}>
         {e.body}
         {#snippet actions()}
@@ -370,7 +370,7 @@
         {t('setup.review.errors.body')}
         <ul class="issues danger">
           {#each errors as i (i.field + i.code)}
-            {@const step = stepFor(i.step, shownIds)}
+            {const step = $derived(stepFor(i.step, shownIds))}
             <li>
               <span>
                 <strong>{stepLabel(step)}:</strong>
@@ -447,7 +447,7 @@
       {/if}
 
       {#if plan.internet}
-        {@const inet = plan.internet}
+        {const inet = $derived(plan.internet)}
         <Card title={stepLabel('internet')} meta={internetMeta}>
           {#snippet action()}{#if !isSwitch}{@render edit('internet')}{/if}{/snippet}
           <div>
@@ -494,7 +494,7 @@
       {/if}
 
       {#if plan.lan && !['satellite', 'ap', 'switch'].includes(plan.internet?.mode ?? '')}
-        {@const lan = plan.lan}
+        {const lan = $derived(plan.lan)}
         <Card title={t('setup.review.lan.title')}>
           {#snippet action()}{@render edit('lan')}{/snippet}
           <div>
@@ -521,12 +521,12 @@
       {/if}
 
       {#if plan.wifi && plan.internet?.mode !== 'satellite' && (!isSwitch || wizard.radios)}
-        {@const wifi = plan.wifi}
+        {const wifi = $derived(plan.wifi)}
         <Card title={stepLabel('wifi')} meta={wifi.country}>
           {#snippet action()}{@render edit('wifi')}{/snippet}
           <div>
             {#each ['lan', 'guest', 'iot'] as const as id (id)}
-              {@const n = wifi.networks.find((x) => x.network === id)}
+              {const n = $derived(wifi.networks.find((x) => x.network === id))}
               <div class="kv">
                 <RoleTag role={NET_ROLE[id]}>{t(NET_NAME[id])}</RoleTag>
                 {#if n}

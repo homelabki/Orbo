@@ -112,7 +112,9 @@ if (!job || j?.state != 'done' || !access('/usr/bin/mosquitto_pub')) {
 }
 
 check('mqtt installed', filter(conn.call('orbo.packages', 'features')?.features ?? [], (f) => f.id == 'mqtt')[0]?.installed === true);
-check('status: client nossl', ha('status')?.client == 'nossl');
+let st = ha('status');
+
+check('status: client nossl', st?.client == 'nossl', [st, conn.error()]);
 note(sh('apk add mosquitto-ssl | tail -n 2'));
 
 if (!access('/usr/sbin/mosquitto') || !access('/usr/bin/mosquitto_passwd')) {

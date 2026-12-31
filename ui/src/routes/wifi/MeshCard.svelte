@@ -73,7 +73,7 @@
         <a href={href('/internet')}>{t('mesh.host.toInternet')}</a>
       </p>
     {:else if s.role === 'main' && s.host}
-      {@const h = s.host}
+      {const h = $derived(s.host)}
       <p>{t('mesh.host.backhaul', { band: bandLabel(h.band), channel: h.channel, width: h.width })}</p>
       {#if h.code}
         <details>

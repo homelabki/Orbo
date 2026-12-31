@@ -64,16 +64,18 @@ Both commands are checked on every change by the QEMU suite ([docs/testing.md](d
 - Chromecast, AirPlay and printers found across networks (optional, avahi)
 - Reachable by name: `<hostname>.local` (mDNS, umdns), also in bridge mode
 - Switch mode for managed switches: a network per port (Home, Guest, Smart home, trunk), up to 52 ports on the panel
+- PoE per port on switches OpenWrt can drive: watts, power on or off, restart a frozen camera or access point
 - Search everything with Ctrl/Cmd+K
 - English and French, light and dark themes, phone to desktop, keyboard accessible, installable on a phone
 
 ## Requirements
 
 - OpenWrt 25.12 or later (`apk` package manager)
-- arm64 (`aarch64_*`); the package itself is architecture-independent
-- About 1 MB of free flash for Orbo, plus small OpenWrt packages it needs (uhttpd, rpcd, umdns, ...). On a router the setup wizard also installs dual WAN, smart queue, WireGuard and encrypted DNS (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy: about 4 MB with what they need); a switch or an access point goes without
+- Any architecture: arm64, 32-bit ARM, MIPS (big and little endian), x86. What was tested on what is in [docs/install.md](docs/install.md#before-you-install)
+- **128 MB of RAM and 16 MB of flash, with 3 MB free.** Not for devices with 64 MB of RAM or 8 MB of flash ([check yours first](docs/install.md#before-you-install))
+- Orbo itself takes about 1.5 MB of that flash with the small OpenWrt packages it needs (uhttpd, rpcd, umdns, ...). On a router the setup wizard also installs dual WAN, smart queue, WireGuard and encrypted DNS (mwan3, sqm-scripts, wireguard-tools, https-dns-proxy: about 4 MB with what they need); a switch or an access point goes without
 - LuCI keeps working on ports 80/443
-- Optional, from the same feed: `orbo-tailscale` (Tailscale for small flash) and `orbo-ttyd` (the Terminal page), aarch64 ([docs/install.md](docs/install.md))
+- Optional, from the same feed: `orbo-tailscale` (Tailscale for small flash) and `orbo-ttyd` (the Terminal page), aarch64; on other architectures Orbo installs OpenWrt's own, larger packages ([docs/install.md](docs/install.md))
 
 ## Learn more
 

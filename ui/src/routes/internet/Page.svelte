@@ -173,7 +173,7 @@
 {#if (wan.status === 'loading' || cfg.status === 'loading') && !(wan.data && cfg.data)}
   <LoadingSkeleton shape="grid" count={2} what={t('internet.what')} />
 {:else if !wan.data || !cfg.data}
-  {@const error = wan.error ?? cfg.error}
+  {const error = $derived(wan.error ?? cfg.error)}
   {#if error}
     <ErrorBanner
       {error}
@@ -185,7 +185,7 @@
     />
   {/if}
 {:else if modeOf(cfg.data) === 'switch'}
-  {@const up = upstreamOf(ifaces.data)}
+  {const up = $derived(upstreamOf(ifaces.data))}
   <!-- switch mode (#401): no internet of its own, only the way out of the mode -->
   <Banner
     tone="info"
@@ -199,8 +199,8 @@
   </Banner>
   <div id="mode"><ModeCard cfg={cfg.data} onpick={pickMode} /></div>
 {:else}
-  {@const c = cfg.data}
-  {@const ov = wan.data}
+  {const c = $derived(cfg.data)}
+  {const ov = $derived(wan.data)}
   <div class="head">
     <div class="head-text">
       <h2 class="title">{head?.title}</h2>
@@ -210,7 +210,7 @@
   </div>
 
   {#if opt(c.orbo?.mesh, 'role') === 'ap'}
-    {@const up = upstreamOf(ifaces.data)}
+    {const up = $derived(upstreamOf(ifaces.data))}
     <!-- access point mode (#345) -->
     <Banner
       tone="info"
@@ -272,8 +272,8 @@
   {/each}
 
   {#if c.network?.wwan && c.wireless?.wwan}
-    {@const wwan = ov.uplinks.find((u) => u.interface === 'wwan')}
-    {@const ssid = opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? ''}
+    {const wwan = $derived(ov.uplinks.find((u) => u.interface === 'wwan'))}
+    {const ssid = $derived(opt(c.wireless.wwan, 'ssid') ?? opt(c.wireless.wwan, 'bssid') ?? '')}
     {#if wwan?.up}
       {#key ssid}<PortalCard {ssid} settled={apply.state === 'idle'} watch={portalWatch.data} />{/key}
     {/if}

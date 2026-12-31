@@ -97,7 +97,7 @@
     {#if count}
       <ul class="chips" aria-label={t('parental.group.members', { name: group.name })}>
         {#each group.macs as mac (mac)}
-          {@const d = devices.get(mac)}
+          {const d = $derived(devices.get(mac))}
           <li class="chip">
             <span class="chip-ico"><Icon name="clients" size={14} /></span>
             <strong>{d?.name ?? mac}</strong>

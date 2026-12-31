@@ -38,8 +38,8 @@
   {#if leases.length}
     <ul class="list" aria-label={t('lan.leases.title')}>
       {#each leases as l (l.section)}
-        {@const n = networkOfIp(l.ip, networks)}
-        {@const name = l.name || l.mac}
+        {const n = $derived(networkOfIp(l.ip, networks))}
+        {const name = $derived(l.name || l.mac)}
         <li id="lease-{l.section}" tabindex="-1">
           <div class="text">
             <span class="line">

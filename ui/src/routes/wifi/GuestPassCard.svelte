@@ -85,7 +85,7 @@
 <Card title={t('wifi.pass.title')}>
   <div class="body">
     {#if s.pass}
-      {@const p = s.pass}
+      {const p = $derived(s.pass)}
       <div class="pass">
         {#if p.state === 'active' && net}
           <Qr
@@ -107,7 +107,7 @@
             <p class="muted">{t('wifi.pass.scan', { ssid: p.ssid })}</p>
             <div class="line">
               {#if net}
-                {@const n = net}
+                {const n = $derived(net)}
                 <Button icon="qr" onclick={() => onshare(n)}>{t('wifi.pass.share')}</Button>
               {/if}
               <Button variant="danger-quiet" disabled={busy} onclick={() => (asking = true)}>

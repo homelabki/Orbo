@@ -109,7 +109,7 @@
     {#if s && (s.running || s.steps.length)}
       <ol aria-live="polite">
         {#each STEPS as id (id)}
-          {@const r = s.steps.find((x) => x.id === id)}
+          {const r = $derived(s.steps.find((x) => x.id === id))}
           {#if r || s.running}
             <li class={r?.status ?? 'wait'}>
               <span class="dot" aria-hidden="true"></span>

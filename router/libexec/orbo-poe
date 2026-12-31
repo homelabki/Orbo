@@ -1,0 +1,134 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Restarts the device on a PoE port (#402), installed as /usr/libexec/orbo-poe. Not a daemon.
+//
+//   restart <port>  orbo.poe restart, in the background: power off, a few seconds, power on
+//   tick            busybox crond, once a minute while a file is left in DIR: turns on the ports whose job died
+//   release         package removal: turns them all on now
+//
+// The port is only off in the controller, never in the config: a restart of the device, of the PoE daemon or a
+// reload of its config turns it on as well. The file goes once `poe info` says that the port is on again.
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as E from 'orbo.poe';
+import { files } from 'orbo.files';
+
+const F = files(fs);
+const mono = () => clock(true)[0];
+
+let conn = null;
+
+function call(method, args) {
+	try {
+		conn ??= connect(null, 5);
+		return conn.call('poe', method, args ?? {});
+	}
+	catch (e) {
+		conn = null;
+		return null;
+	}
+}
+
+const manage = (port, enable) => call('manage', { port, enable });
+
+/** Up to `s` seconds until the state of the port passes `test`, once the daemon asked the controller again (every 2 s). */
+function wait_state(port, s, test) {
+	sleep(2000);
+
+	for (let i = 0; i < s; i++) {
+		sleep(1000);
+
+		if (test(E.state_of(call('info'), port)))
+			return true;
+	}
+
+	return false;
+}
+
+/** Power on, until the controller confirms it. */
+function restore(port) {
+	const file = `${E.DIR}/${port}`;
+	// `poe info` keeps its last answer when the controller hangs: "on" may date from before the cut (see restart).
+	const doubt = (F.load(file)?.doubt ?? 0) > mono();
+	const done = () => {
+		fs.unlink(file);
+		fs.rmdir(E.DIR);	// only when empty
+		return 0;
+	};
+
+	for (let i = 0; i < 4; i++) {
+		const info = call('info');
+
+		// Turned off for good meanwhile, or no PoE port any more: nothing to turn on.
+		if (info?.ports && (!info.ports[port] || !E.enabled(cursor().get_all('poe'), port)))
+			return done();
+
+		// The daemon forgets commands when its controller does not answer: then send it everything again.
+		if (i < 2)
+			manage(port, true);
+		else
+			call('reload');
+
+		if (wait_state(port, 5, (s) => !(s in ['off', 'unknown'])) && !doubt)
+			return done();
+	}
+
+	warn(`orbo-poe: ${port} is not confirmed on, trying again in a minute\n`);
+
+	return 1;
+}
+
+function restart(port) {
+	if (!E.valid_name(port) || !fs.stat(`${E.DIR}/${port}`))
+		return 1;
+
+	try {
+		manage(port, false);
+
+		// Never seen off: whatever is read next proves nothing, so cron goes on turning it on for ten minutes.
+		if (!wait_state(port, 5, (s) => s == 'off'))
+			fs.writefile(`${E.DIR}/${port}`, sprintf('%J', { due: mono() + E.DUE, doubt: mono() + 600 }));
+
+		sleep(E.OFF * 1000);
+	}
+	catch (e) {
+		warn(`orbo-poe: ${e}\n`);
+	}
+
+	return restore(port);
+}
+
+function tick(all) {
+	for (let port in fs.lsdir(E.DIR) ?? []) {
+		if (!E.valid_name(port)) {
+			fs.unlink(`${E.DIR}/${port}`);
+			continue;
+		}
+
+		// A file that cannot be read is due.
+		if (all || mono() >= (F.load(`${E.DIR}/${port}`)?.due ?? 0))
+			restore(port);
+	}
+
+	fs.rmdir(E.DIR);
+
+	return 0;
+}
+
+const COMMANDS = { restart, tick: () => tick(false), release: () => tick(true) };
+
+// router/tests/unit/poe.test.uc loads this file and calls the functions itself.
+if (global.ORBO_POE_TEST)
+	return COMMANDS;
+
+if (COMMANDS[ARGV[0]])
+	exit(COMMANDS[ARGV[0]](ARGV[1]));
+
+warn('usage: orbo-poe restart <port> | tick | release\n');
+exit(2);

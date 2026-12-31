@@ -94,6 +94,8 @@ global.FAKE = {
 	listings: { '/etc/apk/repositories.d': ['distfeeds.list', 'customfeeds.list'] },
 	free_kb: 10000,
 	sim: { 'nlbwmon': SIM_NLB },
+	feed: { nlbwmon: 184 * 1024 },
+	queries: [],
 	system: [],
 };
 global.FAKE.popen = (cmd) => {
@@ -122,6 +124,21 @@ global.FAKE.popen = (cmd) => {
 	// install space (#210): the fallback size of packages apk printed no size line for.
 	if (index(cmd, '/usr/bin/apk info -s ') == 0)
 		return { out: "htop-3.4.1-r1 installed size:\n180 KiB\n\n", rc: 0 };
+
+	// #403: the sizes of all missing features, from the same table as the simulated installs.
+	let q = match(cmd, /^\/usr\/bin\/apk query --available (--recursive )?--format json --fields [a-z,-]+ (.*) 2>/);
+
+	if (q) {
+		push(F.queries, cmd);
+
+		const out = [];
+
+		for (let name in split(replace(q[2], /'/g, ''), ' '))
+			if (F.feed[name])
+				push(out, { name, 'installed-size': F.feed[name], ...(q[1] ? { depends: ['libc'] } : {}) });
+
+		return { out: sprintf('%J', out), rc: 0 };
+	}
 
 	let m = match(cmd, /^\/usr\/bin\/apk (add|upgrade) --simulate -v ?(.*) 2>/);
 
@@ -232,7 +249,7 @@ test('status: counts, flash, feeds including Orbo', () => {
 	eq(s.job, null);
 });
 
-test('features: installed ones with sizes, missing ones sized by a simulated install', () => {
+test('features: installed ones with sizes, missing ones sized from the feeds', () => {
 	const f = call('features').data.features;
 
 	eq(map(f, (x) => [x.id, x.installed, x.installed_size]),
@@ -249,6 +266,36 @@ test('features: installed ones with sizes, missing ones sized by a simulated ins
 			/* tailscale (#209) */ ['tailscale', false, null],
 			/* home assistant (#258) */ ['mqtt', false, null], ['mqtt_tls', false, null],
 			/* banip (#364) */ ['banip', false, null]]);
+	eq(length(global.FAKE.queries), 2, 'two apk runs for all of them (#403)');
+});
+
+test('feature_costs: dependencies once, installed ones and the replaced build aside (#403)', () => {
+	const db = { libc: { installed_size: 9 }, 'wpad-basic': { installed_size: 700 } };
+	const direct = [{ name: 'a', 'installed-size': 10 }, { name: 'b', 'installed-size': 5 }, { name: 'wpad-mesh', 'installed-size': 1000 }];
+	const tree = [{ name: 'a', 'installed-size': 10, depends: ['lib-any', 'libc', 'c>=2'] }, { name: 'b', 'installed-size': 5, depends: ['c'] },
+		{ name: 'c', 'installed-size': 100, depends: ['a'], provides: [] }, { name: 'lib1', 'installed-size': 1, provides: ['lib-any', 'lib=1.0'] }, { name: 'libc', 'installed-size': 9 }];
+	const wanted = [{ id: 'x', packages: ['a'] }, { id: 'y', packages: ['b', 'a'] }, { id: 'mesh', packages: ['wpad-mesh'], replaces: ['wpad-basic'] }, { id: 'z', packages: ['a', 'gone'] }];
+
+	eq(P.feature_costs(wanted, db, direct, tree), { sizes: { x: 111, y: 116, mesh: 300 }, unavailable: { z: true } });
+	eq(P.feature_costs([wanted[0]], db, direct, []).sizes, { x: 10 }, 'dependencies unknown: the package alone');
+	eq([P.parse_query('ERROR'), P.parse_query(null), P.parse_query('[]')], [[], [], []]);
+});
+
+test('want: router features to install once there is Internet (#403)', () => {
+	eq(call('wanted').data, { features: [], state: 'none' });
+	eq(call('want', { features: ['nope'] }).data.error.fields, { 'features.0': 'unknown' });
+
+	const r = call('want', { features: ['mwan3', 'doh'] }).data;
+
+	eq([r.features, r.state], [['doh'], 'waiting'], 'mwan3 is there already');
+	eq(json(global.FAKE.files['/etc/orbo/packages.json']).features, ['doh']);
+	ok(index(global.FAKE.files['/etc/crontabs/root'], '* * * * * /usr/libexec/orbo-packages tick') >= 0);
+	ok(length(filter(global.FAKE.system, (c) => index(c, '/usr/libexec/orbo-packages tick now') == 0)) == 1, 'starts at once');
+
+	eq(call('want', { features: [] }).data.state, 'none');
+	eq(global.FAKE.files['/etc/orbo/packages.json'], null);
+	eq(global.FAKE.files['/etc/crontabs/root'], '');
+	global.FAKE.system = [];
 });
 
 test('want: router features to install once there is Internet (#403)', () => {
@@ -549,6 +596,27 @@ test('the terminal feature adds orbo-ttyd with --no-scripts; OpenWrt\'s ttyd cou
 
 // tailscale (#209): Orbo's slim build is what install adds; the OpenWrt package counts when installed;
 // a package missing from the feeds is reported `available: false`.
+test('Orbo\'s own builds are aarch64 only (#403): OpenWrt\'s packages elsewhere', () => {
+	const arm = P.parse_installed('P:libc\nV:1\nA:aarch64_cortex-a53\n\n'), mips = P.parse_installed('P:orbo\nV:1\nA:noarch\n\nP:libc\nV:1\nA:mips_24kc\n\n');
+	const term = P.feature('terminal'), ts = P.feature('tailscale');
+
+	eq(P.feature_packages(term, arm), { packages: ['orbo-ttyd'], variant: 'small' });
+	eq(P.feature_packages(term, mips), { packages: ['ttyd'], variant: 'stock' });
+	eq(P.install_packages(term, { ...mips, ttyd: {} }).packages, ['ttyd']);
+	eq(P.install_packages(ts, mips).packages, ['tailscale']);
+	// Home Assistant's client is OpenWrt's either way: the plain one, not the TLS alternative.
+	eq(P.install_packages(P.feature('mqtt'), mips), { packages: ['mosquitto-client-nossl'], variant: 'small' });
+
+	for (let id in map(P.features(mips, {}, {}), (x) => x.id))
+		if (!length(filter(P.feature(id).packages, (p) => match(p, /^orbo-/))))
+			eq(P.install_packages(P.feature(id), mips), P.install_packages(P.feature(id), arm), id);
+
+
+	const f = filter(P.features({ ...mips, ttyd: {} }, {}, {}), (x) => x.id == 'terminal')[0];
+
+	eq([f.installed, f.variant, f.own], [true, 'stock', null], 'no build of Orbo\'s to offer');
+});
+
 test('tailscale: orbo-tailscale by default, stock when installed, not in the feeds', () => {
 	const f = P.feature('tailscale');
 
@@ -570,6 +638,7 @@ test('tailscale: orbo-tailscale by default, stock when installed, not in the fee
 			global.FAKE.files[`${d}/rc`] ??= '0\n';
 
 	global.FAKE.sim['orbo-tailscale'] = '(1/2) Installing kmod-tun (6.12.47-r1)\n(2/2) Installing orbo-tailscale (1.106.3-r1)\nAfter this operation, 6 MiB of additional disk space will be used.\n';
+	global.FAKE.feed['orbo-tailscale'] = 6 * 1048576;
 	global.FAKE.wall += 3600;
 	ts = filter(call('features').data.features, (x) => x.id == 'tailscale')[0];
 	eq([ts.available, ts.installed_size], [null, 6 * 1048576], 'in the feed: sized');

@@ -358,8 +358,8 @@
           {/if}
           {#if mounted.length}
             {#each mounted as d (d.device)}
-              {@const s = shareOf(d, shares)}
-              {@const a = s ? addresses(host, domain, s.name) : null}
+              {const s = $derived(shareOf(d, shares))}
+              {const a = $derived(s ? addresses(host, domain, s.name) : null)}
               <div class="share" role="group" aria-label={driveName(d)}>
                 <strong>{driveName(d)}</strong>
                 <Toggle
@@ -493,9 +493,9 @@
             <div class="dirs" role="group" aria-label={t('storage.dlna.dirs')}>
               <span class="muted small">{t('storage.dlna.dirs')}</span>
               {#each mounted.filter((d) => shareOf(d, shares)) as d (d.device)}
-                {@const m = d.mount!}
-                {@const on = dlna.dirs.some((p) => under(p, m))}
-                {@const chosen = dlnaFoldersOf(dlna, m)}
+                {const m = $derived(d.mount!)}
+                {const on = $derived(dlna.dirs.some((p) => under(p, m)))}
+                {const chosen = $derived(dlnaFoldersOf(dlna, m))}
                 <Toggle
                   label={driveName(d)}
                   description={on && chosen.length
@@ -516,7 +516,7 @@
                   </Button>
                 {/if}
                 {#if picking?.mount === m}
-                  {@const pk = picking}
+                  {const pk = $derived(picking)}
                   <fieldset class="who">
                     <legend class="muted small">{t('storage.dlna.folders', { name: driveName(d) })}</legend>
                     {#if pk.error}

@@ -27,7 +27,7 @@
   <span class="progress">{t('stepper.progress', { current: current + 1, total: steps.length })}</span>
   <ol class={['steps', orientation === 'horizontal' && 'h']}>
     {#each steps as step, i (i)}
-      {@const st = stepState(i)}
+      {const st = $derived(stepState(i))}
       <li class={['step', st]} aria-current={st === 'current' ? 'step' : undefined}>
         {#if orientation === 'horizontal'}
           <span class="bar"></span>

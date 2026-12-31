@@ -60,7 +60,7 @@
       >
         {#if !collapsed}<span class="label" id="nav-{id}-{group.id}">{t(group.label)}</span>{/if}
         {#each group.items.filter((i) => !switchMode.hides(i.id)) as item (item.id)}
-          {@const on = item.id === current}
+          {const on = $derived(item.id === current)}
           <a
             class={['item', on && 'active']}
             href={href('/' + item.id)}

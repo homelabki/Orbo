@@ -173,7 +173,7 @@
   {#if own.length}
     <ul class="rows" aria-label={t('dns.names.list')}>
       {#each own as e (e.section)}
-        {@const label = e.names.join(', ')}
+        {const label = $derived(e.names.join(', '))}
         <li class="row">
           <span class="row-text">
             <strong class="mono">{label}</strong>
@@ -183,7 +183,7 @@
                 <span class="tiny bad">{t('dns.names.broken', { name: e.value })}</span>
               {/if}
             {:else}
-              {@const device = deviceAt(e.value)}
+              {const device = $derived(deviceAt(e.value))}
               <span class="tiny muted">
                 <span class="mono">{e.value}</span>{device ? ` · ${device}` : ''}
               </span>

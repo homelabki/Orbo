@@ -176,7 +176,7 @@
       <g clip-path={slide ? `url(#${uid}-clip)` : undefined}>
         <g bind:this={plot}>
           {#each lines as pts, i (i)}
-            {@const shown = pts.filter((p) => p !== null)}
+            {const shown = $derived(pts.filter((p) => p !== null))}
             {#if i === 0 && fill && shown.length > 0}
               <path
                 d="M{shown[0]!.split(',')[0]},{height} L{shown.join(' L')} L{shown

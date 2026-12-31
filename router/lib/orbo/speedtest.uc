@@ -81,7 +81,7 @@ function valid_url(u) {
 }
 
 function valid_host(h) {
-	return type(h) == 'string' && !!match(h, /^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/);
+	return type(h) == 'string' && length(h) <= 253 && !!match(h, /^[A-Za-z0-9][A-Za-z0-9.:-]*$/);
 }
 
 /** The `orbo.speedtest` section (or null) → settings with defaults; invalid values fall back. */

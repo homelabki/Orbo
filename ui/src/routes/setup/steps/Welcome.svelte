@@ -110,6 +110,9 @@
     '6g': { name: '6 GHz', note: t('setup.welcome.radio.6g') },
   };
 
+  /** #403: with less than 128 MB (about 117 MiB usable) the router runs out of memory with Orbo. */
+  const MIN_RAM = 100_000 * 1024;
+
   const speed = (mbit?: number) => (mbit ? (mbit >= 1000 ? `${mbit / 1000} Gbps` : `${mbit} Mbps`) : '');
   const panel = $derived<Port[]>(
     (ports ?? []).map((p) => ({
@@ -247,6 +250,11 @@
       <Banner tone="warning" title={outcome.title}>
         {outcome.body}
         {t('setup.welcome.restore.reverted')}
+      </Banner>
+    {/if}
+    {#if ram && ram < MIN_RAM}
+      <Banner tone="danger" title={t('setup.welcome.lowRam.title')}>
+        {t('setup.welcome.lowRam.body', { size: formatSize(ram) })}
       </Banner>
     {/if}
 

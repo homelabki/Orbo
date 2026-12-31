@@ -97,7 +97,7 @@
           type="button"
           role="menuitem"
           tabindex="-1"
-          class:danger={item.danger}
+          class={[item.danger && 'danger']}
           onclick={() => pick(item)}
         >
           {item.label}

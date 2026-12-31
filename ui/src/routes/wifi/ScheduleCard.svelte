@@ -117,7 +117,7 @@
           </div>
           <ul>
             {#each list as x (x.id)}
-              {@const label = scheduleWhen(x)}
+              {const label = $derived(scheduleWhen(x))}
               <li>
                 <span class="hours">{label}</span>
                 {#key `${x.enabled}:${busy}`}

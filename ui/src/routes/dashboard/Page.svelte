@@ -304,7 +304,7 @@
 </script>
 
 {#snippet use(label: string, value: number, total: number, tone?: 'warning' | 'danger')}
-  {@const pct = total ? Math.round((value / total) * 100) : 0}
+  {const pct = $derived(total ? Math.round((value / total) * 100) : 0)}
   <div class="use">
     <div class="row small">
       <span>{label}</span>
@@ -361,7 +361,7 @@
   </div>
   <div class="links">
     {#if sw}
-      {@const up = ports.data?.find((p) => p.uplink)}
+      {const up = $derived(ports.data?.find((p) => p.uplink))}
       <div class="link solid plain">
         <span class="lbl lan">{up ? t('ports.port', { label: up.label }) : ' '}</span>
         <span class="line"></span>
@@ -451,7 +451,7 @@
       >
         {#if wan.data}
           {#each uplinks as u (u.interface)}
-            {@const st = stateOf(u)}
+            {const st = $derived(stateOf(u))}
             <div class="uplink">
               <div class="row">
                 <RoleTag role={roleOf(u)}>

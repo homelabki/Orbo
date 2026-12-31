@@ -29,6 +29,15 @@ st() { ubus call orbo.speedtest status; }
 field() { jsonfilter -e "$1"; }
 
 # wait_done: polls status until the run ends (at most 120 s); prints the phases it saw.
+# The runner writes the state, then the event: a fast reader may come in between.
+has_event() {
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		ubus call orbo.events list '{"type":["system"]}' | grep -q "$1" && return 0
+		sleep 1
+	done
+	return 1
+}
+
 wait_done() {
 	i=0
 	phases=
@@ -112,7 +121,7 @@ check "the result counts what moved" [ "${bytes:-0}" -gt 0 -a "${bytes:-0}" -le 
 check "one result in the history" [ "$(ubus call orbo.speedtest history | jsonfilter -e '@.results[*].ts' | wc -l)" = 1 ]
 check "RAM state is private" [ "$(ls -ld "$DIR" | cut -c1-10)" = drwx------ ]
 check "no flash file by default" [ ! -e "$DB" ]
-check "an event was recorded" sh -c "ubus call orbo.events list '{\"type\":[\"system\"]}' | grep -q events.speedtest.done"
+check "an event was recorded" has_event events.speedtest.done
 check "no upload payload left in /tmp" [ ! -e "$DIR/up.bin" ]
 
 # --- cancel ------------------------------------------------------------------------------
@@ -141,7 +150,7 @@ wait_done
 s=$(st)
 check "unreachable server: failed" [ "$(echo "$s" | field '@.state')" = failed ]
 check "with error unreachable" [ "$(echo "$s" | field '@.error')" = unreachable ]
-check "and a warning event" sh -c "ubus call orbo.events list '{\"type\":[\"system\"]}' | grep -q events.speedtest.failed"
+check "and a warning event" has_event events.speedtest.failed
 
 check "invalid line is refused" sh -c "! ubus call orbo.speedtest start '{\"iface\":\"lan\"}' >/dev/null 2>&1"
 

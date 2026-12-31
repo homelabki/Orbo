@@ -180,7 +180,10 @@
   <!-- Before the install: Orbo's slim build, and whether it fits. -->
   {#if space.fits === false}
     <Banner tone="danger" title={t('ts.space.noFitTitle')}>
-      {t('ts.space.noFitSmall', { need: space.need ?? '', free: space.free ?? '' })}
+      {t(info?.variant === 'stock' ? 'ts.space.noFitStock' : 'ts.space.noFitSmall', {
+        need: space.need ?? '',
+        free: space.free ?? '',
+      })}
       {t('ts.space.howTo')}
       {#snippet actions()}
         <Button variant="ghost" href="#/vpn">{t('ts.space.wireguard')}</Button>
@@ -188,6 +191,11 @@
           {t('ts.space.extroot')}
         </Button>
       {/snippet}
+    </Banner>
+  {:else if info?.variant === 'stock'}
+    <!-- Orbo's slim build is arm64 only (#403) -->
+    <Banner tone="info" title={t('ts.space.stockTitle')}>
+      {t('ts.space.stock', { need: space.need ?? '28 MB' })}
     </Banner>
   {:else}
     <Banner tone="info" title={t('ts.space.smallTitle')}>

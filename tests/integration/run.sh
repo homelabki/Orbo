@@ -93,7 +93,9 @@ eval "set -- $args"
 qemu_pid=$!
 st_pid=
 relay_pid=
+preload_pid=
 cleanup() {
+  [ -z "$preload_pid" ] || kill "$preload_pid" 2>/dev/null || true # package preload
   kill "$qemu_pid" 2>/dev/null || true
   wait "$qemu_pid" 2>/dev/null || true
   [ -z "$st_pid" ] || kill "$st_pid" 2>/dev/null || true # speedtest (#61)
@@ -167,6 +169,16 @@ until vm 'apk update' >"$logs/apk-update.log" 2>&1; do
   [ "$(date +%s)" -lt "$deadline" ] || die "apk update keeps failing, see $logs/apk-update.log"
   sleep 10
 done
+
+# The mirror sometimes stalls for a minute in the middle of a file, longer than the VM's wget waits. So the relay
+# gets what the tests install now, in the background: it is complete by the time a test asks for it.
+vm 'for p in tailscale ttyd mosquitto-ssl mosquitto-client-ssl mosquitto-client-nossl msmtp ksmbd-server minidlna \
+    banip netifyd miniupnpd-nftables avahi-nodbus-daemon ccrypt relayd ip-full kmod-veth mwan3 sqm-scripts \
+    wireguard-tools https-dns-proxy; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
+  sed -n 's|^http://10\.0\.2\.2:|http://127.0.0.1:|p' | sort -u >"$work/preload.txt" || true
+log "preloading $(wc -l <"$work/preload.txt" | tr -d ' ') packages"
+xargs -n 1 -P 4 curl -s -o /dev/null <"$work/preload.txt" >/dev/null 2>&1 &
+preload_pid=$!
 
 # --- install, the way a user with a Wi-Fi image does ----------------------------
 # Stock Wi-Fi images ship wpad-basic-mbedtls, and orbo must install next to it.
@@ -547,6 +559,8 @@ vm "grep -q orbo-wifischedule /etc/crontabs/root" && fail "wifischedule cron lin
 # lights (#400): removal takes the cron line and the boot link with it.
 vm "grep -q orbo-leds /etc/crontabs/root" && fail "lights cron line removed" || pass "lights cron line removed"
 vm "ls /etc/rc.d/*orbo-leds" >/dev/null 2>&1 && fail "lights boot link removed" || pass "lights boot link removed"
+# poe (#402): removal takes the cron line with it.
+vm "grep -q orbo-poe /etc/crontabs/root" && fail "poe cron line removed" || pass "poe cron line removed"
 # wi-fi quality (#355): removal takes the cron line with it.
 vm "grep -q orbo-wifiquality /etc/crontabs/root" && fail "wifiquality cron line removed" || pass "wifiquality cron line removed"
 # data allowance (#363): removal takes the cron line, the cut-off table and the boot link with it.
@@ -628,6 +642,8 @@ expect_code "8889 serves / after reinstall" 200 "https://127.0.0.1:$p_https/"
 [ "$(vm "grep -c '/usr/libexec/orbo-wifischedule tick' /etc/crontabs/root")" = 1 ] && pass "wifischedule cron line back once after reinstall" || fail "wifischedule cron line back once after reinstall"
 # lights (#400): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-leds tick' /etc/crontabs/root")" = 1 ] && pass "lights cron line back once after reinstall" || fail "lights cron line back once after reinstall"
+# poe (#402): the cron line comes back once.
+[ "$(vm "grep -c '/usr/libexec/orbo-poe tick' /etc/crontabs/root")" = 1 ] && pass "poe cron line back once after reinstall" || fail "poe cron line back once after reinstall"
 # wi-fi quality (#355): the cron line comes back once.
 [ "$(vm "grep -c '/usr/libexec/orbo-wifiquality sample' /etc/crontabs/root")" = 1 ] && pass "wifiquality cron line back once after reinstall" || fail "wifiquality cron line back once after reinstall"
 # dns (#56): the cron line comes back once; https-dns-proxy is taken over again (no instance, dnsmasq untouched).

@@ -59,6 +59,9 @@ global.FAKE.popen = (cmd) => {
 	return { out: index(cmd, 'apk') >= 0 ? 'orbo-9.9.9-r1 noarch {orbo} (Apache-2.0) [upgradable from: orbo-1.7.0-r1]\n' : '', rc: 0 };
 };
 
+// The script's clock stands still: on a slow CPU loading it takes over a second (#403).
+global.time = () => global.FAKE.wall;
+
 const F = global.FAKE.files;
 
 function load(state) {

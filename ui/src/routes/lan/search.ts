@@ -38,10 +38,19 @@ export const entries: SearchModule['entries'] = () => [
 
 /** Each local network (Home, Guests, Smart home, VLANs) with its address; "guest" finds the Guest port role. */
 export const provider: SearchModule['provider'] = async () => {
-  const [net, dhcp] = await Promise.all([backend.uci.get('network'), backend.uci.get('dhcp')]);
-  if (!net.ok) return [];
+  const [net, dhcp, poe] = await Promise.all([
+    backend.uci.get('network'),
+    backend.uci.get('dhcp'),
+    backend.poe.status(),
+  ]);
+  // PoE (#402): only on a device that has it.
+  const power =
+    poe.ok && poe.data.available
+      ? [setting('lan', 'ports', { title: 'search.setting.poe', keywords: 'search.kw.poe' })]
+      : [];
+  if (!net.ok) return power;
   const cfg = { network: net.data, ...(dhcp.ok ? { dhcp: dhcp.data } : {}) };
-  return readNetworks(cfg).map((n): SearchEntry => ({
+  const nets = readNetworks(cfg).map((n): SearchEntry => ({
     id: `lan.network.${n.id}`,
     group: 'settings',
     title: t('search.lan.network', { name: netTitle(n) }),
@@ -52,4 +61,5 @@ export const provider: SearchModule['provider'] = async () => {
     route: `/lan?network=${n.id}`,
     field: `network-${n.id}`,
   }));
+  return [...power, ...nets];
 };

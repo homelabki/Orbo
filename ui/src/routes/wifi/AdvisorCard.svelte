@@ -97,7 +97,7 @@
         onchange={(v) => (pick = v)}
       />
     {/if}
-    {@const m = message(shown)}
+    {const m = $derived(message(shown))}
     <Banner tone={m.tone} title={m.title}>
       {m.body}
       {#snippet actions()}

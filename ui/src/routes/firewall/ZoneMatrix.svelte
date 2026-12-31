@@ -41,7 +41,7 @@
                   {t('firewall.cell.same')}
                 </span>
               {:else}
-                {@const s = cellState(matrix.get(r.name, c.name))}
+                {const s = $derived(cellState(matrix.get(r.name, c.name)))}
                 <Badge tone={TONE[s]} dot={false}>{t(`firewall.cell.${s}`)}</Badge>
               {/if}
             </td>

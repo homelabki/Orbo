@@ -418,7 +418,7 @@
           <dt>{t('settings.about.license')}</dt>
           <dd>Apache-2.0</dd>
           {#if luci.installed}
-            {@const port = luci.status?.http_port ?? null}
+            {const port = $derived(luci.status?.http_port ?? null)}
             <dt>LuCI</dt>
             <dd>
               {port == null ? t('settings.about.luciNoPort') : t('settings.about.luci', { port })}

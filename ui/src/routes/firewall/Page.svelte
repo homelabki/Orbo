@@ -150,7 +150,7 @@
     />
   {/if}
 {:else}
-  {@const c = cfg.data}
+  {const c = $derived(cfg.data)}
   <div class="head">
     <span class={['shield', open && 'warn']}><Icon name="firewall" size={22} /></span>
     <div class="head-text">

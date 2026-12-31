@@ -17,7 +17,7 @@
 <Banner tone="warning" title={t('terminal.warnTitle')}>{t('terminal.warn')}</Banner>
 
 <FeatureGate feature="terminal" learnMore="https://github.com/tsl0922/ttyd">
-  {@const own = features.get('terminal')}
+  {const own = $derived(features.get('terminal'))}
   <!-- #310: OpenWrt's ttyd: offer Orbo's build; where it cannot run (libwebsockets 5), instead of the terminal. -->
   {#if own?.own}<InstallCard feature="terminal" learnMore={null} />{/if}
   {#if !own?.stock_broken}<Terminal />{/if}
