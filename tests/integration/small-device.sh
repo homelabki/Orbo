@@ -55,7 +55,13 @@ log "$QEMU $args"
 eval "set -- $args"
 "$QEMU" "$@" -serial "file:$logs/console.log" -monitor none -display none </dev/null >"$logs/qemu.log" 2>&1 &
 qemu_pid=$!
-trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true' EXIT INT TERM
+relay_pid=
+cleanup() {
+  kill "$qemu_pid" 2>/dev/null || true
+  wait "$qemu_pid" 2>/dev/null || true
+  [ -z "$relay_pid" ] || kill "$relay_pid" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
 
 vm() {
   ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 \
@@ -73,6 +79,12 @@ until_ok() {
 }
 
 until_ok 400 "SSH" vm true
+# Packages come through a relay on the host that retries cut downloads, as in run.sh.
+python3 "$root/tests/integration/feed-relay.py" "$work/feed-cache" "$work/feed-relay.port" >"$logs/feed-relay.log" 2>&1 &
+relay_pid=$!
+until_ok 20 "the package relay" test -s "$work/feed-relay.port"
+vm "sed -i 's|https://downloads.openwrt.org|http://10.0.2.2:$(cat "$work/feed-relay.port")|' /etc/apk/repositories.d/distfeeds.list" ||
+  die "cannot point the VM at the package relay"
 until_ok 180 "Internet in the VM" vm 'nslookup downloads.openwrt.org'
 log "up: $(vm 'cat /etc/apk/arch; uname -m; free | sed -n 2p' | tr '\n' ' ')"
 
