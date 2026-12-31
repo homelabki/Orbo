@@ -260,9 +260,93 @@ function password_kind(pw) {
 	return substr(pw, 0, 3) == '$p$' ? 'shadow' : 'hash';
 }
 
+/* ── two-step sign-in (#395): the gate on a login section ────────────────── */
+
+// An account with two-step sign-in keeps its lists and gets three more entries: `!orbo` and
+// `!orbo-family` (rpcd checks negations first), so the password alone opens a session without any
+// of Orbo's groups, in Orbo and in LuCI alike, and `orbo-twostep`, the group that may only check a
+// code (router/ucode/orbo-twostep.uc then grants the groups to that session).
+/** Orbo's groups behind the code: every group of router/acl/orbo.json but the two open ones. */
+const GATED = ['orbo', 'orbo-family'];
+const GATE = map(GATED, (g) => '!' + g);
+const TWOSTEP = 'orbo-twostep';
+
+/** rpcd reads `list` options only: a string `option read` grants nothing. */
+const lists = (v) => type(v) == 'array' ? v : [];
+
+function is_gated(read) {
+	return (GATE[0] in lists(read)) && (TWOSTEP in lists(read));
+}
+
+/** The account's own list, without the gate (untouched when there is no gate). */
+function ungate(list, gated) {
+	return gated ? filter(as_list(list), (p) => !(p in GATE) && p != TWOSTEP) : as_list(list);
+}
+
+/** { read, write } to store for an account whose own lists are `read` and `write` (null = no list). */
+function gate(read, write) {
+	return {
+		read: [...as_list(read), ...GATE, TWOSTEP],
+		write: length(as_list(write)) ? [...as_list(write), ...GATE] : null,
+	};
+}
+
+/** Lists that already name the gate's entries (made by hand): two-step could not be undone safely. */
+function gate_conflict(read, write) {
+	return length(filter([...as_list(read), ...as_list(write)], (p) => (p in GATE) || p == TWOSTEP)) > 0;
+}
+
+/** rpcd's own check (rpc_login_test_permission): may lists `l` = { read, write } use `group`? */
+function permits(l, perm, group) {
+	const pats = lists(l[perm]);
+
+	for (let p in pats)
+		if (substr(p, 0, 1) == '!' && wildcard(group, ltrim(substr(p, 1))))
+			return false;
+
+	for (let p in pats)
+		if (p != '' && substr(p, 0, 1) != '!' && wildcard(group, p))
+			return true;
+
+	return perm == 'read' ? permits(l, 'write', group) : false;
+}
+
+/**
+ * What rpcd would have granted from the gated groups of `acl` (orbo.json) to an account with its
+ * own lists `l`: { scope: [[object, function], …] }, for `session grant`.
+ */
+function grants(acl, l) {
+	const out = {};
+
+	for (let group in GATED) {
+		for (let perm in ['read', 'write']) {
+			const scopes = acl?.[group]?.[perm];
+
+			if (!scopes || !permits(l, perm, group))
+				continue;
+
+			for (let scope, objects in scopes) {
+				out[scope] ??= [];
+
+				if (type(objects) == 'array')
+					for (let o in objects)
+						push(out[scope], [o, perm]);
+				else
+					for (let o, fns in objects)
+						for (let f in fns)
+							push(out[scope], [o, f]);
+			}
+
+			push(out['access-group'] ??= [], [group, perm]);
+		}
+	}
+
+	return out;
+}
+
 /** One login section as the API shows it (never the password itself). */
 function account(s) {
-	const read = as_list(s.read), write = as_list(s.write);
+	const twostep = is_gated(s.read), read = ungate(s.read, twostep), write = ungate(s.write, twostep);
 
 	return {
 		username: s.username,
@@ -271,6 +355,7 @@ function account(s) {
 		password: password_kind(s.password),
 		read,
 		write,
+		twostep,
 	};
 }
 
@@ -344,5 +429,6 @@ function section_name(username, taken) {
 
 export {
 	ROLES, FAMILY, ROUNDS, sha256, sha256_soft, sha256_crypt, salt_from, hash_password, role_of, lists_for, password_kind, accounts,
-	check_username, check_password, admins_after, section_name
+	check_username, check_password, admins_after, section_name,
+	GATED, TWOSTEP, is_gated, ungate, gate, gate_conflict, permits, grants
 };

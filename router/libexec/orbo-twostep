@@ -1,0 +1,107 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Two-step sign-in (#395), installed as /usr/libexec/orbo-twostep: the way back over SSH for who lost
+// both the phone and the recovery codes. It edits the files itself, so it works without rpcd too.
+//
+//   list          the accounts with two-step sign-in, and the router's time (codes depend on it)
+//   off <user>    turns it off for that account (root without a name); the password is enough again
+//   release       package removal: /etc/config/rpcd without Orbo's entries, the secrets stay
+
+'use strict';
+
+import { readfile, open, rename, unlink } from 'fs';
+import { cursor } from 'uci';
+import * as T from 'orbo.twostep';
+import { files } from 'orbo.files';
+
+const F = files({ readfile, open, rename });
+
+function each_user(fn) {
+	const names = {};
+
+	cursor().foreach('rpcd', 'login', (s) => {
+		if (type(s.username) == 'string')
+			names[s.username] = true;
+	});
+
+	for (let n in keys(names))
+		fn(n);
+}
+
+function ungate(names) {
+	const c = cursor();
+
+	if (length(filter(names, (n) => T.set_gate(c, n, false))))
+		c.commit('rpcd');
+}
+
+function main(cmd, user) {
+	const db = T.parse(readfile(T.FILE));
+
+	switch (cmd) {
+	case 'list': {
+		const t = localtime();
+
+		for (let n, u in db?.users ?? {})
+			printf('%s: two-step sign-in is on, %d recovery codes left\n', n, length(u.codes ?? []));
+
+		if (!db)
+			printf('%s is damaged: "off" starts it again, for every account\n', T.FILE);
+		else if (!length(db.users))
+			print('No account has two-step sign-in.\n');
+
+		printf('Router time: %04d-%02d-%02d %02d:%02d:%02d\n', t.year, t.mon, t.mday, t.hour, t.min, t.sec);
+		return 0;
+	}
+
+	case 'off': {
+		const name = user ?? 'root';
+
+		// A damaged file helps nobody sign in: drop it, for every account.
+		if (!db) {
+			const all = [];
+
+			each_user((n) => push(all, n));
+			ungate(all);
+			unlink(T.FILE);
+			print('Two-step sign-in is off for every account (its file was damaged).\n');
+			return 0;
+		}
+
+		ungate([name]);
+
+		if (!db.users[name]) {
+			printf('Two-step sign-in was not on for %s.\n', name);
+			return 1;
+		}
+
+		delete db.users[name];
+
+		if (!F.save(T.FILE, db)) {
+			printf('Cannot write %s: is the storage full?\n', T.FILE);
+			return 1;
+		}
+
+		printf('Two-step sign-in is off for %s: sign in with the password alone.\n', name);
+		return 0;
+	}
+
+	case 'release': {
+		const all = [];
+
+		each_user((n) => push(all, n));
+		ungate(all);
+		return 0;
+	}
+	}
+
+	print('Usage: orbo-twostep list | off [user]\n');
+	return 1;
+}
+
+if (global.ORBO_TWOSTEP_TEST)
+	return { main };
+
+exit(main(ARGV[0], ARGV[1]));

@@ -122,8 +122,8 @@ const names = (r) => map(r.data.accounts, (a) => `${a.username}:${a.role}`);
 test('list: root and a LuCI-made account, no password shown', () => {
 	reset({ luci_ro: { '.type': 'login', username: 'viewer', password: '$1$x$y', read: ['*'] } });
 	const r = call('list');
-	eq(r.data.accounts[0], { username: 'root', role: 'admin', root: true, password: 'shadow', read: ['*'], write: ['*'] });
-	eq(r.data.accounts[1], { username: 'viewer', role: 'readonly', root: false, password: 'hash', read: ['*'], write: [] });
+	eq(r.data.accounts[0], { username: 'root', role: 'admin', root: true, password: 'shadow', read: ['*'], write: ['*'], twostep: false });
+	eq(r.data.accounts[1], { username: 'viewer', role: 'readonly', root: false, password: 'hash', read: ['*'], write: [], twostep: false });
 });
 
 test('add: hash, lists, named section; rules', () => {

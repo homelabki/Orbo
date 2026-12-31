@@ -12,13 +12,14 @@
   import { t } from '$i18n';
   import { luciUrl } from '$lib/luci';
   import { VERSION } from '$lib/version';
-  import { routerHint, signedIn, type LoginReason } from '$lib/session.svelte';
+  import { routerHint, session, signedIn, type LoginReason } from '$lib/session.svelte';
   import { storedUser } from '$lib/access.svelte'; // accounts (#257)
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Logo from '$lib/components/Logo.svelte';
   import TextField from '$lib/components/TextField.svelte';
+  import Code from './Code.svelte'; // two-step sign-in (#395)
   import { clearThrottle, delayFor, readThrottle, recordFailure, secondsLeft } from './throttle';
 
   interface Props {
@@ -115,70 +116,74 @@
       </div>
     </div>
 
-    <form onsubmit={submit} aria-label={t('login.form')} aria-busy={busy}>
-      {#if reason === 'expired' && !failure}
-        <Banner tone="warning" title={t('login.expired.title')}>{t('login.expired.body')}</Banner>
-      {:else if reason === 'signed-out' && !failure}
-        <Banner tone="info">{t('login.signedOut')}</Banner>
-      {:else if reason === 'no-access' && !failure}
-        <Banner tone="warning" title={t('login.noAccess.title')}>{t('login.noAccess.body')}</Banner>
-      {/if}
+    {#if session.phase === 'code'}
+      <Code />
+    {:else}
+      <form onsubmit={submit} aria-label={t('login.form')} aria-busy={busy}>
+        {#if reason === 'expired' && !failure}
+          <Banner tone="warning" title={t('login.expired.title')}>{t('login.expired.body')}</Banner>
+        {:else if reason === 'signed-out' && !failure}
+          <Banner tone="info">{t('login.signedOut')}</Banner>
+        {:else if reason === 'no-access' && !failure}
+          <Banner tone="warning" title={t('login.noAccess.title')}>{t('login.noAccess.body')}</Banner>
+        {/if}
 
-      <div class="user">
+        <div class="user">
+          <TextField
+            label={t('login.user')}
+            bind:value={username}
+            name="username"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false"
+            mono
+            icon="user"
+            hint={t('login.userHint')}
+          />
+        </div>
         <TextField
-          label={t('login.user')}
-          bind:value={username}
-          name="username"
-          autocomplete="username"
+          id={FIELD}
+          label={t('login.password')}
+          type={show ? 'text' : 'password'}
+          name="password"
+          autocomplete="current-password"
           autocapitalize="off"
           spellcheck="false"
-          mono
-          icon="user"
-          hint={t('login.userHint')}
-        />
-      </div>
-      <TextField
-        id={FIELD}
-        label={t('login.password')}
-        type={show ? 'text' : 'password'}
-        name="password"
-        autocomplete="current-password"
-        autocapitalize="off"
-        spellcheck="false"
-        bind:value={password}
-      >
-        {#snippet end()}
-          <button
-            type="button"
-            class="reveal"
-            aria-pressed={show}
-            aria-controls={FIELD}
-            onclick={() => (show = !show)}
-          >
-            <Icon name={show ? 'eye-off' : 'eye'} size={18} />
-            <span class="sr-only">{t('login.showPassword')}</span>
-          </button>
-        {/snippet}
-      </TextField>
-      <label class="check">
-        <input type="checkbox" bind:checked={keep} />
-        {t('login.keep')}
-      </label>
+          bind:value={password}
+        >
+          {#snippet end()}
+            <button
+              type="button"
+              class="reveal"
+              aria-pressed={show}
+              aria-controls={FIELD}
+              onclick={() => (show = !show)}
+            >
+              <Icon name={show ? 'eye-off' : 'eye'} size={18} />
+              <span class="sr-only">{t('login.showPassword')}</span>
+            </button>
+          {/snippet}
+        </TextField>
+        <label class="check">
+          <input type="checkbox" bind:checked={keep} />
+          {t('login.keep')}
+        </label>
 
-      {#if failure === 'wrong'}
-        <Banner tone="danger" title={t('login.wrong')}>
-          {left > 0 ? t('login.wait', { seconds: wait }) : t('login.wrongBody')}
-        </Banner>
-      {:else if failure === 'unreachable'}
-        <Banner tone="danger" title={t('login.unreachable')}>{t('login.unreachableBody')}</Banner>
-      {/if}
+        {#if failure === 'wrong'}
+          <Banner tone="danger" title={t('login.wrong')}>
+            {left > 0 ? t('login.wait', { seconds: wait }) : t('login.wrongBody')}
+          </Banner>
+        {:else if failure === 'unreachable'}
+          <Banner tone="danger" title={t('login.unreachable')}>{t('login.unreachableBody')}</Banner>
+        {/if}
 
-      <Button type="submit" variant="primary" size="lg" readonlyOk disabled={busy || left > 0 || !password}>
-        {#if busy}{t('login.signingIn')}
-        {:else if left > 0}{t('login.submitWait', { seconds: left })}
-        {:else}{t('login.submit')}{/if}
-      </Button>
-    </form>
+        <Button type="submit" variant="primary" size="lg" readonlyOk disabled={busy || left > 0 || !password}>
+          {#if busy}{t('login.signingIn')}
+          {:else if left > 0}{t('login.submitWait', { seconds: left })}
+          {:else}{t('login.submit')}{/if}
+        </Button>
+      </form>
+    {/if}
 
     <div class="foot">
       <a href={luciUrl()} target="_blank" rel="noopener noreferrer">
@@ -244,7 +249,7 @@
     line-height: 20px;
     color: var(--ink-muted);
   }
-  form {
+  .card :global(form) {
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -281,7 +286,7 @@
     margin: 0;
     accent-color: var(--accent);
   }
-  form :global(button[type='submit']) {
+  .card :global(form button[type='submit']) {
     width: 100%;
   }
   .foot {
