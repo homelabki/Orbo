@@ -1,0 +1,1 @@
+export{s as default}from"./system-BJTwtR_e.js";
