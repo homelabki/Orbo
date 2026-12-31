@@ -84,7 +84,7 @@
 {/if}
 
 {#if ask}
-  {@const { action, port, risk } = ask}
+  {const { action, port, risk } = $derived(ask)}
   <Modal
     open
     title={t(`lan.poe.${action}Title`, { label: port.label })}
