@@ -138,6 +138,7 @@ call('session', 'grant', { ubus_rpc_session: sid, scope: 'uci', objects: grants 
 const status = () => call('orbo.wifipass', 'status');
 let s = status();
 
+print(run('cat /tmp/wifipass.dbg; ubus call orbo.wifipass status >/dev/null; /etc/init.d/rpcd restart; sleep 3; ubus call orbo.wifipass status >/dev/null; echo restarted; cat /tmp/wifipass.dbg; for i in /sys/class/ieee80211/*; do echo $i; cat $i/index; done; iw phy | grep -E "Wiphy|AP/VLAN"'), '\n'); exit(1); // TEMPORARY (#392)
 check('stock wpad: several passwords, Guest too', s?.ready && s.networks?.[0]?.targets?.guest == 'ok' && s.networks[0].targets.lan == 'ok', s ?? conn.error());
 check('said before: becomes WPA2, fast roaming goes off', s?.networks?.[0]?.wpa2 === false && s.networks[0].roaming === true, s?.networks);
 

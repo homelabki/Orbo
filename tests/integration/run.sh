@@ -480,6 +480,7 @@ done
 for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   [ -f "$t" ] || continue
   name=$(basename "$t")
+  case "$name" in guestpass.uc|mesh.uc|meshnet.uc|wifi.uc|wifipass.uc) ;; *) continue ;; esac # TEMPORARY (#392)
   case "$name" in *.uc) runner='ucode' ;; *) runner='sh' ;; esac
   tlog="$logs/router-test-${name%.*}.log"
   # No dnsmasq restart between tests (#141): Orbo makes procd always respawn it, so the dozens of
@@ -496,6 +497,7 @@ for t in "$root"/router/tests/*.sh "$root"/router/tests/*.uc; do
   fi
 done
 
+die "TEMPORARY: focused run"
 # --- remove and reinstall -------------------------------------------------------
 
 # feed_check <when>: can the VM still reach the package feeds? Logged (with the network state
