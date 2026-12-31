@@ -228,6 +228,66 @@ test('adopt: installed features leave the list, https-dns-proxy is taken over', 
 	eq(global.FAKE.files['/etc/config/sqm.apk-new'], null);
 });
 
+/** The router right after the stock https-dns-proxy started: dnsmasq points at it. `o`: options of `main`. */
+const stock_proxy = (ports, o) => {
+	const servers = map(ports, (p) => `127.0.0.1#${p}`), hdp = { config: sec('main', { force_dns: '1', dnsmasq_config_update: '*', ...(o ?? {}) }) };
+
+	for (let i, p in ports)
+		hdp[`cfg0${i}`] = sec('https-dns-proxy', { resolver_url: 'https://dns.example/dns-query', listen_port: `${p}` });
+
+	return conf({
+		'https-dns-proxy': hdp,
+		dhcp: { cfg01: sec('dnsmasq', { noresolv: '1', server: ['/lan.example/192.0.2.9', ...servers], doh_server: servers, doh_backup_server: ['198.51.100.1'], doh_backup_noresolv: '-1' }) },
+	});
+};
+const JOB = (pkgs) => ({ '/etc/init.d/https-dns-proxy': 'x', '/tmp/orbo/packages/jobs/j5/meta.json': sprintf('%J', { id: 'j5', action: 'install', packages: pkgs, started: T0 }) });
+const left = () => filter(keys(global.FAKE.uciconf.dhcp.cfg01), (k) => index(k, 'doh_') == 0);
+
+test('DNS over HTTPS never turns itself on: Orbo installed the package, its defaults are undone', () => {
+	setup(DB18 + pkg('https-dns-proxy'), stock_proxy([5053, 5054]), JOB(['https-dns-proxy']));
+	global.FAKE.listings['/tmp/orbo/packages/jobs'] = ['j5'];
+	run.main('adopt');
+
+	const u = global.FAKE.uciconf;
+
+	eq(u.dhcp.cfg01.server, ['/lan.example/192.0.2.9']);
+	eq(left(), []);
+	eq([u['https-dns-proxy'].cfg00, u['https-dns-proxy'].config.force_dns, u['https-dns-proxy'].config.dnsmasq_config_update], [null, '0', '-']);
+});
+
+test('https-dns-proxy already in use before Orbo: encrypted DNS stays on', () => {
+	// Orbo's own install (`doh`), or its job for something else. Ports of their own too.
+	for (let cmd in ['doh', 'adopt'])
+		for (let ports in [[5053, 5054], [5353]]) {
+			setup(DB18 + pkg('https-dns-proxy'), stock_proxy(ports), JOB(['mwan3']));
+			global.FAKE.listings['/tmp/orbo/packages/jobs'] = ['j5'];
+			run.main(cmd);
+
+			const u = global.FAKE.uciconf;
+
+			eq(u.dhcp.cfg01.server, ['/lan.example/192.0.2.9', ...map(ports, (p) => `127.0.0.1#${p}`)], cmd);
+			eq([u.dhcp.cfg01.noresolv, left()], ['1', []]);
+			eq(u['https-dns-proxy'].cfg00.resolver_url, 'https://dns.example/dns-query');
+			eq([u['https-dns-proxy'].config.dnsmasq_config_update, u['https-dns-proxy'].config.force_dns], ['-', '1'], 'their redirect stays');
+
+			// The next upgrade of Orbo changes nothing more.
+			const now = sprintf('%J', u);
+
+			run.main('doh');
+			eq(sprintf('%J', u), now);
+		}
+});
+
+test('https-dns-proxy written by hand, dnsmasq pointed at it by hand: untouched', () => {
+	const cfg = stock_proxy([5353], { dnsmasq_config_update: '-' });
+
+	cfg.dhcp.cfg01 = sec('dnsmasq', { '.name': 'cfg01', noresolv: '1', server: ['127.0.0.1#5353'] });
+	setup(DB18 + pkg('https-dns-proxy'), cfg, JOB([]));
+	run.main('doh');
+	eq(global.FAKE.uciconf.dhcp.cfg01.server, ['127.0.0.1#5353']);
+	eq(global.FAKE.uciconf['https-dns-proxy'].cfg00.listen_port, '5353');
+});
+
 test('adopt: DNS over HTTPS chosen in the wizard starts once the proxy answers', () => {
 	const cfg = conf({ 'https-dns-proxy': { config: sec('main', {}) }, orbo: { main: sec('orbo', { configured: '1' }), dns: sec('dns', { doh_pending: 'setup' }) } });
 

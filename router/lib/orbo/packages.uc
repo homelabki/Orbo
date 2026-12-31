@@ -791,10 +791,26 @@ function is_router(cfg) {
 		!(relay?.['.type'] == 'interface' && U.opt(relay, 'proto') == 'relay' && U.opt(relay, 'disabled') != '1');
 }
 
+/**
+ * A test for the `server` entries of dnsmasq that are the DNS-over-HTTPS proxy: Orbo's ports, and those of the
+ * instances configured (an owner who set it up before Orbo may use others; without a port they count from 5053).
+ */
+function doh_server_test(cfg) {
+	const ports = {};
+	let next = 5053;
+
+	for (let s in U.sections(cfg, 'https-dns-proxy', 'https-dns-proxy'))
+		ports[`127.0.0.1#${U.opt(s, 'listen_port') ?? next++}`] = true;
+
+	return (x) => match(x, DOH_SERVER) != null || !!ports[x];
+}
+
 /** dnsmasq forwards to the DNS-over-HTTPS proxy: without it, nothing resolves. */
 function uses_doh(cfg) {
+	const is_proxy = doh_server_test(cfg);
+
 	for (let s in U.sections(cfg, 'dhcp', 'dnsmasq'))
-		if (length(filter(U.list(s, 'server'), (x) => match(x, DOH_SERVER))))
+		if (length(filter(U.list(s, 'server'), is_proxy)))
 			return true;
 
 	return false;
@@ -949,7 +965,7 @@ function want_view(want, last, job) {
 /* /router packages (#403) */
 
 export {
-	ROUTER_FEATURES, WANT_FILE, ADOPT, is_router, uses_doh, features_in_use, missing_features, packages_of,
+	ROUTER_FEATURES, WANT_FILE, ADOPT, is_router, doh_server_test, uses_doh, features_in_use, missing_features, packages_of,
 	orphans_of_upgrade, only_for, want_of, retry_after, want_view,
 	DIR, FEATURES, ESSENTIAL, SPACE_MARGIN, MAX_NAMES, LIST_MAX, LOG_LINES,
 	valid_name, names_issues, dep_name, parse_installed, parse_world, unpin_world, split_namever, parse_upgradable,

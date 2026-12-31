@@ -121,10 +121,10 @@ function commit_ops(ops) {
  * included. The provider's DNS until it is back (`orbo.dns.doh_pending` `paused`, see doh_resume).
  */
 function doh_pause() {
-	const c = cursor();
+	const c = cursor(), is_proxy = P.doh_server_test(snapshot());
 
 	c.foreach('dhcp', 'dnsmasq', (s) => {
-		const all = U.list(s, 'server'), rest = filter(all, (x) => !match(x, /^127\.0\.0\.1#505[34]$/));
+		const all = U.list(s, 'server'), rest = filter(all, (x) => !is_proxy(x));
 
 		if (length(rest) == length(all))
 			return;
@@ -199,30 +199,64 @@ function doh_undo_stock() {
 }
 
 /**
- * Orbo runs https-dns-proxy itself. The package's defaults point dnsmasq at it (dnsmasq_config_update '*'),
- * redirect the LAN's DNS (force_dns) and resolve a heartbeat domain: all off, the dnsmasq change undone, and no
- * instance unless DNS over HTTPS is on or paused. So it makes no request until then.
+ * The owner used https-dns-proxy before Orbo: encrypted DNS stays on, with their providers. Only who writes
+ * dnsmasq's servers changes: they stay as the package set them, without what it needs to take them back.
  */
-function doh_takeover() {
+function doh_keep_theirs(cfg) {
+	system(`${DOH_INIT} stop >/dev/null 2>&1`);
+
+	const c = cursor();
+
+	for (let s in U.sections(cfg, 'dhcp', 'dnsmasq')) {
+		const servers = U.list(s, 'server');
+
+		if (length(servers))
+			c.set('dhcp', s['.name'], 'server', servers);
+
+		if (U.opt(s, 'noresolv') != null)
+			c.set('dhcp', s['.name'], 'noresolv', s.noresolv);
+
+		for (let o in ['doh_server', 'doh_backup_server', 'doh_backup_noresolv'])
+			c.delete('dhcp', s['.name'], o);
+	}
+
+	c.commit('dhcp');
+	log('https-dns-proxy was already in use: encrypted DNS stays on, managed by Orbo from now on');
+}
+
+/**
+ * Orbo runs https-dns-proxy itself. The package's defaults point dnsmasq at it (dnsmasq_config_update '*'),
+ * redirect the LAN's DNS (force_dns) and resolve a heartbeat domain.
+ * `fresh`: Orbo's own job has just installed it, so nobody asked for those defaults: all off, the dnsmasq change
+ * undone, and no instance unless DNS over HTTPS is on or paused. So it makes no request until then.
+ * Else dnsmasq forwarding to it is the owner's choice: it stays on, and so does their redirect.
+ */
+function doh_takeover(fresh) {
 	if (!access(`${ROOT}${DOH_INIT}`))
 		return;
 
-	const c = cursor();
+	const c = cursor(), was = snapshot();
+	const theirs = !fresh && P.uses_doh(was);
 	// With Orbo's settings the package never touches dnsmasq: what points at the proxy then is the user's choice.
 	const stock = c.get('https-dns-proxy', 'config', 'dnsmasq_config_update') != '-' ||
-		match(run('uci -q show dhcp')[0] ?? '', /\.doh_(backup_|server)/) != null;
+		length(filter(U.sections(was, 'dhcp', 'dnsmasq'), (s) => s.doh_server != null || s.doh_backup_server != null || s.doh_backup_noresolv != null)) > 0;
 
 	if (c.get('https-dns-proxy', 'config') == null)
 		c.set('https-dns-proxy', 'config', 'main');
 
 	c.set('https-dns-proxy', 'config', 'dnsmasq_config_update', '-');
-	c.set('https-dns-proxy', 'config', 'force_dns', '0');
 	c.set('https-dns-proxy', 'config', 'heartbeat_domain', '-');
+
+	if (!theirs)
+		c.set('https-dns-proxy', 'config', 'force_dns', '0');
+
 	// Written first: a reload from now on leaves dnsmasq alone (the init script takes a lock, so `stop` waits for
 	// one already running).
 	c.commit('https-dns-proxy');
 
-	if (stock)
+	if (stock && theirs)
+		doh_keep_theirs(was);
+	else if (stock)
 		doh_undo_stock();
 
 	const cfg = snapshot();
@@ -235,6 +269,9 @@ function doh_takeover() {
 	// Enabled even without instances, so procd keeps its config trigger: applying a DoH change
 	// (orbo.apply) then starts or stops the instances.
 	system(`{ ${DOH_INIT} enable; ${DOH_INIT} restart; } >/dev/null 2>&1`);
+
+	if (stock && theirs)
+		system('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
 }
 
 /**
@@ -319,7 +356,8 @@ function adopt() {
 	let resumed = true;
 
 	if (access(`${ROOT}${DOH_INIT}`)) {
-		doh_takeover();
+		// This runs at the end of the job: did it ask for the proxy?
+		doh_takeover('https-dns-proxy' in (J.last()?.packages ?? []));
 		resumed = doh_resume();
 	}
 
@@ -532,7 +570,7 @@ function main(cmd, arg) {
 	case 'keep': keep(); break;
 	case 'restore': restore(); break;
 	case 'reconcile': reconcile(arg == 'now'); break;
-	case 'doh': doh_takeover(); break;
+	case 'doh': doh_takeover(false); break;
 	default:
 		warn('usage: orbo-packages tick [now]|adopt|keep|restore|reconcile [now]|doh\n');
 		return 2;
