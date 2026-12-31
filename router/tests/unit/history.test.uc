@@ -302,6 +302,15 @@ test('reverted, rolled back and routine changes leave no entry', () => {
 	eq(length(global.FAKE.files[LOG]) > 0, true, 'but its checksums are known: not an outside change later');
 });
 
+test('a session past two-step sign-in has a name too (#395)', () => {
+	reset();
+
+	global.FAKE.deferred.session = (method, args, cb) =>
+		cb(0, { values: index(args.keys, 'orbo_twostep') >= 0 ? { orbo_twostep: 'bob' } : {} });
+	change(channel('44'));
+	eq([list()[0].source, list()[0].user], ['orbo', 'bob']);
+});
+
 test('a script is "automatic"; no answer about the session means no name', () => {
 	reset();
 	change(channel('44'), 'Home Assistant', AUTO);
