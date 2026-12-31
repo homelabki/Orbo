@@ -40,6 +40,7 @@
   import SyncCard from './SyncCard.svelte'; // wi-fi sync (#354)
   import PlanCard from './PlanCard.svelte'; // channel plan (#356)
   import GuestPassCard from './GuestPassCard.svelte'; // guest access (#359)
+  import PasswordsCard from './PasswordsCard.svelte'; // wi-fi passwords (#392)
   import ScheduleCard from './ScheduleCard.svelte'; // wi-fi schedules (#360)
   import { when } from '../parental/model';
   import ShareModal from './ShareModal.svelte';
@@ -70,8 +71,13 @@
         radio[name] = 0;
         for (const i of r.interfaces) {
           if (i.config.mode !== 'ap' || !i.ifname) continue;
-          const s = await backend.wireless.stations(i.ifname);
-          const n = s.ok ? s.data.length : 0;
+          // wi-fi passwords (#392): devices whose password leads elsewhere are on interfaces of their own.
+          const all = await Promise.all(
+            [i.ifname, ...(i.vlans ?? []).map((v) => v.ifname)].map((x) =>
+              x ? backend.wireless.stations(x) : undefined,
+            ),
+          );
+          const n = all.reduce((sum, s) => sum + (s?.ok ? s.data.length : 0), 0);
           ap[i.section] = n;
           radio[name] += n;
           if (!live[name]) {
@@ -93,6 +99,8 @@
   const sync = resource(() => backend.wifiSync.status(), { poll: 10_000 });
   // guest access (#359): the pass; the password changes with it.
   const pass = resource(() => backend.guestPass.status(), { poll: 10_000 });
+  // wi-fi passwords (#392)
+  const pw = resource(() => backend.wifiPass.status());
   let hadPass = false;
   $effect(() => {
     if (!pass.data) return;
@@ -140,6 +148,7 @@
         void mesh.reload(); // mesh (#250)
         void sync.reload(); // wi-fi sync (#354)
         void pass.reload(); // guest access (#359)
+        void pw.reload(); // wi-fi passwords (#392)
         void sched.reload(); // wi-fi schedules (#360)
         version++;
       }
@@ -288,6 +297,11 @@
           onshare={(n) => (dialog = { kind: 'share', net: n })}
         />
       </div>
+    {/if}
+
+    <!-- wi-fi passwords (#392) -->
+    {#if pw.data}
+      <div id="wifi-passwords"><PasswordsCard status={pw.data} {nets} /></div>
     {/if}
 
     <div class="wide">

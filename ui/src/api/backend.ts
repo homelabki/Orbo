@@ -537,6 +537,15 @@ export function createRouterBackend(rpc = new Rpc()): Backend {
       end: () => call('orbo.guestpass', 'end'),
     },
 
+    /* wi-fi passwords (#392) */
+    wifiPass: {
+      status: () => call('orbo.wifipass', 'status'),
+      add: ({ section, name, to, key }) =>
+        call('orbo.wifipass', 'add', { section, name, to, ...(key ? { key } : {}) }),
+      show: (id) => call('orbo.wifipass', 'show', { id }),
+      revoke: (id) => call('orbo.wifipass', 'revoke', { id }),
+    },
+
     /* wi-fi schedules (#360) */
     wifiSchedule: {
       status: () => call('orbo.wifischedule', 'status'),

@@ -96,6 +96,25 @@ export interface WifiNet {
   isolate: boolean;
   /** mesh (#250): fast roaming (802.11r) is on. */
   roaming: boolean;
+  /** wi-fi passwords (#392): the file with its passwords per device; then it stays WPA2. */
+  pskFile?: string;
+  /** #392: one of them leads (or led) to another network: no fast roaming, no other band. */
+  away?: boolean;
+}
+
+/** wi-fi passwords (#392): sections that tie a network's passwords to another network. */
+const vlans = (cfg: Configs) =>
+  sections(cfg, 'wireless', 'wifi-vlan').filter((s) => s['.name'].startsWith('orbo_vlan_'));
+
+/** #392: takes access points out of them. One without any would apply to every network: removed. */
+function leaveVlans(o: Ops, cfg: Configs, gone: string[]) {
+  for (const s of vlans(cfg)) {
+    const all = list(s, 'iface');
+    const left = all.filter((x) => !gone.includes(x));
+    if (left.length === all.length) continue;
+    if (left.length) o.set('wireless', s['.name'], { iface: left });
+    else o.remove('wireless', s['.name']);
+  }
 }
 
 const ORDER = ['lan', 'guest', 'iot'];
@@ -134,6 +153,11 @@ export function readNets(cfg: Configs): WifiNet[] {
     if (band && band !== '6g' && n.bands.every((b) => b === '6g')) {
       const enc = opt(s, 'encryption') ?? 'none';
       if ((ENCRYPTIONS as string[]).includes(enc)) n.encryption = enc as Encryption;
+    }
+    const psk = opt(s, 'wpa_psk_file');
+    if (psk) {
+      n.pskFile ??= psk;
+      if (vlans(cfg).some((v) => list(v, 'iface').includes(s['.name']))) n.away = true;
     }
     n.ifaces.push({ section: s['.name'], radio, band, disabled });
     if (band && !n.bands.includes(band)) n.bands.push(band);
@@ -232,12 +256,14 @@ export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet, caps?: Roaming
   const o = new Ops(cfg);
   const radios = readRadios(cfg);
   const enabled = n ? n.enabled : true;
+  const gone: string[] = [];
   for (const band of BANDS) {
     const radio = radios.find((r) => r.band === band);
     const mine = n?.ifaces.filter((i) => i.band === band) ?? [];
     const want = v.bands.includes(band);
     if (!want) {
       for (const i of mine) o.remove('wireless', i.section);
+      gone.push(...mine.map((i) => i.section));
       continue;
     }
     if (!radio) continue;
@@ -260,12 +286,18 @@ export function netOps(cfg: Configs, v: NetSettings, n?: WifiNet, caps?: Roaming
         mode: 'ap',
         network: v.network,
         ...values,
+        ...(n?.pskFile && band !== '6g' ? { wpa_psk_file: n.pskFile } : {}), // #392
         ...(v.network !== 'lan' ? { isolate: '1' } : {}),
         ...(enabled ? {} : { disabled: '1' }),
       });
       if (radio.disabled && enabled) o.set('wireless', radio.section, { disabled: '' });
     }
   }
+  // wi-fi passwords (#392)
+  leaveVlans(o, cfg, gone);
+  if (n && n.ssid !== v.ssid)
+    for (const s of o.sections('orbo', 'wifi_pass'))
+      if (opt(s, 'ssid') === n.ssid) o.set('orbo', s['.name'], { ssid: v.ssid });
   return o.ops;
 }
 
@@ -275,6 +307,14 @@ export function removeNetOps(cfg: Configs, n: WifiNet): ChangeOp[] {
   // Its schedules (#360) too: a later network could get the same section names.
   for (const s of o.sections('orbo', 'wifi_schedule'))
     if (list(s, 'iface').every((i) => n.ifaces.some((x) => x.section === i))) o.remove('orbo', s['.name']);
+  // And its passwords (#392).
+  leaveVlans(
+    o,
+    cfg,
+    n.ifaces.map((i) => i.section),
+  );
+  for (const s of o.sections('orbo', 'wifi_pass'))
+    if (opt(s, 'ssid') === n.ssid) o.remove('orbo', s['.name']);
   return o.ops;
 }
 

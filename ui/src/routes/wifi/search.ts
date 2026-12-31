@@ -47,6 +47,8 @@ export const entries: SearchModule['entries'] = () => [
     keywords: 'search.kw.guestPass',
     icon: 'guest',
   }),
+  // wi-fi passwords (#392)
+  setting('wifi', 'wifi-passwords', { title: 'wifi.pw.title', keywords: 'search.kw.wifiPasswords' }),
   {
     id: 'action.wifi.add',
     group: 'actions',

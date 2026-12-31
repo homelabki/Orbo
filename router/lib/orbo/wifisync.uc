@@ -27,6 +27,7 @@
 'use strict';
 
 import * as U from 'orbo.uciops';
+import * as W from 'orbo.wifipass'; // Wi-Fi passwords (#392)
 import { aps_of, is_client, side_of } from 'orbo.mesh';
 import { sha256 } from 'orbo.accounts';
 
@@ -362,8 +363,10 @@ function valid_wifi(v) {
  * { on, s (name), e (encryption), p? (password), h? (hidden), r? (802.11r), k? (802.11k), w? (802.11v) },
  * or { x: 1 } for what Orbo does not set (another security type, an odd password): left alone there. The first access
  * point of each network on each band; a radio turned off counts as off.
+ * `u` (#392), only when there are some: { <net>: [[id, network it leads to, password]] }, from the file those
+ * access points name; `load(path)` reads it. An access point with an earlier Orbo ignores it.
  */
-function settings_of(cfg) {
+function settings_of(cfg, load) {
 	const out = { v: 1, b: [], n: {} };
 
 	for (let r in U.sections(cfg, 'wireless', 'wifi-device')) {
@@ -374,7 +377,7 @@ function settings_of(cfg) {
 	}
 
 	for (let net in NETS) {
-		const w = {};
+		const w = {}, files = {};
 
 		for (let s in aps_of(cfg, net)) {
 			const r = cfg.wireless?.[U.opt(s, 'device')], b = U.opt(r, 'band');
@@ -394,10 +397,15 @@ function settings_of(cfg) {
 			if (e != 'none')
 				v.p = U.opt(s, 'key') ?? '';
 
+			delete files[b];
+
 			if (!valid_wifi(v)) {
 				w[b] = { x: 1 };
 				continue;
 			}
+
+			if (e == 'psk2' && W.file_of(s))
+				files[b] = W.file_of(s);
 
 			if (U.opt(s, 'hidden') == '1')
 				v.h = true;
@@ -411,6 +419,14 @@ function settings_of(cfg) {
 
 		if (length(w))
 			out.n[net] = w;
+
+		// Wi-Fi passwords (#392)
+		const file = values(files)[0], list = file && load ? W.pack(W.parse(load(file))) : [];
+
+		if (length(list)) {
+			out.u ??= {};
+			out.u[net] = list;
+		}
 	}
 
 	return out;
@@ -434,6 +450,14 @@ function valid_settings(d) {
 				return false;
 		}
 	}
+
+	// Wi-Fi passwords (#392)
+	if (d.u != null && type(d.u) != 'object')
+		return false;
+
+	for (let net, list in d.u ?? {})
+		if (!(net in NETS) || !W.valid_pack(list))
+			return false;
 
 	return true;
 }
@@ -480,10 +504,17 @@ function roaming(v, wpad) {
  * each radio (added where a radio has none). Home always, when the main router has one; Guest and Smart
  * home only where the cable brings them (orbo.mesh side_of). Channels, power, the mesh link and other
  * networks of this device are left alone. `wpad`: orbo.mesh features.
+ * `pw` (#392): { caps: orbo.wifipass capable(), file(current, text): the path of a file with `text`, `current`
+ * when it has it already }; without it the passwords per device are left as they are. Those that lead to a
+ * network this device does not have are left out.
  */
-function sync_ops(b, d, wpad) {
-	for (let net in ['lan', ...side_of(b.cfg)]) {
+function sync_ops(b, d, wpad, pw) {
+	const here = ['lan', ...side_of(b.cfg)];
+
+	for (let net in here) {
 		const w = d.n[net];
+		const list = W.unpack(d.u?.[net], net, here), away = filter(here, (n) => length(filter(list, (e) => e.to == n)));
+		const with_pw = [];
 
 		// A main router without Home Wi-Fi: nothing to follow. Never a reason to turn this one's off.
 		if (net == 'lan' && w == null)
@@ -513,6 +544,16 @@ function sync_ops(b, d, wpad) {
 				...roaming(v, wpad),
 			};
 
+			// Wi-Fi passwords (#392)
+			const psk = v.e == 'psk2' && band != '6g' && length(list), cur = W.file_of(b.cfg.wireless[ap]);
+
+			if (pw && (psk || cur))
+				o.wpa_psk_file = psk ? pw.file(cur, W.format(list)) : '';
+
+			if (psk && length(away))
+				for (let k, x in W.NO_FT)
+					o[k] = x;
+
 			if (ap)
 				b.set('wireless', ap, o);
 			else
@@ -520,7 +561,13 @@ function sync_ops(b, d, wpad) {
 					{ device: radio, mode: 'ap', network: net, isolate: net == 'lan' ? '' : '1', ...o });
 
 			b.set('wireless', radio, { disabled: '' });
+
+			if (pw && psk)
+				push(with_pw, { name: ap ?? (b.cfg.wireless[`${net}_${band}`] ? `orbo_${net}_${radio}` : `${net}_${band}`), radio });
 		}
+
+		if (length(with_pw))
+			W.vlan_ops(b, with_pw, away, pw.caps);
 	}
 }
 

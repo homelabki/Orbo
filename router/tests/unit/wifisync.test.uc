@@ -513,6 +513,39 @@ test('a new password follows; one waiting for Keep does not', () => {
 	eq([length(F.applied), F.uciconf.wireless.lan_2g.key, peer(M).state], [2, 'new-password-1', 'ok']);
 });
 
+test('Wi-Fi passwords (#392): in a file of its own on the access point, one revoked goes, an undone change leaves none', () => {
+	const r = paired(), M = r[0], F = r[1], P = '/etc/orbo-wifi-00000000000000aa.psk';
+	const files = () => filter(keys(F.files), (p) => index(p, '/etc/orbo-wifi-') == 0);
+	const line = (id, pw) => `keyid=${id} 00:00:00:00:00:00 ${pw}\n`;
+
+	for (let n in ['lan_2g', 'lan_5g']) {
+		M.uciconf.wireless[n].encryption = 'psk2';
+		M.uciconf.wireless[n].wpa_psk_file = P;
+	}
+
+	M.files[P] = line('00000001', 'emma-emma') + line('00000002', 'tom-tom-tom');
+	tick(F, true);
+
+	const first = F.uciconf.wireless.lan_5g.wpa_psk_file;
+
+	eq([files(), F.files[first], F.uciconf.wireless.lan_2g.wpa_psk_file], [[first], M.files[P], first]);
+	eq([F.modes[first], F.owners[first], peer(M).state], [0640, [0, 'network'], 'ok']);
+	ok(index(sprintf('%J', F.staged), 'emma') < 0, 'not in the change');
+	tick(F);
+	eq(length(F.applied), 1, 'nothing new');
+
+	M.files[P] = line('00000002', 'tom-tom-tom');
+	tick(F);
+	eq([length(F.applied), length(files()), F.files[F.uciconf.wireless.lan_2g.wpa_psk_file]], [2, 1, M.files[P]]);
+
+	const kept = files();
+
+	M.files[P] = line('00000003', 'new-new-new');
+	F.on_apply = () => { M.down = true; };
+	tick(F);
+	eq([F.reverted, files()], [true, kept]);
+});
+
 test('a change made on the access point is put back', () => {
 	const r = paired(), M = r[0], F = r[1];
 

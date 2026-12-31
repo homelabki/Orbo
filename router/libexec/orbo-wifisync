@@ -20,11 +20,12 @@
 
 'use strict';
 
-import { readfile, open, rename, mkdir, rmdir, stat, unlink, popen } from 'fs';
+import { readfile, open, rename, mkdir, rmdir, stat, unlink, popen, chmod, chown } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as S from 'orbo.wifisync';
 import * as P from 'orbo.chanplan'; // channel plan (#356)
+import * as W from 'orbo.wifipass'; // Wi-Fi passwords (#392)
 import * as A from 'orbo.apupdate'; // access point updates (#394)
 import { DIR as PKG_DIR } from 'orbo.packages';
 import * as U from 'orbo.uciops';
@@ -285,8 +286,49 @@ function follow_plan(link, run, rep, save) {
 		}));
 }
 
-/** Ops that bring this device to `settings` from its committed config (none: it has them). */
-function ops_for(settings, run) {
+/* ── Wi-Fi passwords (#392) ──────────────────────────────────────────── */
+
+function radio_caps() {
+	let nl = null;
+
+	try {
+		nl = require('nl80211');
+	}
+	catch (e) {
+		nl = null;
+	}
+
+	return W.capable(call('network.wireless', 'status'), readfile, nl);
+}
+
+/** Writes the files ops name: { path: text }. false: one could not be. */
+function write_files(files) {
+	for (let path, text in files) {
+		const f = open(path, 'w', 0600), n = f?.write(text);
+
+		f?.close();
+
+		if (n != length(text) || !chown(path, 0, 'network') || !chmod(path, 0640))
+			return false;
+	}
+
+	return true;
+}
+
+/** Removes password files of this device that its config does not name. */
+function sweep_files(list) {
+	const used = W.used_files([{ wireless: cursor().get_all('wireless') ?? {} }]);
+
+	for (let p in list)
+		if (p && !used[p])
+			unlink(p);
+}
+
+/**
+ * Ops that bring this device to `settings` from its committed config (none: it has them). `files` gets the password
+ * files they name, to be written before they are applied.
+ */
+function ops_for(settings, run, files) {
 	const c = cursor(), cfg = {};
 
 	for (let n in ['network', 'wireless', 'orbo'])
@@ -294,7 +336,25 @@ function ops_for(settings, run) {
 
 	const b = U.builder(cfg);
 
-	S.sync_ops(b, settings, wpad(run));
+	S.sync_ops(b, settings, wpad(run), {
+		caps: radio_caps(),
+		file: (current, text) => {
+			if (current && readfile(current) == text)
+				return current;
+
+			// One file per text: a network has the same on its bands.
+			let path = filter(keys(files ?? {}), (p) => files[p] == text)[0];
+
+			if (!path) {
+				path = W.new_path(random_hex(8) ?? die('no random bytes'));
+
+				if (files)
+					files[path] = text;
+			}
+
+			return path;
+		},
+	});
 
 	return b.ops();
 }
@@ -339,7 +399,7 @@ function sync(now) {
 		return save();
 	}
 
-	const ops = ops_for(settings, run);
+	const files = {}, ops = ops_for(settings, run, files);
 
 	if (length(ops)) {
 		if (!S.may_try(run, rep.rev, mono())) {
@@ -350,6 +410,16 @@ function sync(now) {
 		run.state = 'pending';
 		save();
 
+		const old = keys(W.used_files([{ wireless: cursor().get_all('wireless') ?? {} }]));
+
+		if (!write_files(files)) {
+			sweep_files(keys(files));
+			log('cannot write the Wi-Fi passwords');
+			S.note_failure(run, rep.rev, mono());
+			run.state = 'failed';
+			return save();
+		}
+
 		const r = safe_apply(call, ['wireless'],
 			(sid) => call('orbo.apply', 'stage', { ubus_rpc_session: sid, ops, label: S.LABEL }) != null,
 			() => pull(link, run, 'pending') != null, TIMEOUT,
@@ -357,6 +427,7 @@ function sync(now) {
 			!length(filter(ops, (o) => o.op != 'set' || join(',', keys(o.values)) != 'disabled')));
 
 		log(`new Wi-Fi settings: ${r}`);
+		sweep_files([...keys(files), ...(r == 'kept' ? old : [])]);
 
 		if (r == 'refused') {
 			run.state = 'busy';	// another change waits for Keep here: next minute
