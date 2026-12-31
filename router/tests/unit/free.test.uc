@@ -138,11 +138,12 @@ test('the prefix in use: not one that the line withdrew', () => {
 	const old = { address: '2001:db8:dd00:50::', preferred: 0, valid: 60 }, now = { address: '2001:db8:dd00:a0::', preferred: 600, valid: 900 };
 	const forever = { address: '2001:db8:dd00:a0::' };
 
-	eq(F.prefix_of([old, now]), now);
-	eq(F.prefix_of([old, forever]), forever);
-	eq(F.prefix_of([old]), old, 'the only one');
-	eq(F.prefix_of([]), null);
-	eq(F.prefix_of(null), null);
+	eq(F.prefix_of([old, now], true), now);
+	eq(F.prefix_of([old, forever], true), forever);
+	eq(F.prefix_of([old], true), old, 'the only one');
+	eq(F.prefix_of([], true), null);
+	eq(F.prefix_of(null, false), null);
+	eq(F.prefix_of([old, now], false), old, 'shared: the one that mapcalc takes');
 });
 
 test('packet size: never more than the line carries', () => {

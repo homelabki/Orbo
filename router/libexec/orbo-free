@@ -10,6 +10,8 @@
 //
 //   orbo-free line <uplink>   the line's answer, in MAPE and RA_MTU; then the same as sync
 //   orbo-free sync
+//   orbo-free changed         sync, only the uplinks that still use Free: netifd is taking the others' tunnel away, and an
+//                             interface removed while it reads the configuration does not start again
 //
 // /var/run/orbo/free-<uplink>.json: { rule, ra_mtu, mtu, applied, problem, raised: { <device>: <MTU before> } }
 
@@ -181,7 +183,7 @@ function sync(id, answer) {
 	}
 
 	const six = entry(`${id}6`), dev = six?.l3_device;
-	const line = { up: !!six?.up && dev != null, prefix: F.prefix_of(six?.['ipv6-prefix']), rule: st.rule };
+	const line = { up: !!six?.up && dev != null, prefix: F.prefix_of(six?.['ipv6-prefix'], !!length(o.address)), rule: st.rule };
 
 	if (line.up) {
 		if (o.large)
@@ -244,6 +246,7 @@ function sync(id, answer) {
 
 if (ARGV[0] == 'line' && ARGV[1] in ['wan', 'wan2'])
 	sync(ARGV[1], { rule: getenv('MAPE') ?? '', ra_mtu: +(getenv('RA_MTU') || 0) });
-else if (ARGV[0] == 'sync')
+else if (ARGV[0] in ['sync', 'changed'])
 	for (let id in ['wan', 'wan2'])
-		sync(id);
+		if (ARGV[0] == 'sync' || F.settings(cfg, id))
+			sync(id);

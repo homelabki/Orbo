@@ -70,10 +70,11 @@ function relay_of(rule) {
 
 /**
  * The delegated prefix in use, of netifd's list. One that the line withdrew stays listed for a while, often first,
- * with a preferred lifetime of 0 (no lifetime at all: for ever).
+ * with a preferred lifetime of 0 (no lifetime at all: for ever). A shared address has no choice: map's mapcalc takes
+ * the first one, so its tunnel moves once the old prefix is gone (odhcp6c: a minute).
  */
-function prefix_of(list) {
-	return filter(list ?? [], (p) => p?.preferred == null || p.preferred > 0)[0] ?? list?.[0];
+function prefix_of(list, full) {
+	return !full ? list?.[0] : filter(list ?? [], (p) => p?.preferred == null || p.preferred > 0)[0] ?? list?.[0];
 }
 
 /** MTU inside the tunnel for a line of `line` bytes. */

@@ -275,6 +275,8 @@ function run_test() {
 
 	peer('/prefix/1');
 	sh('ubus call network.interface.wan26 renew');
+	// Once the old prefix is gone, a minute later: mapcalc takes it as long as it is listed.
+	wait_until('new prefix: its tunnel', () => iface('wan2')?.['ipv4-address']?.[0]?.address == B.address, 120);
 	tunnel_up('new prefix', B);
 	traffic('new prefix');
 	check('new prefix: the old ports are gone', index(sh('nft list ruleset'), `${A.address}:`) < 0);
