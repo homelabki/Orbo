@@ -17,7 +17,7 @@
 </script>
 
 <section aria-label={t('tv.title')}>
-  <Banner tone="warning" title={t('tv.title')}>
+  <Banner tone="warning">
     <strong>{t('tv.experimental')}</strong>
     <ul>
       <li>{t('tv.network')}</li>
