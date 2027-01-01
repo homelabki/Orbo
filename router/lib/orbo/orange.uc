@@ -12,7 +12,9 @@
 // /usr/libexec/orbo-orange) give to those packets: traffic that skips the hook (hardware offload) leaves with 0.
 //
 // The authentication value is made once from the login and password, then sent as it is: the password is not
-// stored. The value is as secret as the password: it is only in network.<uplink>.sendopts.
+// stored. The value is as secret as the password: it is only in `secretopts` of network.<uplink> and <uplink>6.
+// Their protocols are Orbo's own (router/netifd/orbo-dhcp.sh): OpenWrt's would put the value on the command line
+// netifd is asked to run, which ends up in the system log when netifd refuses (#435).
 //
 // No I/O and no native modules. Installed as /usr/share/ucode/orbo/orange.uc, imported as 'orbo.orange'.
 
@@ -152,9 +154,11 @@ function stored_auth(cfg, id) {
 	if (!active(from(cfg), id))
 		return null;
 
-	for (let o in U.list(cfg?.network?.[id], 'sendopts'))
-		if (match(o, /^90:[0-9a-f]+$/))
-			return substr(o, 3);
+	// `sendopts`: after `orbo-orange release` (orbo was removed, then installed again).
+	for (let option in ['secretopts', 'sendopts'])
+		for (let o in U.list(cfg?.network?.[id], option))
+			if (match(o, /^90:[0-9a-f]+$/))
+				return substr(o, 3);
 
 	return null;
 }
@@ -204,6 +208,7 @@ function errors(o, cfg, id, valid_mac) {
 
 function v4_values(mac, auth) {
 	return {
+		proto: E.SECRET_PROTO.v4,
 		clientid: `01${mac}`,
 		sendclientid: '',
 		vendorid: VENDOR,
@@ -212,7 +217,8 @@ function v4_values(mac, auth) {
 		norelease: '',
 		reqopts: '1 3 6 15 28 51 58 59 90 119 125',
 		defaultreqopts: '0',
-		sendopts: [`77:${sprintf('%02x', length(USER_CLASS))}${hexenc(USER_CLASS)}`, `90:${auth}`],
+		sendopts: [`77:${sprintf('%02x', length(USER_CLASS))}${hexenc(USER_CLASS)}`],
+		secretopts: [`90:${auth}`],
 		classlessroute: '0',
 		iface6rd: '0',
 		ipaddr: '',
@@ -225,7 +231,7 @@ function v4_values(mac, auth) {
  */
 function v6_values(mac, auth) {
 	return {
-		proto: 'dhcpv6',
+		proto: E.SECRET_PROTO.v6,
 		reqaddress: 'none',
 		reqprefix: 'auto',
 		clientid: `00030001${mac}`,
@@ -236,7 +242,8 @@ function v6_values(mac, auth) {
 		noclientfqdn: '1',
 		noacceptreconfig: '1',
 		skpriority: '6',
-		sendopts: [`11:${auth}`, `15:${USER_CLASS}`, `16:${VENDOR_CLASS6}`, `17:${VENDOR_OPTS6}`],
+		secretopts: [`11:${auth}`],
+		sendopts: [`15:${USER_CLASS}`, `16:${VENDOR_CLASS6}`, `17:${VENDOR_OPTS6}`],
 		userclass: '',
 		vendorclass: '',
 	};
