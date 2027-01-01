@@ -328,6 +328,8 @@ export type FeatureId =
   | 'wireguard'
   | /* router packages (#403) */ 'doh'
   | /* TV box port (#425) */ 'igmpproxy'
+  | /* Free: IPv4 in IPv6, shared and full address (#425) */ 'map'
+  | 'dslite'
   | 'nlbwmon'
   | /* internet (#42) */ 'ddns'
   | /* vpn clients (#53) */ 'openvpn'
@@ -734,6 +736,20 @@ export interface WanStatus {
   provider?: ProviderId;
   /** The provider refused the line (#425). `code`: what it answered, e.g. "0201", when it could be read. */
   refused?: { code?: string };
+  /** The IPv4 tunnel of a Free line (#425). */
+  tunnel?: WanTunnel;
+}
+
+/**
+ * Free (#425). `state`: `waiting` for the line or the tunnel, `no-package` (what makes the tunnel is not installed),
+ * `no-prefix` (no IPv6 prefix), `no-rule` (the line does not describe a shared address). `ports`: of a shared
+ * address, first and last. `mtu`: bytes of an IPv4 packet.
+ */
+export interface WanTunnel {
+  state: 'up' | 'waiting' | 'no-package' | 'no-prefix' | 'no-rule';
+  shared: boolean;
+  ports?: [number, number][];
+  mtu?: number;
 }
 
 /**
@@ -1018,10 +1034,16 @@ export interface WizardUplink {
    */
   bouygues?: { macaddr: string };
   sfr?: { macaddr?: string; vendorid?: string };
+  /**
+   * `dhcp`: the experimental Free profile (#425), like `orange`: IPv4 comes in a tunnel over IPv6. `address`: the full
+   * IPv4 address Free gave, absent for a shared one (feature `map`; with an address, `dslite`). `large`: 1500 bytes
+   * in the tunnel, when the hardware can carry 1540.
+   */
+  free?: { macaddr: string; address?: string; large?: boolean };
 }
 
 /** The provider profiles (#425), each with its settings under the same name in `WizardUplink`. */
-export type ProviderId = 'orange' | 'bouygues' | 'sfr';
+export type ProviderId = 'orange' | 'bouygues' | 'sfr' | 'free';
 
 /** Upstream Wi-Fi as the uplink (mode `wwan`) or as the last backup in dual mode. */
 export interface WizardWwan {

@@ -1,14 +1,16 @@
 // DHCP uplink settings (#425) in the mock: the checks and ops `orbo.wan setUplink` and `orbo.wizard stage` make,
 // mirroring `uplink_errors` and `uplink_ops` in router/lib/orbo/wan.uc (the source of truth, unit-tested there).
 // The demo stores a made-up authentication value: it never leaves the browser.
-import type { ProviderId, UciSection, UciValue, WizardUplink } from '../api/types';
+import type { FeatureId, ProviderId, UciSection, UciValue, WanTunnel, WizardUplink } from '../api/types';
 import {
   dhcpErrors,
   normalMac,
   providerOf,
   PROVIDERS,
+  readFree,
   readSfr,
   SFR_VENDOR,
+  tunnelFeature,
   type DhcpSettings,
 } from '../lib/uplink/uplink';
 import type { BridgeBuilder } from './bridge';
@@ -41,10 +43,28 @@ export function readDhcp(cfg: Configs, id: string): DhcpSettings {
   if (username !== undefined) return { orange: { username, macaddr: macaddr ?? '' } };
   if (provider === 'bouygues') return { bouygues: { macaddr: macaddr ?? '' } };
   if (provider === 'sfr') return { sfr: readSfr(cfg.network?.[id], macaddr) };
+  if (provider === 'free') return { free: readFree(cfg.orbo?.[`provider_${id}`], macaddr) };
   return { ...(vlan === undefined ? {} : { vlan }), ...(macaddr ? { macaddr } : {}) };
 }
 
-export const errorsOf = (cfg: Configs, u: WizardUplink) => dhcpErrors(u, orangeLogin(cfg, u.interface));
+export function errorsOf(cfg: Configs, u: WizardUplink, has?: (f: FeatureId) => boolean) {
+  const e = dhcpErrors(u, orangeLogin(cfg, u.interface));
+  const f = u.proto === 'dhcp' ? tunnelFeature(u) : undefined;
+  if (f && has && !has(f)) e['free.package'] = 'not-installed';
+  return e;
+}
+
+/** `WanStatus.tunnel` of a Free line: the demo's has the second quarter of the ports. */
+export function freeTunnel(cfg: Configs, id: string, up: boolean): WanTunnel {
+  const { address, large } = readFree(cfg.orbo?.[`provider_${id}`]);
+  if (!up) return { state: 'waiting', shared: !address };
+  return {
+    state: 'up',
+    shared: !address,
+    ...(address ? {} : { ports: [[16384, 32767]] }),
+    mtu: large ? 1500 : 1460,
+  };
+}
 
 /** OpenWrt's name of a protocol: Orbo's `orbo_dhcp` and `orbo_dhcpv6` are DHCP with a secret option (#435). */
 export const plainProto = (proto: string | undefined) => proto?.replace(/^orbo_(?=dhcp)/, '');
@@ -59,7 +79,17 @@ const V4 = [
   'sendopts',
   'secretopts',
 ];
-const V6 = ['clientid', 'reqopts', 'defaultreqopts', 'sendopts', 'secretopts', 'norelease'];
+const V6 = [
+  'clientid',
+  'reqopts',
+  'defaultreqopts',
+  'sendopts',
+  'secretopts',
+  'norelease',
+  'reqaddress',
+  'reqprefix',
+  'iface_map',
+];
 const none = (keys: string[]): Values => Object.fromEntries(keys.map((k) => [k, '']));
 
 export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
@@ -86,7 +116,8 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
     ipaddr: '',
     gateway: '',
     dns: [],
-    disabled: '',
+    disabled: provider === 'free' ? '1' : '',
+    orbo_tunnel: provider === 'free' ? '1' : '',
   };
   if (u.proto === 'pppoe' && u.pppoe)
     Object.assign(values, { username: u.pppoe.username, password: u.pppoe.password });
@@ -131,16 +162,24 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
     });
   } else if (provider) {
     const hex = mac ? normalMac(mac).replaceAll(':', '') : '';
-    o.ensure('orbo', 'provider', `provider_${id}`, { provider, login: '' });
-    Object.assign(values, {
-      clientid: hex && `01${hex}`,
-      vendorid: provider === 'sfr' ? u.sfr?.vendorid || SFR_VENDOR : 'BYGTELIAD',
+    const free = provider === 'free';
+    o.ensure('orbo', 'provider', `provider_${id}`, {
+      provider,
+      login: '',
+      address: u.free?.address ?? '',
+      large: u.free?.large ? '1' : '',
     });
+    if (!free)
+      Object.assign(values, {
+        clientid: hex && `01${hex}`,
+        vendorid: provider === 'sfr' ? u.sfr?.vendorid || SFR_VENDOR : 'BYGTELIAD',
+      });
     o.ensure('network', 'interface', six, {
       proto: 'dhcpv6',
       device: device ?? '',
       clientid: hex && `00030001${hex}`,
       norelease: provider === 'bouygues' ? '1' : '',
+      ...(free ? { reqaddress: 'try', reqprefix: 'auto', iface_map: '0' } : {}),
       disabled: '',
     });
   } else if (device && opt(o.section('network', six), 'device') === old) o.set('network', six, { device });
@@ -157,5 +196,15 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
       igmpversion: provider === 'bouygues' ? '2' : '',
     });
   else if (o.section('network', `orbo_dev_${id}`)) o.remove('network', `orbo_dev_${id}`);
+  // The tunnel's packets, IPv4 in IPv6.
+  if (provider === 'free')
+    o.ensure('firewall', 'rule', `orbo_tunnel_${id}`, {
+      name: 'Allow-Orbo-IPv4-Tunnel',
+      src: 'wan',
+      family: 'ipv6',
+      proto: '4',
+      target: 'ACCEPT',
+    });
+  else if (o.section('firewall', `orbo_tunnel_${id}`)) o.remove('firewall', `orbo_tunnel_${id}`);
   if (u.name) o.ensure('orbo', 'uplink', id, { name: u.name });
 }

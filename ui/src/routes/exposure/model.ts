@@ -24,6 +24,7 @@ import { portList, protoLabel, protosOf, readDevices, type Range } from '../fire
 import { BUILTIN, list, opt, policyOf, readZones, sectionsOf, zoneOf, type Configs } from '../firewall/model';
 import { addressKind, ipv4, isDirect, type LineState } from '../internet/address';
 import { modeOf, type RouterMode } from '../internet/mode';
+import { uplinkOff } from '$lib/uplink/uplink';
 
 export interface Sources {
   /** `firewall`, `network`, `orbo`, `wireless`, `dhcp`, `upnpd`, staged changes included. */
@@ -103,7 +104,7 @@ const isUplink = (name: string, s?: UciSection) =>
 /** The configured uplink networks that are not turned off. */
 function uplinkNets(cfg: Configs): string[] {
   return sectionsOf(cfg.network, 'interface')
-    .filter((s) => opt(s, 'disabled') !== '1' && isUplink(s['.name'], s))
+    .filter((s) => !uplinkOff(s) && isUplink(s['.name'], s))
     .map((s) => s['.name']);
 }
 
@@ -489,7 +490,9 @@ export function analyse(src: Sources): Report {
           : // Live TV (#425): the multicast router only passes on what a device joined.
             to && udp && /^2(2[4-9]|3\d)\.[\d.]+(\/([4-9]|[12]\d|3[0-2]))?$/.test(opt(s, 'dest_ip') ?? '')
             ? 'multicast'
-            : null;
+            : /^orbo_tunnel_wan2?$/.test(s['.name']) && protos.every((p) => p === '4')
+              ? 'tunnel' // Free (#425)
+              : null;
     if (!isOn(s)) {
       // OpenWrt's own, turned off, are no news.
       if (!normal) out.off.push({ id: s['.name'], name: title });

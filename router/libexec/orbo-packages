@@ -389,8 +389,9 @@ function adopt() {
 	}
 
 	// netifd loads protocol handlers only when it starts. Last: the LAN is gone for a few seconds.
-	if (access(`${ROOT}/lib/netifd/proto/wireguard.sh`) && run('ubus call network get_proto_handlers 2>/dev/null | grep -q \'"wireguard"\'')[1] == 1)
-		return system('/etc/init.d/network restart >/dev/null 2>&1');
+	for (let proto in ['wireguard', /* Free (#425) */ 'map', 'dslite'])
+		if (access(`${ROOT}/lib/netifd/proto/${proto}.sh`) && run(`ubus call network get_proto_handlers 2>/dev/null | grep -q '"${proto}"'`)[1] == 1)
+			return system('/etc/init.d/network restart >/dev/null 2>&1');
 
 	// Put back after an upgrade: a tunnel that went down meanwhile does not come up on its own.
 	const cfg = snapshot();

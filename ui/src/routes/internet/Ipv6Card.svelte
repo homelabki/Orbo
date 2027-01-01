@@ -39,6 +39,8 @@
   let failure = $state<string | null>(null);
   let busy = $state(false);
 
+  // Free (#425): IPv4 travels over it, and the line decides on the prefix.
+  const carrier = $derived(cfg.orbo?.provider_wan?.provider === 'free');
   const wan = $derived(overview.uplinks.find((u) => u.interface === 'wan'));
   const prefix = $derived(wan?.ipv6_prefix ? `${wan.ipv6_prefix.address}/${wan.ipv6_prefix.mask}` : null);
   const options = PREFIXES.map((p) => ({
@@ -65,7 +67,12 @@
   title={t('internet.ipv6.title')}
   meta={t('internet.ipv6.on', { name: uplinkName('wan', cfg, overview) })}
 >
-  <Toggle label={t('internet.ipv6.toggle')} description={t('internet.ipv6.text')} bind:checked={enabled} />
+  <Toggle
+    label={t('internet.ipv6.toggle')}
+    description={t(carrier ? 'internet.ipv6.carrier' : 'internet.ipv6.text')}
+    disabled={carrier}
+    bind:checked={enabled}
+  />
   {#if enabled}
     <div class="set">
       <div class="set-text">
@@ -78,7 +85,9 @@
           {/if}
         </span>
       </div>
-      <Select label={t('internet.ipv6.prefixLabel')} {options} bind:value={reqprefix} class="prefix" />
+      {#if !carrier}
+        <Select label={t('internet.ipv6.prefixLabel')} {options} bind:value={reqprefix} class="prefix" />
+      {/if}
     </div>
     <div class="line">
       <Toggle label={t('internet.ipv6.lan')} description={t('internet.ipv6.lanText')} bind:checked={lan} />

@@ -189,6 +189,15 @@ export const FEATURE_PKGS: Pkg[] = [
     world: true,
     feature: 'email',
   }),
+  // Free (#425)
+  p('map', '7', 140, 'MAP-E / MAP-T and Lightweight 4over6 configuration support', {
+    world: true,
+    feature: 'map',
+  }),
+  p('ds-lite', '9', 60, 'Dual-Stack Lite (DS-Lite) configuration support', {
+    world: true,
+    feature: 'dslite',
+  }),
   // bridge mode (#232)
   p('relayd', '2024.02.26~ad0b25ad-r1', 24, 'Relay daemon: bridge a Wi-Fi uplink to the LAN ports', {
     world: true,

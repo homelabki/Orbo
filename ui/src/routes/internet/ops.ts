@@ -12,7 +12,7 @@
 // - DDNS: one `ddns` `service` section (`orbo`, or the first enabled one).
 import type { ChangeOp, PortRoles, UciConfig, UciSection, UciValue, UplinkId, UplinkProto } from '$api';
 import { uciText as sectionsText } from '$lib/uci-text';
-import { dhcpErrors, readSfr, type DhcpSettings } from '$lib/uplink/uplink';
+import { dhcpErrors, readFree, readSfr, uplinkOff, type DhcpSettings } from '$lib/uplink/uplink';
 
 export type Configs = Partial<Record<string, UciConfig>>;
 type Values = Record<string, UciValue>;
@@ -145,6 +145,7 @@ export function readUplink(cfg: Configs, id: UplinkId): UplinkSettings {
       u.orange = { username: opt(state, 'login') ?? '', macaddr: macaddr ?? '' };
     else if (opt(state, 'provider') === 'bouygues') u.bouygues = { macaddr: macaddr ?? '' };
     else if (opt(state, 'provider') === 'sfr') u.sfr = readSfr(s, macaddr);
+    else if (opt(state, 'provider') === 'free') u.free = readFree(state, macaddr);
     else {
       if (vlan !== undefined) u.vlan = vlan;
       if (macaddr) u.macaddr = macaddr;
@@ -403,7 +404,7 @@ export function hasWwan(cfg: Configs): boolean {
 
 /** A wired (or 4G) uplink is configured and not disabled. */
 export const hasWired = (cfg: Configs) =>
-  WIRED.some((id) => !!cfg.network?.[id] && opt(cfg.network[id], 'disabled') !== '1');
+  WIRED.some((id) => !!cfg.network?.[id] && !uplinkOff(cfg.network[id]));
 
 /** Repeater mode: the Wi-Fi uplink is the only uplink (every Ethernet port is LAN). */
 export const isRepeater = (cfg: Configs) => hasWwan(cfg) && !hasWired(cfg);
@@ -478,7 +479,7 @@ export function withUplink(cfg: Configs, dual: DualSettings | null, id: UplinkId
       ? dual
       : { ...dual, members: [...dual.members, { interface: id, weight: 1 }] };
   const others = (['wan', 'wan2'] as UplinkId[]).filter(
-    (x) => x !== id && cfg.network?.[x] && opt(cfg.network[x], 'disabled') !== '1',
+    (x) => x !== id && cfg.network?.[x] && !uplinkOff(cfg.network[x]),
   );
   if (!others.length) return null;
   return {

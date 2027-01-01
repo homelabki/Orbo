@@ -2,6 +2,7 @@
 // sync() in router/lib/orbo/tv.uc (the source of truth, unit-tested there).
 import type { PortRoles, TvService, UciSection, WizardUplink } from '../api/types';
 import type { BridgeBuilder } from './bridge';
+import { uplinkOff } from '../lib/uplink/uplink';
 import type { Configs } from './uci';
 
 const PROFILES: Record<TvService['provider'], { vlan?: number; dns: string; domain?: string }> = {
@@ -29,7 +30,7 @@ export const portsOf = (cfg: Configs): string[] => {
 export function service(cfg: Configs, installed: boolean): TvService | undefined {
   for (const uplink of ['wan', 'wan2'] as const) {
     const provider = opt(cfg.orbo?.[`provider_${uplink}`], 'provider');
-    if ((provider === 'orange' || provider === 'bouygues') && opt(cfg.network?.[uplink], 'disabled') !== '1')
+    if ((provider === 'orange' || provider === 'bouygues') && !uplinkOff(cfg.network?.[uplink]))
       return { provider, uplink, serial: opt(cfg.orbo?.tv, 'serial') ?? '', installed };
   }
   return undefined;

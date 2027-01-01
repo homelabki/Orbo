@@ -11,6 +11,7 @@ import { addressKind, isDirect, type LineState } from './address';
  */
 export function kindOf(u: WanStatus, r?: PublicAddressResult): LineState {
   if (u.refused) return 'none';
+  if (u.tunnel?.shared && u.ipv4) return 'cgnat'; // some ports of an address (Free, #425)
   const kind = addressKind(u.ipv4?.address, isDirect(u.provider));
   return kind === 'none' && r?.ipv4 ? 'cgnat' : kind;
 }

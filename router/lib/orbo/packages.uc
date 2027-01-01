@@ -11,14 +11,15 @@
 import { sh_quote } from 'orbo.files';
 import * as U from 'orbo.uciops';
 import * as TV from 'orbo.tv';
+import * as FR from 'orbo.free';
 
 const DIR = '/tmp/orbo/packages';
 
 /* router packages (#403) */
 /** The features a router gets from the setup wizard; no other role does, and orbo depends on none of them. */
 const ROUTER_FEATURES = ['mwan3', 'sqm', 'wireguard', 'doh'];
-/** What the router installs on its own when the configuration needs it: those, and the TV box port's (#425). */
-const WANTABLE = [...ROUTER_FEATURES, 'igmpproxy'];
+/** What the router installs on its own when the configuration needs it: those, and the TV box port's and Free's (#425). */
+const WANTABLE = [...ROUTER_FEATURES, 'igmpproxy', 'map', 'dslite'];
 /** Features still to install (once there is Internet): { features, reason, at }. In /etc/orbo: kept by sysupgrade. */
 const WANT_FILE = '/etc/orbo/packages.json';
 /** What comes after they are installed: Orbo's settings for them, netifd's WireGuard handler, the list above. */
@@ -35,6 +36,10 @@ const FEATURES = [
 	// TV box port (#425): optional, not a dependency of orbo. Run by /etc/init.d/orbo-tv with its own
 	// configuration, which turns the package's own service off (it would relay to Home). ethtool: libexec/orbo-tv.
 	{ id: 'igmpproxy', packages: ['igmpproxy', 'ethtool'], after: ADOPT },
+	// Free (#425): optional, not dependencies of orbo. IPv4 in IPv6: MAP-E for a shared address, a plain tunnel for
+	// a full one. netifd restarts after it (ADOPT).
+	{ id: 'map', packages: ['map'], after: ADOPT },
+	{ id: 'dslite', packages: ['ds-lite'], after: ADOPT },
 	{ id: 'nlbwmon', packages: ['nlbwmon'] },
 	{ id: 'ddns', packages: ['ddns-scripts'] },
 	// vpn clients (#53): optional, not a dependency of orbo.
@@ -835,7 +840,7 @@ function features_in_use(cfg) {
 	for (let m in U.list(cfg?.mwan3?.[policy ?? ''], 'use_member')) {
 		const id = U.opt(cfg.mwan3[m], 'interface');
 
-		if (id != null && U.opt(cfg.mwan3[id], 'enabled') == '1' && cfg?.network?.[id] != null && U.opt(cfg.network[id], 'disabled') != '1')
+		if (id != null && U.opt(cfg.mwan3[id], 'enabled') == '1' && cfg?.network?.[id] != null && !U.is_off(cfg.network[id]))
 			lines[id] = true;
 	}
 
@@ -853,6 +858,14 @@ function features_in_use(cfg) {
 
 	if (TV.in_use(cfg))
 		push(out, 'igmpproxy');
+
+	// Free (#425): what makes the IPv4 tunnel. After an upgrade it can come over IPv6.
+	for (let id in ['wan', 'wan2']) {
+		const o = FR.settings(cfg, id);
+
+		if (o && !(FR.feature(o.address) in out))
+			push(out, FR.feature(o.address));
+	}
 
 	return out;
 }

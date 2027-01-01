@@ -353,7 +353,7 @@ function roles_of(ports, network) {
 		const s = network?.[w];
 		const d = port_of(devices, opt(s, 'device'));
 
-		if (s?.['.type'] == 'interface' && d && opt(s, 'disabled') != '1')
+		if (s?.['.type'] == 'interface' && d && !U.is_off(s))
 			roles[d] = w;
 	}
 
@@ -461,11 +461,18 @@ function wired_uplink(ports, network, roles) {
 	for (let w in UPLINKS) {
 		const s = network?.[w];
 
-		if (s?.['.type'] == 'interface' && opt(s, 'disabled') != '1' && !port_of(devices, opt(s, 'device')))
+		if (s?.['.type'] == 'interface' && !U.is_off(s) && !port_of(devices, opt(s, 'device')))
 			return true;
 	}
 
 	return false;
+}
+
+/** The options that turn an uplink off, or on again, for this builder. */
+function on_off(s, off) {
+	const v = U.off_values(s, off);
+
+	return { ...v, disabled: length(v.disabled) ? v.disabled : null };
 }
 
 /* ── roles → UCI ─────────────────────────────────────────────────────── */
@@ -676,14 +683,15 @@ function base_ops(ports, cfgs, roles) {
 			moved[w] = { port: dev, vlan: length(vid) ? m[1] : null };
 
 			if (s)
-				o.set('network', w, { device: dev + vid, disabled: null });
+				o.set('network', w, { device: dev + vid, ...on_off(s, false) });
 			else
 				o.add('network', 'interface', w, { device: dev, proto: 'dhcp', ...(w == 'wan2' ? { metric: '20' } : {}) });
 
 			// wan6 follows wan when it sits on the same device.
 			const w6 = network[`${w}6`];
 
-			if (w6 && old && opt(w6, 'device') == old)
+			// Free's IPv4 is a tunnel over wan6 (#425): it never follows the tunnel.
+			if (w6 && old && (opt(w6, 'device') == old || (opt(s, 'orbo_tunnel') != null && opt(w6, 'device') == `@${w}`)))
 				o.set('network', `${w}6`, { device: dev + vid });
 
 			if (w == 'wan2' && cfgs.firewall) {
@@ -695,7 +703,7 @@ function base_ops(ports, cfgs, roles) {
 		}
 		else if (!dev && had && s) {
 			moved[w] = {};
-			o.set('network', w, { disabled: '1' });
+			o.set('network', w, on_off(s, true));
 
 			// Its DHCPv6 sibling on the same port would keep running on a bridge member: the alias
 			// `@<w>` follows the uplink instead (down now, up again when a port gets the role back).

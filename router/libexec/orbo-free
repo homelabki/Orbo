@@ -1,0 +1,252 @@
+#!/usr/bin/ucode
+// Copyright 2026 The Orbo authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Keeps Free's IPv4 tunnel (#425, 'orbo.free') as the line needs it now, installed as /usr/libexec/orbo-free.
+// Not a daemon: run (under flock, in the background) by the DHCPv6 client's hook on every answer of the line, and by
+// hotplug when the uplink comes or goes, and by procd when the configuration changes. It compares what should be there with what netifd has, and stops there
+// when they agree. netifd removes a dynamic interface for good as soon as it goes down or its settings change:
+// this is what brings it back.
+//
+//   orbo-free line <uplink>   the line's answer, in MAPE and RA_MTU; then the same as sync
+//   orbo-free sync
+//   orbo-free changed         sync, only the uplinks that still use Free: netifd is taking the others' tunnel away, and an
+//                             interface removed while it reads the configuration does not start again
+//
+// /var/run/orbo/free-<uplink>.json: { rule, ra_mtu, mtu, applied, problem, raised: { <device>: <MTU before> } }
+
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as F from 'orbo.free';
+
+const RUN = '/var/run/orbo';
+/** Seconds for netifd to take an interface away, and to bring one up. */
+const GONE = 15, UP = 20;
+
+const c = cursor();
+const cfg = { orbo: c.get_all('orbo'), network: c.get_all('network') };
+const bus = connect();
+
+function log(text) {
+	system(['logger', '-t', 'orbo-free', '-p', 'daemon.notice', text]);
+}
+
+function load(id) {
+	try {
+		return json(fs.readfile(`${RUN}/free-${id}.json`) ?? '{}') ?? {};
+	}
+	catch (e) {
+		return {};
+	}
+}
+
+function save(id, st) {
+	const f = `${RUN}/free-${id}.json`;
+
+	fs.mkdir(RUN, 0700);
+	fs.writefile(`${f}.tmp`, sprintf('%J', st));
+	fs.rename(`${f}.tmp`, f);
+}
+
+/** netifd's entry of an interface, or null. */
+function entry(name) {
+	return filter(bus?.call('network.interface', 'dump')?.interface ?? [], (i) => i?.interface == name)[0];
+}
+
+function wait(fn, seconds) {
+	for (let i = 0; i < seconds * 5; i++) {
+		if (fn())
+			return true;
+
+		sleep(200);
+	}
+
+	return false;
+}
+
+/** The interfaces of an uplink's tunnel. The one that keeps the others apart (F.tunnel) goes last. */
+function names(id) {
+	return [id, `${id}_`, `${id}6_`];
+}
+
+/**
+ * Takes dynamic interface `name` away. One from the configuration is never touched. False when there is still one
+ * of that name; `configured`: one from the configuration may be there.
+ */
+function remove(name, configured) {
+	const e = entry(name);
+
+	if (e == null)
+		return true;
+
+	if (e.dynamic)
+		bus.call(`network.interface.${name}`, 'remove', {});
+
+	return wait(() => {
+		const now = entry(name);
+
+		return now == null || (configured && !now.dynamic);
+	}, GONE);
+}
+
+/* ── packet size ─────────────────────────────────────────────────────── */
+
+function mtu_of(dev) {
+	return +(trim(fs.readfile(`/sys/class/net/${dev}/mtu`) ?? '') || 0);
+}
+
+/** `dev` and what it sits on (eth1.836: eth1 too), the lowest first. */
+function stack(dev) {
+	const lower = filter(map(fs.glob(`/sys/class/net/${dev}/lower_*`), (p) => fs.basename(p)), (p) => length(p) > 6);
+
+	return [...map(lower, (p) => substr(p, 6)), dev];
+}
+
+/** Room for 1540 bytes on the line. A device that cannot stays as it is: the packets inside are then smaller. */
+function raise(st, dev) {
+	for (let d in stack(dev)) {
+		const was = mtu_of(d);
+
+		if (was >= F.LINE_LARGE)
+			continue;
+
+		if (system(`ip link set dev '${d}' mtu ${F.LINE_LARGE} 2>/dev/null`) != 0) {
+			log(`${d} cannot carry packets of ${F.LINE_LARGE} bytes: IPv4 packets are limited to ${F.inner_mtu(was, true)}`);
+			return;
+		}
+
+		st.raised = { ...(st.raised ?? {}), [d]: was };
+	}
+}
+
+function lower(st) {
+	// The VLAN device first: it may not be larger than what it sits on.
+	for (let d in reverse(keys(st.raised ?? {})))
+		if (mtu_of(d) == F.LINE_LARGE)
+			system(`ip link set dev '${d}' mtu ${+st.raised[d]} 2>/dev/null`);
+
+	delete st.raised;
+}
+
+/** The largest IPv6 packet of the line: the devices, what the line announces, and what the kernel uses. */
+function line_mtu(st, dev) {
+	let m = +(trim(fs.readfile(`/proc/sys/net/ipv6/conf/${dev}/mtu`) ?? '') || 1500);
+
+	for (let d in stack(dev))
+		m = min(m, mtu_of(d));
+
+	return st.ra_mtu >= 1280 ? min(m, st.ra_mtu) : m;
+}
+
+/* ── pings through a shared address ──────────────────────────────────── */
+
+function nft(rules) {
+	const p = fs.popen('nft -f - 2>&1', 'w');
+
+	p?.write(rules);
+	return p?.close() == 0;
+}
+
+function drop_nft(id) {
+	const p = fs.popen(`nft list table inet ${F.table_of(id)} 2>/dev/null`, 'r');
+	const there = length(p?.read('all') ?? '') > 0;
+
+	p?.close();
+
+	if (there)
+		system(['nft', 'delete', 'table', 'inet', F.table_of(id)]);
+}
+
+/* ── one uplink ──────────────────────────────────────────────────────── */
+
+function sync(id, answer) {
+	const o = F.settings(cfg, id), file = `${RUN}/free-${id}.json`;
+
+	if (!o && !fs.stat(file))
+		return;
+
+	const st = { ...load(id), ...(answer ?? {}) };
+
+	if (!o) {
+		// Another connection type: netifd put the configured interface in place of the tunnel, or is about to.
+		lower(st);
+		drop_nft(id);
+
+		for (let n in names(id))
+			if (entry(n)?.dynamic)
+				remove(n, true);
+
+		return fs.unlink(file);
+	}
+
+	const six = entry(`${id}6`), dev = six?.l3_device;
+	const line = { up: !!six?.up && dev != null, prefix: F.prefix_of(six?.['ipv6-prefix'], !!length(o.address)), rule: st.rule };
+
+	if (line.up) {
+		if (o.large)
+			raise(st, dev);
+		else
+			lower(st);
+
+		line.mtu = line_mtu(st, dev);
+	}
+
+	const want = F.tunnel(id, o, line), key = sprintf('%J', want.interfaces);
+	const now = entry(id);
+
+	save(id, st);
+
+	if (want.interfaces && st.applied == key && now?.dynamic && now.up)
+		return;
+
+	const had = st.problem;
+
+	delete st.applied;
+	delete st.mtu;
+	st.problem = want.problem;
+	save(id, st);
+
+	const gone = filter(names(id), (n) => !remove(n));
+
+	drop_nft(id);
+
+	if (!want.interfaces)
+		return want.problem in ['waiting', had] ? null : log(`${id}: no IPv4 tunnel (${want.problem})`);
+
+	if (length(gone))
+		return log(`${id}: ${join(', ', gone)} is still there, no IPv4 tunnel`);
+
+	// Its package came or went: netifd restarts then, and the line answers again.
+	if (bus.call('network', 'get_proto_handlers', {})?.[want.interfaces[0].proto] == null)
+		return log(`${id}: netifd cannot make the IPv4 tunnel, the ${F.feature(o.address)} package is missing`);
+
+	// The tunnel last: map.sh adds the interface that must not follow the line's.
+	for (let i in reverse([...want.interfaces]))
+		bus.call('network', 'add_dynamic', i);
+
+	if (!wait(() => entry(id)?.up, UP)) {
+		const errors = map(entry(id)?.errors ?? [], (e) => e.code);
+
+		return log(`${id}: the IPv4 tunnel does not come up${length(errors) ? ` (${join(', ', errors)})` : ''}`);
+	}
+
+	const e = entry(id), shared = F.shared_of(e);
+
+	if (shared && !nft(F.nft_ruleset(id, e.l3_device, shared)))
+		log(`${id}: cannot keep pings in the port range`);
+
+	st.applied = key;
+	st.mtu = want.interfaces[0].mtu;
+	save(id, st);
+	log(`${id}: IPv4 tunnel up, ${st.mtu} bytes${shared ? `, ports ${join(' ', map(shared.ports, (p) => join('-', p)))}` : ''}`);
+}
+
+if (ARGV[0] == 'line' && ARGV[1] in ['wan', 'wan2'])
+	sync(ARGV[1], { rule: getenv('MAPE') ?? '', ra_mtu: +(getenv('RA_MTU') || 0) });
+else if (ARGV[0] in ['sync', 'changed'])
+	for (let id in ['wan', 'wan2'])
+		if (ARGV[0] == 'sync' || F.settings(cfg, id))
+			sync(id);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Orbo authors
 # SPDX-License-Identifier: Apache-2.0
-"""The far end of a provider's line for router/tests/orange.uc and providers.uc (#425): one of the VM's network
+"""The far end of a provider's line for router/tests/orange.uc, providers.uc and free.uc (#425): one of the VM's network
 cards, whose Ethernet frames QEMU sends here as UDP datagrams. Everything is read and written byte by byte, so what the test
 sees (VLAN tag, 802.1p priority, DSCP, DHCP options) is what a real line would.
 
@@ -18,6 +18,13 @@ HTTP, for the test inside the VM:
   /mode/deaf            unicast DHCPv4 renewals get no answer
   /mode/silent          no DHCPv4 answer at all
   /stream/on, /stream/off
+The line "free" has no IPv4: DHCPv6 delegates a prefix and describes a MAP-E tunnel (option 94), and a border relay
+answers what comes through it: pings, UDP (sent back) and TCP (refused). Like a real relay, it drops what does not
+come from the address and ports of the prefix ("good" in the log).
+  /prefix/0, /prefix/1  which prefix is delegated; the other one is withdrawn
+  /map/on, /map/off     whether option 94 is sent
+  /mtu/<n>              MTU in the router advertisements (0: none)
+  /push/<port>          a UDP packet from the Internet to that port of the shared address
   /burst                BURST large datagrams of the first stream, a few back to back as on a fast line
   /query                an IGMPv2 general query, as the provider's multicast router sends
 No real login, no contact with any provider.
@@ -34,8 +41,13 @@ import time
 LINES = {
     'orange': (832, '90.0.0.1', '90.0.0.77', '255.255.0.0', 600, b'', '2001:db8:aa00::', 56),
     'bouygues': (100, '89.0.0.1', '89.0.0.77', '255.255.255.0', 600, b'BYGTELIAD', '2001:db8:bb00::', 60),
+    'free': (836, None, None, None, 0, None, None, 60),
     'sfr': (None, '10.12.0.2', '10.12.0.3', '255.255.255.254', 60, b'neufbox', '2001:db8:cc00::', 56),
 }
+# Free: prefix, shared address, PSID (which quarter of the ports), all documentation addresses. The prefix carries
+# them: 2001:db8:dd00::/50 + 8 bits of 203.0.113.0/24 + 2 bits of PSID = /60.
+FREE = (('2001:db8:dd00:50::', '203.0.113.1', 1), ('2001:db8:dd00:a0::', '203.0.113.2', 2))
+FULL4, RELAY6 = '203.0.113.77', '2001:db8:ffff::1'
 TV_VLANS, STREAMS, STREAM_PORT = {832: 840}, ('239.100.0.1', '239.100.0.2'), 5500
 BURST = 200
 MAC = bytes.fromhex('0200000000fe')
@@ -44,7 +56,8 @@ GW6 = 'fe80::fe'
 DUID = bytes.fromhex('00030001') + MAC
 MODES = ('ok', 'refuse', 'relay', 'deaf', 'silent')
 
-state = {'mode': 'ok', 'line': LINES['orange'], 'log': [], 'stream': False}
+state = {'mode': 'ok', 'line': LINES['orange'], 'log': [], 'stream': False, 'prefix': 0, 'map': True, 'mtu': 0,
+         'router': None}
 lock = threading.Lock()
 http_port, here, there = (int(x) for x in sys.argv[1:4])
 wire = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -82,15 +95,20 @@ def send(dst, ethertype, payload, tv=False):
     wire.sendto(frame.ljust(64, b'\0'), ('127.0.0.1', there))
 
 
-def send4(dst_mac, src, dst, proto, payload, tv=False, flags=0):
+def packet4(src, dst, proto, payload, flags=0):
     head = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 0, flags, 64, proto, 0, ip4(src), ip4(dst))
-    send(dst_mac, 0x0800, head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload, tv)
+    return head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload
+
+
+def send4(dst_mac, src, dst, proto, payload, tv=False, flags=0):
+    send(dst_mac, 0x0800, packet4(src, dst, proto, payload, flags), tv)
 
 
 def send6(dst_mac, src, dst, proto, payload, at):
-    """`at`: where the checksum is in the payload."""
+    """`at`: where the checksum is in the payload (None: it has none)."""
     pseudo = ip6(src) + ip6(dst) + struct.pack('!II', len(payload), proto)
-    payload = payload[:at] + struct.pack('!H', checksum(pseudo + payload) or 0xffff) + payload[at + 2:]
+    if at is not None:
+        payload = payload[:at] + struct.pack('!H', checksum(pseudo + payload) or 0xffff) + payload[at + 2:]
     send(dst_mac, 0x86dd, struct.pack('!IHBB', 0x60000000, len(payload), proto, 255) + ip6(src) + ip6(dst) + payload)
 
 
@@ -118,12 +136,13 @@ def dhcp4(src_mac, data, rec):
     _, server, host, mask, lease, vendor, _, _ = state['line']
     opts = tlv4(data[240:])
     kind = opts.get(53, b'\0')[0]
+    no_ipv4 = vendor is None
     rec.update(kind='dhcp4', type=kind, options={str(k): v.hex() for k, v in opts.items()},
                broadcast=bool(data[10] & 0x80), chaddr=data[28:34].hex())
     if kind == 3 and data[12:16] != b'\0' * 4:
         rec['renew'] = 'broadcast' if rec['dst'] == '255.255.255.255' else 'unicast'
     mode, renew = state['mode'], rec.get('renew')
-    if kind not in (1, 3) or mode == 'silent' or (mode == 'deaf' and renew == 'unicast') or \
+    if no_ipv4 or kind not in (1, 3) or mode == 'silent' or (mode == 'deaf' and renew == 'unicast') or \
             not opts.get(60, b'').startswith(vendor):
         return
     addr, gw = (REFUSED4, '172.19.0.1') if mode == 'refuse' else (host, server)
@@ -146,6 +165,9 @@ def dhcp6(src_mac, src, data, rec):
     opts = tlv6(data[4:])
     rec.update(kind='dhcp6', type=data[0], options={str(k): v.hex() for k, v in opts})
     prefix, bits = state['line'][6:]
+    free = prefix is None
+    if free:
+        prefix = FREE[state['prefix']][0]
     kind_out = {1: 2, 3: 7, 5: 7, 6: 7, 8: 7}.get(data[0])
     if not kind_out:
         return
@@ -155,8 +177,12 @@ def dhcp6(src_mac, src, data, rec):
                         (17, struct.pack('!I', 1368) + bytes.fromhex('000a') +
                          answer_code())):
         out += struct.pack('!HH', code, len(value)) + value
+    if free and state['map'] and struct.pack('!H', 94) in [have.get(6, b'')[i:i + 2] for i in range(0, 200, 2)]:
+        out += map_e()
     if 25 in have and state['mode'] != 'refuse':
         ia = struct.pack('!HHIIB', 26, 25, 600, 900, bits) + ip6(prefix)
+        if free:
+            ia += struct.pack('!HHIIB', 26, 25, 0, 0, bits) + ip6(FREE[1 - state['prefix']][0])
         value = have[25][:4] + struct.pack('!II', 300, 480) + ia
         out += struct.pack('!HH', 25, len(value)) + value
     body = bytes([kind_out]) + data[1:4] + out
@@ -168,6 +194,8 @@ def icmp6(src_mac, src, dst, hop, data, rec):
     if data[0] == 133:
         to = src if src != '::' else 'ff02::1'
         body = bytes([134, 0, 0, 0, 64, 0xc0]) + struct.pack('!HII', 1800, 0, 0) + b'\x01\x01' + MAC
+        if state['mtu']:
+            body += struct.pack('!BBHI', 5, 1, 0, state['mtu'])
         send6(src_mac, GW6, to, 58, body, 2)
     elif data[0] == 135:
         rec['target'] = socket.inet_ntop(socket.AF_INET6, data[8:24])
@@ -175,6 +203,73 @@ def icmp6(src_mac, src, dst, hop, data, rec):
             send6(src_mac, GW6, src, 58, bytes([136, 0, 0, 0, 0xe0, 0, 0, 0]) + data[8:24] + b'\x02\x01' + MAC, 2)
     elif data[0] == 128:
         send6(src_mac, dst, src, 58, bytes([129, 0, 0, 0]) + data[4:], 2)
+
+
+def map_e():
+    """DHCPv6 option 94 (RFC 7598): the rule, with its port parameters (no offset), and the relay. No PSID length: the
+    prefix says which ports are the router's."""
+    ports = struct.pack('!HHBBH', 93, 4, 0, 0, 0)
+    rule = bytes([0, 10, 24]) + ip4('203.0.113.0') + bytes([50]) + ip6('2001:db8:dd00::')[:7] + ports
+    body = struct.pack('!HH', 89, len(rule)) + rule + struct.pack('!HH', 90, 16) + ip6(RELAY6)
+    return struct.pack('!HH', 94, len(body)) + body
+
+
+def endpoint(address):
+    """The router's end of the tunnel for this IPv4 address: RFC 7597 for a shared one, Free's own for a full one."""
+    prefix, shared, psid = FREE[state['prefix']]
+    tail = b'\0\0' + ip4(shared) + struct.pack('!H', psid) if address == shared else bytes.fromhex('0000ffffffff0000')
+    return ip6(prefix)[:8] + tail
+
+
+def tunnel_send(packet, address):
+    send6(state['router'], RELAY6, socket.inet_ntop(socket.AF_INET6, endpoint(address)), 4, packet, None)
+
+
+def relay(src_mac, outer, p, rec):
+    """An IPv4 packet that came through the tunnel."""
+    n, state['router'] = (p[0] & 15) * 4, src_mac
+    src, dst, proto = socket.inet_ntoa(p[12:16]), socket.inet_ntoa(p[16:20]), p[9]
+    d = p[n:struct.unpack('!H', p[2:4])[0]]
+    rec.update(kind='tunnel', inner_src=src, inner_dst=dst, inner_proto=proto, inner_len=len(p), inner_ok=checksum(p[:n]) == 0,
+               fragment=bool(struct.unpack('!H', p[6:8])[0] & 0x3fff))
+    if rec['fragment']:
+        return
+    if proto == 1:
+        rec['icmp'] = d[0]
+        # The identifier of a ping counts as its port; an error is about a packet that was sent to one.
+        port = struct.unpack('!H', d[4:6])[0] if d[0] in (0, 8) else struct.unpack('!H', d[30:32])[0]
+    else:
+        port, to = struct.unpack('!HH', d[:4])
+    _, shared, psid = FREE[state['prefix']]
+    rec.update(port=port, good=outer == endpoint(src) and (src == FULL4 or (src == shared and port >> 14 == psid)))
+    if proto == 6 and d[13] & 2:
+        i, end = 20, (d[12] >> 4) * 4
+        while i < end and d[i]:
+            if d[i] == 1:
+                i += 1
+                continue
+            if d[i] == 2:
+                rec['mss'] = struct.unpack('!H', d[i + 2:i + 4])[0]
+            i += d[i + 1]
+    if not rec['good']:
+        return
+    if proto == 1 and d[0] == 8:
+        answer = b'\0\0\0\0' + d[4:]
+        tunnel_send(packet4(dst, src, 1, answer[:2] + struct.pack('!H', checksum(answer)) + answer[4:]), src)
+    elif proto == 17:
+        tunnel_send(packet4(dst, src, 17, struct.pack('!HHHH', to, port, len(d), 0) + d[8:]), src)
+    elif proto == 6 and d[13] & 2:
+        seq = (struct.unpack('!I', d[4:8])[0] + 1) & 0xffffffff
+        t = struct.pack('!HHIIBBHHH', to, port, 0, seq, 0x50, 0x14, 0, 0, 0)
+        total = checksum(ip4(dst) + ip4(src) + struct.pack('!HH', 6, len(t)) + t)
+        tunnel_send(packet4(dst, src, 6, t[:16] + struct.pack('!H', total) + t[18:]), src)
+
+
+def push(port):
+    data = b'orbo'
+    address = FREE[state['prefix']][1]
+    if state['router']:
+        tunnel_send(packet4('198.51.100.9', address, 17, struct.pack('!HHHH', 4000, port, 8 + len(data), 0) + data), address)
 
 
 def igmp(data, rec):
@@ -236,7 +331,7 @@ def frame(f):
     ours = rec['vlan'] == state['line'][0]
     if tag == 0x0806:
         rec['kind'] = 'arp'
-        if ours and body[6:8] == b'\0\1' and body[24:28] in (ip4(state['line'][1]), ip4('172.19.0.1')):
+        if ours and state['line'][1] and body[6:8] == b'\0\1' and body[24:28] in (ip4(state['line'][1]), ip4('172.19.0.1')):
             send(src_mac, 0x0806, body[:6] + b'\0\2' + MAC + body[24:28] + body[8:18])
     elif tag == 0x0800:
         n = (body[0] & 15) * 4
@@ -262,6 +357,8 @@ def frame(f):
                 dhcp6(src_mac, src, data[8:], rec)
         elif proto == 58 and ours:
             icmp6(src_mac, src, dst, hop, data, rec)
+        elif proto == 4 and ours and dst == RELAY6 and state['line'][6] is None:
+            relay(src_mac, body[8:24], data, rec)
     return rec
 
 
@@ -276,6 +373,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['line'] = LINES[self.path[6:]]
             elif self.path in ('/stream/on', '/stream/off'):
                 state['stream'] = self.path == '/stream/on'
+            elif self.path in ('/prefix/0', '/prefix/1'):
+                state['prefix'] = int(self.path[8:])
+            elif self.path in ('/map/on', '/map/off'):
+                state['map'] = self.path == '/map/on'
+            elif self.path.startswith('/mtu/'):
+                state['mtu'] = int(self.path[5:])
+            elif self.path.startswith('/push/'):
+                push(int(self.path[6:]))
             elif self.path == '/burst':
                 burst()
             elif self.path == '/query':

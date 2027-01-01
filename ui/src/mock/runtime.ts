@@ -31,6 +31,7 @@ import {
 } from './fixtures';
 import { mbps, rateAt, totalAt } from './traffic';
 import { bridgeName } from './switch';
+import { uplinkOff } from '../lib/uplink/uplink';
 import { plainProto } from './uplink';
 import type { Configs } from './uci';
 
@@ -58,7 +59,7 @@ const list = (s: UciSection | undefined, o: string): string[] => {
   const v = s?.[o];
   return Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+/).filter(Boolean) : [];
 };
-const isOff = (s: UciSection | undefined) => opt(s, 'disabled') === '1';
+const isOff = (s: UciSection | undefined) => uplinkOff(s);
 
 export const uptime = (ctx: RuntimeCtx) => Math.max(0, Math.floor((ctx.now - ctx.bootAt) / 1000));
 
@@ -305,6 +306,13 @@ export function interfaces(ctx: RuntimeCtx): NetworkInterface[] {
     if (!enabled) return base;
     if (proto === 'static') base['ipv4-address'] = parseIpv4(s);
     const uplink = name === 'wan' || name === 'wan2' ? UPLINKS[name] : undefined;
+    // Free (#425): the tunnel, under the uplink's name.
+    if (enabled && opt(s, 'orbo_tunnel') === '1')
+      Object.assign(base, {
+        proto: opt(ctx.cfg.orbo?.[`provider_${name}`], 'address') ? 'ipip6' : 'map',
+        dynamic: true,
+        l3_device: `map-${name}`,
+      });
     if (proto === 'dhcp' && uplink) {
       base.uptime = wanUp(uplink.uptime);
       base['ipv4-address'] = [{ address: uplink.ip, mask: uplink.mask }];

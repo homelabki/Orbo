@@ -86,6 +86,7 @@ import * as banipMock from './banip'; // banip (#364)
 import * as storageMock from './storage'; // storage (#77)
 import * as spaceMock from './space'; // install space (#251)
 import * as bridgeMock from './bridge'; // bridge mode (#232)
+import { uplinkOff } from '../lib/uplink/uplink';
 import * as uplinkMock from './uplink';
 import * as tvMock from './tv'; // TV box port (#425) // #425
 import * as tsMock from './tailscale'; // tailscale (#209)
@@ -817,6 +818,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     cfg: current(),
     passwordSet: state.wizard.passwordSet,
     relayd: !!state.installed.relayd, // bridge mode (#232)
+    has: (f) => !!state.installed[f], // Free (#425)
     meshWpad: !!state.installed.mesh, // mesh (#250)
     vxlan: !!state.installed.vxlan, // mesh networks (#367)
     doh: !!state.installed.doh, // router packages (#403)
@@ -1800,7 +1802,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
           const ssid = typeof w?.ssid === 'string' ? w.ssid : undefined;
           if (!cfg.network?.wwan || !w || !ssid) return ok({ failing: false });
           const wired = (['wan', 'wan2'] as const).some(
-            (id) => cfg.network?.[id] && cfg.network[id]!.disabled !== '1',
+            (id) => cfg.network?.[id] && !uplinkOff(cfg.network[id]),
           );
           if (w.encryption !== 'none' || portalSignedIn || wired) return ok({ failing: false, ssid });
           const at = Math.floor(t / 1000) - 60;
@@ -1849,7 +1851,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
               call: name,
               fields: { interface: 'not-found' },
             });
-          const fields = uplinkMock.errorsOf(cfg, uplink);
+          const fields = uplinkMock.errorsOf(cfg, uplink, (f) => !!state.installed[f]);
           if (Object.keys(fields).length)
             return err('invalid', 'invalid uplink settings, nothing was staged', { call: name, fields });
           if (busyApply()) return err('conflict', 'a change set is waiting for confirmation', { call: name });

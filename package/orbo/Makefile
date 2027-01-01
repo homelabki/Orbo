@@ -95,6 +95,10 @@ define Package/orbo/install
 	$(INSTALL_DIR) $(1)/lib/netifd/proto
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/netifd/orbo-dhcp-client $(1)/lib/netifd/orbo-dhcp-client
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/netifd/orbo-dhcp.sh $(1)/lib/netifd/proto/orbo-dhcp.sh
+	# Free (#425): keeps its IPv4 tunnel, run by the DHCPv6 client's hook and hotplug (no daemon)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-free $(1)/usr/libexec/orbo-free
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/iface/20-orbo-free $(1)/etc/hotplug.d/iface/20-orbo-free
+	$(INSTALL_DATA) $(ORBO_ROOT)/router/hotplug/odhcp6c/orbo-free $(1)/etc/odhcp6c.user.d/orbo-free
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
@@ -120,6 +124,7 @@ define Package/orbo/install
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-reflector $(1)/etc/init.d/orbo-reflector
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-reflector $(1)/usr/libexec/orbo-reflector
 	# TV box port (#425): igmpproxy, only while a port has the role (optional package)
+	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-free $(1)/etc/init.d/orbo-free
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/init.d/orbo-tv $(1)/etc/init.d/orbo-tv
 	$(INSTALL_BIN) $(ORBO_ROOT)/router/libexec/orbo-tv $(1)/usr/libexec/orbo-tv
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
@@ -276,6 +281,9 @@ pidof dnsmasq >/dev/null && /etc/init.d/dnsmasq reload
 # TV box port (#425): no instance unless a port has the role.
 /etc/init.d/orbo-tv enable
 /etc/init.d/orbo-tv restart
+# Free (#425): registers its reload trigger, no instance.
+/etc/init.d/orbo-free enable
+/etc/init.d/orbo-free restart
 # storage (#170): register the ksmbd reload trigger that writes the SMB users.
 /etc/init.d/orbo-smb-users enable
 /etc/init.d/orbo-smb-users start
@@ -331,6 +339,7 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 /etc/init.d/orbo-reflector disable 2>/dev/null
 /etc/init.d/orbo-tv stop 2>/dev/null
 /etc/init.d/orbo-tv disable 2>/dev/null
+/etc/init.d/orbo-free disable 2>/dev/null
 /etc/init.d/orbo-smb-users disable 2>/dev/null
 /etc/init.d/orbo-homeassistant stop 2>/dev/null
 /etc/init.d/orbo-homeassistant disable 2>/dev/null

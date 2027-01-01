@@ -58,7 +58,7 @@ Search everything (screens, settings, devices) with **Ctrl+K** or **Cmd+K**.
 | **Dashboard** | One sentence on how things are, live download and upload, quick toggles (guest Wi-Fi, pause kids, ad blocking, VPN by default, up to eight with main Wi-Fi, VPN clients, Tailscale and UPnP; "Customize" picks them and orders them by dragging), the uplinks, the ports, the busiest devices, router health (with the temperature when the hardware has a sensor) and alerts. |
 | **Topology** | The network map: the Internet, this router, its ports and Wi-Fi bands, its mesh satellites with the link's signal and rate, and every device behind them. Map or list view. |
 | **Clients** | Every device that is or was connected, with search and filters. Open one to rename it, give it a fixed IP, block it, limit its speed, put it on a schedule or wake it (Wake-on-LAN). Access points get a card of their own, with a link to their interface. |
-| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental profiles for Orange, Bouygues Telecom and SFR / RED (France), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
+| **Internet** | Your uplinks, dual WAN (failover or load balancing, with health checks), adding an uplink (Wi-Fi, 4G, PPPoE), a VLAN or MAC address your provider asks for, the experimental profiles for Orange, Bouygues Telecom, SFR / RED and Free (France), repeater or bridge mode for a Wi-Fi uplink, signing in to hotel or café Wi-Fi (captive portals), Dynamic DNS and IPv6. |
 | **LAN & VLANs** | What each port is for (with Orange or Bouygues Telecom, also one for the TV box, experimental), the local networks (address, DHCP range, lease time), fixed addresses and VLANs. |
 | **Wi-Fi** | Your Wi-Fi networks (home, guest, smart home): on/off, password, QR code to join, hours when a network is off, fast roaming (802.11r/k/v), the radios and a channel advisor that scans the neighbourhood. |
 | **Firewall** | Who can reach whom, in plain words, port forwarding, UPnP and DMZ. **Known malicious addresses** (optional, installs banIP) blocks addresses that public lists report; pick the lists, see what they blocked, and allow an address a list blocks by mistake. "Casting and printers" (optional) lets Home find the Chromecast, AirPlay devices and printers of the Smart home network. Rules made in LuCI are shown read-only. |
@@ -165,6 +165,31 @@ If it does not work, plug the Bbox back in.
 Many SFR and RED lines share one IPv4 address between several homes. Orbo then shows **Shared (CGNAT)**, and port forwards and a VPN server cannot be reached over IPv4 until SFR gives you a dedicated IPv4 address: ask them. SFR's TV decoder and app need SFR's own box.
 
 **Going back**: set the connection type to **DHCP**. You can also go from one provider to another directly: nothing of the first one is left (between Orange and Bouygues Telecom, a TV box port keeps its role). For Bouygues, do it before you remove Orbo too.
+
+## Free (France): using the router instead of the Freebox
+
+**Experimental, and the least certain of the four.** It follows what a few users published. Nobody has tried it with Orbo on a real Free line.
+
+**The simple way is to keep the Freebox**: turn on its bridge mode in Freebox OS, and leave this router on **DHCP**. The phone keeps working. Free may have to give you a full IPv4 address before it allows bridge mode. Choose what follows only if you want the Freebox gone.
+
+Before you start:
+
+- **Optical module.** Free's 10 Gbit/s lines (10G-EPON) need Free's own optical module. No GPON adapter (ONT), Leox included, is known to work on a Free line.
+- **Never both at once.** The router uses the Freebox's identity: unplug the Freebox from the fiber first, and keep it to go back.
+- **The Freebox Player and the phone stop working.**
+
+Then, while the router still has Internet through the Freebox:
+
+1. On **Internet**, open **Edit** on your uplink (or use the setup wizard) and pick **Free**.
+2. Press **Install** when asked. Free carries IPv4 inside IPv6, and this needs a small package. It cannot be downloaded later, without Internet. The network restarts once.
+3. Type the MAC address on the Freebox Server's label. If Free gave you a full IPv4 address (*IP fixe V4 full-stack* in your Free account), type it too, and install the package it needs.
+4. Save, apply, and move the fiber to the router. If Internet does not come, press Revert and put the Freebox back.
+
+**Shared address.** Without a full address, you share one with other homes and only some ports are yours. The uplink's card shows them, and the Firewall screen names the port forwards that cannot work. A VPN server must use one of those ports. Ask Free for a full address to have all of them.
+
+**Full-size packets** gives IPv4 packets of 1500 bytes. The port, the optical module and the line must then carry 1540. If some sites stop loading after you turn it on, turn it off.
+
+If IPv4 does not come, the uplink's card says what is missing. **Going back**: set the connection type to **DHCP** and plug the Freebox in. Do it before you remove Orbo too.
 
 ## Home Assistant
 

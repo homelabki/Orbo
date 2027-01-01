@@ -12,7 +12,7 @@
   import Card from '$lib/components/Card.svelte';
   import RoleTag from '$lib/components/RoleTag.svelte';
   import { resource } from '$lib/states/resource.svelte';
-  import { refusedKey } from '$lib/uplink/uplink';
+  import { portRanges, refusedKey } from '$lib/uplink/uplink';
   import { bucketMbps, duration, linkRate, protoLabel, speed, uplinkName, uplinkState } from './format';
   import { opt, type Configs, type DualSettings } from './ops';
   // public address (#426)
@@ -123,6 +123,10 @@
       {t('uplink.refused.wait')}
     </Banner>
   {/if}
+  <!-- Free (#425) -->
+  {#if uplink.tunnel && uplink.tunnel.state !== 'up'}
+    <Banner tone="warning" flat>{t(`uplink.tunnel.${uplink.tunnel.state}`)}</Banner>
+  {/if}
   <dl class="kv">
     <div>
       <dt>{t('internet.kv.proto')}</dt>
@@ -140,6 +144,18 @@
       <dt>{t('internet.kv.dns')}</dt>
       <dd class="num">{uplink.dns.length ? uplink.dns.join(', ') : '—'}</dd>
     </div>
+    {#if uplink.tunnel?.ports?.length}
+      <div title={t('uplink.tunnel.portsHint')}>
+        <dt>{t('uplink.tunnel.ports')}</dt>
+        <dd class="num">{portRanges(uplink.tunnel.ports)}</dd>
+      </div>
+    {/if}
+    {#if uplink.tunnel?.mtu}
+      <div>
+        <dt>{t('uplink.tunnel.mtu')}</dt>
+        <dd class="num">{t('uplink.tunnel.bytes', { n: uplink.tunnel.mtu })}</dd>
+      </div>
+    {/if}
     <!-- Wi-Fi uplink (#292): without a speed test, the link rate, labelled as such -->
     {#if !uplink.speed && uplink.up && linkRate(uplink.link)}
       <div title={t('internet.linkRateHint', { ssid: opt(cfg.wireless?.wwan, 'ssid') ?? name })}>

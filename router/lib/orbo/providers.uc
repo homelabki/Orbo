@@ -12,7 +12,9 @@
 //   igmpversion  IGMP version forced on the line's device, when the TV comes on it (orbo.tv)
 //   read       (cfg, uplink, mac) → the settings in use, or null
 //   errors     (settings, cfg, uplink, valid_mac) → [[field, code]]
-//   options    (cfg, uplink, settings) → { login?, v4, v6 }: DHCP options (orbo.profile apply_ops)
+//   options    (cfg, uplink, settings) → { login?, state?, v4, v6 }: DHCP options (orbo.profile apply_ops)
+//   tunnel     true: IPv4 comes in a tunnel over IPv6 ('orbo.free'), no DHCPv4
+//   feature    (settings) → the orbo.packages feature it cannot work without; absent when none
 //   refusal    (address, replies) → `WanStatus.refused` or null; absent when no sign of a refusal is known
 //
 // No I/O and no native modules. Installed as /usr/share/ucode/orbo/providers.uc, imported as 'orbo.providers'.
@@ -22,6 +24,7 @@
 import * as U from 'orbo.uciops';
 import * as E from 'orbo.profile';
 import * as O from 'orbo.orange';
+import * as F from 'orbo.free';
 
 const bare = (mac) => lc(replace(mac, /:/g, ''));
 const given = (v) => v != null && v !== '';
@@ -117,7 +120,7 @@ const SFR = {
 
 /* ── the list ────────────────────────────────────────────────────────── */
 
-const PROFILES = { orange: O.PROFILE, bouygues: BOUYGUES, sfr: SFR };
+const PROFILES = { orange: O.PROFILE, bouygues: BOUYGUES, sfr: SFR, free: F.PROFILE };
 
 /** The provider asked for in a `WizardUplink`, or null. */
 function wanted(u) {
