@@ -188,6 +188,7 @@ function store(cfg, r) {
 	}
 }
 
+/** Runs the test. Returns its last state, for main() to write. */
 function measure(iface, scheduled) {
 	const now = time();
 	const c = cursor();
@@ -218,9 +219,9 @@ function measure(iface, scheduled) {
 		if (r)
 			st.result = r.ts;
 
-		report(st);
+		// main() writes this state: until then the run is still going.
 		record_event(state == 'done' ? S.event_of(state, r) : state == 'failed' ? S.event_failed(st.iface, error) : null);
-		return state == 'done' ? 0 : 1;
+		return st;
 	};
 
 	report(st);
@@ -308,30 +309,29 @@ function main(iface, scheduled) {
 	mkdir('/tmp/orbo', 0700);
 	mkdir(DIR, 0700);
 
-	let rc = 1;
+	let st;
 
 	try {
-		rc = measure(iface, scheduled);
+		st = measure(iface, scheduled);
 	}
 	catch (e) {
 		warn(`orbo-speedtest: ${e}\n${e?.stacktrace?.[0]?.context ?? ''}\n`);
 
-		const st = load(`${DIR}/state.json`) ?? {};
+		st = load(`${DIR}/state.json`) ?? {};
 
 		st.state = 'failed';
 		st.error = 'internal';
 		st.finished = time();
 		delete st.phase;
 		delete st.pid;
-		save(`${DIR}/state.json`, st);
 		record_event(S.event_failed(st.iface, 'internal'));
 	}
 
 	unlink(`${DIR}/cancel`);
 	unlink(`${DIR}/up.bin`);
-	rmdir(`${DIR}/lock`);
+	S.release({ readfile, open, rename, rmdir }, DIR, st);
 
-	return rc;
+	return st.state == 'done' ? 0 : 1;
 }
 
 // router/tests/unit/speedtest-plugin.test.uc loads this file and calls main() itself.

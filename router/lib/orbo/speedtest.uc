@@ -517,7 +517,7 @@ function running(st, lock, alive, now) {
 /**
  * Takes the lock of the one test at a time (#397: rpcd and cron both start tests, so taking over the
  * lock of a dead run is done under a flock) and writes the first state. `is_running()`: the run
- * holding the lock is alive. Released by the runner (rmdir). → true when taken.
+ * holding the lock is alive. Released by the runner, with release(). → true when taken.
  */
 function claim(fs, dir, is_running, state) {
 	fs.mkdir('/tmp/orbo', 0700);
@@ -544,6 +544,22 @@ function claim(fs, dir, is_running, state) {
 	guard?.close();
 
 	return !!got;
+}
+
+/**
+ * The end of a run: writes its last state and gives the lock back, under the same flock, so claim() never finds
+ * an ended run that still holds the lock (it would refuse a new test, or have its own lock removed). The last
+ * thing a run does: whoever reads the last state can start the next test.
+ */
+function release(fs, dir, state) {
+	const guard = fs.open(`${dir}/claim`, 'a', 0600);
+
+	if (type(guard?.lock) == 'function')
+		guard.lock('x');
+
+	files(fs).save(`${dir}/state.json`, state);
+	fs.rmdir(`${dir}/lock`);
+	guard?.close();
 }
 
 /** The `status` reply. st = state.json, run = running(), last = newest result. */
@@ -616,5 +632,5 @@ export {
 	wrap, round_cmd, ping_cmd, round_ok,
 	parse_ping, median, latency, loaded_latency, throughput, next_chunk, upload_cap, parse_cpu, probe, grade, make_result,
 	check_history, history_add, snapshot,
-	progress, estimate, running, claim, view, event_of, event_failed
+	progress, estimate, running, claim, release, view, event_of, event_failed
 };
