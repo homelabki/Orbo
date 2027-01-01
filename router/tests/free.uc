@@ -15,7 +15,7 @@
 
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { popen, readfile, writefile, access, stat } from 'fs';
+import { popen, readfile, writefile, access, stat, unlink } from 'fs';
 
 const PEER = getenv('ORBO_TEST_ORANGE');
 const conn = ubus.connect();
@@ -72,6 +72,10 @@ const CONFIGS = ['network', 'firewall', 'orbo', 'mwan3'], saved = {};
 
 for (let c in CONFIGS)
 	saved[c] = readfile(`/etc/config/${c}`);
+
+// The relay answers the connection samples' pings, which nothing else does in CI: without them an outage would begin
+// when this test ends, and the weekly summary (notify.uc) waits for the end of an outage.
+const RING = '/tmp/orbo/quality/ring.json', ring = readfile(RING);
 
 const sid = conn.call('session', 'create', { timeout: 900 }).ubus_rpc_session;
 const objects = [];
@@ -396,5 +400,15 @@ for (let c in CONFIGS)
 
 sh('ubus call network reload; /etc/init.d/firewall reload; flock -x /var/run/orbo/free.lock /usr/libexec/orbo-free sync');
 sleep(3000);
+
+// Not while a run is about to write (a few seconds each minute).
+for (let i = 0; i < 20 && stat('/tmp/orbo/quality/lock'); i++)
+	sleep(1000);
+
+if (ring)
+	writefile(RING, ring);
+else
+	unlink(RING);
+
 printf(failures ? '%d checks failed\n' : 'all checks passed\n', failures);
 exit(failures ? 1 : 0);
