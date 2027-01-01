@@ -464,7 +464,7 @@ The port role `tv` gives a provider's TV box a network of its own and joins it t
 | --- | --- |
 | `network.orbo_tv_br`, `orbo_tv` | Bridge `br-orbo-tv` with the TV ports (IGMP snooping on), outside `br-lan`; 192.168.50.1/24 or the next free /24 |
 | `network.orbo_tv_dev`, `orbo_tv_up` | Orange only: the TV VLAN on the provider's port with a fixed address, VLAN 840, 192.168.255.254/32, every frame with 802.1p priority 5. Bouygues sends the live channels on the Internet line (VLAN 100) |
-| `network.orbo_tv_local`, `orbo_tv_line` | ip rules 902 and 903 for the box's network: the router's own networks, then table 903, which has only the provider's line. The box so keeps to it with two lines, also without dual WAN |
+| `network.orbo_tv_local`, `orbo_tv_back`, `orbo_tv_line` | ip rules 902 and 903 for the box's network: the router's own networks and the answers to the box, then table 903, which has only the provider's line. The box so keeps to it with two lines, also without dual WAN |
 | `dhcp.orbo_tv` | The provider's DNS servers (option 6). Orange: domain (15), and option 125, sent unasked: TR-069 gateway identity (enterprise 3561) with the first half of the uplink's MAC address, `serial` when given, and the model |
 | `firewall.orbo_tv…` | Zone `orbo_tv`: to `wan` and the TV service; only DHCP and IGMP to the router, nothing to or from the other networks. From the TV service (Orange: zone `orbo_tvwan`; Bouygues: `wan`): IGMP in, multicast UDP to `orbo_tv` and nowhere else, without connection tracking (a tracked stream would be flow-offloaded past the multicast router) |
 | `mwan3.orbo_tv`, `orbo_tv_only`, `orbo_tv_line` | With an mwan3 configuration: the first rule keeps the box on the provider's line |

@@ -275,6 +275,8 @@ ip route add default via "$router"
 
 	peer('/clear');
 	sh(`ip netns exec orbotvbox ucode ${HERE}/tvbox/udp.uc send 81.253.149.10 53`);
+	/* mwan3 has the box's network in the line's table or not, depending on which came up first: the worse case. */
+	sh('ip -4 route del 192.168.50.0/24 table 2');
 	wait_until("by the provider's line, though all the rest uses the other", () => pings('orbotvbox', '198.51.100.9'), 60);
 	sh(`ip netns exec orbotvbox ucode ${HERE}/tvbox/udp.uc send 81.253.149.10 53`);
 	pings('orbotvhome', '198.51.100.10');

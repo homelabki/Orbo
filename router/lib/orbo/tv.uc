@@ -70,7 +70,7 @@ const PRIO_LOCAL = '902', PRIO_LINE = '903';
 
 /** Sections sync() makes, by config: removed together. */
 const OWN = {
-	network: ['orbo_tv_local', 'orbo_tv_line', UP, DEV, NET, BR],
+	network: ['orbo_tv_local', 'orbo_tv_back', 'orbo_tv_line', UP, DEV, NET, BR],
 	dhcp: [NET],
 	firewall: ['orbo_tv_wan', 'orbo_tv_tvwan', 'orbo_tv_dhcp', 'orbo_tv_igmp', 'orbo_tvwan_igmp', 'orbo_tvwan_streams', 'orbo_tvwan_raw', NET, UPZONE],
 	mwan3: [NET, 'orbo_tv_only', 'orbo_tv_line'],
@@ -214,6 +214,9 @@ function network_ops(b, p) {
 
 	// The router's own networks first: what the box sends to Home must meet the firewall, not leave by the line.
 	b.ensure('network', 'rule', 'orbo_tv_local', { src, lookup: 'main', suppress_prefixlength: '0', priority: PRIO_LOCAL });
+	// The answers to the box: mwan3 looks them up in the line's own table, where a network made after the line came up
+	// is missing unless mwan3 tracks the line at that moment. They would go back out by the line.
+	b.ensure('network', 'rule', 'orbo_tv_back', { dest: src, lookup: 'main', suppress_prefixlength: '0', priority: PRIO_LOCAL });
 	b.ensure('network', 'rule', 'orbo_tv_line', { src, lookup: TABLE, priority: PRIO_LINE });
 
 	if (x.vlan == null) {

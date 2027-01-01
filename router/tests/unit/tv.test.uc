@@ -243,6 +243,7 @@ test('two lines without dual WAN: ip rules and a table of its own', () => {
 		const c = roles(uplink(two, u, 'lan1'), { lan1: 'wan2', lan4: 'tv' }), n = c.network;
 
 		eq([n.orbo_tv_local.src, n.orbo_tv_local.lookup, n.orbo_tv_local.suppress_prefixlength, n.orbo_tv_local.priority], ['192.168.50.0/24', 'main', '0', '902']);
+		eq([n.orbo_tv_back.dest, n.orbo_tv_back.lookup, n.orbo_tv_back.suppress_prefixlength, n.orbo_tv_back.priority], ['192.168.50.0/24', 'main', '0', '902']);
 		eq([n.orbo_tv_line.src, n.orbo_tv_line.lookup, n.orbo_tv_line.priority], ['192.168.50.0/24', T.TABLE, '903']);
 
 		const asked = [], line = T.line_of(c, (x) => { push(asked, x); return status(); });
