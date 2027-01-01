@@ -118,9 +118,11 @@ test('Orange on: the options a Livebox sends, one MAC address everywhere', () =>
 	eq(n.wan.clientid, '01021122aabbcc');
 	eq(n.wan6.clientid, '00030001021122aabbcc');
 	eq([n.wan.vendorid, n.wan.hostname, n.wan.broadcast, n.wan.defaultreqopts], ['sagem', '*', '1', '0']);
-	eq(n.wan.sendopts, ['77:2b46535644534c5f6c697665626f782e496e7465726e65742e736f66746174686f6d652e4c697665626f7836', `90:${AUTH}`]);
-	eq(n.wan6.sendopts, [`11:${AUTH}`, '15:FSVDSL_livebox.Internet.softathome.Livebox6', '16:0000040e0005736167656d', '17:000005580006000e495056365f524551554553544544']);
-	eq([n.wan6.proto, n.wan6.reqaddress, n.wan6.reqprefix, n.wan6.reqopts, n.wan6.skpriority], ['dhcpv6', 'none', 'auto', '17 23 24', '6']);
+	eq([n.wan.proto, n.wan.secretopts], ['orbo_dhcp', [`90:${AUTH}`]], 'the value is not in what OpenWrt\'s scripts read');
+	eq(n.wan.sendopts, ['77:2b46535644534c5f6c697665626f782e496e7465726e65742e736f66746174686f6d652e4c697665626f7836']);
+	eq(n.wan6.secretopts, [`11:${AUTH}`]);
+	eq(n.wan6.sendopts, ['15:FSVDSL_livebox.Internet.softathome.Livebox6', '16:0000040e0005736167656d', '17:000005580006000e495056365f524551554553544544']);
+	eq([n.wan6.proto, n.wan6.reqaddress, n.wan6.reqprefix, n.wan6.reqopts, n.wan6.skpriority], ['orbo_dhcpv6', 'none', 'auto', '17 23 24', '6']);
 	eq(O.lines_of(c), { wan: 'wan.832' });
 	ok(index(sprintf('%J', c.orbo), AUTH) < 0, 'the value is only in network');
 });
@@ -145,7 +147,7 @@ test('Orange off: exactly what was there, whatever comes next', () => {
 
 	const ppp = edit(on, { interface: 'wan', name: 'Fiber', proto: 'pppoe', pppoe: { username: 'u', password: 'p', vlan: 835 } }, 'wan').network;
 
-	eq([ppp.wan.device, ppp.wan.sendopts, ppp.wan.clientid, ppp.orbo_dev_wan], ['wan.835', null, null, null]);
+	eq([ppp.wan.device, ppp.wan.secretopts, ppp.wan.clientid, ppp.orbo_dev_wan], ['wan.835', null, null, null]);
 });
 
 test('Orange without wan6: added, in the wan zone, and taken away', () => {
@@ -160,7 +162,7 @@ test('Orange without wan6: added, in the wan zone, and taken away', () => {
 	const on = edit(cfg, orange(), 'wan');
 	const zone = filter(values(on.firewall), (s) => s.name == 'wan')[0];
 
-	eq(on.network.wan6.proto, 'dhcpv6');
+	eq(on.network.wan6.proto, 'orbo_dhcpv6');
 	eq(zone.network, ['wan', 'wan6']);
 
 	const off = edit(on, dhcp, 'wan');
@@ -188,11 +190,27 @@ test('Orange edited: no password keeps the value, a new MAC address goes everywh
 	const c = edit(on, orange({ auth: null, macaddr: '02:00:00:00:00:01' }), 'wan').network;
 
 	eq([c.orbo_dev_wan.macaddr, c.wan.clientid, c.wan6.clientid], ['02:00:00:00:00:01', '01020000000001', '00030001020000000001']);
-	eq(c.wan.sendopts, on.network.wan.sendopts);
+	eq([c.wan.proto, c.wan.secretopts], ['orbo_dhcp', on.network.wan.secretopts]);
+
+	// Orbo was removed (`orbo-orange release`), then installed again: the value is in `sendopts`.
+	const kept = copy(on), w = kept.network.wan, w6 = kept.network.wan6;
+
+	w.proto = 'dhcp';
+	w.sendopts = [...w.secretopts, ...w.sendopts];
+	w6.proto = 'dhcpv6';
+	w6.sendopts = [...w6.secretopts, ...w6.sendopts];
+	delete w.secretopts;
+	delete w6.secretopts;
+
+	const back = edit(kept, orange({ auth: null }), 'wan').network;
+
+	for (let i in ['wan', 'wan6'])
+		for (let o in ['proto', 'sendopts', 'secretopts'])
+			eq(back[i][o], on.network[i][o], `an edit takes it back: ${i} ${o}`);
 
 	const again = edit(edit(on, orange({ auth: '00ff' }), 'wan'), dhcp, 'wan').network;
 
-	eq([again.wan.sendopts, again.wan.vendorid], [null, null], 'editing does not lose what to put back');
+	eq([again.wan.proto, again.wan.sendopts, again.wan.secretopts, again.wan.vendorid], ['dhcp', null, null, null], 'editing does not lose what to put back');
 });
 
 test('the VLAN and MAC address of a DHCP uplink', () => {

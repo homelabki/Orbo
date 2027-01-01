@@ -3,8 +3,8 @@
 //
 // How a provider profile (#425) sits on a wired DHCP uplink. The profiles themselves are in 'orbo.providers'.
 //
-//   network.<uplink>       proto dhcp, with the options the provider's box sends
-//   network.<uplink>6      proto dhcpv6 on the same device; added when missing, then removed again
+//   network.<uplink>       proto dhcp (or SECRET_PROTO), with the options the provider's box sends
+//   network.<uplink>6      proto dhcpv6 (or SECRET_PROTO) on the same device; added when missing, then removed again
 //   network.orbo_dev_…     the device: VLAN, MAC address, 802.1p map (orbo.uplinkdev)
 //   orbo.provider_<uplink> provider, login, and what the options above were before (`v4_…`, `v6_…`)
 //
@@ -21,9 +21,15 @@ import * as U from 'orbo.uciops';
 const EGRESS = ['6:6'];
 
 const V4_OPTIONS = ['clientid', 'sendclientid', 'vendorid', 'hostname', 'broadcast', 'norelease', 'reqopts', 'defaultreqopts',
-	'sendopts', 'classlessroute', 'iface6rd', 'ipaddr'];
+	'sendopts', 'secretopts', 'classlessroute', 'iface6rd', 'ipaddr'];
 const V6_OPTIONS = ['proto', 'disabled', 'reqaddress', 'reqprefix', 'clientid', 'sendclientid', 'norelease', 'reqopts',
-	'defaultreqopts', 'noclientfqdn', 'noacceptreconfig', 'skpriority', 'sendopts', 'userclass', 'vendorclass'];
+	'defaultreqopts', 'noclientfqdn', 'noacceptreconfig', 'skpriority', 'sendopts', 'secretopts', 'userclass', 'vendorclass'];
+
+/**
+ * dhcp and dhcpv6 with one more list, `secretopts`: options like those of `sendopts`, kept out of the system log
+ * (#435, router/netifd/orbo-dhcp.sh). A profile that sends a secret uses them.
+ */
+const SECRET_PROTO = { v4: 'orbo_dhcp', v6: 'orbo_dhcpv6' };
 
 const state_of = (id) => `provider_${id}`;
 
@@ -43,6 +49,9 @@ function only(names, values) {
 
 	return out;
 }
+
+/** The protocol of the uplink itself with the options `o` of a profile. */
+const v4_proto = (o) => o.v4.proto ?? 'dhcp';
 
 /**
  * Turns uplink `id` (its proto and device already set) into a line of `provider`, in builder `b`. `o`: { login?,
@@ -82,7 +91,7 @@ function apply_ops(b, id, provider, device, o) {
 	}
 
 	b.ensure('orbo', 'provider', name, now);
-	b.set('network', id, only(V4_OPTIONS, o.v4));
+	b.set('network', id, { ...only(V4_OPTIONS, o.v4), proto: v4_proto(o) });
 
 	if (was != provider || b.has('network', six))
 		b.ensure('network', 'interface', six, { ...v6, device });
@@ -97,7 +106,7 @@ function leave_ops(b, id) {
 	if (current(b.section, id) == null)
 		return false;
 
-	const saved = b.now('orbo', name), v4 = {}, v6 = {};
+	const saved = b.now('orbo', name), v4 = { proto: 'dhcp' }, v6 = {};
 	const added = U.opt(saved, 'v6_added') == '1';
 
 	for (let k in V4_OPTIONS)
@@ -119,6 +128,15 @@ function leave_ops(b, id) {
 
 	b.remove('orbo', name);
 	return added;
+}
+
+/** Does an interface of the `network` config use SECRET_PROTO? */
+function has_secret_proto(network) {
+	for (let name, s in network ?? {})
+		if (s?.['.type'] == 'interface' && (s.proto == SECRET_PROTO.v4 || s.proto == SECRET_PROTO.v6))
+			return true;
+
+	return false;
 }
 
 /* ── priority ────────────────────────────────────────────────────────── */
@@ -165,4 +183,7 @@ function lines_of(cfg, providers) {
 	return out;
 }
 
-export { EGRESS, state_of, from, current, apply_ops, leave_ops, table_of, nft_ruleset, NFT_PROBE, lines_of };
+export {
+	EGRESS, SECRET_PROTO, has_secret_proto, v4_proto, state_of, from, current, apply_ops, leave_ops, table_of, nft_ruleset,
+	NFT_PROBE, lines_of
+};

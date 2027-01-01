@@ -46,8 +46,20 @@ export function readDhcp(cfg: Configs, id: string): DhcpSettings {
 
 export const errorsOf = (cfg: Configs, u: WizardUplink) => dhcpErrors(u, orangeLogin(cfg, u.interface));
 
-const V4 = ['clientid', 'vendorid', 'hostname', 'broadcast', 'reqopts', 'defaultreqopts', 'sendopts'];
-const V6 = ['clientid', 'reqopts', 'defaultreqopts', 'sendopts', 'norelease'];
+/** OpenWrt's name of a protocol: Orbo's `orbo_dhcp` and `orbo_dhcpv6` are DHCP with a secret option (#435). */
+export const plainProto = (proto: string | undefined) => proto?.replace(/^orbo_(?=dhcp)/, '');
+
+const V4 = [
+  'clientid',
+  'vendorid',
+  'hostname',
+  'broadcast',
+  'reqopts',
+  'defaultreqopts',
+  'sendopts',
+  'secretopts',
+];
+const V6 = ['clientid', 'reqopts', 'defaultreqopts', 'sendopts', 'secretopts', 'norelease'];
 const none = (keys: string[]): Values => Object.fromEntries(keys.map((k) => [k, '']));
 
 export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
@@ -106,10 +118,11 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
       broadcast: '1',
       reqopts: '1 3 6 15 28 51 58 59 90 119 125',
       defaultreqopts: '0',
-      ...(auth ? { sendopts: [auth] } : {}),
+      proto: 'orbo_dhcp',
+      ...(auth ? { secretopts: [auth] } : {}),
     });
     o.ensure('network', 'interface', six, {
-      proto: 'dhcpv6',
+      proto: 'orbo_dhcpv6',
       device: device ?? '',
       clientid: `00030001${hex}`,
       reqopts: '17 23 24',
