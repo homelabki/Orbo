@@ -28,8 +28,7 @@ trap restore EXIT
 st() { ubus call orbo.speedtest status; }
 field() { jsonfilter -e "$1"; }
 
-# wait_done: polls status until the run ends (at most 120 s); prints the phases it saw.
-# The runner writes the state, then the event: a fast reader may come in between.
+# The event log as orbo.events gives it may lag a little behind the runner.
 has_event() {
 	for _ in 1 2 3 4 5 6 7 8 9 10; do
 		ubus call orbo.events list '{"type":["system"]}' | grep -q "$1" && return 0
@@ -38,6 +37,7 @@ has_event() {
 	return 1
 }
 
+# wait_done: polls status until the run ends (at most 120 s); prints the phases it saw.
 wait_done() {
 	i=0
 	phases=
