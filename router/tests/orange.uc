@@ -351,6 +351,9 @@ function run_test() {
 	const HANDLER = '/lib/netifd/proto/orbo-dhcp.sh';
 
 	check('netifd knows the protocol', known());
+	// Down first: without its handler the line could not be taken down, and its VLAN device would stay behind.
+	sh('ifdown wan2; ifdown wan26');
+	wait_until('the line is down', () => !stat(`/sys/class/net/${DEV}`), 30);
 	sh(`mv ${HANDLER} /tmp/orbo-dhcp.sh; /etc/init.d/network restart`);
 	sleep(5000);
 	wait_until('the LAN is back', () => iface('lan')?.up, 60);
