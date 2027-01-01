@@ -181,7 +181,7 @@ done
 # gets what the tests install now, in the background: it is complete by the time a test asks for it.
 vm 'for p in tailscale ttyd mosquitto-ssl mosquitto-client-ssl mosquitto-client-nossl msmtp ksmbd-server minidlna \
     banip netifyd miniupnpd-nftables avahi-nodbus-daemon ccrypt relayd ip-full kmod-veth mwan3 sqm-scripts \
-    wireguard-tools https-dns-proxy igmpproxy; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
+    wireguard-tools https-dns-proxy igmpproxy ethtool; do apk fetch --url --simulate --recursive $p 2>/dev/null; done' |
   sed -n 's|^http://10\.0\.2\.2:|http://127.0.0.1:|p' | sort -u >"$work/preload.txt" || true
 log "preloading $(wc -l <"$work/preload.txt" | tr -d ' ') packages"
 xargs -n 1 -P 4 curl -s -o /dev/null <"$work/preload.txt" >/dev/null 2>&1 &

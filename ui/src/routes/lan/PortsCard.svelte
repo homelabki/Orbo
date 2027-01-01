@@ -272,7 +272,7 @@
         bind:roles
         {suggested}
         {isSwitch}
-        tv={!!tv}
+        tv={tv?.provider}
         bind:serial
         {model}
         bind:issues

@@ -8,8 +8,9 @@ sees (VLAN tag, 802.1p priority, DSCP, DHCP options) is what a real line would.
     orange-peer.py <http port> <our udp port> <qemu udp port>
 
 On the line's VLAN only: DHCPv4, DHCPv6 (prefix delegation), router advertisements, ARP, neighbour discovery and
-ping. VLAN 840 is Orange's TV service (router/tests/tv.uc): IGMP is read, and two multicast streams are sent all the
-time between /stream/on and /stream/off, asked for or not. HTTP, for the test inside the VM:
+ping. The TV service (router/tests/tv.uc, tv-bouygues.uc) is on VLAN 840 for Orange, on the line itself for the others:
+IGMP is read, and two multicast streams are sent all the time between /stream/on and /stream/off, asked for or not.
+HTTP, for the test inside the VM:
   /log, /clear          the frames received (JSON)
   /line/<name>          which line this is (LINES; orange at the start)
   /mode/ok, /mode/refuse
@@ -17,6 +18,8 @@ time between /stream/on and /stream/off, asked for or not. HTTP, for the test in
   /mode/deaf            unicast DHCPv4 renewals get no answer
   /mode/silent          no DHCPv4 answer at all
   /stream/on, /stream/off
+  /burst                BURST large datagrams of the first stream, a few back to back as on a fast line
+  /query                an IGMPv2 general query, as the provider's multicast router sends
 No real login, no contact with any provider.
 """
 import http.server
@@ -33,7 +36,8 @@ LINES = {
     'bouygues': (100, '89.0.0.1', '89.0.0.77', '255.255.255.0', 600, b'BYGTELIAD', '2001:db8:bb00::', 60),
     'sfr': (None, '10.12.0.2', '10.12.0.3', '255.255.255.254', 60, b'neufbox', '2001:db8:cc00::', 56),
 }
-TV_VLAN, STREAMS, STREAM_PORT = 840, ('239.100.0.1', '239.100.0.2'), 5500
+TV_VLANS, STREAMS, STREAM_PORT = {832: 840}, ('239.100.0.1', '239.100.0.2'), 5500
+BURST = 200
 MAC = bytes.fromhex('0200000000fe')
 REFUSED4, RELAY4 = '172.19.3.4', '192.0.2.67'
 GW6 = 'fe80::fe'
@@ -70,14 +74,16 @@ def checksum(data):
 
 
 def send(dst, ethertype, payload, tv=False):
-    vlan = TV_VLAN if tv else state['line'][0]
+    vlan = state['line'][0]
+    if tv:
+        vlan = TV_VLANS.get(vlan, vlan)
     tag = b'' if vlan is None else struct.pack('!HH', 0x8100, vlan)
     frame = dst + MAC + tag + struct.pack('!H', ethertype) + payload
     wire.sendto(frame.ljust(64, b'\0'), ('127.0.0.1', there))
 
 
-def send4(dst_mac, src, dst, proto, payload, tv=False):
-    head = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 0, 0, 64, proto, 0, ip4(src), ip4(dst))
+def send4(dst_mac, src, dst, proto, payload, tv=False, flags=0):
+    head = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 20 + len(payload), 0, flags, 64, proto, 0, ip4(src), ip4(dst))
     send(dst_mac, 0x0800, head[:10] + struct.pack('!H', checksum(head)) + head[12:] + payload, tv)
 
 
@@ -186,15 +192,35 @@ def igmp(data, rec):
             i += 8 + 4 * sources + 4 * aux
 
 
+def group_mac(group):
+    return bytes.fromhex('01005e') + bytes([ip4(group)[1] & 0x7f]) + ip4(group)[2:]
+
+
+def burst():
+    """Like a real channel: 1328 bytes, not to be fragmented, with a UDP checksum (packets without one are never merged)."""
+    group, source, size = STREAMS[0], '193.0.2.10', 1336
+    head = struct.pack('!HHH', STREAM_PORT, STREAM_PORT, size)
+    data = b'orbo tv ' * 166
+    check = checksum(ip4(source) + ip4(group) + struct.pack('!HH', 17, size) + head + b'\0\0' + data) or 0xffff
+    for i in range(BURST):
+        send4(group_mac(group), source, group, 17, head + struct.pack('!H', check) + data, True, 0x4000)
+        if i % 8 == 7:
+            time.sleep(0.01)
+
+
+def query():
+    data = bytes([0x11, 10, 0, 0]) + b'\0' * 4
+    send4(group_mac('224.0.0.1'), state['line'][1], '224.0.0.1', 2, data[:2] + struct.pack('!H', checksum(data)) + data[4:], True)
+
+
 def stream():
     while True:
         time.sleep(0.1)
         if not state['stream']:
             continue
         for group in STREAMS:
-            to = bytes.fromhex('01005e') + bytes([ip4(group)[1] & 0x7f]) + ip4(group)[2:]
             data = b'orbo tv ' * 40
-            send4(to, '193.0.2.10', group, 17,
+            send4(group_mac(group), '193.0.2.10', group, 17,
                   struct.pack('!HHHH', STREAM_PORT, STREAM_PORT, 8 + len(data), 0) + data, True)
 
 
@@ -250,6 +276,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['line'] = LINES[self.path[6:]]
             elif self.path in ('/stream/on', '/stream/off'):
                 state['stream'] = self.path == '/stream/on'
+            elif self.path == '/burst':
+                burst()
+            elif self.path == '/query':
+                query()
             out = json.dumps(state['log']).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(out)))

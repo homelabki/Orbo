@@ -87,11 +87,12 @@ const bouygues = { ...dhcp, bouygues: { macaddr: MAC } };
 const sfr = { ...dhcp, sfr: {} };
 const start = () => edit(F.stock_router(), dhcp, 'wan');
 
-test('Bouygues on: VLAN 100, one MAC address everywhere, DHCP only at priority 6', () => {
+test('Bouygues on: VLAN 100, one MAC address everywhere, DHCP at priority 6, IGMP at 5', () => {
 	const c = edit(start(), bouygues, 'wan'), n = c.network;
 
 	eq([n.wan.device, n.wan6.device], ['wan.100', 'wan.100']);
-	eq([n.orbo_dev_wan.vid, n.orbo_dev_wan.macaddr, n.orbo_dev_wan.egress_qos_mapping], ['100', '02:11:22:aa:bb:cc', ['6:6']]);
+	eq([n.orbo_dev_wan.vid, n.orbo_dev_wan.macaddr, n.orbo_dev_wan.egress_qos_mapping], ['100', '02:11:22:aa:bb:cc', ['5:5', '6:6']]);
+	eq(n.orbo_dev_wan.igmpversion, '2', 'the TV service only knows IGMPv2');
 	eq([n.wan.vendorid, n.wan.clientid, n.wan.sendopts, n.wan.hostname], ['BYGTELIAD', '01021122aabbcc', null, null]);
 	eq([n.wan6.proto, n.wan6.clientid, n.wan6.reqaddress, n.wan6.reqprefix, n.wan6.norelease],
 		['dhcpv6', '00030001021122aabbcc', 'try', 'auto', '1']);
@@ -100,7 +101,22 @@ test('Bouygues on: VLAN 100, one MAC address everywhere, DHCP only at priority 6
 	const r = E.nft_ruleset('bouygues', 'wan', 'wan.100', V.PROFILES.bouygues.priority);
 
 	ok(index(r, 'table netdev orbo_bouygues_wan') == 0 && index(r, 'udp sport 68 udp dport 67 meta priority set 0:6 accept') > 0);
+	ok(index(r, 'ip protocol igmp meta priority set 0:5 accept') < index(r, 'meta priority set 0:0\n') && index(r, 'ip protocol igmp') > 0);
 	ok(index(r, 'arp') < 0 && index(r, 'dscp') < 0, 'nothing else was published');
+});
+
+test('Bouygues on a device section of the user: IGMP version lent and given back', () => {
+	const cfg = start();
+
+	cfg.network.mine = sec('device', 'mine', 50, { name: 'wan.100', type: '8021q', ifname: 'wan', vid: '100', igmpversion: '3' });
+
+	const on = edit(cfg, bouygues, 'wan');
+
+	eq([on.network.mine.igmpversion, on.network.mine.orbo_igmpversion, on.network.orbo_dev_wan], ['2', '3', null]);
+	eq(plain(edit(on, dhcp, 'wan').network), plain(cfg.network));
+
+	delete cfg.network.mine.igmpversion;
+	eq(plain(edit(edit(cfg, bouygues, 'wan'), dhcp, 'wan').network), plain(cfg.network));
 });
 
 test('SFR on: untagged, a vendor class that starts with neufbox', () => {
@@ -226,6 +242,7 @@ test('port roles: the line moves with its port', () => {
 		const dev = u.bouygues ? 'lan1.100' : 'lan1';
 
 		eq([moved.wan.device, moved.wan6.device, moved.orbo_dev_wan.name, moved.orbo_dev_wan.macaddr], [dev, dev, dev, '02:11:22:aa:bb:cc']);
+		eq(moved.orbo_dev_wan.igmpversion, u.bouygues ? '2' : null);
 	}
 });
 

@@ -269,6 +269,14 @@ test('features: installed ones with sizes, missing ones sized from the feeds', (
 	eq(length(global.FAKE.queries), 2, 'two apk runs for all of them (#403)');
 });
 
+test('ethtool-full does for ethtool (#425)', () => {
+	const f = (db) => filter(P.features(db, {}, {}), (x) => x.id == 'igmpproxy')[0];
+
+	eq(P.missing_features(['igmpproxy'], { igmpproxy: {} }), ['igmpproxy']);
+	eq(P.missing_features(['igmpproxy'], { igmpproxy: {}, 'ethtool-full': {} }), []);
+	eq([f({ igmpproxy: { installed_size: 10 }, 'ethtool-full': { installed_size: 5 } }).installed_size, f({ igmpproxy: {} }).installed], [15, false]);
+});
+
 test('feature_costs: dependencies once, installed ones and the replaced build aside (#403)', () => {
 	const db = { libc: { installed_size: 9 }, 'wpad-basic': { installed_size: 700 } };
 	const direct = [{ name: 'a', 'installed-size': 10 }, { name: 'b', 'installed-size': 5 }, { name: 'wpad-mesh', 'installed-size': 1000 }];
