@@ -34,8 +34,8 @@ const FEATURES = [
 	// encrypted DNS (#403): DNS over HTTPS, set up by orbo.dns.
 	{ id: 'doh', packages: ['https-dns-proxy'], after: ADOPT },
 	// TV box port (#425): optional, not a dependency of orbo. Run by /etc/init.d/orbo-tv with its own
-	// configuration, which turns the package's own service off (it would relay to Home).
-	{ id: 'igmpproxy', packages: ['igmpproxy'], after: ADOPT },
+	// configuration, which turns the package's own service off (it would relay to Home). ethtool: libexec/orbo-tv.
+	{ id: 'igmpproxy', packages: ['igmpproxy', 'ethtool'], after: ADOPT },
 	// Free (#425): optional, not dependencies of orbo. IPv4 in IPv6: MAP-E for a shared address, a plain tunnel for
 	// a full one. netifd restarts after it (ADOPT).
 	{ id: 'map', packages: ['map'], after: ADOPT },
@@ -536,7 +536,10 @@ function view_package(name, db, world, rom_world, upgradable) {
 	return out;
 }
 
-const all_in = (db, list) => !!length(list) && length(filter(list, (p) => db[p] == null)) == 0;
+/** Packages that do the job of another one, which cannot be installed next to them. */
+const SAME = { ethtool: 'ethtool-full' };
+const present = (db, p) => db?.[p] != null || db?.[SAME[p] ?? ''] != null;
+const all_in = (db, list) => !!length(list) && length(filter(list, (p) => !present(db, p))) == 0;
 
 /**
  * Orbo's own builds (orbo-ttyd, orbo-tailscale) exist for aarch64 only (#403): elsewhere the feature is OpenWrt's
@@ -644,7 +647,7 @@ function features(db, sizes, unavailable) {
 			let total = 0;
 
 			for (let p in pk.packages)
-				total += db[p].installed_size ?? 0;
+				total += (db[p] ?? db[SAME[p]]).installed_size ?? 0;
 
 			if (total)
 				out.installed_size = total;
@@ -872,7 +875,7 @@ function missing_features(ids, db) {
 	return filter(ids, (id) => {
 		const f = FEATURES[index(map(FEATURES, (x) => x.id), id)];
 
-		return f != null && length(filter(f.packages, (p) => db?.[p] == null)) > 0;
+		return f != null && length(filter(f.packages, (p) => !present(db, p))) > 0;
 	});
 }
 

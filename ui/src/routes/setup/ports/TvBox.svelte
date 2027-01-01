@@ -1,41 +1,46 @@
 <!--
   @component
-  With a TV box port (#425): what to know before (experimental, what the box can reach) and the serial number of the
-  provider's own router, which the TV box is told. Shared by the wizard's Port roles step and the LAN screen.
+  With a TV box port (#425): what to know before (experimental, what the box can reach) and, for Orange, the serial
+  number of the Livebox, which the TV box is told. Shared by the wizard's Port roles step and the LAN screen.
 -->
 <script lang="ts">
+  import type { TvService } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
   import TextField from '$lib/components/TextField.svelte';
 
   interface Props {
+    provider: TvService['provider'];
     serial: string;
     error?: string;
   }
 
-  let { serial = $bindable(), error }: Props = $props();
+  let { provider, serial = $bindable(), error }: Props = $props();
 </script>
 
 <section aria-label={t('tv.title')}>
   <Banner tone="warning">
-    <strong>{t('tv.experimental')}</strong>
+    <strong>{t(`tv.${provider}.experimental`)}</strong>
     <ul>
-      <li>{t('tv.network')}</li>
+      <li>{t(`tv.${provider}.network`)}</li>
       <li>{t('tv.package')}</li>
-      <li>{t('tv.restart')}</li>
+      {#if provider === 'bouygues'}<li>{t('tv.bouygues.known')}</li>{/if}
+      <li>{t(`tv.${provider}.restart`)}</li>
     </ul>
   </Banner>
-  <TextField
-    label={t('tv.serial')}
-    hint={t('tv.serialHint')}
-    {error}
-    bind:value={serial}
-    autocomplete="off"
-    autocapitalize="characters"
-    spellcheck="false"
-    maxlength={32}
-    mono
-  />
+  {#if provider === 'orange'}
+    <TextField
+      label={t('tv.serial')}
+      hint={t('tv.serialHint')}
+      {error}
+      bind:value={serial}
+      autocomplete="off"
+      autocapitalize="characters"
+      spellcheck="false"
+      maxlength={32}
+      mono
+    />
+  {/if}
 </section>
 
 <style>

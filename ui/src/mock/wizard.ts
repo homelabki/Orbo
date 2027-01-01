@@ -455,7 +455,7 @@ export function validatePlan(
     }
     // TV box port (#425)
     const tv = tvPlanned(plan);
-    if (!tv || !Object.values(roles).includes(tv))
+    if (!tv || !Object.values(roles).includes(tv.uplink))
       for (const [d, r] of Object.entries(roles)) if (r === 'tv') e(`ports.roles.${d}`, 'no-tv');
     for (const [f, code] of Object.entries(tvMock.errorsOf(plan.ports.tv))) e(`ports.${f}`, code);
     if (mode !== 'wwan' && mode !== 'satellite' && mode !== 'ap' && !Object.values(roles).includes('wan'))
@@ -863,8 +863,7 @@ const routerPlan = (plan: WizardPlan) =>
   ['single', 'dual', 'wwan'].includes(plan.internet?.mode ?? 'single') && !plan.internet?.wwan?.bridge;
 
 /** The uplink of the plan whose provider has a TV service (#425). */
-const tvPlanned = (plan: WizardPlan) =>
-  plan.internet?.uplinks?.find((u) => u.proto === 'dhcp' && u.orange)?.interface;
+const tvPlanned = (plan: WizardPlan) => (plan.internet?.uplinks ?? []).map(tvMock.planned).find((x) => x);
 
 export function routerFeatures(plan: WizardPlan): FeatureId[] {
   if (!routerPlan(plan)) return [];
@@ -1056,7 +1055,7 @@ export function roleOps(roles: PortRoles, cfg: Configs, tv?: { serial?: string }
     return o.ops;
   }
   portOps(o, cfg, roles);
-  tvMock.tvOps(o, cfg, roles, tvMock.service(cfg, false)?.uplink, tv?.serial); // TV box port (#425)
+  tvMock.tvOps(o, cfg, roles, tvMock.service(cfg, false), tv?.serial); // TV box port (#425)
   const before = wiredIn(rolesOf(cfg));
   const after = wiredIn(roles);
   if (o.ops.length && before && !after && hasWwan(cfg)) singleOps(o, cfg, 'wwan');

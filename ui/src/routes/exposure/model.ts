@@ -487,9 +487,12 @@ export function analyse(src: Sources): Report {
         ? 'lease'
         : to && (protos.every((p) => p === 'esp') || (udp && within(rs, [500])))
           ? 'ipsec'
-          : /^orbo_tunnel_wan2?$/.test(s['.name']) && protos.every((p) => p === '4')
-            ? 'tunnel' // Free (#425)
-            : null;
+          : // Live TV (#425): the multicast router only passes on what a device joined.
+            to && udp && /^2(2[4-9]|3\d)\.[\d.]+(\/([4-9]|[12]\d|3[0-2]))?$/.test(opt(s, 'dest_ip') ?? '')
+            ? 'multicast'
+            : /^orbo_tunnel_wan2?$/.test(s['.name']) && protos.every((p) => p === '4')
+              ? 'tunnel' // Free (#425)
+              : null;
     if (!isOn(s)) {
       // OpenWrt's own, turned off, are no news.
       if (!normal) out.off.push({ id: s['.name'], name: title });

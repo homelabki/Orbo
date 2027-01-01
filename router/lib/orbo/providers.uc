@@ -9,6 +9,7 @@
 //
 //   vlan       the VLAN of the line, or null (untagged)
 //   priority   what leaves with 802.1p 6 (orbo.profile nft_ruleset), or null: the line has no priorities
+//   igmpversion  IGMP version forced on the line's device, when the TV comes on it (orbo.tv)
 //   read       (cfg, uplink, mac) → the settings in use, or null
 //   errors     (settings, cfg, uplink, valid_mac) → [[field, code]]
 //   options    (cfg, uplink, settings) → { login?, state?, v4, v6 }: DHCP options (orbo.profile apply_ops)
@@ -53,8 +54,11 @@ function mac_errors(name, o, required, valid_mac) {
 
 const BOUYGUES = {
 	vlan: 100,
-	// Published setups only raise DHCP. The priority 5 they mention is for the TV.
-	priority: { match: ['udp sport 68 udp dport 67', 'udp sport 546 udp dport 547'] },
+	// Published setups only raise DHCP, and IGMP to 5 (3 until February 2025) for the TV, whose channels come on
+	// this line. Always set, with IGMPv2: without a TV box port no IGMP leaves, and giving a port that role
+	// does not have to cut the Internet.
+	priority: { match: ['udp sport 68 udp dport 67', 'udp sport 546 udp dport 547'], igmp: 5, egress: ['5:5', '6:6'] },
+	igmpversion: '2',
 	read: (cfg, id, mac) => ({ macaddr: mac ?? '' }),
 	errors: (o, cfg, id, valid_mac) => mac_errors('bouygues', o, true, valid_mac),
 	options: (cfg, id, o) => {

@@ -192,7 +192,8 @@ export function uplinkOps(o: BridgeBuilder, u: WizardUplink) {
       ifname: vlan === undefined ? '' : base!,
       vid: vlan === undefined ? '' : String(vlan),
       macaddr: normalMac(mac),
-      egress_qos_mapping: provider === 'orange' || provider === 'bouygues' ? ['6:6'] : [],
+      egress_qos_mapping: provider === 'orange' ? ['6:6'] : provider === 'bouygues' ? ['5:5', '6:6'] : [],
+      igmpversion: provider === 'bouygues' ? '2' : '',
     });
   else if (o.section('network', `orbo_dev_${id}`)) o.remove('network', `orbo_dev_${id}`);
   // The tunnel's packets, IPv4 in IPv6.

@@ -184,7 +184,7 @@ Family accounts (#263): role `family` = `read 'orbo-family'` + `write 'orbo-fami
 
 ## TV box port (#425)
 
-The port role `tv`: `lib/orbo/tv.uc` (providers' values and all UCI sections), `init.d/orbo-tv` and `libexec/orbo-tv` (igmpproxy). See [docs/api.md › TV box port](../docs/api.md). Unit tests: `tests/unit/tv.test.uc`; in the VM `tests/tv.uc` plays the box and a Home device in network namespaces against `tests/integration/orange-peer.py`: DHCP options, isolation, line pinning, one multicast channel relayed to the box only, clean removal. No real line or TV box was ever used.
+The port role `tv`: `lib/orbo/tv.uc` (providers' values and all UCI sections), `init.d/orbo-tv` and `libexec/orbo-tv` (igmpproxy). See [docs/api.md › TV box port](../docs/api.md). Unit tests: `tests/unit/tv.test.uc`; in the VM `tests/tv.uc` plays the box and a Home device in network namespaces against `tests/integration/orange-peer.py`: DHCP options, isolation, line pinning, one multicast channel relayed to the box only, clean removal. `tests/tv-bouygues.uc` does it for Bouygues, whose channels come on the Internet line, with a second line and no dual WAN: IGMPv2 and priorities, flow offloading, a burst of large packets, and the change from one provider to the other. No real line or TV box was ever used.
 
 ## Free: IPv4 in IPv6 (#425)
 

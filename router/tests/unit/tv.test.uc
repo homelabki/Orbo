@@ -27,6 +27,7 @@ const PORTS = F.ROUTER_PORTS;
 const HOME = { wan: 'wan', lan1: 'lan', lan2: 'lan', lan3: 'lan', lan4: 'lan' };
 
 const dhcp = (id) => ({ interface: id ?? 'wan', name: 'Fiber', proto: 'dhcp' });
+const bouygues = (id) => ({ ...dhcp(id), bouygues: { macaddr: MAC } });
 const orange = (id) => ({ ...dhcp(id), orange: { username: 'fti/abc1234', macaddr: MAC, auth: 'aabb' } });
 
 /** `ops` as orbo.apply takes them, applied to a copy of `cfg`. */
@@ -153,13 +154,13 @@ test('the last TV port or the provider goes: nothing is left', () => {
 	eq(P.roles_of(PORTS, uplink(c, dhcp()).network), HOME);
 
 	// Straight to a provider without a TV service (#425): the same as if there had never been a TV port.
-	for (let next in [{ ...dhcp(), bouygues: { macaddr: MAC } }, { ...dhcp(), sfr: {} }, { ...dhcp(), sfr: { macaddr: MAC } }]) {
+	for (let next in [{ ...dhcp(), sfr: {} }, { ...dhcp(), sfr: { macaddr: MAC } }]) {
 		const after = uplink(c, next, 'wan');
 
 		eq(plain(after), plain(uplink(before, next, 'wan')));
 		eq(filter(keys(plain(after)), (k) => match(k, /tv/)), []);
 		eq(P.roles_of(PORTS, after.network), HOME);
-		eq([after.orbo.provider_wan.provider, T.read(after)], [next.bouygues ? 'bouygues' : 'sfr', null]);
+		eq([after.orbo.provider_wan.provider, T.read(after)], ['sfr', null]);
 
 		// And on to plain DHCP: what Orange replaced is back.
 		eq(plain(uplink(after, dhcp(), 'wan')), plain(uplink(F.stock_router(), dhcp(), 'wan')));
@@ -170,6 +171,109 @@ test('the last TV port or the provider goes: nothing is left', () => {
 
 	eq(P.roles_of(PORTS, other.network).lan4, 'tv');
 	ok(index(other.dhcp.orbo_tv.dhcp_option_force[0], '04:06:30:36:39:39:38:38') > 0);
+});
+
+/* ── Bouygues: the streams come on the Internet line ─────────────────── */
+
+test('Bouygues: no TV VLAN, multicast from wan to the box\'s network only', () => {
+	const on = uplink(F.stock_router(), bouygues(), 'wan'), c = roles(on, { lan4: 'tv' }, { serial: SERIAL }), n = c.network;
+
+	eq(T.read(on), { provider: 'bouygues', uplink: 'wan', serial: '' });
+	eq(P.roles_of(PORTS, n), { ...HOME, lan4: 'tv' });
+	eq([n.orbo_tv_br.ports, n.orbo_tv.ipaddr, n.orbo_tv_up, n.orbo_tv_dev], [['lan4'], '192.168.50.1/24', null, null]);
+	eq([c.dhcp.orbo_tv.dhcp_option, c.dhcp.orbo_tv.dhcp_option_force], [['6,194.158.122.10,194.158.122.15'], null]);
+	eq(c.orbo.tv.serial, null, 'nothing of the Bbox is told to the box');
+
+	const f = c.firewall;
+
+	eq([f.orbo_tvwan, f.orbo_tv_tvwan], [null, null]);
+	eq(map(U.sections(c, 'firewall', 'forwarding'), (x) => `${x.src}>${x.dest}`), ['lan>wan', 'orbo_tv>wan']);
+
+	// Everything it lets in from the Internet: IGMP to the router, multicast to the box.
+	const opened = filter(U.sections(c, 'firewall', 'rule'), (r) => match(r['.name'], /^orbo_tv/) && r.src == 'wan');
+
+	eq(sort(map(opened, (r) => join(' ', [r.target, r.proto, r.dest ?? '-', r.dest_ip ?? '-']))),
+		['ACCEPT igmp - -', 'ACCEPT udp orbo_tv 224.0.0.0/4', 'NOTRACK udp - 224.0.0.0/4']);
+
+	// The line itself is not touched: no Internet cut for a TV port.
+	for (let s in ['wan', 'wan6', 'orbo_dev_wan', 'lan'])
+		eq(n[s], on.network[s], s);
+
+	eq(K.features_in_use(c), ['igmpproxy']);
+	eq(P.role_ops(PORTS, c, { ...HOME, lan4: 'tv' }, {}), [], 'the same again changes nothing');
+	eq(plain(roles(c, {})), plain(on), 'the last TV port goes');
+	eq(plain(uplink(c, dhcp(), 'wan')), plain(uplink(on, dhcp(), 'wan')), 'the provider goes');
+});
+
+test('from Orange to Bouygues and back with a TV port: the port stays, the rest is the new provider\'s', () => {
+	for (let id in ['wan', 'wan2']) {
+		const r = id == 'wan' ? {} : { lan1: 'wan2' }, port = id == 'wan' ? 'wan' : 'lan1';
+		const base = id == 'wan' ? F.stock_router() : roles(F.stock_router(), r);
+		const o = uplink(base, orange(id), port), y = uplink(base, bouygues(id), port);
+		const tv_o = roles(o, { ...r, lan4: 'tv' }, { serial: SERIAL }), tv_y = roles(y, { ...r, lan4: 'tv' });
+
+		eq(plain(uplink(tv_o, bouygues(id), port)), plain(tv_y), `${id}: Orange to Bouygues, serial number gone`);
+		eq(plain(uplink(tv_y, orange(id), port)), plain(roles(o, { ...r, lan4: 'tv' })), `${id}: Bouygues to Orange`);
+		eq(plain(roles(uplink(uplink(tv_o, bouygues(id), port), orange(id), port), r)), plain(o), `${id}: there, back and off`);
+	}
+});
+
+test('Bouygues in the wizard', () => {
+	const cfg = F.stock_router(), ctx = { cfg, ports: PORTS, zones: F.ZONES };
+	const plan = { ...F.router_plan(), ports: { roles: { ...HOME, lan4: 'tv' } }, internet: { mode: 'single', uplinks: [bouygues()] } };
+
+	eq(filter(Z.validate_plan(plan, ctx).errors, (e) => index(e.field, 'ports') == 0), []);
+
+	const c = run(cfg, Z.plan_ops(plan, ctx));
+
+	eq([c.firewall.orbo_tvwan_streams.src, c.network.orbo_tv_up], ['wan', null]);
+	eq(Z.defaults_of(c, PORTS, {}).ports, plan.ports);
+	eq(filter(Z.plan_ops(plan, { ...ctx, cfg: c }), (o) => match(sprintf('%J', o), /tv/)), []);
+});
+
+/* ── the box keeps to the provider's line ────────────────────────────── */
+
+const status = (o) => ({ up: true, l3_device: 'lan1.100', 'ipv4-address': [{ address: '89.0.0.77', mask: 24 }],
+	route: [{ target: '89.0.0.0', mask: 24, nexthop: '0.0.0.0' }, { target: '0.0.0.0', mask: 0, nexthop: '89.0.0.1' }], ...(o ?? {}) });
+
+test('two lines without dual WAN: ip rules and a table of its own', () => {
+	const two = roles(F.stock_router(), { lan1: 'wan2' });
+
+	for (let u in [orange('wan2'), bouygues('wan2')]) {
+		const c = roles(uplink(two, u, 'lan1'), { lan1: 'wan2', lan4: 'tv' }), n = c.network;
+
+		eq([n.orbo_tv_local.src, n.orbo_tv_local.lookup, n.orbo_tv_local.suppress_prefixlength, n.orbo_tv_local.priority], ['192.168.50.0/24', 'main', '0', '902']);
+		eq([n.orbo_tv_back.dest, n.orbo_tv_back.lookup, n.orbo_tv_back.suppress_prefixlength, n.orbo_tv_back.priority], ['192.168.50.0/24', 'main', '0', '902']);
+		eq([n.orbo_tv_line.src, n.orbo_tv_line.lookup, n.orbo_tv_line.priority], ['192.168.50.0/24', T.TABLE, '903']);
+
+		const asked = [], line = T.line_of(c, (x) => { push(asked, x); return status(); });
+
+		eq([asked, line], [['wan2'], { port: 'lan1', device: 'lan1.100', gateway: '89.0.0.1' }]);
+		eq(T.route_cmd(line), 'ip -4 route replace default via 89.0.0.1 dev lan1.100 onlink table 903');
+
+		// The line is down, or has no default route: the table is emptied, the port still known.
+		for (let st in [null, status({ up: false }), status({ route: [] }), status({ l3_device: 'x; reboot' })])
+			eq(T.line_of(c, () => st), { port: 'lan1', device: null, gateway: null });
+	}
+
+	eq(T.line_of(two, () => status()), null, 'no TV port');
+	eq([T.route_cmd(null), T.route_cmd({ port: 'lan1' })], ['ip -4 route flush table 903 2>/dev/null', 'ip -4 route flush table 903 2>/dev/null']);
+
+	// The box's network moves: the rules follow.
+	const c = roles(line(), { lan4: 'tv' });
+
+	c.network.lan.ipaddr = '192.168.50.1';
+	eq(roles(c, { lan4: 'tv' }, {}).network.orbo_tv_line.src, '192.168.51.0/24');
+});
+
+test('merging of received packets: only turned off where it is on and can be', () => {
+	eq(map(['rx-gro-list: on\n', 'a: on\nrx-gro-list: on\nb: off\n', 'rx-gro-list: off\n', 'rx-gro-list: on [fixed]\n', 'x-rx-gro-list: on\n', '', null], T.merges),
+		[true, true, false, false, false, false, false]);
+});
+
+test('libexec/orbo-tv compiles as a module', () => {
+	global.ORBO_TV_TEST = true;
+	eq(type(loadfile(sourcepath(0, true) + '/../../libexec/orbo-tv')().main), 'function');
 });
 
 test('the line moves to another port: the TV VLAN follows', () => {
@@ -299,6 +403,20 @@ test('igmpproxy: the TV service to the box, and no other network', () => {
 	]);
 	eq(T.conf_text(c, (n) => n == 'orbo_tv' ? dev[n] : null), null, 'the TV service is down');
 	eq(T.conf_text(line(), (n) => dev[n]), null, 'no TV port');
+});
+
+test('igmpproxy: Bouygues, from the Internet line; started again when its address changes', () => {
+	const c = roles(uplink(F.stock_router(), bouygues(), 'wan'), { lan4: 'tv' });
+	const conf = (address) => T.conf_text(c, (n) => ({
+		orbo_tv: { device: 'br-orbo-tv', index: '9', address: '192.168.50.1' }, wan: { device: 'wan.100', index: '12', address },
+	})[n]);
+
+	eq(slice(split(conf('89.0.0.77'), '\n'), 1), [
+		'# 12 9 89.0.0.77', 'quickleave', 'phyint wan.100 upstream ratelimit 0 threshold 1', '\taltnet 0.0.0.0/0',
+		'phyint br-orbo-tv downstream ratelimit 0 threshold 1', '',
+	]);
+	ok(conf('89.0.0.77') != conf('89.0.0.78') && conf('89.0.0.77') == conf('89.0.0.77'));
+	eq(T.conf_text(c, (n) => n == 'orbo_tv' ? { device: 'br-orbo-tv', index: '9' } : null), null, 'the line is down');
 });
 
 const phy = (i, network, direction, altnet) => ({ '.type': 'phyint', '.name': `p${i}`, '.index': i, network, direction, zone: network, ...(altnet ? { altnet } : {}) });

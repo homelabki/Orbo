@@ -9,7 +9,7 @@
   In switch mode (#401) there is no Internet port but a trunk role, and with many ports phones get the panel too.
 -->
 <script lang="ts">
-  import type { PortInfo, PortRole, PortRoles, WizardIssue } from '$api';
+  import type { PortInfo, PortRole, PortRoles, TvService, WizardIssue } from '$api';
   import { t } from '$i18n';
   import Banner from '$lib/components/Banner.svelte';
   import Button from '$lib/components/Button.svelte';
@@ -53,8 +53,8 @@
     noWanText?: string;
     /** Switch mode (#401). */
     isSwitch?: boolean;
-    /** The provider has a TV service (#425): the TV box role is offered. */
-    tv?: boolean;
+    /** The provider with a TV service (#425), when there is one: the TV box role is offered. */
+    tv?: TvService['provider'];
     /** Serial number of the provider's own router, for the TV box. */
     serial?: string;
   }
@@ -70,7 +70,7 @@
     expanded = $bindable(),
     noWanText,
     isSwitch = false,
-    tv = false,
+    tv,
     serial = $bindable(''),
   }: Props = $props();
 
@@ -346,8 +346,8 @@
   {#if change}
     <Banner tone="warning" title={change.title}>{change.body}</Banner>
   {/if}
-  {#if hasTv}
-    <TvBox bind:serial error={serialIssue && issueMessage(serialIssue, ports)} />
+  {#if hasTv && tv}
+    <TvBox provider={tv} bind:serial error={serialIssue && issueMessage(serialIssue, ports)} />
   {/if}
   {#if uplinkCut}
     <Banner tone="danger" title={t('setup.ports.uplinkCut.title', { label: uplinkCut.label })}>

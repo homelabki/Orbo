@@ -518,6 +518,32 @@ describe('a port for the TV box', () => {
       expect(JSON.stringify(unwrap(await b.uci.get(c)))).not.toContain('orbo_tv');
   });
 
+  it('Bouygues: on the Internet line; the port stays from one provider to the other', async () => {
+    const bouygues = { macaddr: '02-11-22-AA-BB-CC' };
+    const wan = { interface: 'wan', name: 'Fiber', proto: 'dhcp' } as const;
+    unwrap(await b.wan.setUplink({ ...wan, orange }));
+    await kept();
+    const { roles } = unwrap(await b.ports.getRoles());
+    unwrap(await b.ports.setRoles({ ...roles, lan4: 'tv' }, { serial: 'TEST0001' }));
+    await kept();
+    unwrap(await b.wan.setUplink({ ...wan, bouygues }));
+    await kept();
+    const now = unwrap(await b.ports.getRoles());
+    expect(now).toMatchObject({ roles: { lan4: 'tv' }, tv: { provider: 'bouygues', serial: '' } });
+    expect(unwrap(await b.uci.get('network'))).not.toHaveProperty('orbo_tv_up');
+    expect(unwrap(await b.uci.get('firewall')).orbo_tvwan_streams).toMatchObject({
+      src: 'wan',
+      dest: 'orbo_tv',
+    });
+    unwrap(await b.wan.setUplink({ ...wan, orange }));
+    await kept();
+    expect(unwrap(await b.ports.getRoles())).toMatchObject({
+      roles: { lan4: 'tv' },
+      tv: { provider: 'orange' },
+    });
+    expect(unwrap(await b.uci.get('network'))).toHaveProperty('orbo_tv_up');
+  });
+
   it('in the wizard: igmpproxy is installed with the router packages', async () => {
     const plan = await defaults();
     plan.ports!.roles.lan4 = 'tv';

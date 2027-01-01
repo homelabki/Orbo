@@ -59,6 +59,16 @@ Only with an Orange line of your own, and the Livebox kept at hand. Nobody has d
 - [ ] While a channel plays, Wi-Fi and other ports stay quiet (Traffic: no matching load on Home).
 - [ ] Give the port back to Home: a computer on it gets a Home address again, and Firewall shows no TV zone.
 
+### Bouygues Telecom line and TV box port (#425, experimental)
+
+Only with a Bouygues line of your own, and the Bbox kept at hand. Same steps as for Orange, without a serial number, and also:
+
+- [ ] Giving the port its role does not cut the Internet.
+- [ ] Live channels, an HD and a 4K one, for 10 minutes each. If the picture breaks up: `ethtool -k <Internet port> | grep rx-gro-list` (must be `off`) and `grep ^Ip: /proc/net/snmp` twice (FragFails must not grow).
+- [ ] No picture: `logread | grep -e igmpproxy -e orbo-tv`, `ip mroute`, and the sources of the streams there.
+- [ ] Put the box in standby for an hour, then wake it: error F3411 or an outage? Does it come back by itself, or after a restart?
+- [ ] Which of these work: start-over, replay, recordings, apps.
+
 ## 4. Safe apply and rollback (on purpose)
 
 The most important part: "never lock the user out". Do each and write down what happened.

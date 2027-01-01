@@ -10,10 +10,15 @@
 //   network.orbo_tv_br      bridge `br-orbo-tv` with the TV ports, IGMP snooping on. Not a VLAN of br-lan:
 //                           a multicast stream cannot reach a Home port, and br-lan stays as it is.
 //   network.orbo_tv         the box's network, dhcp.orbo_tv its addresses with the options the box expects
-//   network.orbo_tv_dev/_up the TV VLAN on the provider's port, with its fixed address
+//   network.orbo_tv_dev/_up the TV VLAN on the provider's port, with its fixed address (Orange). Without `vlan` in
+//                           the profile the streams come on the Internet line itself (Bouygues), and there is none
+//   network.orbo_tv_local/_line  ip rules: the box always uses the provider's line, also without dual WAN. The
+//                           table they look up is filled by libexec/orbo-tv while the line is up
 //   firewall.orbo_tv…       zone `orbo_tv` (to the Internet and the TV service, not to Home nor the router)
-//   firewall.orbo_tvwan…    zone `orbo_tvwan` (IGMP to the router and multicast to the box, nothing else)
-//   mwan3.orbo_tv…          with two Internet lines, the box always uses the provider's
+//   firewall.orbo_tvwan…    IGMP to the router and multicast to the box, from the zone `orbo_tvwan` of the TV VLAN,
+//                           or from `wan`. The streams skip conntrack: flow offloading would take them away from
+//                           the multicast router, and go on sending a channel the box has left
+//   mwan3.orbo_tv…          the same line in mwan3, with dual WAN
 //   orbo.tv                 `provider`, and the `serial` number of the provider's own router, sent to the box
 //
 // Everything is derived from the bridge's ports and the provider: sync() makes the rest match, or takes it all
@@ -43,6 +48,13 @@ const PROFILES = {
 		// Sources of the streams.
 		altnet: ['0.0.0.0/0'],
 	},
+	bouygues: {
+		// No `vlan`: live channels come on the Internet line, whose profile (orbo.providers) has what IGMP needs.
+		dns: ['194.158.122.10', '194.158.122.15'],
+		// Lists of source networks were published, and they differ. One that is missing would be a channel without
+		// a picture, and only what the box asked for is relayed: any source.
+		altnet: ['0.0.0.0/0'],
+	},
 };
 
 const BRIDGE = 'br-orbo-tv';
@@ -52,12 +64,15 @@ const CONF = '/var/etc/orbo-igmpproxy.conf';
 const PROG = '/usr/sbin/igmpproxy';
 const SERIAL = /^[A-Za-z0-9-]+$/;
 const SERIAL_MAX = 32;
+/** Routing table with the provider's line only. Its rules come after the VPN's (900, 901), before mwan3's (1001). */
+const TABLE = '903';
+const PRIO_LOCAL = '902', PRIO_LINE = '903';
 
 /** Sections sync() makes, by config: removed together. */
 const OWN = {
-	network: [UP, DEV, NET, BR],
+	network: ['orbo_tv_local', 'orbo_tv_back', 'orbo_tv_line', UP, DEV, NET, BR],
 	dhcp: [NET],
-	firewall: ['orbo_tv_wan', 'orbo_tv_tvwan', 'orbo_tv_dhcp', 'orbo_tv_igmp', 'orbo_tvwan_igmp', 'orbo_tvwan_streams', NET, UPZONE],
+	firewall: ['orbo_tv_wan', 'orbo_tv_tvwan', 'orbo_tv_dhcp', 'orbo_tv_igmp', 'orbo_tvwan_igmp', 'orbo_tvwan_streams', 'orbo_tvwan_raw', NET, UPZONE],
 	mwan3: [NET, 'orbo_tv_only', 'orbo_tv_line'],
 	orbo: [STATE],
 };
@@ -147,7 +162,7 @@ function read(cfg) {
 
 /** igmpproxy has something to relay (`cfg`: network). */
 function in_use(cfg) {
-	return cfg?.network?.[UP] != null;
+	return cfg?.network?.[NET] != null || cfg?.network?.[UP] != null;
 }
 
 /* ── UCI ─────────────────────────────────────────────────────────────── */
@@ -182,11 +197,34 @@ function remove_all(b) {
 			b.remove(config, name);
 }
 
+/** The box's network as "192.168.50.0/24". */
+function net_cidr(b) {
+	const c = U.iface_cidr(b.now('network', NET));
+
+	return `${U.int_to_ip(U.net_of(c.address, c.mask))}/${c.mask}`;
+}
+
 function network_ops(b, p) {
 	const x = p.profile, vlan = `${p.port}.${x.vlan}`;
 
 	b.set('network', BR, { name: BRIDGE, type: 'bridge', igmp_snooping: '1' });
 	b.ensure('network', 'interface', NET, { device: BRIDGE, proto: 'static', ipaddr: subnet(b), netmask: '' });
+
+	const src = net_cidr(b);
+
+	// The router's own networks first: what the box sends to Home must meet the firewall, not leave by the line.
+	b.ensure('network', 'rule', 'orbo_tv_local', { src, lookup: 'main', suppress_prefixlength: '0', priority: PRIO_LOCAL });
+	// The answers to the box: mwan3 looks them up in the line's own table, where a network made after the line came up
+	// is missing unless mwan3 tracks the line at that moment. They would go back out by the line.
+	b.ensure('network', 'rule', 'orbo_tv_back', { dest: src, lookup: 'main', suppress_prefixlength: '0', priority: PRIO_LOCAL });
+	b.ensure('network', 'rule', 'orbo_tv_line', { src, lookup: TABLE, priority: PRIO_LINE });
+
+	if (x.vlan == null) {
+		b.remove('network', UP);
+		b.remove('network', DEV);
+		return;
+	}
+
 	b.ensure('network', 'device', DEV, {
 		name: vlan, type: '8021q', ifname: p.port, vid: `${x.vlan}`,
 		egress_qos_mapping: map([0, 1, 2, 3, 4, 5, 6, 7], (n) => `${n}:${x.priority}`),
@@ -195,32 +233,46 @@ function network_ops(b, p) {
 }
 
 function dhcp_ops(b, p) {
-	const x = p.profile, network = {};
+	const x = p.profile, network = {}, options = [`6,${join(',', x.dns)}`];
+
+	if (x.domain != null)
+		push(options, `15,${x.domain}`);
 
 	for (let s in b.sections('network', 'device'))
 		network[s['.name']] = s;
 
-	const id = gateway_option(x.gateway, D.mac_of(network, p.uplink), U.opt(b.now('orbo', STATE), 'serial'));
+	const id = x.gateway && gateway_option(x.gateway, D.mac_of(network, p.uplink), U.opt(b.now('orbo', STATE), 'serial'));
 
 	b.ensure('dhcp', 'dhcp', NET, {
 		interface: NET, start: '100', limit: '100', leasetime: '12h', dhcpv6: 'disabled', ra: 'disabled',
-		dhcp_option: [`6,${join(',', x.dns)}`, `15,${x.domain}`],
+		dhcp_option: options,
 		// Sent even when the box does not ask for it.
 		dhcp_option_force: id ? [`125,${id}`] : [],
 	});
 }
 
-function firewall_ops(b) {
-	const rule = (name, v) => b.ensure('firewall', 'rule', name, { ...v, family: 'ipv4', target: 'ACCEPT' });
+function firewall_ops(b, p) {
+	const rule = (name, v) => b.ensure('firewall', 'rule', name, { family: 'ipv4', target: 'ACCEPT', ...v });
+	const own = p.profile.vlan != null, from = own ? UPZONE : 'wan';
 
 	b.ensure('firewall', 'zone', NET, { name: NET, network: [NET], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' });
-	b.ensure('firewall', 'zone', UPZONE, { name: UPZONE, network: [UP], input: 'DROP', output: 'ACCEPT', forward: 'DROP', masq: '1' });
+
+	if (own)
+		b.ensure('firewall', 'zone', UPZONE, { name: UPZONE, network: [UP], input: 'DROP', output: 'ACCEPT', forward: 'DROP', masq: '1' });
 	b.ensure('firewall', 'forwarding', 'orbo_tv_wan', { src: NET, dest: 'wan' });
-	b.ensure('firewall', 'forwarding', 'orbo_tv_tvwan', { src: NET, dest: UPZONE });
+
+	if (own)
+		b.ensure('firewall', 'forwarding', 'orbo_tv_tvwan', { src: NET, dest: UPZONE });
+	else {
+		b.remove('firewall', 'orbo_tv_tvwan');
+		b.remove('firewall', UPZONE);
+	}
+
 	rule('orbo_tv_dhcp', { name: 'Allow-TV-DHCP', src: NET, proto: 'udp', dest_port: '67' });
 	rule('orbo_tv_igmp', { name: 'Allow-TV-IGMP', src: NET, proto: 'igmp' });
-	rule('orbo_tvwan_igmp', { name: 'Allow-TV-Service-IGMP', src: UPZONE, proto: 'igmp' });
-	rule('orbo_tvwan_streams', { name: 'Allow-TV-Streams', src: UPZONE, dest: NET, proto: 'udp', dest_ip: '224.0.0.0/4' });
+	rule('orbo_tvwan_igmp', { name: 'Allow-TV-Service-IGMP', src: from, proto: 'igmp' });
+	rule('orbo_tvwan_streams', { name: 'Allow-TV-Streams', src: from, dest: NET, proto: 'udp', dest_ip: '224.0.0.0/4' });
+	rule('orbo_tvwan_raw', { name: 'TV-Streams-No-Conntrack', src: from, proto: 'udp', dest_ip: '224.0.0.0/4', target: 'NOTRACK' });
 }
 
 /**
@@ -231,13 +283,11 @@ function mwan3_ops(b, p) {
 	if (b.cfg?.mwan3 == null)
 		return;
 
-	const c = U.iface_cidr(b.now('network', NET)), first = !b.has('mwan3', NET);
+	const first = !b.has('mwan3', NET);
 
 	b.ensure('mwan3', 'member', 'orbo_tv_line', { interface: p.uplink, metric: '1', weight: '1' });
 	b.ensure('mwan3', 'policy', 'orbo_tv_only', { use_member: ['orbo_tv_line'], last_resort: 'default' });
-	b.ensure('mwan3', 'rule', NET, {
-		src_ip: `${U.int_to_ip(U.net_of(c.address, c.mask))}/${c.mask}`, family: 'ipv4', use_policy: 'orbo_tv_only',
-	});
+	b.ensure('mwan3', 'rule', NET, { src_ip: net_cidr(b), family: 'ipv4', use_policy: 'orbo_tv_only' });
 
 	if (first)
 		b.order('mwan3', [NET]);
@@ -254,10 +304,18 @@ function sync(b, tv) {
 	if (!p || !length(U.list(b.now('network', BR), 'ports')))
 		return remove_all(b);
 
-	b.ensure('orbo', 'tv', STATE, { provider: p.provider, ...(tv?.serial != null ? { serial: uc(tv.serial) } : {}) });
+	// The serial number is that of one provider's box: it does not go with the next one, nor where none is sent.
+	const old = U.opt(b.now('orbo', STATE), 'provider');
+	const serial = !p.profile.gateway || (old != null && old != p.provider) ? '' : null;
+
+	b.ensure('orbo', 'tv', STATE, {
+		provider: p.provider,
+		...(serial != null ? { serial } : {}),
+		...(p.profile.gateway && tv?.serial != null ? { serial: uc(tv.serial) } : {}),
+	});
 	network_ops(b, p);
 	dhcp_ops(b, p);
-	firewall_ops(b);
+	firewall_ops(b, p);
 	mwan3_ops(b, p);
 }
 
@@ -266,20 +324,21 @@ function sync(b, tv) {
 const IFNAME = /^[A-Za-z0-9_.-]{1,15}$/;
 
 /**
- * igmpproxy's configuration, or null when there is nothing to relay. `l3(network)`: { device, index } of a
- * network that is up, null otherwise. The indexes make the file differ after a device was made again, so procd
- * restarts igmpproxy, which would keep the old one. igmpproxy leaves every interface not named here alone.
+ * igmpproxy's configuration, or null when there is nothing to relay. `l3(network)`: { device, index, address } of
+ * a network that is up, null otherwise. The indexes, and the address of an Internet line, make the file differ
+ * after a device was made again or the line got another address, so procd restarts igmpproxy, which reads them only
+ * when it starts. igmpproxy leaves every interface not named here alone.
  */
 function conf_text(cfg, l3) {
-	const p = in_use(cfg) ? provider_in(cfg) : null;
-	const u = p ? l3(UP) : null, d = p ? l3(NET) : null, up = u?.device, down = d?.device;
+	const p = in_use(cfg) ? provider_in(cfg) : null, own = p?.profile?.vlan != null;
+	const u = p ? l3(own ? UP : p.uplink) : null, d = p ? l3(NET) : null, up = u?.device, down = d?.device;
 
 	if (!match(up ?? '', IFNAME) || !match(down ?? '', IFNAME))
 		return null;
 
 	return join('\n', [
 		'# Written by Orbo (/etc/init.d/orbo-tv) for the TV box port. Do not edit.',
-		`# ${u.index} ${d.index}`,
+		`# ${u.index} ${d.index}${own ? '' : ` ${u.address}`}`,
 		'quickleave',
 		`phyint ${up} upstream ratelimit 0 threshold 1`,
 		...map(p.profile.altnet, (n) => `\taltnet ${n}`),
@@ -287,6 +346,43 @@ function conf_text(cfg, l3) {
 		'',
 	]);
 }
+
+/* ── the provider's line ─────────────────────────────────────────────── */
+
+/**
+ * What libexec/orbo-tv sets outside UCI while a port has the role, or null. `status(network)`: netifd's.
+ *   port    the provider's port: OpenWrt's kernels (24.10, 25.12) merge UDP packets that arrive on it ("fraglist
+ *           GRO"), then drop the merged ones when they are multicast to relay (openwrt#25713): turned off there
+ *   device, gateway   the line's default route, for TABLE. Both null while the line is down: the box then uses
+ *           what the router uses
+ */
+function line_of(cfg, status) {
+	const p = in_use(cfg) ? provider_in(cfg) : null;
+
+	if (!p || !match(p.port, IFNAME))
+		return null;
+
+	const st = status(p.uplink), out = { port: p.port, device: null, gateway: null };
+
+	for (let r in st?.up ? st.route ?? [] : [])
+		if (r.target == '0.0.0.0' && r.mask == 0 && U.is_ipv4(r.nexthop) && r.nexthop != '0.0.0.0' && match(st.l3_device ?? '', IFNAME)) {
+			out.device = st.l3_device;
+			out.gateway = r.nexthop;
+			break;
+		}
+
+	return out;
+}
+
+/** The shell command that makes TABLE follow `line` (line_of). */
+function route_cmd(line) {
+	return line?.device
+		? `ip -4 route replace default via ${line.gateway} dev ${line.device} onlink table ${TABLE}`
+		: `ip -4 route flush table ${TABLE} 2>/dev/null`;
+}
+
+/** `ethtool -k` output: merging of received packets is on and can be turned off. */
+const merges = (out) => match(out ?? '', /(^|\n)rx-gro-list: on *(\n|$)/) != null;
 
 /** The configuration igmpproxy's package comes with, untouched (`cfg`: uci igmpproxy), or none. */
 function stock_conf(cfg) {
@@ -301,6 +397,6 @@ function stock_conf(cfg) {
 }
 
 export {
-	PROFILES, BRIDGE, BR, NET, UP, UPZONE, STATE, CONF, PROG, provider_of, provider_in, planned, ports_of, gateway_option, errors,
-	read, in_use, sync, conf_text, stock_conf
+	PROFILES, BRIDGE, BR, NET, UP, UPZONE, STATE, CONF, PROG, TABLE, provider_of, provider_in, planned, ports_of, gateway_option, errors,
+	read, in_use, sync, conf_text, stock_conf, line_of, route_cmd, merges
 };

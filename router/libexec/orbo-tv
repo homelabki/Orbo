@@ -4,25 +4,75 @@
 //
 // TV box port (#425), installed as /usr/libexec/orbo-tv. Not a daemon: /etc/init.d/orbo-tv runs it.
 //   conf    writes igmpproxy's configuration (orbo.tv). Exit 1, and no file: a network is missing or down.
+//   line    the box's route by the provider's line, and received packets of the line's port no longer merged
+//           (orbo.tv line_of); without a TV box port, or with `line off`, back as it was.
 //   stock   exit 0 when /etc/config/igmpproxy is the package's own, 1 when it was changed by hand.
 
 'use strict';
 
-import { readfile, open, rename, unlink, mkdir } from 'fs';
+import { readfile, writefile, open, popen, rename, unlink, mkdir } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import * as T from 'orbo.tv';
 
-function conf() {
-	const c = cursor(), cfg = {}, bus = connect();
+/** Exists while `line` has something set; holds the port whose packets it stopped merging, if it did. */
+const STATE = '/var/run/orbo/tv-line';
+
+function config() {
+	const c = cursor(), cfg = {};
 
 	for (let n in ['orbo', 'network'])
 		cfg[n] = c.get_all(n) ?? {};
 
-	const text = T.conf_text(cfg, (n) => {
-		const st = bus?.call(`network.interface.${n}`, 'status', {});
+	return cfg;
+}
 
-		return st?.up && st.l3_device ? { device: st.l3_device, index: trim(readfile(`/sys/class/net/${st.l3_device}/ifindex`) ?? '') } : null;
+function status_of() {
+	const bus = connect();
+
+	return (n) => bus?.call(`network.interface.${n}`, 'status', {});
+}
+
+function line(off) {
+	const l = off ? null : T.line_of(config(), status_of());
+	let port = trim(readfile(STATE) ?? '');
+
+	system(T.route_cmd(l));
+
+	// Nothing to do without ethtool: this runs again once it is installed, with igmpproxy.
+	if (length(port) && port != l?.port) {
+		system(['ethtool', '-K', port, 'rx-gro-list', 'on']);
+		port = '';
+	}
+
+	if (!l) {
+		unlink(STATE);
+		return 0;
+	}
+
+	const p = popen(`ethtool -k ${l.port} 2>/dev/null`, 'r'), features = p?.read('all');
+
+	p?.close();
+
+	if (T.merges(features) && system(['ethtool', '-K', l.port, 'rx-gro-list', 'off']) == 0)
+		port = l.port;
+
+	mkdir('/var/run/orbo', 0700);
+	writefile(STATE, `${port}\n`);
+
+	return 0;
+}
+
+function conf() {
+	const status = status_of();
+	const text = T.conf_text(config(), (n) => {
+		const st = status(n);
+
+		return st?.up && st.l3_device ? {
+			device: st.l3_device,
+			index: trim(readfile(`/sys/class/net/${st.l3_device}/ifindex`) ?? ''),
+			address: st['ipv4-address']?.[0]?.address ?? '',
+		} : null;
 	});
 
 	if (text == null) {
@@ -48,13 +98,14 @@ function conf() {
 	return rename(tmp, T.CONF) ? 0 : 1;
 }
 
-function main(cmd) {
+function main(cmd, arg) {
 	switch (cmd) {
 	case 'conf': return conf();
+	case 'line': return line(arg == 'off');
 	case 'stock': return T.stock_conf(cursor().get_all('igmpproxy')) ? 0 : 1;
 	}
 
-	warn('usage: orbo-tv conf|stock\n');
+	warn('usage: orbo-tv conf|line [off]|stock\n');
 
 	return 2;
 }
@@ -63,4 +114,4 @@ function main(cmd) {
 if (global.ORBO_TV_TEST)
 	return { main };
 
-exit(main(ARGV[0]));
+exit(main(ARGV[0], ARGV[1]));
