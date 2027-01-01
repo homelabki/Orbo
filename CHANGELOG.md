@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.9.0 (2027-01-01)
+
+[Compare v1.8.0...v1.9.0](https://github.com/homelabki/Orbo/compare/v1.8.0...v1.9.0)
+
+**Orbo can take the place of a French provider's box, and has a port for the TV box. Experimental: nobody has tried any of it on a real line yet.** **Internet:** Orange, Bouygues Telecom, SFR / RED and Free, in the Internet page and the setup wizard. Everything stays off until you pick a provider, and choosing DHCP goes back. **TV:** with Orange or Bouygues, give a port the "TV box" role; the box gets a network of its own, apart from your devices. **Any provider:** a VLAN and a MAC address on a DHCP uplink. **Public address:** each uplink can show its external address, provider, country and approximate city. Nothing is asked until you press "Look up" or turn on automatic updates; the router then asks RIPEstat (RIPE NCC).
+
+**Before you replace your box:** keep it, since plugging it back in is the way back. The fibre adapter (ONT) is set up separately, not by Orbo. The box's phone does not work, nor does TV with SFR and Free; replay may not work with Orange and Bouygues. Free needs its own optical unit on 10G-EPON lines. Some Bouygues users report IPv4 cuts about every two hours with other routers. Many SFR lines share their IPv4 address, and so does Free by default, which limits port forwards. Go back to DHCP **before removing Orbo**. Backups contain the value Orange uses to recognise you: keep them private. **Fixed:** a speed test started right after another could be refused. **If you have one of these lines,** please tell us in [#425](https://github.com/homelabki/Orbo/issues/425) whether it works, without your login, password, serial number or public address.
+
+### Features
+
+- experimental profile for Free, IPv4 in an IPv6 tunnel ([#425](https://github.com/homelabki/Orbo/pull/425)) ([#433](https://github.com/homelabki/Orbo/pull/433))
+- **router:** Bouygues Telecom's TV service on the TV box port (experimental) ([#434](https://github.com/homelabki/Orbo/pull/434))
+- **router:** experimental Bouygues Telecom and SFR / RED profiles ([#431](https://github.com/homelabki/Orbo/pull/431))
+- **router:** a port for the TV box, with Orange's TV service (experimental) ([#432](https://github.com/homelabki/Orbo/pull/432))
+- **router:** experimental Orange (France) profile, VLAN and MAC address on DHCP uplinks ([#428](https://github.com/homelabki/Orbo/pull/428))
+- **router:** what is known about each uplink's public address ([#426](https://github.com/homelabki/Orbo/pull/426)) ([#427](https://github.com/homelabki/Orbo/pull/427))
+
+### Fixes
+
+- **router:** the Orange authentication value stays out of the system log ([#436](https://github.com/homelabki/Orbo/pull/436))
+- **router:** a speed test gives its lock back with its last state ([#437](https://github.com/homelabki/Orbo/pull/437))
+
 ## 1.8.0 (2026-12-31)
 
 [Compare v1.7.0...v1.8.0](https://github.com/homelabki/Orbo/compare/v1.7.0...v1.8.0)
