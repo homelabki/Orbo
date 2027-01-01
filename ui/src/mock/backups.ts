@@ -25,7 +25,7 @@ export const RESTORE_LABEL = 'Restore from backup';
 export const COMPARE_MAX = 400;
 export const HIDDEN = '(hidden)';
 const SECRET =
-  /(^|_)(sendopts|key|password|passwd|secret|psk|passphrase|hash|token|private_key|preshared_key)$/;
+  /(^|_)(sendopts|secretopts|key|password|passwd|secret|psk|passphrase|hash|token|private_key|preshared_key)$/;
 /** Copies kept in the demo. */
 const MAX_TAKEN = 6;
 const USB_MAX = 32 * 1024 * 1024;

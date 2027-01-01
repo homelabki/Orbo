@@ -34,6 +34,7 @@ import * as RPC from 'orbo.rpc';
 import * as H from 'orbo.history';
 // two-step sign-in (#395): a session past its second step keeps its name under MARK, not `username`.
 import { MARK } from 'orbo.twostep';
+import * as EP from 'orbo.profile';
 
 const STATE_DIR = getenv('ORBO_STATE_DIR') ?? '/var/run/orbo';
 const STATE_FILE = `${STATE_DIR}/apply.json`;
@@ -716,6 +717,11 @@ function m_apply(ctx, args) {
 
 				save(s2);
 				respond(ctx, L.view(s2, null, 0, mono()));
+
+				// Orange (#435): restarts the network when netifd does not know the protocol of the line yet.
+				if (EP.has_secret_proto(cursor().get_all('network')))
+					system('/usr/libexec/orbo-orange protocols </dev/null >/dev/null 2>&1 &');
+
 				history_applied(ctx, was, s2, !!args.routine, backup);	// change history (#399)
 			});
 		});

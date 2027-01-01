@@ -850,6 +850,7 @@ function uplink_ops(b, u, port) {
 		wan_zone_net(b, `${id}6`, false);
 
 	const old = opt(b.now('network', id), 'device');
+	const line = provider ? profile.options(b.cfg, id, u[provider]) : null;
 	const vlan = provider ? profile.vlan : u.proto == 'dhcp' ? u.vlan : u.proto == 'pppoe' ? u.pppoe?.vlan : null;
 	const mac = (provider ? u[provider].macaddr : u.proto == 'dhcp' ? u.macaddr : null) || null;
 
@@ -859,7 +860,7 @@ function uplink_ops(b, u, port) {
 
 	const device = port ? (vlan != null ? `${port}.${vlan}` : port) : null;
 	const values = {
-		proto: u.proto == 'modem' ? 'modemmanager' : u.proto,
+		proto: line ? E.v4_proto(line) : u.proto == 'modem' ? 'modemmanager' : u.proto,
 		metric: METRIC[id],
 		username: '', password: '', ipaddr: '', netmask: '', gateway: '', dns: [],
 		apn: '', pincode: '',
@@ -904,7 +905,7 @@ function uplink_ops(b, u, port) {
 				b.set('sqm', q['.name'], { interface: device });
 	}
 
-	if (provider && E.apply_ops(b, id, provider, device, profile.options(b.cfg, id, u[provider]))) {
+	if (provider && E.apply_ops(b, id, provider, device, line)) {
 		wan_zone_net(b, `${id}6`, true);
 
 		if (id != 'wan')

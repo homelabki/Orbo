@@ -1,0 +1,17 @@
+#!/bin/sh
+# Copyright 2026 The Orbo authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# orbo-dhcp-client <interface> <client> <arguments…>: becomes the DHCP client (udhcpc or odhcp6c) with the options
+# of network.<interface>.secretopts added. Run by netifd for the protocols of proto/orbo-dhcp.sh (#435).
+# Never print the arguments: what this writes goes to the system log.
+
+interface="$1"
+client="$2"
+shift 2
+
+for opt in $(uci -q get "network.$interface.secretopts"); do
+	set -- -x "$opt" "$@"
+done
+
+exec "$client" "$@"

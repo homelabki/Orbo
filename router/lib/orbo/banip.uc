@@ -327,7 +327,7 @@ function uplink_options(dump, cfg, old) {
 		if (proto == 'none')
 			continue;
 
-		push(match(proto, /^(dhcpv6|6in4|6to4|6rd)$/) ? v6 : v4, n);
+		push(match(proto, /^(dhcpv6|orbo_dhcpv6|6in4|6to4|6rd)$/) ? v6 : v4, n);
 
 		if (length(live['ipv6-address']) || length(live['ipv6-prefix']))
 			has6 = true;

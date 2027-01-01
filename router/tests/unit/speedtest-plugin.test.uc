@@ -113,8 +113,11 @@ global.system = (cmd) => {
 
 	const ev = match(cmd, /^\/usr\/libexec\/orbo-event record '(.*)' >/);
 
-	if (ev)
+	if (ev) {
 		push(F.events, json(ev[1]));
+		// A reader polls at any moment: what it would see while the event is written.
+		F.at_event = [json(F.files[`${DIR}/state.json`]).state, !!F.dirs[`${DIR}/lock`]];
+	}
 
 	return 0;
 };
@@ -189,6 +192,7 @@ test('the run measures, stores and records an event', () => {
 	alive(false);
 
 	ok(!global.FAKE.dirs[`${DIR}/lock`], 'lock released');
+	eq(global.FAKE.at_event, ['running', true], 'the last state comes with the lock, after everything else');
 	ok(global.FAKE.files[`${DIR}/up.bin`] == null, 'upload payload removed');
 
 	const s = call('status').data;

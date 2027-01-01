@@ -94,7 +94,7 @@ export interface Report {
 const UPLINK_NAME = /^w?wan\d*(_?6)?$/;
 /** Protocols only an uplink uses; plain `dhcp` too, except on the LAN itself. */
 const UPLINK_PROTO =
-  /^(dhcp|dhcpv6|ppp|pppoe|pppoa|pptp|l2tp|3g|qmi|mbim|ncm|wwan|modemmanager|dslite|map|464xlat|6in4|6to4|6rd)$/;
+  /^((orbo_)?dhcp(v6)?|ppp|pppoe|pppoa|pptp|l2tp|3g|qmi|mbim|ncm|wwan|modemmanager|dslite|map|464xlat|6in4|6to4|6rd)$/;
 const NOT_UPLINK = new Set(['lan', 'guest', 'iot', 'satellite', 'loopback']);
 
 const isOn = (s: UciSection) => !['0', 'off', 'false', 'no'].includes(opt(s, 'enabled') ?? '1');

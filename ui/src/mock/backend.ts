@@ -1139,7 +1139,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
             // vpn (#54): like router/lib/orbo/safeapply.uc, diff never shows WireGuard keys.
             changesOf(state.apply.sets).map((c) =>
               c.config === 'network' &&
-              (c.option === 'private_key' || c.option === 'preshared_key' || c.option === 'sendopts') &&
+              ['private_key', 'preshared_key', 'sendopts', 'secretopts'].includes(c.option ?? '') &&
               c.value !== undefined
                 ? { ...c, value: '(hidden)' }
                 : c,

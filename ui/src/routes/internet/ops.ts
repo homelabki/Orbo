@@ -713,7 +713,7 @@ export function ddnsOps(o: Ops, d: DdnsSettings) {
 
 /* ── advanced details ────────────────────────────────────────────────── */
 
-const SECRET = new Set(['password', 'key', 'pincode', 'sendopts']);
+const SECRET = new Set(['password', 'key', 'pincode', 'sendopts', 'secretopts']);
 
 /** `/etc/config`-style text for some sections, secrets masked. */
 export const uciText = (sections: (UciSection | undefined)[]): string =>

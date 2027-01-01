@@ -31,7 +31,7 @@ mkdir -p "$stage/ui" "$stage/router" "$stage/scripts" "$stage/keys"
 cp "$root/LICENSE" "$root/README.md" "$stage/"
 [ -f "$root/CHANGELOG.md" ] && cp "$root/CHANGELOG.md" "$stage/"
 cp -R "$root/ui/dist" "$stage/ui/dist"
-for d in acl apk config hotplug init.d keep.d lib libexec nftables.d uci-defaults ucode umdns upgrade; do
+for d in acl apk config hotplug init.d keep.d lib libexec netifd nftables.d uci-defaults ucode umdns upgrade; do
   cp -R "$root/router/$d" "$stage/router/$d"
 done
 cp "$root/router/README.md" "$stage/router/"
@@ -42,7 +42,7 @@ cp "$root/keys/orbo.pem" "$stage/keys/"
 find "$stage" -type d -exec chmod 0755 {} +
 find "$stage" -type f -exec chmod 0644 {} +
 chmod 0755 "$stage/scripts/strip-ucode.sh" "$stage"/router/libexec/* "$stage"/router/init.d/* \
-  "$stage"/router/uci-defaults/*
+  "$stage"/router/netifd/* "$stage"/router/uci-defaults/*
 stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S)
 find "$stage" -exec touch -h -t "$stamp" {} +
 

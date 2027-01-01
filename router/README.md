@@ -10,6 +10,7 @@ router/
   lib/orbo/rpc.uc        request plumbing every plugin shares: error replies ({error:{kind,message,fields}} + ubus status), method guards
   lib/orbo/files.uc      JSON files, commands, mkdir locks and shell quoting shared by the plugins and libexec scripts
   libexec/orbo-*         one-shot and cron scripts (/usr/libexec/), see below
+  netifd/                protocols orbo_dhcp and orbo_dhcpv6 (/lib/netifd/, #435): DHCP with options kept out of the system log
   init.d/orbo-*          procd services without a long-running instance, except orbo-homeassistant
   hotplug/<sub>/*        iface, dhcp, net and ntp hotplug hooks
   uci-defaults/90-orbo   creates the uhttpd instance "orbo" on 8888/8889 and the self-signed certificate
