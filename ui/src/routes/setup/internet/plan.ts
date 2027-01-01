@@ -280,8 +280,11 @@ export function preview(v: WizardInternet, ports: Partial<Record<WiredId, PortIn
     } else if (providerOf(u)) {
       // #425
       const { vlan } = PROVIDERS[providerOf(u)!];
-      parts.push(`option device '${vlan ? `${dev}.${vlan}` : dev}'`, `option proto 'dhcp'`);
-      if (u.orange) parts.push(`list sendopts '••••'`);
+      parts.push(
+        `option device '${vlan ? `${dev}.${vlan}` : dev}'`,
+        `option proto '${u.orange ? 'orbo_dhcp' : 'dhcp'}'`,
+      );
+      if (u.orange) parts.push(`list secretopts '••••'`);
     } else if (u.proto === 'modem')
       parts.push(`option proto 'modemmanager'`, `option apn '${u.modem?.apn ?? ''}'`);
     else parts.push(`option device '${u.vlan ? `${dev}.${u.vlan}` : dev}'`, `option proto 'dhcp'`);

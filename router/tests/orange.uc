@@ -130,7 +130,7 @@ const SHIM = '/tmp/orange-ubus';
  * Takes `interface` down while its setup script runs, at the worst moment: the script has started `ubus` to ask
  * netifd for the DHCP client, so netifd refuses the call (#435). By itself this needs luck. Here a script stands
  * in for `ubus`: it stops the setup script (netifd waits 1 s before killing it, and reads its output until then),
- * takes the interface down, then makes the call unchanged. Returns netifd's log line about the refused call.
+ * takes the interface down, then makes the call unchanged.
  */
 function down_during_setup(interface) {
 	sh(`mkdir -p ${SHIM}; cp /bin/ubus ${SHIM}/real`);
@@ -162,7 +162,7 @@ exec ${SHIM}/real "$@"
 
 	sh(`rm -rf ${SHIM}`);
 	check(`${interface}: netifd refused the call, and the log says so`, rc && rc != '0' && line != null, { rc, line: line != null });
-	return line;
+	check(`${interface}: what netifd refused is the command of the line's own protocol`, index(line ?? '', 'orbo-dhcp-client') > 0, line != null);
 }
 
 function run_test() {
@@ -308,6 +308,19 @@ function run_test() {
 	sh('ifup wan2; ifup wan26');
 	wait_until('both are back', () => iface('wan2')?.up && iface('wan26')?.up, 60);
 
+	/* a renewal sends the value too */
+	peer('/clear');
+	sh('ubus call network.interface.wan2 renew; ubus call network.interface.wan26 renew');
+
+	const asked = wait_until('both renew', () => {
+		const l = peer('/log'), a = filter(of(l, 'dhcp4'), (f) => f.type == 3)[0], b = filter(of(l, 'dhcp6'), (f) => f.type == 5)[0];
+
+		return a && b ? [a, b] : null;
+	}, 30);
+
+	check('a renewal is authenticated, DHCPv4 and DHCPv6', asked?.[0]?.options?.['90'] == auth && asked?.[1]?.options?.['11'] == auth, map(asked ?? [], (f) => keys(f.options)));
+	check('both stay up', iface('wan2')?.up && iface('wan26')?.up);
+
 	/* 4. refused ────────────────────────────────────────────────────── */
 
 	peer('/mode/refuse');
@@ -322,9 +335,34 @@ function run_test() {
 	check('status: Orange refuses, with its code', refused?.provider == 'orange' && refused.refused.code == '0201', refused);
 	peer('/mode/ok');
 
-	/* an edit without the password keeps the value */
+	/* orbo removed: OpenWrt's own protocols take over, with the value (not run here: they can log it) */
+	const config = readfile('/etc/config/network');
+
+	sh('/usr/libexec/orbo-orange release');
+
+	const left = cursor().get_all('network');
+
+	check('released: dhcp and dhcpv6 with every option', left.wan2?.proto == 'dhcp' && left.wan26?.proto == 'dhcpv6' && left.wan2.secretopts == null &&
+		left.wan26.secretopts == null && `90:${auth}` in left.wan2.sendopts && `11:${auth}` in left.wan26.sendopts, [left.wan2?.proto, left.wan26?.proto]);
+	writefile('/etc/config/network', config);
+
+	/* netifd as it is after orbo was installed without a restart: it does not know the protocols */
+	const known = () => conn.call('network', 'get_proto_handlers')?.orbo_dhcp != null;
+	const HANDLER = '/lib/netifd/proto/orbo-dhcp.sh';
+
+	check('netifd knows the protocol', known());
+	sh(`mv ${HANDLER} /tmp/orbo-dhcp.sh; /etc/init.d/network restart`);
+	sleep(5000);
+	wait_until('the LAN is back', () => iface('lan')?.up, 60);
+	sh(`mv /tmp/orbo-dhcp.sh ${HANDLER}`);
+	check('netifd does not know the protocol any more', !known());
+
+	/* an edit without the password keeps the value; applying it restarts the network, for netifd to load them */
 	if (change({ interface: 'wan2', name: 'Fiber', proto: 'dhcp', orange: { username: LOGIN, macaddr: MAC } }))
 		check('an edit without a password keeps the value', O.stored_auth({ network: cursor().get_all('network'), orbo: cursor().get_all('orbo') }, 'wan2') == auth);
+
+	wait_until('netifd knows the protocol again, by itself', known, 30);
+	wait_until('the line is back', () => iface('wan2')?.up && iface('wan26')?.up, 60);
 
 	/* 5. off ────────────────────────────────────────────────────────── */
 
@@ -365,7 +403,7 @@ if (failures)
 	printf('note %s\n%s\n%s\n', sh('logread | tail -n 60'), sh('ip -d link show; nft list tables; ifstatus wan2; ifstatus wan26'), sprintf('%.4000J', slice(peer('/log'), -30)));
 
 peer('/mode/ok');
-sh(`umount /bin/ubus; rm -rf ${SHIM}`);
+sh(`umount /bin/ubus; rm -rf ${SHIM}; [ ! -e /tmp/orbo-dhcp.sh ] || mv /tmp/orbo-dhcp.sh /lib/netifd/proto/`);
 sh(`nft delete table inet orange_test; ip netns del orange_lan; ip link del oc0; ip rule del pref 1; ip route del 198.51.100.0/24`);
 
 for (let c in CONFIGS)

@@ -157,7 +157,7 @@ export function wanOverview(cfg: Configs, uptimeExtra: number): WanOverview {
         : plug && plug.speed === ''
           ? undefined
           : UPLINKS[id];
-    const proto = (opt(s, 'proto') ?? 'dhcp') as WanStatus['proto'];
+    const proto = (uplinkMock.plainProto(opt(s, 'proto')) ?? 'dhcp') as WanStatus['proto'];
     const name = opt(cfg.orbo?.[id], 'name');
     const port = plug?.label;
     const st: WanStatus = {
@@ -209,7 +209,7 @@ export function radiosOf(cfg: Configs): { radio: string; band: WifiBand }[] {
 function uplinkOf(cfg: Configs, id: 'wan' | 'wan2'): WizardUplink {
   const s = cfg.network?.[id];
   const name = opt(cfg.orbo?.[id], 'name');
-  const proto = (opt(s, 'proto') ?? 'dhcp') as WizardUplink['proto'];
+  const proto = (uplinkMock.plainProto(opt(s, 'proto')) ?? 'dhcp') as WizardUplink['proto'];
   const u: WizardUplink = { interface: id, ...(name ? { name } : {}), proto };
   if (proto === 'pppoe') u.pppoe = { username: opt(s, 'username') ?? '', password: opt(s, 'password') ?? '' };
   if (proto === 'static') {

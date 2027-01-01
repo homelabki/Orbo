@@ -380,7 +380,9 @@ describe('DHCP extras (#425)', () => {
       proto: 'dhcp',
       orange: { username: 'fti/abc1234', macaddr: '02:11:22:aa:bb:cc' },
     });
-    c.network!.wan!.sendopts = ['90:00aabb'];
+    c.network!.wan!.proto = 'orbo_dhcp';
+    expect(readUplink(c, 'wan')).toMatchObject({ proto: 'dhcp', orange: { username: 'fti/abc1234' } });
+    c.network!.wan!.secretopts = ['90:00aabb'];
     expect(uciText([c.network!.wan!])).not.toContain('00aabb');
   });
 });

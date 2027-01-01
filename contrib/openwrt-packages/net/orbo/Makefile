@@ -88,6 +88,10 @@ define Package/orbo/install
 	$(INSTALL_DIR) $(1)/etc/udhcpc.user.d $(1)/etc/odhcp6c.user.d
 	$(INSTALL_DATA) ./files/hotplug/udhcpc/orbo-orange $(1)/etc/udhcpc.user.d/orbo-orange
 	$(INSTALL_DATA) ./files/hotplug/odhcp6c/orbo-orange $(1)/etc/odhcp6c.user.d/orbo-orange
+	# its protocols (#435): DHCP with options that stay out of the system log
+	$(INSTALL_DIR) $(1)/lib/netifd/proto
+	$(INSTALL_BIN) ./files/netifd/orbo-dhcp-client $(1)/lib/netifd/orbo-dhcp-client
+	$(INSTALL_BIN) ./files/netifd/orbo-dhcp.sh $(1)/lib/netifd/proto/orbo-dhcp.sh
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/uci-defaults/90-orbo $(1)/etc/uci-defaults/90-orbo
 	$(INSTALL_DIR) $(1)/etc/config
@@ -337,6 +341,8 @@ uci -q delete uhttpd.orbo && uci commit uhttpd
 [ -x /usr/libexec/orbo-pubip ] && /usr/libexec/orbo-pubip clean
 # poe (#402): a port whose device is being restarted gets its power back.
 [ -x /usr/libexec/orbo-poe ] && /usr/libexec/orbo-poe release
+# Orange (#435): the line goes on with OpenWrt's own DHCP protocols.
+[ -x /usr/libexec/orbo-orange ] && /usr/libexec/orbo-orange release
 exit 0
 endef
 

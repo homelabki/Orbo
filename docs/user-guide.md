@@ -112,7 +112,7 @@ Before you start:
 - **The Livebox's phone stops working.** TV needs a port of its own, see below.
 - Have at hand the letter with your login (`fti/…`) and its password, and the MAC address on the Livebox's label.
 
-Then, on **Internet**, open **Edit** on your uplink (or use the setup wizard), pick **Orange (France) · experimental** as the connection type, fill in the three fields, and apply. Orbo keeps a value made from the password, not the password itself. That value is as sensitive as the password, and is in your backups.
+Then, on **Internet**, open **Edit** on your uplink (or use the setup wizard), pick **Orange (France) · experimental** as the connection type, fill in the three fields, and apply. Orbo keeps a value made from the password, not the password itself. That value is as sensitive as the password, and is in your backups. The first time, the whole network may restart for a few seconds: your devices reconnect by themselves.
 
 If Orange refuses the line, the uplink's card says so, with the reason when Orange gives one: a wrong login or password, a line or box it does not accept, a closed account. Do not try many times in a row.
 

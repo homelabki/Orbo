@@ -415,7 +415,7 @@ describe('wan.setUplink', () => {
     expect(unwrap(await b.wizard.defaults()).internet?.uplinks[0]).toMatchObject({ orange: saved });
     expect(unwrap(await b.wan.status()).uplinks[0]).toMatchObject({ provider: 'orange', device: 'wan.832' });
     unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp', orange: saved }));
-    expect(unwrap(await b.uci.get('network')).wan?.sendopts).toBeDefined();
+    expect(unwrap(await b.uci.get('network')).wan?.secretopts).toBeDefined();
     unwrap(await b.wan.setUplink({ interface: 'wan', name: 'Fiber', proto: 'dhcp' }));
     const after = unwrap(await b.uci.get('network'));
     expect(after.wan).toEqual(before.wan);
@@ -432,7 +432,7 @@ describe('wan.setUplink', () => {
     unwrap(await b.wan.setUplink({ ...wan, orange }));
     unwrap(await b.wan.setUplink({ ...wan, bouygues: { macaddr } }));
     expect((await now()).wan).toMatchObject({ device: 'wan.100', vendorid: 'BYGTELIAD' });
-    expect((await now()).wan?.sendopts).toBeUndefined();
+    expect((await now()).wan?.secretopts).toBeUndefined();
     expect(unwrap(await b.uci.get('orbo')).provider_wan?.login).toBeUndefined();
     unwrap(await b.wan.setUplink({ ...wan, sfr: {} }));
     expect((await now()).wan).toMatchObject({ device: 'wan' });

@@ -130,7 +130,7 @@ test('Orange is staged; the password and the value are in no answer', () => {
 	const diff = invoke(apply, 'diff', {}, A);
 	const said = sprintf('%J %J', r, diff);
 
-	ok(index(said, 'sendopts') >= 0);
+	ok(index(said, 'sendopts') >= 0 && index(said, 'secretopts') >= 0);
 	ok(index(said, MD5) < 0 && index(said, PASSWORD) < 0);
 	ok(index(sprintf('%J', global.FAKE.cmds), PASSWORD) < 0, 'not on a command line');
 });

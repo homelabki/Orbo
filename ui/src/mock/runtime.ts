@@ -31,6 +31,7 @@ import {
 } from './fixtures';
 import { mbps, rateAt, totalAt } from './traffic';
 import { bridgeName } from './switch';
+import { plainProto } from './uplink';
 import type { Configs } from './uci';
 
 export interface RuntimeCtx {
@@ -280,7 +281,7 @@ export function interfaces(ctx: RuntimeCtx): NetworkInterface[] {
       : Math.min(up, fixture + Math.floor((ctx.now - ctx.start) / 1000));
   return sections(ctx, 'network', 'interface').map((s): NetworkInterface => {
     const name = s['.name'];
-    const proto = opt(s, 'proto') ?? 'none';
+    const proto = plainProto(opt(s, 'proto')) ?? 'none';
     const device = opt(s, 'device');
     const enabled = !isOff(s) && opt(s, 'auto') !== '0';
     const base: NetworkInterface = {
